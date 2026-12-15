@@ -1,4 +1,5 @@
 #include "c_parser.h"
+#include "c_build.h"
 #include "c_lex_tables.h"
 
 #include <stdlib.h>
@@ -375,17 +376,13 @@ static wasmicc_c_sym *insert_sym(
     wasmicc_span span
 )
 {
-    wasmicc_c_sym *sym = (wasmicc_c_sym *)wasmicc_arena_calloc(p->arena, 1u, sizeof(wasmicc_c_sym));
+    wasmicc_c_sym *sym = wasmicc_c_new_sym(p->arena, name, type, kind, span);
     wasmicc_c_sym_node *node = (wasmicc_c_sym_node *)wasmicc_arena_alloc(p->arena, sizeof(wasmicc_c_sym_node));
     if (sym == NULL || node == NULL) {
         return NULL;
     }
-    sym->name = name;
-    sym->type = type;
-    sym->kind = kind;
     sym->is_static = is_static;
     sym->is_extern = is_extern;
-    sym->span = span;
     if (kind == WASMICC_CSYM_LOCAL || kind == WASMICC_CSYM_PARAM) {
         sym->local_index = p->next_local_idx++;
     }
@@ -604,86 +601,13 @@ static void parse_attributes(wasmicc_c_parser *p, wasmicc_c_attrs *attrs)
     }
 }
 
-/* ---------- Constant integer folding for array bounds ---------- */
-
-static int eval_const_expr(const wasmicc_c_expr *e, int64_t *out)
-{
-    int64_t l, r;
-    if (e == NULL) {
-        return 0;
-    }
-    switch (e->kind) {
-    case WASMICC_CEXPR_INT_LIT:
-        *out = e->as.int_lit.val;
-        return 1;
-    case WASMICC_CEXPR_SIZEOF_TYPE:
-        *out = e->as.sizeof_op.target_type != NULL ? (int64_t)e->as.sizeof_op.target_type->size : 0;
-        return 1;
-    case WASMICC_CEXPR_SIZEOF_EXPR:
-        *out = (e->as.sizeof_op.expr != NULL && e->as.sizeof_op.expr->type != NULL)
-            ? (int64_t)e->as.sizeof_op.expr->type->size : 0;
-        return 1;
-    case WASMICC_CEXPR_UNARY:
-        if (!eval_const_expr(e->as.unary.operand, &l)) {
-            return 0;
-        }
-        if (e->as.unary.op == WASMICC_CUNOP_POS) { *out = l; return 1; }
-        if (e->as.unary.op == WASMICC_CUNOP_NEG) { *out = -l; return 1; }
-        if (e->as.unary.op == WASMICC_CUNOP_NOT) { *out = !l; return 1; }
-        if (e->as.unary.op == WASMICC_CUNOP_BITNOT) { *out = ~l; return 1; }
-        return 0;
-    case WASMICC_CEXPR_CAST:
-        return eval_const_expr(e->as.cast.expr, out);
-    case WASMICC_CEXPR_TERNARY: {
-        int64_t cond = 0;
-        if (!eval_const_expr(e->as.ternary.cond, &cond)) {
-            return 0;
-        }
-        return eval_const_expr(cond ? e->as.ternary.then_expr : e->as.ternary.else_expr, out);
-    }
-    case WASMICC_CEXPR_BINARY:
-        if (!eval_const_expr(e->as.binary.lhs, &l) || !eval_const_expr(e->as.binary.rhs, &r)) {
-            return 0;
-        }
-        switch (e->as.binary.op) {
-        case WASMICC_CBIN_ADD: *out = l + r; return 1;
-        case WASMICC_CBIN_SUB: *out = l - r; return 1;
-        case WASMICC_CBIN_MUL: *out = l * r; return 1;
-        case WASMICC_CBIN_DIV: *out = r != 0 ? l / r : 0; return 1;
-        case WASMICC_CBIN_MOD: *out = r != 0 ? l % r : 0; return 1;
-        case WASMICC_CBIN_SHL: *out = l << r; return 1;
-        case WASMICC_CBIN_SHR: *out = l >> r; return 1;
-        case WASMICC_CBIN_LT:  *out = l < r; return 1;
-        case WASMICC_CBIN_LE:  *out = l <= r; return 1;
-        case WASMICC_CBIN_GT:  *out = l > r; return 1;
-        case WASMICC_CBIN_GE:  *out = l >= r; return 1;
-        case WASMICC_CBIN_EQ:  *out = l == r; return 1;
-        case WASMICC_CBIN_NE:  *out = l != r; return 1;
-        case WASMICC_CBIN_BITAND: *out = l & r; return 1;
-        case WASMICC_CBIN_BITXOR: *out = l ^ r; return 1;
-        case WASMICC_CBIN_BITOR:  *out = l | r; return 1;
-        case WASMICC_CBIN_LOGAND: *out = (l != 0 && r != 0); return 1;
-        case WASMICC_CBIN_LOGOR:  *out = (l != 0 || r != 0); return 1;
-        default: return 0;
-        }
-    case WASMICC_CEXPR_IDENT:
-        if (e->as.ident.sym != NULL && e->as.ident.sym->has_const_int) {
-            *out = e->as.ident.sym->const_int_val;
-            return 1;
-        }
-        return 0;
-    default:
-        return 0;
-    }
-}
-
 static void parse_static_assert(wasmicc_c_parser *p)
 {
     wasmicc_c_expr *ce;
     int64_t val = 0;
     expect_punct(p, WASMICC_CPUNCT_LPAREN, "expected '(' after 'static_assert'", "insert '('");
     ce = parse_assign(p);
-    if (!eval_const_expr(ce, &val)) {
+    if (!wasmicc_c_eval_int(ce, &val)) {
         error_at(p, ce->span, "static assertion expression is not an integer constant expression", NULL);
         val = 1;
     }
@@ -790,7 +714,7 @@ static const wasmicc_c_type *parse_struct_or_union(wasmicc_c_parser *p, int is_u
                 if (match_punct(p, WASMICC_CPUNCT_COLON)) {
                     wasmicc_c_expr *bw_expr = parse_assign(p);
                     int64_t bw = 0;
-                    if (!eval_const_expr(bw_expr, &bw) || bw < 0 || bw > 64) {
+                    if (!wasmicc_c_eval_int(bw_expr, &bw) || bw < 0 || bw > 64) {
                         error_at(p, bw_expr != NULL ? bw_expr->span : peek(p)->span, "invalid bitfield width", NULL);
                         bw = 1;
                     }
@@ -911,7 +835,7 @@ static const wasmicc_c_type *parse_type_specifiers(
                 } else {
                     wasmicc_c_expr *ae = parse_assign(p);
                     int64_t av = 0;
-                    if (!eval_const_expr(ae, &av) || av < 0) {
+                    if (!wasmicc_c_eval_int(ae, &av) || av < 0) {
                         error_at(p, ae != NULL ? ae->span : peek(p)->span, "invalid alignment in 'alignas'", NULL);
                     } else {
                         al = (uint32_t)av;
@@ -987,7 +911,7 @@ static const wasmicc_c_type *parse_type_specifiers(
                             if (match_punct(p, WASMICC_CPUNCT_ASSIGN)) {
                                 wasmicc_c_expr *ce = parse_assign(p);
                                 int64_t v = 0;
-                                if (eval_const_expr(ce, &v)) {
+                                if (wasmicc_c_eval_int(ce, &v)) {
                                     next_val = v;
                                 }
                             }
@@ -1082,7 +1006,7 @@ static const wasmicc_c_type *parse_type_suffix(
         } else if (!at_punct(p, WASMICC_CPUNCT_RBRACKET)) {
             wasmicc_c_expr *sz_expr = parse_expr(p);
             int64_t val = 0;
-            if (eval_const_expr(sz_expr, &val) && val >= 0) {
+            if (wasmicc_c_eval_int(sz_expr, &val) && val >= 0) {
                 len = (uint32_t)val;
             } else if (p->param_depth > 0 && p->suffix_depth == 0) {
                 len = 0u; /* f(int n, int a[n]): the parameter becomes a plain pointer */
@@ -1282,35 +1206,20 @@ static const wasmicc_c_type *parse_typename(wasmicc_c_parser *p)
 
 static wasmicc_c_expr *alloc_expr(wasmicc_c_parser *p, wasmicc_c_expr_kind kind, wasmicc_span span)
 {
-    wasmicc_c_expr *e = (wasmicc_c_expr *)wasmicc_arena_calloc(p->arena, 1u, sizeof(wasmicc_c_expr));
-    if (e != NULL) {
-        e->kind = kind;
-        e->span = span;
-    }
-    return e;
-}
-
-static void mark_addr_taken(wasmicc_c_expr *e)
-{
-    if (e == NULL) {
-        return;
-    }
-    if (e->kind == WASMICC_CEXPR_IDENT && e->as.ident.sym != NULL) {
-        if (e->as.ident.sym->kind == WASMICC_CSYM_LOCAL || e->as.ident.sym->kind == WASMICC_CSYM_PARAM) {
-            e->as.ident.sym->addr_taken = 1;
-        }
-    } else if (e->kind == WASMICC_CEXPR_MEMBER) {
-        mark_addr_taken(e->as.member.base);
-    }
+    return wasmicc_c_new_expr(p->arena, kind, span);
 }
 
 static wasmicc_c_expr *decay_array(wasmicc_c_parser *p, wasmicc_c_expr *e)
 {
-    if (e != NULL && e->type != NULL && e->type->kind == WASMICC_CTYPE_ARRAY) {
-        mark_addr_taken(e);
-        e->type = wasmicc_c_type_ptr(p->arena, e->type->elem);
+    return wasmicc_c_decay(p->arena, e);
+}
+
+/* Reports a builder's error (if any) at span. */
+static void report_build_error(wasmicc_c_parser *p, wasmicc_span span, const char *err)
+{
+    if (err != NULL) {
+        error_at(p, span, err, NULL);
     }
-    return e;
 }
 
 static int64_t parse_c_int_literal(const char *s, size_t len, const wasmicc_c_type **out_ty)
@@ -1536,7 +1445,7 @@ static int parse_simd_const_u32(wasmicc_c_parser *p, uint32_t *out, const char *
 {
     wasmicc_c_expr *e = parse_assign(p);
     int64_t v = 0;
-    if (!eval_const_expr(e, &v)) {
+    if (!wasmicc_c_eval_int(e, &v)) {
         error_at(p, e->span, err_msg, NULL);
         *out = 0u;
         return 0;
@@ -1881,7 +1790,7 @@ static wasmicc_c_expr *parse_primary(wasmicc_c_parser *p)
                 while (match_punct(p, WASMICC_CPUNCT_LBRACKET)) {
                     wasmicc_c_expr *ix = parse_expr(p);
                     int64_t iv = 0;
-                    if (!eval_const_expr(ix, &iv)) error_at(p, ix->span, "offsetof index must be a constant", NULL);
+                    if (!wasmicc_c_eval_int(ix, &iv)) error_at(p, ix->span, "offsetof index must be a constant", NULL);
                     expect_punct(p, WASMICC_CPUNCT_RBRACKET, "expected ']'", "insert ']'");
                     if (ty != NULL && ty->kind == WASMICC_CTYPE_ARRAY && ty->elem != NULL) {
                         off += (uint64_t)iv * ty->elem->size;
@@ -2046,19 +1955,11 @@ static wasmicc_c_expr *parse_primary(wasmicc_c_parser *p)
             return e;
         }
         {
-            wasmicc_c_expr *e = alloc_expr(p, WASMICC_CEXPR_IDENT, t->span);
             wasmicc_c_sym *sym = lookup_sym(p, t->text);
+            wasmicc_c_expr *e = wasmicc_c_build_ident(p->arena, sym, t->span);
             advance(p);
             if (sym == NULL) {
                 error_undeclared(p, t);
-                e->type = wasmicc_c_type_prim(WASMICC_CTYPE_INT);
-            } else if (sym->kind == WASMICC_CSYM_ENUM_CONST) {
-                e->kind = WASMICC_CEXPR_INT_LIT;
-                e->as.int_lit.val = sym->enum_val;
-                e->type = wasmicc_c_type_prim(WASMICC_CTYPE_INT);
-            } else {
-                e->as.ident.sym = sym;
-                e->type = sym->type;
             }
             return e;
         }
@@ -2090,11 +1991,10 @@ static wasmicc_c_expr *parse_postfix(wasmicc_c_parser *p)
             wasmicc_c_expr **args = NULL;
             size_t argc = 0u;
             size_t argcap = 0u;
-            wasmicc_c_expr *call = alloc_expr(p, WASMICC_CEXPR_CALL, t->span);
 
             if (!at_punct(p, WASMICC_CPUNCT_RPAREN)) {
                 for (;;) {
-                    wasmicc_c_expr *arg = decay_array(p, parse_assign(p));
+                    wasmicc_c_expr *arg = parse_assign(p);
                     if (argc == argcap) {
                         size_t nc = argcap == 0u ? 4u : argcap * 2u;
                         wasmicc_c_expr **na = (wasmicc_c_expr **)wasmicc_arena_alloc(
@@ -2109,70 +2009,32 @@ static wasmicc_c_expr *parse_postfix(wasmicc_c_parser *p)
                 }
             }
             expect_punct(p, WASMICC_CPUNCT_RPAREN, "expected ')'", "insert ')'");
-            call->as.call.callee = e;
-            call->as.call.args = args;
-            call->as.call.arg_count = argc;
-            if (e->type != NULL && e->type->kind == WASMICC_CTYPE_FUNC) {
-                call->type = e->type->ret;
-            } else if (e->type != NULL && e->type->kind == WASMICC_CTYPE_PTR &&
-                       e->type->pointee != NULL && e->type->pointee->kind == WASMICC_CTYPE_FUNC) {
-                call->type = e->type->pointee->ret;
-            } else {
-                call->type = wasmicc_c_type_prim(WASMICC_CTYPE_INT);
-            }
-            e = call;
+            e = wasmicc_c_build_call(p->arena, e, args, argc, t->span);
         } else if (match_punct(p, WASMICC_CPUNCT_LBRACKET)) {
-            wasmicc_c_expr *idx = decay_array(p, parse_expr(p));
-            wasmicc_c_expr *ix = alloc_expr(p, WASMICC_CEXPR_INDEX, t->span);
+            wasmicc_c_expr *idx = parse_expr(p);
+            const char *err = NULL;
             expect_punct(p, WASMICC_CPUNCT_RBRACKET, "expected ']'", "insert ']'");
-            e = decay_array(p, e);
-            ix->as.index_op.base = e;
-            ix->as.index_op.index = idx;
-            if (e->type != NULL && e->type->kind == WASMICC_CTYPE_PTR) {
-                ix->type = e->type->pointee;
-            } else if (e->type != NULL && e->type->kind == WASMICC_CTYPE_V128) {
-                error_at(p, t->span, "cannot subscript v128 value; use wasm_i32x4_extract_lane", NULL);
-                ix->type = wasmicc_c_type_prim(WASMICC_CTYPE_INT);
-            } else {
-                error_at(p, t->span, "subscripted value is not an array or pointer", NULL);
-                ix->type = wasmicc_c_type_prim(WASMICC_CTYPE_INT);
-            }
-            e = ix;
+            e = wasmicc_c_build_index(p->arena, e, idx, t->span, &err);
+            report_build_error(p, t->span, err);
         } else if (match_punct(p, WASMICC_CPUNCT_DOT) || match_punct(p, WASMICC_CPUNCT_ARROW)) {
             int is_arrow = (t->subkind == WASMICC_CPUNCT_ARROW);
             const wasmicc_tok *mem = peek(p);
-            const wasmicc_c_type *rec_ty = e->type;
-            const wasmicc_c_field *fld = NULL;
-            wasmicc_c_expr *me = alloc_expr(p, WASMICC_CEXPR_MEMBER, t->span);
+            const char *name = NULL;
+            const char *err = NULL;
 
-            if (is_arrow && rec_ty != NULL) {
-                if (rec_ty->kind == WASMICC_CTYPE_ARRAY) {
-                    e = decay_array(p, e);
-                    rec_ty = e->type->pointee;
-                } else if (rec_ty->kind == WASMICC_CTYPE_PTR) {
-                    rec_ty = rec_ty->pointee;
-                }
-            }
             if (mem->kind == WASMICC_TOK_IDENT) {
                 advance(p);
-                fld = wasmicc_c_type_find_field(rec_ty, mem->text);
-                if (fld == NULL) {
-                    error_at_tok(p, mem, "no member with that name in struct or union", NULL);
-                }
+                name = mem->text;
             } else {
                 error_at_tok(p, mem, "expected member name", NULL);
             }
-            me->as.member.base = e;
-            me->as.member.field = fld;
-            me->as.member.is_arrow = is_arrow;
-            me->type = fld != NULL ? fld->type : wasmicc_c_type_prim(WASMICC_CTYPE_INT);
-            e = me;
+            e = wasmicc_c_build_member(p->arena, e, name, is_arrow, t->span, &err);
+            if (err != NULL) {
+                error_at_tok(p, mem, err, NULL);
+            }
         } else if (match_punct(p, WASMICC_CPUNCT_INC) || match_punct(p, WASMICC_CPUNCT_DEC)) {
-            wasmicc_c_expr *ue = alloc_expr(p, WASMICC_CEXPR_UNARY, t->span);
-            ue->as.unary.op = (t->subkind == WASMICC_CPUNCT_INC) ? WASMICC_CUNOP_POST_INC : WASMICC_CUNOP_POST_DEC;
-            ue->as.unary.operand = e;
-            ue->type = e->type;
-            e = ue;
+            wasmicc_c_unop op = (t->subkind == WASMICC_CPUNCT_INC) ? WASMICC_CUNOP_POST_INC : WASMICC_CUNOP_POST_DEC;
+            e = wasmicc_c_build_unary(p->arena, op, e, t->span, NULL);
         } else {
             break;
         }
@@ -2191,17 +2053,12 @@ static wasmicc_c_expr *parse_unary(wasmicc_c_parser *p)
             if (is_type_start(p)) {
                 const wasmicc_c_type *ty = parse_typename(p);
                 expect_punct(p, WASMICC_CPUNCT_RPAREN, "expected ')'", "insert ')'");
-                e = alloc_expr(p, WASMICC_CEXPR_SIZEOF_TYPE, t->span);
-                e->as.sizeof_op.target_type = ty;
-                e->type = wasmicc_c_type_prim(WASMICC_CTYPE_ULONG);
-                return e;
+                return wasmicc_c_build_sizeof_type(p->arena, ty, t->span);
             }
             p->pos = saved;
         }
-        e = alloc_expr(p, WASMICC_CEXPR_SIZEOF_EXPR, t->span);
-        e->as.sizeof_op.expr = parse_unary(p);
-        e->type = wasmicc_c_type_prim(WASMICC_CTYPE_ULONG);
-        return e;
+        e = parse_unary(p);
+        return wasmicc_c_build_sizeof_expr(p->arena, e, t->span);
     }
     if (match_kw(p, WASMICC_CKW_ALIGNOF) || match_kw(p, WASMICC_CKW_C23_ALIGNOF)) {
         const wasmicc_c_type *ty;
@@ -2217,56 +2074,35 @@ static wasmicc_c_expr *parse_unary(wasmicc_c_parser *p)
 
     if (match_punct(p, WASMICC_CPUNCT_AMP)) {
         wasmicc_c_expr *op = parse_unary(p);
-        wasmicc_c_expr *e = alloc_expr(p, WASMICC_CEXPR_UNARY, t->span);
-        mark_addr_taken(op);
-        e->as.unary.op = WASMICC_CUNOP_ADDR;
-        e->as.unary.operand = op;
-        e->type = wasmicc_c_type_ptr(p->arena, op->type);
-        return e;
+        return wasmicc_c_build_unary(p->arena, WASMICC_CUNOP_ADDR, op, t->span, NULL);
     }
     if (match_punct(p, WASMICC_CPUNCT_STAR)) {
-        wasmicc_c_expr *op = decay_array(p, parse_unary(p));
-        wasmicc_c_expr *e = alloc_expr(p, WASMICC_CEXPR_UNARY, t->span);
-        e->as.unary.op = WASMICC_CUNOP_DEREF;
-        e->as.unary.operand = op;
-        if (op->type != NULL && op->type->kind == WASMICC_CTYPE_PTR) {
-            e->type = op->type->pointee;
-        } else {
-            error_at(p, t->span, "indirection requires pointer operand", NULL);
-            e->type = wasmicc_c_type_prim(WASMICC_CTYPE_INT);
-        }
+        wasmicc_c_expr *op = parse_unary(p);
+        const char *err = NULL;
+        wasmicc_c_expr *e = wasmicc_c_build_unary(p->arena, WASMICC_CUNOP_DEREF, op, t->span, &err);
+        report_build_error(p, t->span, err);
         return e;
     }
     if (match_punct(p, WASMICC_CPUNCT_PLUS) || match_punct(p, WASMICC_CPUNCT_MINUS) ||
         match_punct(p, WASMICC_CPUNCT_BANG) || match_punct(p, WASMICC_CPUNCT_TILDE) ||
         match_punct(p, WASMICC_CPUNCT_INC) || match_punct(p, WASMICC_CPUNCT_DEC)) {
-        wasmicc_c_expr *op = decay_array(p, parse_unary(p));
-        wasmicc_c_expr *e = alloc_expr(p, WASMICC_CEXPR_UNARY, t->span);
+        wasmicc_c_expr *op = parse_unary(p);
+        wasmicc_c_unop uop;
+        wasmicc_c_expr *e;
         switch (t->subkind) {
-        case WASMICC_CPUNCT_PLUS:  e->as.unary.op = WASMICC_CUNOP_POS; break;
-        case WASMICC_CPUNCT_MINUS: e->as.unary.op = WASMICC_CUNOP_NEG; break;
-        case WASMICC_CPUNCT_BANG:  e->as.unary.op = WASMICC_CUNOP_NOT; break;
-        case WASMICC_CPUNCT_TILDE: e->as.unary.op = WASMICC_CUNOP_BITNOT; break;
-        case WASMICC_CPUNCT_INC:   e->as.unary.op = WASMICC_CUNOP_PRE_INC; break;
-        default:                   e->as.unary.op = WASMICC_CUNOP_PRE_DEC; break;
+        case WASMICC_CPUNCT_PLUS:  uop = WASMICC_CUNOP_POS; break;
+        case WASMICC_CPUNCT_MINUS: uop = WASMICC_CUNOP_NEG; break;
+        case WASMICC_CPUNCT_BANG:  uop = WASMICC_CUNOP_NOT; break;
+        case WASMICC_CPUNCT_TILDE: uop = WASMICC_CUNOP_BITNOT; break;
+        case WASMICC_CPUNCT_INC:   uop = WASMICC_CUNOP_PRE_INC; break;
+        default:                   uop = WASMICC_CUNOP_PRE_DEC; break;
         }
-        e->as.unary.operand = op;
+        e = wasmicc_c_build_unary(p->arena, uop, op, t->span, NULL);
         if (op->type != NULL && op->type->kind == WASMICC_CTYPE_V128) {
-            const char *fn = (t->subkind == WASMICC_CPUNCT_TILDE) ? "wasm_v128_not" :
-                             (t->subkind == WASMICC_CPUNCT_MINUS) ? "wasm_i32x4_neg" :
-                             "wasm_v128_any_true";
             error_at(p, t->span,
                 t->subkind == WASMICC_CPUNCT_TILDE ? "cannot apply '~' to v128; use wasm_v128_not" :
                 t->subkind == WASMICC_CPUNCT_MINUS ? "cannot apply '-' to v128; use wasm_i32x4_neg" :
                 "invalid unary operator on v128; use wasm_v128_any_true", NULL);
-            (void)fn;
-        }
-        if (t->subkind == WASMICC_CPUNCT_BANG) {
-            e->type = wasmicc_c_type_prim(WASMICC_CTYPE_INT);
-        } else if (t->subkind == WASMICC_CPUNCT_INC || t->subkind == WASMICC_CPUNCT_DEC) {
-            e->type = op->type;
-        } else {
-            e->type = wasmicc_c_type_promote(op->type);
         }
         return e;
     }
@@ -2278,12 +2114,8 @@ static wasmicc_c_expr *parse_unary(wasmicc_c_parser *p)
             const wasmicc_c_type *ty = parse_typename(p);
             expect_punct(p, WASMICC_CPUNCT_RPAREN, "expected ')'", "insert ')'");
             if (!at_punct(p, WASMICC_CPUNCT_LBRACE)) {
-                wasmicc_c_expr *op = decay_array(p, parse_unary(p));
-                wasmicc_c_expr *e = alloc_expr(p, WASMICC_CEXPR_CAST, t->span);
-                e->as.cast.target_type = ty;
-                e->as.cast.expr = op;
-                e->type = ty;
-                return e;
+                wasmicc_c_expr *op = parse_unary(p);
+                return wasmicc_c_build_cast(p->arena, ty, op, t->span);
             }
         }
         p->pos = saved;
@@ -2332,12 +2164,10 @@ static wasmicc_c_expr *parse_binop(wasmicc_c_parser *p, int min_prec)
         if (prec < min_prec || prec == 0) break;
 
         advance(p);
-        lhs = decay_array(p, lhs);
-        rhs = decay_array(p, parse_binop(p, prec + 1));
-        be = alloc_expr(p, WASMICC_CEXPR_BINARY, t->span);
-        be->as.binary.op = op;
-        be->as.binary.lhs = lhs;
-        be->as.binary.rhs = rhs;
+        rhs = parse_binop(p, prec + 1);
+        be = wasmicc_c_build_binary(p->arena, op, lhs, rhs, t->span);
+        lhs = be->as.binary.lhs;
+        rhs = be->as.binary.rhs;
         if ((lhs->type != NULL && lhs->type->kind == WASMICC_CTYPE_V128) ||
             (rhs->type != NULL && rhs->type->kind == WASMICC_CTYPE_V128)) {
             const char *msg = "operator not supported on v128; use wasm_i32x4_add";
@@ -2360,21 +2190,6 @@ static wasmicc_c_expr *parse_binop(wasmicc_c_parser *p, int min_prec)
             }
             error_at(p, t->span, msg, NULL);
         }
-        if ((op >= WASMICC_CBIN_LT && op <= WASMICC_CBIN_NE) ||
-            op == WASMICC_CBIN_LOGAND || op == WASMICC_CBIN_LOGOR) {
-            be->type = wasmicc_c_type_prim(WASMICC_CTYPE_INT);
-        } else if (op == WASMICC_CBIN_SHL || op == WASMICC_CBIN_SHR) {
-            be->type = lhs->type != NULL ? wasmicc_c_type_promote(lhs->type) : wasmicc_c_type_prim(WASMICC_CTYPE_INT);
-        } else if (lhs->type != NULL && lhs->type->kind == WASMICC_CTYPE_PTR &&
-                   (op == WASMICC_CBIN_ADD || op == WASMICC_CBIN_SUB)) {
-            be->type = (rhs->type != NULL && rhs->type->kind == WASMICC_CTYPE_PTR)
-                ? wasmicc_c_type_prim(WASMICC_CTYPE_LONG) : lhs->type;
-        } else if (rhs->type != NULL && rhs->type->kind == WASMICC_CTYPE_PTR &&
-                   op == WASMICC_CBIN_ADD) {
-            be->type = rhs->type;
-        } else {
-            be->type = lhs->type != NULL ? wasmicc_c_type_usual_arith(lhs->type, rhs->type) : wasmicc_c_type_prim(WASMICC_CTYPE_INT);
-        }
         lhs = be;
     }
     return lhs;
@@ -2384,26 +2199,11 @@ static wasmicc_c_expr *parse_conditional(wasmicc_c_parser *p)
 {
     wasmicc_c_expr *cond = parse_binop(p, 1);
     if (match_punct(p, WASMICC_CPUNCT_QUESTION)) {
-        wasmicc_c_expr *te = decay_array(p, parse_expr(p));
+        wasmicc_c_expr *te = parse_expr(p);
         wasmicc_c_expr *fe;
-        wasmicc_c_expr *qe;
         expect_punct(p, WASMICC_CPUNCT_COLON, "expected ':'", "insert ':'");
-        fe = decay_array(p, parse_conditional(p));
-        qe = alloc_expr(p, WASMICC_CEXPR_TERNARY, cond->span);
-        qe->as.ternary.cond = decay_array(p, cond);
-        qe->as.ternary.then_expr = te;
-        qe->as.ternary.else_expr = fe;
-        if (te->type != NULL && fe->type != NULL &&
-            (wasmicc_c_type_is_int(te->type) || wasmicc_c_type_is_float(te->type)) &&
-            (wasmicc_c_type_is_int(fe->type) || wasmicc_c_type_is_float(fe->type))) {
-            qe->type = wasmicc_c_type_usual_arith(te->type, fe->type);
-        } else if (te->type != NULL && fe->type != NULL && wasmicc_c_type_is_int(te->type) &&
-                   fe->type->kind == WASMICC_CTYPE_PTR) {
-            qe->type = fe->type; /* null pointer constant : pointer */
-        } else {
-            qe->type = te->type;
-        }
-        return qe;
+        fe = parse_conditional(p);
+        return wasmicc_c_build_ternary(p->arena, cond, te, fe, cond->span);
     }
     return cond;
 }
@@ -2433,15 +2233,9 @@ static wasmicc_c_expr *parse_assign(wasmicc_c_parser *p)
     }
     if (is_assign) {
         wasmicc_c_expr *rhs;
-        wasmicc_c_expr *ae;
         advance(p);
-        rhs = decay_array(p, parse_assign(p));
-        ae = alloc_expr(p, WASMICC_CEXPR_BINARY, t->span);
-        ae->as.binary.op = op;
-        ae->as.binary.lhs = lhs;
-        ae->as.binary.rhs = rhs;
-        ae->type = lhs->type;
-        return ae;
+        rhs = parse_assign(p);
+        return wasmicc_c_build_binary(p->arena, op, lhs, rhs, t->span);
     }
     return lhs;
 }
@@ -2451,12 +2245,7 @@ static wasmicc_c_expr *parse_expr(wasmicc_c_parser *p)
     wasmicc_c_expr *lhs = parse_assign(p);
     while (match_punct(p, WASMICC_CPUNCT_COMMA)) {
         wasmicc_c_expr *rhs = parse_assign(p);
-        wasmicc_c_expr *ce = alloc_expr(p, WASMICC_CEXPR_BINARY, lhs->span);
-        ce->as.binary.op = WASMICC_CBIN_COMMA;
-        ce->as.binary.lhs = lhs;
-        ce->as.binary.rhs = rhs;
-        ce->type = rhs->type;
-        lhs = ce;
+        lhs = wasmicc_c_build_binary(p->arena, WASMICC_CBIN_COMMA, lhs, rhs, lhs->span);
     }
     return lhs;
 }
@@ -2465,12 +2254,7 @@ static wasmicc_c_expr *parse_expr(wasmicc_c_parser *p)
 
 static wasmicc_c_stmt *alloc_stmt(wasmicc_c_parser *p, wasmicc_c_stmt_kind kind, wasmicc_span span)
 {
-    wasmicc_c_stmt *s = (wasmicc_c_stmt *)wasmicc_arena_calloc(p->arena, 1u, sizeof(wasmicc_c_stmt));
-    if (s != NULL) {
-        s->kind = kind;
-        s->span = span;
-    }
-    return s;
+    return wasmicc_c_new_stmt(p->arena, kind, span);
 }
 
 static wasmicc_c_stmt *parse_block(wasmicc_c_parser *p, int open_new_scope)
@@ -2599,7 +2383,7 @@ static void parse_init_brace(
                     wasmicc_c_expr *idx_expr = parse_expr(p);
                     int64_t idx = 0;
                     expect_punct(p, WASMICC_CPUNCT_RBRACKET, "expected ']'", "insert ']'");
-                    if (eval_const_expr(idx_expr, &idx) && idx >= 0 &&
+                    if (wasmicc_c_eval_int(idx_expr, &idx) && idx >= 0 &&
                         cur_ty != NULL && cur_ty->kind == WASMICC_CTYPE_ARRAY && cur_ty->elem != NULL) {
                         if (first_desig) {
                             cur_index = (size_t)idx;
@@ -2818,7 +2602,7 @@ static wasmicc_c_stmt *parse_local_decl(wasmicc_c_parser *p)
                     st->as.var_decl.sym->type = ty;
                     if (is_ce) {
                         int64_t cv = 0;
-                        if (eval_const_expr(init_expr, &cv)) {
+                        if (wasmicc_c_eval_int(init_expr, &cv)) {
                             st->as.var_decl.sym->has_const_int = 1;
                             st->as.var_decl.sym->const_int_val = cv;
                         }
@@ -2961,7 +2745,7 @@ static wasmicc_c_stmt *parse_stmt(wasmicc_c_parser *p)
         wasmicc_c_stmt *s = alloc_stmt(p, WASMICC_CSTMT_CASE, t->span);
         wasmicc_c_expr *ce = parse_conditional(p);
         int64_t v = 0;
-        if (!eval_const_expr(ce, &v)) {
+        if (!wasmicc_c_eval_int(ce, &v)) {
             error_at(p, t->span, "case label does not reduce to an integer constant", NULL);
         }
         s->as.case_stmt.val = v;
@@ -3420,9 +3204,9 @@ static int stmt_always_returns(const wasmicc_c_tu *tu, const wasmicc_c_stmt *s)
         return expr_is_noreturn_call(tu, s->as.expr_stmt.expr);
     case WASMICC_CSTMT_WHILE:
     case WASMICC_CSTMT_DO_WHILE:
-        return eval_const_expr(s->as.while_stmt.cond, &v) && v != 0 && !stmt_has_own_break(s->as.while_stmt.body);
+        return wasmicc_c_eval_int(s->as.while_stmt.cond, &v) && v != 0 && !stmt_has_own_break(s->as.while_stmt.body);
     case WASMICC_CSTMT_FOR:
-        return (s->as.for_stmt.cond == NULL || (eval_const_expr(s->as.for_stmt.cond, &v) && v != 0)) &&
+        return (s->as.for_stmt.cond == NULL || (wasmicc_c_eval_int(s->as.for_stmt.cond, &v) && v != 0)) &&
                !stmt_has_own_break(s->as.for_stmt.body);
     case WASMICC_CSTMT_SWITCH:
         /* Cases fall through to the next, so the body's end decides, unless a break leaves early. */
@@ -3617,7 +3401,7 @@ int wasmicc_c_parse(
                         gsym->explicit_align = g_exp_align;
                         if (g_is_ce && init_expr != NULL) {
                             int64_t cv = 0;
-                            if (eval_const_expr(init_expr, &cv)) {
+                            if (wasmicc_c_eval_int(init_expr, &cv)) {
                                 gsym->has_const_int = 1;
                                 gsym->const_int_val = cv;
                             }

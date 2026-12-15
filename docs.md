@@ -735,7 +735,7 @@ Source layout:
 | Path | Contents |
 | --- | --- |
 | `core/` | Shared by C and C++: source and diagnostics, preprocessor, lowering, WebAssembly writer, linker, driver. No OS calls. |
-| `lang/c/` | The C frontend. |
+| `lang/c/` | The C frontend. `c_build.h` builds typed C trees for any producer; `c_ast.h` lists what lowering needs from them. |
 | `lang/cpp/` | The C++ frontend and C++ headers (experimental). |
 | `cli/` | The native command line (the only code that touches the file system). |
 | `runtime/` | C library, environment headers, `stl_rt`, SIMD, GPU and WebGPU libraries. |
@@ -746,10 +746,17 @@ Source layout:
 Tests:
 
 ```sh
-node tests/harness.mjs          # everything: corpora, libc, linker, self-hosting, stb_image,
+node tests/harness.mjs          # everything: unit tests, corpora, libc, linker, self-hosting, stb_image,
                                 # c-testsuite, diagnostics, debug checks, packs, feature suite, sizes
 node tests/feature_tests.mjs    # the feature suite only; add a filter, e.g. "c23" or "pp_"
 ```
+
+Changes to the C frontend that should not change its output are checked with
+`node scripts/check_c_identical.mjs`. Run it with `--save` on a known-good build first: it compiles
+every C program the tests use, libc, `stb_image.h` and a copy of the compiler's own sources, with and
+without `-g`, and records a hash of each output and of the messages. Run it again after the change: it
+lists every output that differs, and checks that `wasmicc++` compiles every C file to the same bytes as
+`wasmicc`.
 
 The harness needs `zig`, `wasm-tools` and Node on the path, and runs the c-testsuite cases only
 if `tests/fixtures/c-testsuite` has been cloned from

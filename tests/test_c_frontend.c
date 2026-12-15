@@ -1,4 +1,7 @@
+#define _CRT_SECURE_NO_WARNINGS
 #include "c_ast.h"
+#include "c_build.h"
+#include "c_lower.h"
 #include "c_lex_tables.h"
 #include "c_parser.h"
 #include "c_type.h"
@@ -6,6 +9,7 @@
 #include "source/arena.h"
 #include "source/diag.h"
 #include "source/source.h"
+#include "wasm_emit/wasm_emit.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -159,16 +163,119 @@ static void test_semantic_errors(void)
     wasmicc_arena_destroy(&arena);
 }
 
-int main(void)
+/* Adds an exported function to tu: ret name(params) { body }. */
+static void add_func(wasmicc_arena *arena, wasmicc_c_tu *tu, const char *name, const wasmicc_c_type *ret,
+                     wasmicc_c_sym **params, size_t param_count, wasmicc_c_stmt *body)
+{
+    const wasmicc_c_type **ptypes = (const wasmicc_c_type **)wasmicc_arena_alloc(arena, param_count * sizeof(*ptypes));
+    wasmicc_c_decl *d = (wasmicc_c_decl *)wasmicc_arena_calloc(arena, 1u, sizeof(wasmicc_c_decl));
+    wasmicc_span span;
+    size_t i;
+    memset(&span, 0, sizeof(span));
+    for (i = 0u; i < param_count; ++i) ptypes[i] = params[i]->type;
+    d->kind = WASMICC_CDECL_FUNC;
+    d->sym = wasmicc_c_new_sym(arena, name, wasmicc_c_type_func(arena, ret, ptypes, param_count, 0), WASMICC_CSYM_FUNC, span);
+    d->export_name = name;
+    d->params = params;
+    d->param_count = param_count;
+    d->body = body;
+    tu->decls[tu->decl_count++] = d;
+}
+
+/* A return statement inside a block: { return e; } */
+static wasmicc_c_stmt *block_return(wasmicc_arena *arena, wasmicc_c_expr *e)
+{
+    wasmicc_span span;
+    wasmicc_c_stmt *ret, *blk;
+    memset(&span, 0, sizeof(span));
+    ret = wasmicc_c_new_stmt(arena, WASMICC_CSTMT_RETURN, span);
+    ret->as.ret_stmt.expr = e;
+    blk = wasmicc_c_new_stmt(arena, WASMICC_CSTMT_BLOCK, span);
+    blk->as.block.stmts = (wasmicc_c_stmt **)wasmicc_arena_alloc(arena, sizeof(wasmicc_c_stmt *));
+    blk->as.block.stmts[0] = ret;
+    blk->as.block.count = 1u;
+    return blk;
+}
+
+/*
+ * A tree built with the builders, not the parser, lowers and emits: other frontends rely on this.
+ *   long long mul64(long long a, long long b) { return a * b + 1; }
+ *   double avg(double x, int n) { return x / n; }          (int converted to double)
+ *   int narrow(int v) { return (unsigned char)v + (v > 0 ? 1 : 2); }
+ * With an output path, the module is written there so a test script can run it.
+ */
+static void test_builders_lower(const char *out_path)
+{
+    wasmicc_arena arena;
+    wasmicc_diag_list diags;
+    wasmicc_c_tu tu;
+    wasmicc_ir_module mod;
+    wasmicc_span span;
+    wasmicc_c_sym *p64[2], *pavg[2], *pn[1];
+    const wasmicc_c_type *ll = wasmicc_c_type_prim(WASMICC_CTYPE_LLONG);
+    const wasmicc_c_type *dbl = wasmicc_c_type_prim(WASMICC_CTYPE_DOUBLE);
+    const wasmicc_c_type *i32 = wasmicc_c_type_prim(WASMICC_CTYPE_INT);
+    wasmicc_c_expr *e;
+    uint8_t *bytes = NULL;
+    size_t len = 0u;
+
+    wasmicc_arena_init(&arena, 0u);
+    wasmicc_diag_init(&diags, &arena, 0u);
+    memset(&span, 0, sizeof(span));
+    memset(&tu, 0, sizeof(tu));
+    tu.arena = &arena;
+    tu.decls = (wasmicc_c_decl **)wasmicc_arena_alloc(&arena, 4u * sizeof(wasmicc_c_decl *));
+
+    p64[0] = wasmicc_c_new_sym(&arena, "a", ll, WASMICC_CSYM_PARAM, span);
+    p64[1] = wasmicc_c_new_sym(&arena, "b", ll, WASMICC_CSYM_PARAM, span);
+    e = wasmicc_c_build_binary(&arena, WASMICC_CBIN_MUL,
+        wasmicc_c_build_ident(&arena, p64[0], span), wasmicc_c_build_ident(&arena, p64[1], span), span);
+    e = wasmicc_c_build_binary(&arena, WASMICC_CBIN_ADD, e, wasmicc_c_build_int(&arena, 1, i32, span), span);
+    TEST_ASSERT(e->type == ll);
+    add_func(&arena, &tu, "mul64", ll, p64, 2u, block_return(&arena, e));
+
+    pavg[0] = wasmicc_c_new_sym(&arena, "x", dbl, WASMICC_CSYM_PARAM, span);
+    pavg[1] = wasmicc_c_new_sym(&arena, "n", i32, WASMICC_CSYM_PARAM, span);
+    e = wasmicc_c_build_binary(&arena, WASMICC_CBIN_DIV,
+        wasmicc_c_build_ident(&arena, pavg[0], span), wasmicc_c_build_ident(&arena, pavg[1], span), span);
+    TEST_ASSERT(e->type == dbl);
+    add_func(&arena, &tu, "avg", dbl, pavg, 2u, block_return(&arena, e));
+
+    pn[0] = wasmicc_c_new_sym(&arena, "v", i32, WASMICC_CSYM_PARAM, span);
+    e = wasmicc_c_build_ternary(&arena,
+        wasmicc_c_build_binary(&arena, WASMICC_CBIN_GT, wasmicc_c_build_ident(&arena, pn[0], span), wasmicc_c_build_int(&arena, 0, i32, span), span),
+        wasmicc_c_build_int(&arena, 1, i32, span), wasmicc_c_build_int(&arena, 2, i32, span), span);
+    e = wasmicc_c_build_binary(&arena, WASMICC_CBIN_ADD,
+        wasmicc_c_build_cast(&arena, wasmicc_c_type_prim(WASMICC_CTYPE_UCHAR), wasmicc_c_build_ident(&arena, pn[0], span), span), e, span);
+    TEST_ASSERT(e->type == i32);
+    add_func(&arena, &tu, "narrow", i32, pn, 1u, block_return(&arena, e));
+
+    TEST_ASSERT(wasmicc_c_lower(&arena, &diags, &tu, 0, 0, &mod) == 1);
+    TEST_ASSERT(wasmicc_diag_error_count(&diags) == 0u);
+    TEST_ASSERT(wasmicc_wasm_emit(&arena, &mod, &bytes, &len) == 1);
+    TEST_ASSERT(len > 8u && bytes != NULL && memcmp(bytes, "\0asm", 4u) == 0);
+    if (out_path != NULL && bytes != NULL) {
+        FILE *f = fopen(out_path, "wb");
+        TEST_ASSERT(f != NULL);
+        if (f != NULL) {
+            TEST_ASSERT(fwrite(bytes, 1u, len, f) == len);
+            fclose(f);
+        }
+    }
+    wasmicc_arena_destroy(&arena);
+}
+
+int main(int argc, char **argv)
 {
     test_wasm32_abi_layout();
     test_parse_c_subset_and_escape();
     test_semantic_errors();
+    test_builders_lower(argc > 1 ? argv[1] : NULL);
 
     if (g_failures != 0) {
         fprintf(stderr, "wasmicc_c_tests: %d failure(s)\n", g_failures);
         return 1;
     }
-    printf("wasmicc_c_tests: all CP 1.3 checks passed\n");
+    printf("wasmicc_c_tests: all checks passed\n");
     return 0;
 }

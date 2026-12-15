@@ -8,6 +8,26 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/*
+ * The C tree: what wasmicc_c_parse produces and wasmicc_c_lower consumes. Other producers build it with
+ * the builders in c_build.h. What wasmicc_c_lower relies on:
+ *
+ * - Every expression has its result type set (the builders do this). Implicit conversions are not
+ *   nodes; lowering converts from each operand's type to what the operator or context needs.
+ * - Symbols: name, type and kind are required. is_static and is_extern give linkage; explicit_align
+ *   raises alignment; addr_taken puts a local or parameter in memory (set by '&' and array decay);
+ *   vla_len_expr gives the length of a variable-length array. local_index is the parser's own and is
+ *   not read by lowering.
+ * - Locals are introduced by WASMICC_CSTMT_VAR_DECL before use; parameters by wasmicc_c_decl.params.
+ *   Symbol names are the names in the output (no mangling is done here); a function or global needs a
+ *   name unique in the program unless it is static.
+ * - Functions: kind WASMICC_CDECL_FUNC, sym of function type, params, and a body (a block), or no body
+ *   for a declaration. export_name exports it; import_module and import_name import it.
+ * - Globals: kind WASMICC_CDECL_GLOBAL_VAR, with an optional constant init (an expression or init list).
+ * - case statements hold their constant value; switch bodies contain them. goto names a label in the
+ *   same function.
+ */
+
 typedef struct wasmicc_c_expr wasmicc_c_expr;
 typedef struct wasmicc_c_stmt wasmicc_c_stmt;
 

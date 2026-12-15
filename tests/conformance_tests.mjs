@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 
-const GCC_TORTURE_SUBSET = [
+export const GCC_TORTURE_SUBSET = [
     {
         name: "torture_01_struct_ret_copy",
         code: `#include <wasmicc.h>

@@ -170,6 +170,7 @@ target_link_libraries(wasmicc_c PRIVATE
 )
 # private sourcefiles from sourcebatch c.build for target wasmicc_c
 target_sources(wasmicc_c PRIVATE 
+    lang/c/c_build.c
     lang/c/c_frontend.c
     lang/c/c_lex_tables.c
     lang/c/c_lower.c

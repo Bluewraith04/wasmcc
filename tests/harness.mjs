@@ -22,7 +22,7 @@ import { runGuardrailChecks } from "../scripts/check_guardrails.mjs";
 import { runCppTests } from "./cpp_tests.mjs";
 import { runSimdTests } from "./simd_tests.mjs";
 import { runFeatureTests } from "./feature_tests.mjs";
-import { WASMICC, WASMICCPP } from "../scripts/paths.mjs";
+import { WASMICC, WASMICCPP, BIN_DIR, EXE_EXT } from "../scripts/paths.mjs";
 
 const ALL_CORPUS = [...M1_CORPUS, ...M2_CORPUS];
 
@@ -54,6 +54,25 @@ async function runWasm(wasmPath) {
     const ret = instance.exports.entry();
     const sp = instance.exports.__stack_pointer ? instance.exports.__stack_pointer.value : null;
     return { ret, log, sp };
+}
+
+// 0. Native unit tests: source manager, preprocessor and the C frontend. The C frontend test also
+// builds a module from C trees made without the parser (lang/c/c_build.h); it is run here.
+{
+    const builders = path.join(OUT_DIR, "builders.wasm");
+    for (const name of ["wasmicc_tests", "wasmicc_pp_tests", "wasmicc_c_tests"]) {
+        const bin = path.join(BIN_DIR, `${name}${EXE_EXT}`);
+        const r = spawnSync(bin, name === "wasmicc_c_tests" ? [builders] : [], { encoding: "utf8" });
+        if (r.status !== 0) fail(`${name} failed (${r.error?.message || `exit ${r.status}`}):\n${r.stdout}${r.stderr}`);
+    }
+    try {
+        const x = new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(builders)), {}).exports;
+        const got = [x.mul64(3000000000n, 3n), x.avg(7, 2), x.narrow(300), x.narrow(-1)].join(" ");
+        if (got !== "9000000001 3.5 45 257") fail(`module built from C trees gave ${got}`);
+    } catch (err) {
+        fail(`module built from C trees did not run: ${err.message}`);
+    }
+    console.log("[harness] native unit tests and C tree builders: done");
 }
 
 // 1. Differential Corpus (V-01, V-02, FR-WASM-01)
