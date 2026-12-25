@@ -338,6 +338,7 @@ target_sources(wasmicc_cpp PRIVATE
     lang/cpp/cpp_frontend.c
     lang/cpp/cpp_headers.c
     lang/cpp/cpp_lex_tables.c
+    lang/cpp/cpp_lookup.c
     lang/cpp/cpp_mangle.c
     lang/cpp/cpp_parse.c
     lang/cpp/cpp_types.c

@@ -1,0 +1,1038 @@
+/* C++ name lookup: scopes, namespaces, tags, templates, members and argument-dependent lookup. */
+#include "cpp_internal.h"
+
+#include <string.h>
+
+void cx_push_scope_kind(cx_parser *p, cx_scope_kind kind)
+{
+    cx_scope *s = (cx_scope *)wasmicc_arena_calloc(p->arena, 1u, sizeof(cx_scope));
+    if (s != NULL) {
+        s->kind = kind;
+        s->parent = p->scope;
+        p->scope = s;
+    }
+}
+
+void cx_push_scope(cx_parser *p)
+{
+    cx_push_scope_kind(p, CXSCOPE_BLOCK);
+}
+
+void cx_pop_scope(cx_parser *p)
+{
+    if (p->scope != NULL && p->scope->parent != NULL) {
+        p->scope = p->scope->parent;
+    }
+}
+
+wasmicc_cx_sym *cx_lookup_sym_in(const cx_scope *s, const char *name)
+{
+    size_t i;
+    if (s == NULL || name == NULL) return NULL;
+    for (i = s->sym_count; i > 0u; --i) {
+        if (s->syms[i - 1u]->name != NULL && strcmp(s->syms[i - 1u]->name, name) == 0) {
+            return s->syms[i - 1u];
+        }
+    }
+    return NULL;
+}
+
+static wasmicc_cx_sym *lookup_sym_in_scope_rec(const cx_scope *s, const char *name, int depth)
+{
+    size_t i;
+    wasmicc_cx_sym *found;
+    if (s == NULL || name == NULL || depth > 16) return NULL;
+    found = cx_lookup_sym_in(s, name);
+    if (found != NULL) return found;
+    for (i = 0u; i < s->using_ns_count; ++i) {
+        if (s->using_ns[i] != NULL && s->using_ns[i]->scope != NULL) {
+            found = lookup_sym_in_scope_rec(s->using_ns[i]->scope, name, depth + 1);
+            if (found != NULL) return found;
+        }
+    }
+    return NULL;
+}
+
+void cx_scope_bind_tpack(
+    cx_parser *p, cx_scope *s, const char *name, const wasmicc_cx_targ_desc *elems, size_t count)
+{
+    size_t i;
+    if (s == NULL || name == NULL) return;
+    for (i = 0u; i < s->tpack_count; ++i) {
+        if (strcmp(s->tpacks[i].name, name) == 0) {
+            s->tpacks[i].elems = elems;
+            s->tpacks[i].count = count;
+            return;
+        }
+    }
+    if (s->tpack_count == s->tpack_cap) {
+        size_t nc = s->tpack_cap == 0u ? 4u : s->tpack_cap * 2u;
+        cx_tpack_binding *na = (cx_tpack_binding *)wasmicc_arena_alloc(p->arena, nc * sizeof(cx_tpack_binding));
+        if (s->tpack_count > 0u) memcpy(na, s->tpacks, s->tpack_count * sizeof(cx_tpack_binding));
+        s->tpacks = na; s->tpack_cap = nc;
+    }
+    s->tpacks[s->tpack_count].name = name;
+    s->tpacks[s->tpack_count].elems = elems;
+    s->tpacks[s->tpack_count].count = count;
+    s->tpack_count++;
+}
+
+void cx_scope_bind_ppack(
+    cx_parser *p, cx_scope *s, const char *name, wasmicc_cx_sym **syms, size_t count)
+{
+    size_t i;
+    if (s == NULL || name == NULL) return;
+    for (i = 0u; i < s->ppack_count; ++i) {
+        if (strcmp(s->ppacks[i].name, name) == 0) {
+            s->ppacks[i].syms = syms;
+            s->ppacks[i].count = count;
+            return;
+        }
+    }
+    if (s->ppack_count == s->ppack_cap) {
+        size_t nc = s->ppack_cap == 0u ? 4u : s->ppack_cap * 2u;
+        cx_ppack_binding *na = (cx_ppack_binding *)wasmicc_arena_alloc(p->arena, nc * sizeof(cx_ppack_binding));
+        if (s->ppack_count > 0u) memcpy(na, s->ppacks, s->ppack_count * sizeof(cx_ppack_binding));
+        s->ppacks = na; s->ppack_cap = nc;
+    }
+    s->ppacks[s->ppack_count].name = name;
+    s->ppacks[s->ppack_count].syms = syms;
+    s->ppacks[s->ppack_count].count = count;
+    s->ppack_count++;
+}
+
+const cx_tpack_binding *cx_lookup_tpack(const cx_parser *p, const char *name)
+{
+    const cx_scope *s;
+    size_t i;
+    if (p == NULL || name == NULL) return NULL;
+    for (s = p->scope; s != NULL; s = s->parent) {
+        for (i = 0u; i < s->tpack_count; ++i) {
+            if (strcmp(s->tpacks[i].name, name) == 0) return &s->tpacks[i];
+        }
+    }
+    return NULL;
+}
+
+static const cx_ppack_binding *lookup_ppack(const cx_parser *p, const char *name)
+{
+    const cx_scope *s;
+    size_t i;
+    if (p == NULL || name == NULL) return NULL;
+    for (s = p->scope; s != NULL; s = s->parent) {
+        for (i = 0u; i < s->ppack_count; ++i) {
+            if (strcmp(s->ppacks[i].name, name) == 0) return &s->ppacks[i];
+        }
+    }
+    return NULL;
+}
+
+int cx_find_pack_len(const cx_parser *p, const char *name, size_t *out_len)
+{
+    const cx_ppack_binding *pp = lookup_ppack(p, name);
+    const cx_tpack_binding *tp;
+    if (pp != NULL) { *out_len = pp->count; return 1; }
+    tp = cx_lookup_tpack(p, name);
+    if (tp != NULL) { *out_len = tp->count; return 1; }
+    return 0;
+}
+
+int cx_find_pack_len_in_range(const cx_parser *p, size_t start, size_t end, size_t *out_len)
+{
+    size_t k;
+    for (k = start; k < end && k < p->count; ++k) {
+        if (p->toks[k].kind == WASMICC_TOK_IDENT) {
+            if (cx_find_pack_len(p, p->toks[k].text, out_len)) return 1;
+        }
+    }
+    return 0;
+}
+
+wasmicc_cx_sym *cx_lookup_sym(const cx_parser *p, const char *name)
+{
+    const cx_scope *s;
+    if (p->pack_elem_cursor >= 0 && name != NULL) {
+        const cx_ppack_binding *pp = lookup_ppack(p, name);
+        const cx_tpack_binding *tp;
+        if (pp != NULL && (size_t)p->pack_elem_cursor < pp->count) {
+            return pp->syms[p->pack_elem_cursor];
+        }
+        tp = cx_lookup_tpack(p, name);
+        if (tp != NULL && (size_t)p->pack_elem_cursor < tp->count) {
+            const wasmicc_cx_targ_desc *el = &tp->elems[p->pack_elem_cursor];
+            wasmicc_cx_sym *tmp = (wasmicc_cx_sym *)wasmicc_arena_calloc(p->arena, 1u, sizeof(wasmicc_cx_sym));
+            if (tmp != NULL) {
+                tmp->name = name;
+                if (el->kind == 0) {
+                    tmp->kind = WASMICC_CXSYM_TYPEDEF;
+                    tmp->type = el->type != NULL ? el->type : wasmicc_cx_type_prim(WASMICC_CX_INT);
+                } else {
+                    tmp->kind = WASMICC_CXSYM_ENUM_CONST;
+                    tmp->type = el->val_ty != NULL ? el->val_ty : wasmicc_cx_type_prim(WASMICC_CX_INT);
+                    tmp->has_const_int = 1;
+                    tmp->const_int_val = el->val;
+                    tmp->enum_val = el->val;
+                    tmp->is_constexpr = 1;
+                }
+                return tmp;
+            }
+        }
+    }
+    for (s = p->scope; s != NULL; s = s->parent) {
+        wasmicc_cx_sym *found = lookup_sym_in_scope_rec(s, name, 0);
+        if (found != NULL) return found;
+    }
+    return NULL;
+}
+
+void cx_scope_add_using_ns(cx_parser *p, cx_scope *s, cx_namespace *ns)
+{
+    size_t i;
+    if (s == NULL || ns == NULL) return;
+    for (i = 0u; i < s->using_ns_count; ++i) {
+        if (s->using_ns[i] == ns) return;
+    }
+    if (s->using_ns_count == s->using_ns_cap) {
+        size_t nc = s->using_ns_cap == 0u ? 4u : s->using_ns_cap * 2u;
+        cx_namespace **na = (cx_namespace **)wasmicc_arena_alloc(p->arena, nc * sizeof(cx_namespace *));
+        if (na == NULL) return;
+        if (s->using_ns_count > 0u) memcpy(na, s->using_ns, s->using_ns_count * sizeof(cx_namespace *));
+        s->using_ns = na; s->using_ns_cap = nc;
+    }
+    s->using_ns[s->using_ns_count++] = ns;
+}
+
+void cx_scope_add_alias(cx_parser *p, cx_scope *s, const char *name, cx_namespace *target)
+{
+    size_t i;
+    if (s == NULL || name == NULL || target == NULL) return;
+    for (i = 0u; i < s->alias_count; ++i) {
+        if (strcmp(s->aliases[i].name, name) == 0) { s->aliases[i].target = target; return; }
+    }
+    if (s->alias_count == s->alias_cap) {
+        size_t nc = s->alias_cap == 0u ? 4u : s->alias_cap * 2u;
+        cx_ns_alias *na = (cx_ns_alias *)wasmicc_arena_alloc(p->arena, nc * sizeof(cx_ns_alias));
+        if (na == NULL) return;
+        if (s->alias_count > 0u) memcpy(na, s->aliases, s->alias_count * sizeof(cx_ns_alias));
+        s->aliases = na; s->alias_cap = nc;
+    }
+    s->aliases[s->alias_count].name = name;
+    s->aliases[s->alias_count].target = target;
+    s->alias_count++;
+}
+
+cx_namespace *cx_find_child_ns(const cx_namespace *ns, const char *name, int check_inline, int depth)
+{
+    size_t i;
+    if (ns == NULL || name == NULL || depth > 16) return NULL;
+    for (i = 0u; i < ns->child_count; ++i) {
+        if (ns->children[i]->name != NULL && strcmp(ns->children[i]->name, name) == 0) {
+            return ns->children[i];
+        }
+    }
+    if (ns->scope != NULL) {
+        for (i = 0u; i < ns->scope->alias_count; ++i) {
+            if (strcmp(ns->scope->aliases[i].name, name) == 0) {
+                return ns->scope->aliases[i].target;
+            }
+        }
+    }
+    if (check_inline) {
+        for (i = 0u; i < ns->child_count; ++i) {
+            if (ns->children[i]->is_inline) {
+                cx_namespace *sub = cx_find_child_ns(ns->children[i], name, 1, depth + 1);
+                if (sub != NULL) return sub;
+            }
+        }
+    }
+    return NULL;
+}
+
+cx_namespace *cx_lookup_ns_unqual(const cx_parser *p, const char *name)
+{
+    const cx_scope *s;
+    const cx_namespace *ns;
+    size_t i;
+    for (s = p->scope; s != NULL; s = s->parent) {
+        for (i = 0u; i < s->alias_count; ++i) {
+            if (strcmp(s->aliases[i].name, name) == 0) return s->aliases[i].target;
+        }
+    }
+    for (ns = p->cur_ns; ns != NULL; ns = ns->parent) {
+        cx_namespace *found = cx_find_child_ns(ns, name, 1, 0);
+        if (found != NULL) return found;
+    }
+    return NULL;
+}
+
+cx_namespace *cx_get_or_create_ns(cx_parser *p, cx_namespace *parent, const char *name, int is_inline, int is_anon)
+{
+    cx_namespace *ns;
+    cx_scope *sc;
+    if (!is_anon && name != NULL) {
+        size_t i;
+        for (i = 0u; i < parent->child_count; ++i) {
+            if (!parent->children[i]->is_anon && parent->children[i]->name != NULL &&
+                strcmp(parent->children[i]->name, name) == 0) {
+                if (is_inline) {
+                    parent->children[i]->is_inline = 1;
+                    cx_scope_add_using_ns(p, parent->scope, parent->children[i]);
+                }
+                return parent->children[i];
+            }
+        }
+    }
+    ns = (cx_namespace *)wasmicc_arena_calloc(p->arena, 1u, sizeof(cx_namespace));
+    sc = (cx_scope *)wasmicc_arena_calloc(p->arena, 1u, sizeof(cx_scope));
+    sc->parent = parent->scope;
+    ns->name = name;
+    ns->parent = parent;
+    ns->is_inline = is_inline;
+    ns->is_anon = is_anon;
+    ns->scope = sc;
+    if (parent->child_count == parent->child_cap) {
+        size_t nc = parent->child_cap == 0u ? 8u : parent->child_cap * 2u;
+        cx_namespace **na = (cx_namespace **)wasmicc_arena_alloc(p->arena, nc * sizeof(cx_namespace *));
+        if (parent->child_count > 0u) memcpy(na, parent->children, parent->child_count * sizeof(cx_namespace *));
+        parent->children = na; parent->child_cap = nc;
+    }
+    parent->children[parent->child_count++] = ns;
+    if (is_inline || is_anon) {
+        cx_scope_add_using_ns(p, parent->scope, ns);
+    }
+    return ns;
+}
+
+int cx_ns_has_anon_ancestor(const cx_namespace *ns)
+{
+    while (ns != NULL) {
+        if (ns->is_anon) return 1;
+        ns = ns->parent;
+    }
+    return 0;
+}
+
+void cx_collect_ns_parts(const cx_namespace *ns, const char **parts, size_t *out_cnt)
+{
+    const cx_namespace *chain[16];
+    size_t n = 0u, i;
+    *out_cnt = 0u;
+    while (ns != NULL && ns->parent != NULL && n < 16u) {
+        if (ns->is_anon || ns->name != NULL) chain[n++] = ns;
+        ns = ns->parent;
+    }
+    for (i = n; i > 0u; --i) {
+        parts[(*out_cnt)++] = chain[i - 1u]->is_anon ? "_GLOBAL__N_1" : chain[i - 1u]->name;
+    }
+}
+
+int cx_resolve_qualified_at(
+    const cx_parser *p, size_t start_pos, size_t *out_end_pos,
+    wasmicc_cx_sym **out_sym, const wasmicc_cx_type **out_enum_ty,
+    int64_t *out_enum_val, int *out_is_enum_val)
+{
+    size_t pos = start_pos;
+    cx_namespace *cur = NULL;
+    const wasmicc_tok *t;
+    *out_sym = NULL;
+    *out_enum_ty = NULL;
+    *out_enum_val = 0;
+    *out_is_enum_val = 0;
+
+    if (pos < p->count && p->toks[pos].kind == WASMICC_TOK_PUNCT &&
+        p->toks[pos].subkind == WASMICC_CPPPUNCT_COLONCOLON) {
+        cur = p->global_ns;
+        pos++;
+    }
+    for (;;) {
+        if (pos + 1u >= p->count || p->toks[pos].kind != WASMICC_TOK_IDENT ||
+            p->toks[pos + 1u].kind != WASMICC_TOK_PUNCT ||
+            p->toks[pos + 1u].subkind != WASMICC_CPPPUNCT_COLONCOLON) {
+            break;
+        }
+        {
+            const char *seg = p->toks[pos].text;
+            cx_namespace *next_ns = cur == NULL ? cx_lookup_ns_unqual(p, seg) : cx_find_child_ns(cur, seg, 1, 0);
+            if (next_ns != NULL) {
+                cur = next_ns;
+                pos += 2u;
+                continue;
+            }
+            {
+                wasmicc_cx_sym *es = cur == NULL ? cx_lookup_sym(p, seg) : lookup_sym_in_scope_rec(cur->scope, seg, 0);
+                if (es != NULL && es->kind == WASMICC_CXSYM_TYPEDEF && es->type != NULL &&
+                    es->type->kind == WASMICC_CX_ENUM && pos + 2u < p->count &&
+                    p->toks[pos + 2u].kind == WASMICC_TOK_IDENT) {
+                    const char *ename = p->toks[pos + 2u].text;
+                    size_t k;
+                    for (k = 0u; k < es->type->enum_count; ++k) {
+                        if (strcmp(es->type->enum_names[k], ename) == 0) {
+                            *out_is_enum_val = 1;
+                            *out_enum_ty = es->type;
+                            *out_enum_val = es->type->enum_vals[k];
+                            *out_end_pos = pos + 3u;
+                            return 1;
+                        }
+                    }
+                }
+                if (es != NULL && es->kind == WASMICC_CXSYM_TYPEDEF && es->type != NULL &&
+                    (es->type->kind == WASMICC_CX_STRUCT || es->type->kind == WASMICC_CX_UNION) &&
+                    es->type->cls != NULL && pos + 2u < p->count &&
+                    p->toks[pos + 2u].kind == WASMICC_TOK_IDENT) {
+                    const char *mname = p->toks[pos + 2u].text;
+                    const wasmicc_cx_class_info *ci = es->type->cls;
+                    size_t k;
+                    for (k = 0u; k < ci->member_count; ++k) {
+                        const wasmicc_cx_member *m = &ci->members[k];
+                        if (m->name != NULL && strcmp(m->name, mname) == 0 && m->sym != NULL &&
+                            (m->kind == WASMICC_CXMEM_STATIC_VAR ||
+                             (m->kind == WASMICC_CXMEM_METHOD && m->is_static) ||
+                             m->kind == WASMICC_CXMEM_TYPEDEF)) {
+                            *out_sym = m->sym;
+                            *out_end_pos = pos + 3u;
+                            return 1;
+                        }
+                    }
+                }
+            }
+            return 0;
+        }
+    }
+    if (cur == NULL) return 0;
+    if (pos >= p->count) return 0;
+    t = &p->toks[pos];
+    if (t->kind != WASMICC_TOK_IDENT) return 0;
+    *out_sym = lookup_sym_in_scope_rec(cur->scope, t->text, 0);
+    *out_end_pos = pos + 1u;
+    return *out_sym != NULL;
+}
+
+wasmicc_cx_sym *cx_insert_sym_in(
+    cx_parser *p, cx_scope *s, const char *name, const wasmicc_cx_type *ty,
+    wasmicc_cx_sym_kind kind, wasmicc_span sp)
+{
+    wasmicc_cx_sym *sym = (wasmicc_cx_sym *)wasmicc_arena_calloc(p->arena, 1u, sizeof(wasmicc_cx_sym));
+    if (sym == NULL || s == NULL) return NULL;
+    sym->name = name;
+    sym->mangled_name = name;
+    sym->type = ty;
+    sym->kind = kind;
+    sym->span = sp;
+    if (s->sym_count == s->sym_cap) {
+        size_t nc = s->sym_cap == 0u ? 16u : s->sym_cap * 2u;
+        wasmicc_cx_sym **ns = (wasmicc_cx_sym **)wasmicc_arena_alloc(
+            p->arena, nc * sizeof(wasmicc_cx_sym *));
+        if (ns == NULL) return NULL;
+        if (s->sym_count > 0u) memcpy(ns, s->syms, s->sym_count * sizeof(wasmicc_cx_sym *));
+        s->syms = ns;
+        s->sym_cap = nc;
+    }
+    s->syms[s->sym_count++] = sym;
+    return sym;
+}
+
+wasmicc_cx_sym *cx_insert_sym(
+    cx_parser *p, const char *name, const wasmicc_cx_type *ty,
+    wasmicc_cx_sym_kind kind, wasmicc_span sp)
+{
+    return cx_insert_sym_in(p, p->scope, name, ty, kind, sp);
+}
+
+void cx_insert_existing_sym(cx_parser *p, cx_scope *s, wasmicc_cx_sym *sym)
+{
+    if (s == NULL || sym == NULL) return;
+    if (s->sym_count == s->sym_cap) {
+        size_t nc = s->sym_cap == 0u ? 16u : s->sym_cap * 2u;
+        wasmicc_cx_sym **ns = (wasmicc_cx_sym **)wasmicc_arena_alloc(
+            p->arena, nc * sizeof(wasmicc_cx_sym *));
+        if (ns == NULL) return;
+        if (s->sym_count > 0u) memcpy(ns, s->syms, s->sym_count * sizeof(wasmicc_cx_sym *));
+        s->syms = ns;
+        s->sym_cap = nc;
+    }
+    s->syms[s->sym_count++] = sym;
+}
+
+wasmicc_cx_type *cx_lookup_tag(const cx_parser *p, const char *name)
+{
+    const cx_scope *s;
+    size_t i;
+    if (name == NULL) return NULL;
+    for (s = p->scope; s != NULL; s = s->parent) {
+        for (i = s->tag_count; i > 0u; --i) {
+            if (s->tags[i - 1u].name != NULL && strcmp(s->tags[i - 1u].name, name) == 0) {
+                return s->tags[i - 1u].type;
+            }
+        }
+    }
+    return NULL;
+}
+
+void cx_insert_tag(cx_parser *p, const char *name, wasmicc_cx_type *ty, wasmicc_span sp)
+{
+    cx_scope *s = p->scope;
+    if (s == NULL || name == NULL) return;
+    if (s->tag_count == s->tag_cap) {
+        size_t nc = s->tag_cap == 0u ? 8u : s->tag_cap * 2u;
+        cx_tag_entry *nt = (cx_tag_entry *)wasmicc_arena_alloc(p->arena, nc * sizeof(cx_tag_entry));
+        if (nt == NULL) return;
+        if (s->tag_count > 0u) memcpy(nt, s->tags, s->tag_count * sizeof(cx_tag_entry));
+        s->tags = nt;
+        s->tag_cap = nc;
+    }
+    s->tags[s->tag_count].name = name;
+    s->tags[s->tag_count].type = ty;
+    s->tag_count++;
+    /* In C++, struct/union/enum tags are directly usable as type names if not shadowed. */
+    if (cx_lookup_sym_in(s, name) == NULL) {
+        cx_insert_sym(p, name, ty, WASMICC_CXSYM_TYPEDEF, sp);
+    }
+}
+
+static void insert_template_in(cx_parser *p, cx_scope *s, cx_template_def *td)
+{
+    size_t i;
+    if (s == NULL || td == NULL || td->name == NULL) return;
+    for (i = s->template_count; i > 0u; --i) {
+        cx_template_def *cur = s->templates[i - 1u];
+        if (cur->name != NULL && strcmp(cur->name, td->name) == 0) {
+            if (td->kind == CXTMPL_FUNC && cur->kind == CXTMPL_FUNC) {
+                td->next_overload = cur;
+                s->templates[i - 1u] = td;
+                return;
+            }
+            if (td->kind == CXTMPL_CLASS && cur->kind == CXTMPL_CLASS && !cur->has_body && td->has_body) {
+                cur->params = td->params;
+                cur->param_count = td->param_count;
+                cur->is_struct = td->is_struct;
+                cur->is_union = td->is_union;
+                cur->spec_start = td->spec_start;
+                cur->spec_end = td->spec_end;
+                cur->decl_start = td->decl_start;
+                cur->decl_end = td->decl_end;
+                cur->has_body = 1;
+                return;
+            }
+        }
+    }
+    if (s->template_count == s->template_cap) {
+        size_t nc = s->template_cap == 0u ? 8u : s->template_cap * 2u;
+        cx_template_def **nt = (cx_template_def **)wasmicc_arena_alloc(
+            p->arena, nc * sizeof(cx_template_def *));
+        if (nt == NULL) return;
+        if (s->template_count > 0u) {
+            memcpy(nt, s->templates, s->template_count * sizeof(cx_template_def *));
+        }
+        s->templates = nt;
+        s->template_cap = nc;
+    }
+    s->templates[s->template_count++] = td;
+}
+
+void cx_insert_template(cx_parser *p, cx_template_def *td)
+{
+    insert_template_in(p, p->scope, td);
+}
+
+static cx_template_def *lookup_template_in(const cx_scope *s, const char *name)
+{
+    size_t i;
+    if (s == NULL || name == NULL) return NULL;
+    for (i = s->template_count; i > 0u; --i) {
+        if (s->templates[i - 1u]->name != NULL && strcmp(s->templates[i - 1u]->name, name) == 0) {
+            return s->templates[i - 1u];
+        }
+    }
+    return NULL;
+}
+
+cx_template_def *cx_lookup_template_in_scope_rec(const cx_scope *s, const char *name, int depth)
+{
+    size_t i;
+    cx_template_def *found;
+    if (s == NULL || name == NULL || depth > 16) return NULL;
+    found = lookup_template_in(s, name);
+    if (found != NULL) return found;
+    for (i = 0u; i < s->using_ns_count; ++i) {
+        if (s->using_ns[i] != NULL && s->using_ns[i]->scope != NULL) {
+            found = cx_lookup_template_in_scope_rec(s->using_ns[i]->scope, name, depth + 1);
+            if (found != NULL) return found;
+        }
+    }
+    return NULL;
+}
+
+cx_template_def *cx_lookup_template(const cx_parser *p, const char *name)
+{
+    const cx_scope *s;
+    for (s = p->scope; s != NULL; s = s->parent) {
+        cx_template_def *found = cx_lookup_template_in_scope_rec(s, name, 0);
+        if (found != NULL) return found;
+    }
+    return NULL;
+}
+
+cx_template_def *cx_find_class_member_template(const wasmicc_cx_type *rec, const char *name)
+{
+    const wasmicc_cx_type *cur = rec;
+    int guard = 0;
+    while (cur != NULL && cur->cls != NULL && guard++ < 16) {
+        size_t i;
+        if (cur->unqual_self != NULL) cur = cur->unqual_self;
+        for (i = 0u; i < cur->cls->member_count; ++i) {
+            const wasmicc_cx_member *m = &cur->cls->members[i];
+            if (m->kind == WASMICC_CXMEM_TEMPLATE && m->name != NULL &&
+                strcmp(m->name, name) == 0 && m->tmpl_def != NULL) {
+                return (cx_template_def *)m->tmpl_def;
+            }
+        }
+        cur = cur->cls->base_class;
+    }
+    return NULL;
+}
+
+wasmicc_cx_member *cx_find_class_member(const wasmicc_cx_type *rec, const char *name, int kind_filter)
+{
+    size_t i;
+    if (rec == NULL || rec->cls == NULL || name == NULL) return NULL;
+    for (i = 0u; i < rec->cls->member_count; ++i) {
+        wasmicc_cx_member *m = &rec->cls->members[i];
+        if (kind_filter >= 0 && (int)m->kind != kind_filter) continue;
+        if (kind_filter < 0 && (m->kind == WASMICC_CXMEM_CTOR || m->kind == WASMICC_CXMEM_DTOR)) continue;
+        if (m->name != NULL && strcmp(m->name, name) == 0) return m;
+    }
+    return NULL;
+}
+
+wasmicc_cx_member *cx_find_member_in_hierarchy(
+    const wasmicc_cx_type *rec, const char *name, int kind_filter,
+    const wasmicc_cx_type **out_owner, wasmicc_cx_access *out_comb_acc)
+{
+    const wasmicc_cx_type *cur = rec;
+    wasmicc_cx_access inherit_acc = WASMICC_CXACC_PUBLIC;
+    while (cur != NULL) {
+        const wasmicc_cx_type *ucur = cur->unqual_self != NULL ? cur->unqual_self : cur;
+        wasmicc_cx_member *m = cx_find_class_member(ucur, name, kind_filter);
+        if (m != NULL) {
+            if (out_owner != NULL) {
+                *out_owner = m->owner_class != NULL ? m->owner_class : ucur;
+            }
+            if (out_comb_acc != NULL) {
+                *out_comb_acc = wasmicc_cx_combine_access(inherit_acc, m->access);
+            }
+            return m;
+        }
+        if (ucur->cls == NULL || ucur->cls->base_class == NULL) break;
+        inherit_acc = wasmicc_cx_combine_access(ucur->cls->base_access, inherit_acc);
+        cur = ucur->cls->base_class;
+    }
+    return NULL;
+}
+
+void cx_check_member_access(
+    cx_parser *p, const wasmicc_cx_type *rec, const wasmicc_cx_member *m, wasmicc_span sp)
+{
+    size_t i;
+    if (rec == NULL || m == NULL || m->access == WASMICC_CXACC_PUBLIC) return;
+    if (p->cur_class != NULL && rec->c_type != NULL && p->cur_class->c_type == rec->c_type) return;
+    if (p->cur_class != NULL && m->access == WASMICC_CXACC_PROTECTED &&
+        wasmicc_cx_is_derived_from(p->cur_class, rec, NULL, NULL)) {
+        return;
+    }
+    if (rec->cls != NULL) {
+        if (p->cur_class != NULL) {
+            for (i = 0u; i < rec->cls->friend_class_count; ++i) {
+                const wasmicc_cx_type *fc = rec->cls->friend_classes[i];
+                if (fc != NULL &&
+                    (fc == p->cur_class ||
+                     (fc->c_type != NULL && fc->c_type == p->cur_class->c_type) ||
+                     (fc->tag != NULL && p->cur_class->tag != NULL &&
+                      strcmp(fc->tag, p->cur_class->tag) == 0))) {
+                    return;
+                }
+            }
+        }
+        if (p->cur_func_name != NULL) {
+            for (i = 0u; i < rec->cls->friend_func_count; ++i) {
+                if (rec->cls->friend_funcs[i] != NULL &&
+                    strcmp(rec->cls->friend_funcs[i], p->cur_func_name) == 0) {
+                    return;
+                }
+            }
+        }
+    }
+    cx_error_always(p, sp, "cannot access private or protected member", NULL);
+}
+
+void cx_check_member_access_combined(
+    cx_parser *p, const wasmicc_cx_type *owner, const wasmicc_cx_member *m,
+    wasmicc_cx_access comb_acc, wasmicc_span sp)
+{
+    if (m == NULL) return;
+    if (p->cur_class != NULL) {
+        if (owner != NULL && p->cur_class->c_type != NULL && owner->c_type == p->cur_class->c_type) return;
+        if (m->access == WASMICC_CXACC_PROTECTED && owner != NULL &&
+            wasmicc_cx_is_derived_from(p->cur_class, owner, NULL, NULL)) {
+            return;
+        }
+    }
+    if (comb_acc == WASMICC_CXACC_PUBLIC) return;
+    cx_check_member_access(p, owner, m, sp);
+}
+
+int cx_resolve_qualified_mut_ex(
+    cx_parser *p, size_t start_pos, size_t *out_end_pos, int *out_end_gt,
+    wasmicc_cx_sym **out_sym, const wasmicc_cx_type **out_enum_ty,
+    int64_t *out_enum_val, int *out_is_enum_val,
+    cx_namespace **out_ns, cx_template_def **out_ftd,
+    wasmicc_cx_targ_desc **out_ea, size_t *out_ecnt)
+{
+    size_t pos = start_pos;
+    cx_namespace *cur = NULL;
+    const wasmicc_cx_type *cur_rec = NULL;
+    const wasmicc_tok *t;
+    int end_gt = 0;
+
+    *out_sym = NULL;
+    *out_enum_ty = NULL;
+    *out_enum_val = 0;
+    *out_is_enum_val = 0;
+    if (out_end_gt != NULL) *out_end_gt = 0;
+    if (out_ns != NULL) *out_ns = NULL;
+    if (out_ftd != NULL) *out_ftd = NULL;
+    if (out_ea != NULL) *out_ea = NULL;
+    if (out_ecnt != NULL) *out_ecnt = 0u;
+
+    if (pos < p->count && p->toks[pos].kind == WASMICC_TOK_PUNCT &&
+        p->toks[pos].subkind == WASMICC_CPPPUNCT_COLONCOLON) {
+        cur = p->global_ns;
+        pos++;
+    }
+
+    for (;;) {
+        if (cur_rec != NULL && (cur_rec->kind == WASMICC_CX_STRUCT || cur_rec->kind == WASMICC_CX_UNION) &&
+            cur_rec->cls != NULL && pos < p->count && p->toks[pos].kind == WASMICC_TOK_IDENT) {
+            const char *mname = p->toks[pos].text;
+            const wasmicc_cx_type *owner = NULL;
+            const wasmicc_cx_member *cm = cx_find_member_in_hierarchy(cur_rec, mname, -1, &owner, NULL);
+            if (cm != NULL && cm->kind == WASMICC_CXMEM_TYPEDEF && cm->type != NULL &&
+                pos + 1u < p->count && p->toks[pos + 1u].kind == WASMICC_TOK_PUNCT &&
+                p->toks[pos + 1u].subkind == WASMICC_CPPPUNCT_COLONCOLON) {
+                cur_rec = cm->type;
+                pos += 2u;
+                continue;
+            }
+            if (cm != NULL && cm->sym != NULL &&
+                (cm->kind == WASMICC_CXMEM_STATIC_VAR ||
+                 (cm->kind == WASMICC_CXMEM_METHOD && cm->is_static) ||
+                 cm->kind == WASMICC_CXMEM_TYPEDEF)) {
+                *out_sym = cm->sym;
+                *out_end_pos = pos + 1u;
+                if (out_end_gt != NULL) *out_end_gt = end_gt;
+                return 1;
+            }
+            if (cm != NULL && cm->kind == WASMICC_CXMEM_FIELD && cm->sym != NULL) {
+                *out_sym = cm->sym;
+                *out_end_pos = pos + 1u;
+                if (out_end_gt != NULL) *out_end_gt = end_gt;
+                return 1;
+            }
+            if (p->sfinae_depth > 0) p->sfinae_failed = 1;
+            return 0;
+        }
+        if (cur_rec != NULL && cur_rec->kind == WASMICC_CX_ENUM &&
+            pos < p->count && p->toks[pos].kind == WASMICC_TOK_IDENT) {
+            const char *ename = p->toks[pos].text;
+            size_t k;
+            for (k = 0u; k < cur_rec->enum_count; ++k) {
+                if (strcmp(cur_rec->enum_names[k], ename) == 0) {
+                    *out_is_enum_val = 1;
+                    *out_enum_ty = cur_rec;
+                    *out_enum_val = cur_rec->enum_vals[k];
+                    *out_end_pos = pos + 1u;
+                    if (out_end_gt != NULL) *out_end_gt = end_gt;
+                    return 1;
+                }
+            }
+            if (p->sfinae_depth > 0) p->sfinae_failed = 1;
+            return 0;
+        }
+        if (cur_rec != NULL && cur_rec->kind == WASMICC_CX_TPARAM &&
+            pos < p->count && p->toks[pos].kind == WASMICC_TOK_IDENT) {
+            wasmicc_cx_type *dep = wasmicc_cx_type_tparam(p->arena, -1, p->toks[pos].text);
+            if (pos + 1u < p->count && p->toks[pos + 1u].kind == WASMICC_TOK_PUNCT &&
+                p->toks[pos + 1u].subkind == WASMICC_CPPPUNCT_COLONCOLON) {
+                cur_rec = dep;
+                pos += 2u;
+                continue;
+            }
+            {
+                wasmicc_cx_sym *tsym = (wasmicc_cx_sym *)wasmicc_arena_calloc(
+                    p->arena, 1u, sizeof(wasmicc_cx_sym));
+                if (tsym != NULL) {
+                    tsym->name = p->toks[pos].text;
+                    tsym->type = dep;
+                    tsym->kind = WASMICC_CXSYM_TYPEDEF;
+                    tsym->span = p->toks[pos].span;
+                }
+                *out_sym = tsym;
+                *out_end_pos = pos + 1u;
+                if (out_end_gt != NULL) *out_end_gt = end_gt;
+                return 1;
+            }
+        }
+
+        if (pos + 1u >= p->count || p->toks[pos].kind != WASMICC_TOK_IDENT) break;
+
+        if (p->toks[pos + 1u].kind == WASMICC_TOK_PUNCT &&
+            p->toks[pos + 1u].subkind == WASMICC_CPPPUNCT_LT) {
+            const char *tname = p->toks[pos].text;
+            cx_template_def *td = (cur == NULL)
+                ? cx_lookup_template(p, tname)
+                : cx_lookup_template_in_scope_rec(cur->scope, tname, 0);
+            if (td != NULL && td->kind == CXTMPL_VAR) {
+                size_t saved_pos = p->pos;
+                int saved_pg = p->pending_gt;
+                wasmicc_cx_targ_desc *vargs = NULL;
+                size_t vacnt = 0u;
+                wasmicc_cx_sym *vsym = NULL;
+                p->pos = pos + 1u;
+                p->pending_gt = 0;
+                if (cx_parse_tmpl_arg_list(p, td, &vargs, &vacnt, p->toks[pos].span)) {
+                    vsym = cx_instantiate_var_template(p, td, vargs, vacnt, p->toks[pos].span);
+                }
+                pos = p->pos;
+                end_gt = p->pending_gt;
+                p->pos = saved_pos;
+                p->pending_gt = saved_pg;
+                if (vsym == NULL) return 0;
+                *out_sym = vsym;
+                *out_end_pos = pos;
+                if (out_end_gt != NULL) *out_end_gt = end_gt;
+                return 1;
+            }
+            if (td != NULL && (td->kind == CXTMPL_CLASS || td->kind == CXTMPL_ALIAS)) {
+                size_t saved_pos = p->pos;
+                int saved_pg = p->pending_gt;
+                wasmicc_cx_type *ity;
+                p->pos = pos + 1u;
+                p->pending_gt = 0;
+                ity = cx_parse_and_instantiate_tmpl_type(p, td, p->toks[pos].span);
+                pos = p->pos;
+                end_gt = p->pending_gt;
+                p->pos = saved_pos;
+                p->pending_gt = saved_pg;
+                if (ity == NULL) return 0;
+                if (!end_gt && pos < p->count && p->toks[pos].kind == WASMICC_TOK_PUNCT &&
+                    p->toks[pos].subkind == WASMICC_CPPPUNCT_COLONCOLON) {
+                    cur_rec = ity;
+                    pos++;
+                    continue;
+                }
+                {
+                    wasmicc_cx_sym *tsym = (wasmicc_cx_sym *)wasmicc_arena_calloc(
+                        p->arena, 1u, sizeof(wasmicc_cx_sym));
+                    if (tsym != NULL) {
+                        tsym->name = tname;
+                        tsym->type = ity;
+                        tsym->kind = WASMICC_CXSYM_TYPEDEF;
+                        tsym->span = p->toks[pos > 0u ? pos - 1u : pos].span;
+                    }
+                    *out_sym = tsym;
+                    *out_end_pos = pos;
+                    if (out_end_gt != NULL) *out_end_gt = end_gt;
+                    return 1;
+                }
+            }
+            break;
+        }
+
+        if (p->toks[pos + 1u].kind != WASMICC_TOK_PUNCT ||
+            p->toks[pos + 1u].subkind != WASMICC_CPPPUNCT_COLONCOLON) {
+            break;
+        }
+
+        {
+            const char *seg = p->toks[pos].text;
+            cx_namespace *next_ns = cur == NULL ? cx_lookup_ns_unqual(p, seg) : cx_find_child_ns(cur, seg, 1, 0);
+            if (next_ns != NULL) {
+                cur = next_ns;
+                pos += 2u;
+                continue;
+            }
+            {
+                wasmicc_cx_sym *es = cur == NULL ? cx_lookup_sym(p, seg) : lookup_sym_in_scope_rec(cur->scope, seg, 0);
+                if (es != NULL && es->kind == WASMICC_CXSYM_TYPEDEF && es->type != NULL) {
+                    cur_rec = es->type;
+                    pos += 2u;
+                    continue;
+                }
+            }
+            return 0;
+        }
+    }
+
+    if (cur == NULL || pos >= p->count) return 0;
+    t = &p->toks[pos];
+    if (t->kind != WASMICC_TOK_IDENT) return 0;
+    if (out_ns != NULL) *out_ns = cur;
+    *out_sym = lookup_sym_in_scope_rec(cur->scope, t->text, 0);
+    *out_end_pos = pos + 1u;
+    if (out_ftd != NULL) {
+        cx_template_def *ftd = cx_lookup_template_in_scope_rec(cur->scope, t->text, 0);
+        if (ftd != NULL && ftd->kind == CXTMPL_FUNC) {
+            *out_ftd = ftd;
+            if (pos + 1u < p->count && p->toks[pos + 1u].kind == WASMICC_TOK_PUNCT &&
+                p->toks[pos + 1u].subkind == WASMICC_CPPPUNCT_LT &&
+                out_ea != NULL && out_ecnt != NULL) {
+                size_t saved_pos = p->pos;
+                int saved_pg = p->pending_gt;
+                p->pos = pos + 1u;
+                p->pending_gt = 0;
+                if (cx_parse_tmpl_arg_list(p, ftd->next_overload == NULL ? ftd : NULL,
+                                        out_ea, out_ecnt, t->span)) {
+                    *out_end_pos = p->pos;
+                    end_gt = p->pending_gt;
+                }
+                p->pos = saved_pos;
+                p->pending_gt = saved_pg;
+            }
+        }
+    }
+    if (out_end_gt != NULL) *out_end_gt = end_gt;
+    return (*out_sym != NULL) || (out_ftd != NULL && *out_ftd != NULL);
+}
+
+int cx_resolve_qualified_mut(
+    cx_parser *p, size_t start_pos, size_t *out_end_pos, int *out_end_gt,
+    wasmicc_cx_sym **out_sym, const wasmicc_cx_type **out_enum_ty,
+    int64_t *out_enum_val, int *out_is_enum_val)
+{
+    return cx_resolve_qualified_mut_ex(
+        p, start_pos, out_end_pos, out_end_gt,
+        out_sym, out_enum_ty, out_enum_val, out_is_enum_val,
+        NULL, NULL, NULL, NULL);
+}
+
+void cx_add_cand_sym(wasmicc_cx_sym ***cands, size_t *cnt, size_t *cap, wasmicc_arena *arena, wasmicc_cx_sym *sym)
+{
+    size_t i;
+    if (sym == NULL) return;
+    for (i = 0u; i < *cnt; ++i) {
+        if ((*cands)[i] == sym) return;
+    }
+    if (*cnt == *cap) {
+        size_t nc = *cap == 0u ? 8u : *cap * 2u;
+        wasmicc_cx_sym **na = (wasmicc_cx_sym **)wasmicc_arena_alloc(arena, nc * sizeof(wasmicc_cx_sym *));
+        if (*cnt > 0u) memcpy(na, *cands, *cnt * sizeof(wasmicc_cx_sym *));
+        *cands = na; *cap = nc;
+    }
+    (*cands)[(*cnt)++] = sym;
+}
+
+void cx_collect_scope_cands_rec(
+    const cx_scope *s, const char *name, wasmicc_cx_sym ***cands, size_t *cnt, size_t *cap,
+    wasmicc_arena *arena, int depth)
+{
+    size_t i;
+    if (s == NULL || name == NULL || depth > 16) return;
+    for (i = s->sym_count; i > 0u; --i) {
+        wasmicc_cx_sym *sym = s->syms[i - 1u];
+        if (sym->kind == WASMICC_CXSYM_FUNC && sym->name != NULL && strcmp(sym->name, name) == 0) {
+            cx_add_cand_sym(cands, cnt, cap, arena, sym);
+        }
+    }
+    for (i = 0u; i < s->using_ns_count; ++i) {
+        if (s->using_ns[i] != NULL && s->using_ns[i]->scope != NULL) {
+            cx_collect_scope_cands_rec(s->using_ns[i]->scope, name, cands, cnt, cap, arena, depth + 1);
+        }
+    }
+}
+
+void cx_collect_lexical_cands(
+    const cx_parser *p, const char *name, wasmicc_cx_sym ***cands, size_t *cnt, size_t *cap)
+{
+    const cx_scope *s;
+    for (s = p->scope; s != NULL; s = s->parent) {
+        size_t before = *cnt;
+        wasmicc_cx_sym *non_fn = cx_lookup_sym_in(s, name);
+        if (non_fn != NULL && non_fn->kind != WASMICC_CXSYM_FUNC) break;
+        cx_collect_scope_cands_rec(s, name, cands, cnt, cap, p->arena, 0);
+        if (*cnt > before) break;
+    }
+}
+
+static cx_namespace *find_ns_by_parts(const cx_parser *p, const char *const *parts, size_t cnt)
+{
+    cx_namespace *cur = p->global_ns;
+    size_t i;
+    for (i = 0u; i < cnt && cur != NULL; ++i) {
+        cur = cx_find_child_ns(cur, parts[i], 0, 0);
+    }
+    return cur;
+}
+
+void cx_collect_adl_cands_for_type(
+    const cx_parser *p, const wasmicc_cx_type *ty, const char *name,
+    wasmicc_cx_sym ***cands, size_t *cnt, size_t *cap)
+{
+    cx_namespace *ns = NULL;
+    while (ty != NULL && (ty->kind == WASMICC_CX_PTR || ty->kind == WASMICC_CX_LREF ||
+                          ty->kind == WASMICC_CX_RREF || ty->kind == WASMICC_CX_ARRAY)) {
+        ty = (ty->kind == WASMICC_CX_ARRAY) ? ty->elem : ty->pointee;
+    }
+    if (ty == NULL) return;
+    if (ty->unqual_self != NULL) ty = ty->unqual_self;
+    if (ty->ns_count > 0u && ty->ns_parts != NULL) {
+        ns = find_ns_by_parts(p, ty->ns_parts, ty->ns_count);
+    }
+    if (ns != NULL && ns->scope != NULL) {
+        cx_collect_scope_cands_rec(ns->scope, name, cands, cnt, cap, p->arena, 0);
+    }
+}
+
+wasmicc_cx_sym *cx_find_conv_op_sym(
+    const wasmicc_cx_type *src_cls, const wasmicc_cx_type *dst, int allow_explicit)
+{
+    size_t i;
+    if (src_cls == NULL) return NULL;
+    if (src_cls->unqual_self != NULL) src_cls = src_cls->unqual_self;
+    if (src_cls->cls == NULL) return NULL;
+    for (i = 0u; i < src_cls->cls->member_count; ++i) {
+        const wasmicc_cx_member *m = &src_cls->cls->members[i];
+        if (m->kind == WASMICC_CXMEM_METHOD && m->is_conversion && m->sym != NULL && m->type != NULL &&
+            m->type->ret != NULL) {
+            if (m->is_explicit && !allow_explicit) continue;
+            if (wasmicc_cx_type_equal_unqual(m->type->ret, dst)) return m->sym;
+            if (wasmicc_cx_type_is_arith(m->type->ret) && wasmicc_cx_type_is_arith(dst)) return m->sym;
+        }
+    }
+    return NULL;
+}
+
+wasmicc_cx_sym *cx_lookup_local_above_class(const cx_parser *p, const char *name)
+{
+    const cx_scope *s;
+    for (s = p->scope; s != NULL; s = s->parent) {
+        wasmicc_cx_sym *found;
+        if (s->class_scope != NULL || s->parent == NULL) break;
+        found = lookup_sym_in_scope_rec(s, name, 0);
+        if (found != NULL) return found;
+        if (s->kind == CXSCOPE_FUNC) break;
+    }
+    return NULL;
+}
+
+wasmicc_cx_sym *cx_lookup_func_by_mangled(const cx_scope *s, const char *mname)
+{
+    size_t i;
+    if (s == NULL || mname == NULL) return NULL;
+    for (i = s->sym_count; i > 0u; --i) {
+        wasmicc_cx_sym *sym = s->syms[i - 1u];
+        if (sym->kind == WASMICC_CXSYM_FUNC && sym->mangled_name != NULL &&
+            strcmp(sym->mangled_name, mname) == 0) {
+            return sym;
+        }
+    }
+    return NULL;
+}

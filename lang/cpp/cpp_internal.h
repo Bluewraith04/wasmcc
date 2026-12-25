@@ -279,9 +279,88 @@ typedef enum cx_ics_rank_fwd {
     CX_ICS_BAD   = 5
 } cx_ics_rank_fwd;
 
+/* cpp_parse.c */
+int cx_parse_tmpl_arg_list(
+    cx_parser *p, const cx_template_def *td,
+    wasmicc_cx_targ_desc **out_args, size_t *out_cnt, wasmicc_span sp);
+wasmicc_cx_type *cx_parse_and_instantiate_tmpl_type(
+    cx_parser *p, cx_template_def *td, wasmicc_span sp);
+wasmicc_cx_sym *cx_instantiate_var_template(
+    cx_parser *p, cx_template_def *td, const wasmicc_cx_targ_desc *args, size_t acnt, wasmicc_span sp);
+
 /* cpp_diag.c */
 void cx_error_at(cx_parser *p, wasmicc_span sp, const char *msg, const char *fix);
 void cx_error_always(cx_parser *p, wasmicc_span sp, const char *msg, const char *fix);
 const char *cx_find_similar_sym(const cx_parser *p, const char *name);
+
+/* cpp_lookup.c */
+void cx_push_scope_kind(cx_parser *p, cx_scope_kind kind);
+void cx_push_scope(cx_parser *p);
+void cx_pop_scope(cx_parser *p);
+wasmicc_cx_sym *cx_lookup_sym_in(const cx_scope *s, const char *name);
+void cx_scope_bind_tpack(
+    cx_parser *p, cx_scope *s, const char *name, const wasmicc_cx_targ_desc *elems, size_t count);
+void cx_scope_bind_ppack(
+    cx_parser *p, cx_scope *s, const char *name, wasmicc_cx_sym **syms, size_t count);
+const cx_tpack_binding *cx_lookup_tpack(const cx_parser *p, const char *name);
+int cx_find_pack_len(const cx_parser *p, const char *name, size_t *out_len);
+int cx_find_pack_len_in_range(const cx_parser *p, size_t start, size_t end, size_t *out_len);
+wasmicc_cx_sym *cx_lookup_sym(const cx_parser *p, const char *name);
+void cx_scope_add_using_ns(cx_parser *p, cx_scope *s, cx_namespace *ns);
+void cx_scope_add_alias(cx_parser *p, cx_scope *s, const char *name, cx_namespace *target);
+cx_namespace *cx_find_child_ns(const cx_namespace *ns, const char *name, int check_inline, int depth);
+cx_namespace *cx_lookup_ns_unqual(const cx_parser *p, const char *name);
+cx_namespace *cx_get_or_create_ns(cx_parser *p, cx_namespace *parent, const char *name, int is_inline, int is_anon);
+int cx_ns_has_anon_ancestor(const cx_namespace *ns);
+void cx_collect_ns_parts(const cx_namespace *ns, const char **parts, size_t *out_cnt);
+int cx_resolve_qualified_at(
+    const cx_parser *p, size_t start_pos, size_t *out_end_pos,
+    wasmicc_cx_sym **out_sym, const wasmicc_cx_type **out_enum_ty,
+    int64_t *out_enum_val, int *out_is_enum_val);
+wasmicc_cx_sym *cx_insert_sym_in(
+    cx_parser *p, cx_scope *s, const char *name, const wasmicc_cx_type *ty,
+    wasmicc_cx_sym_kind kind, wasmicc_span sp);
+wasmicc_cx_sym *cx_insert_sym(
+    cx_parser *p, const char *name, const wasmicc_cx_type *ty,
+    wasmicc_cx_sym_kind kind, wasmicc_span sp);
+void cx_insert_existing_sym(cx_parser *p, cx_scope *s, wasmicc_cx_sym *sym);
+wasmicc_cx_type *cx_lookup_tag(const cx_parser *p, const char *name);
+void cx_insert_tag(cx_parser *p, const char *name, wasmicc_cx_type *ty, wasmicc_span sp);
+void cx_insert_template(cx_parser *p, cx_template_def *td);
+cx_template_def *cx_lookup_template_in_scope_rec(const cx_scope *s, const char *name, int depth);
+cx_template_def *cx_lookup_template(const cx_parser *p, const char *name);
+cx_template_def *cx_find_class_member_template(const wasmicc_cx_type *rec, const char *name);
+wasmicc_cx_member *cx_find_class_member(const wasmicc_cx_type *rec, const char *name, int kind_filter);
+wasmicc_cx_member *cx_find_member_in_hierarchy(
+    const wasmicc_cx_type *rec, const char *name, int kind_filter,
+    const wasmicc_cx_type **out_owner, wasmicc_cx_access *out_comb_acc);
+void cx_check_member_access(
+    cx_parser *p, const wasmicc_cx_type *rec, const wasmicc_cx_member *m, wasmicc_span sp);
+void cx_check_member_access_combined(
+    cx_parser *p, const wasmicc_cx_type *owner, const wasmicc_cx_member *m,
+    wasmicc_cx_access comb_acc, wasmicc_span sp);
+int cx_resolve_qualified_mut_ex(
+    cx_parser *p, size_t start_pos, size_t *out_end_pos, int *out_end_gt,
+    wasmicc_cx_sym **out_sym, const wasmicc_cx_type **out_enum_ty,
+    int64_t *out_enum_val, int *out_is_enum_val,
+    cx_namespace **out_ns, cx_template_def **out_ftd,
+    wasmicc_cx_targ_desc **out_ea, size_t *out_ecnt);
+int cx_resolve_qualified_mut(
+    cx_parser *p, size_t start_pos, size_t *out_end_pos, int *out_end_gt,
+    wasmicc_cx_sym **out_sym, const wasmicc_cx_type **out_enum_ty,
+    int64_t *out_enum_val, int *out_is_enum_val);
+void cx_add_cand_sym(wasmicc_cx_sym ***cands, size_t *cnt, size_t *cap, wasmicc_arena *arena, wasmicc_cx_sym *sym);
+void cx_collect_scope_cands_rec(
+    const cx_scope *s, const char *name, wasmicc_cx_sym ***cands, size_t *cnt, size_t *cap,
+    wasmicc_arena *arena, int depth);
+void cx_collect_lexical_cands(
+    const cx_parser *p, const char *name, wasmicc_cx_sym ***cands, size_t *cnt, size_t *cap);
+void cx_collect_adl_cands_for_type(
+    const cx_parser *p, const wasmicc_cx_type *ty, const char *name,
+    wasmicc_cx_sym ***cands, size_t *cnt, size_t *cap);
+wasmicc_cx_sym *cx_find_conv_op_sym(
+    const wasmicc_cx_type *src_cls, const wasmicc_cx_type *dst, int allow_explicit);
+wasmicc_cx_sym *cx_lookup_local_above_class(const cx_parser *p, const char *name);
+wasmicc_cx_sym *cx_lookup_func_by_mangled(const cx_scope *s, const char *mname);
 
 #endif /* WASMICC_CPP_INTERNAL_H */
