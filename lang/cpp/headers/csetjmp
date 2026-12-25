@@ -1,0 +1,7 @@
+#ifndef WASMICC_CPP_CSETJMP
+#define WASMICC_CPP_CSETJMP
+#include <setjmp.h>
+namespace std {
+using ::jmp_buf;
+}
+#endif

@@ -52,6 +52,7 @@ typedef struct wasmicc_cx_sym {
     wasmicc_span span;
     wasmicc_cx_expr **default_args;
     size_t default_arg_count;
+    void *fn_body; /* the frontend's record for a body parsed on first use */
     wasmicc_c_sym *c_sym; /* populated during elaboration */
 } wasmicc_cx_sym;
 

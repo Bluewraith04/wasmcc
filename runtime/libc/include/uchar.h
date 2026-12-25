@@ -8,8 +8,10 @@
 extern "C" {
 #endif
 
+#ifndef __cplusplus
 typedef uint_least16_t char16_t;
 typedef uint_least32_t char32_t;
+#endif
 
 #ifndef _WASMICC_MBSTATE_DEFINED
 #define _WASMICC_MBSTATE_DEFINED

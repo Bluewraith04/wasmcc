@@ -940,4 +940,1024 @@ int main() {
 }
 `,
     }),
+
+    // ---------------------------------------------------------------- Stage 11: library foundations
+    tut({
+        id: "t_cctype_classify", stage: 11, status: "supported", title: "T45: <cctype> character tests and case conversion",
+        code: c`#include <cctype>
+#include <cstdio>
+int main() {
+    const char *s = "Hi 42, Bob_x!\t";
+    int alpha = 0, digit = 0, space = 0, punct = 0, upper = 0;
+    for (const char *p = s; *p != '\0'; ++p) {
+        unsigned char ch = static_cast<unsigned char>(*p);
+        if (std::isalpha(ch)) ++alpha;
+        if (std::isdigit(ch)) ++digit;
+        if (std::isspace(ch)) ++space;
+        if (std::ispunct(ch)) ++punct;
+        if (std::isupper(ch)) ++upper;
+        std::putchar(std::islower(ch) ? std::toupper(ch) : std::tolower(ch));
+    }
+    std::printf("|%d %d %d %d %d %d\n", alpha, digit, space, punct, upper, std::isxdigit('f') != 0);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_cmath_overloads", stage: 11, status: "supported", title: "T46: <cmath> functions and their float/double overloads",
+        code: c`#include <cmath>
+#include <cstdio>
+#include <type_traits>
+int main() {
+    static_assert(std::is_same<decltype(std::sqrt(2.0f)), float>::value, "float overload");
+    static_assert(std::is_same<decltype(std::sqrt(2)), double>::value, "integers convert to double");
+    std::printf("%.6f %.6f %.4f\n", std::sqrt(2.0), std::pow(2.0, 0.5), std::hypot(3.0, 4.0));
+    std::printf("%.1f %.1f %.1f %.1f\n", std::floor(-2.5), std::ceil(-2.5), std::round(-2.5), std::trunc(-2.5));
+    std::printf("%.3f %.3f %d\n", std::abs(-1.25), std::fmod(7.5, 2.0), std::abs(-7));
+    std::printf("%.5f %.5f %.5f\n", std::exp(1.0), std::log(10.0), std::atan2(1.0, 1.0));
+    std::printf("%d %d %d\n", (int)std::isnan(std::nan("")), (int)std::isinf(HUGE_VAL), (int)std::signbit(-0.0));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_cstdlib_cstring", stage: 11, status: "supported", title: "T47: <cstdlib> and <cstring>: qsort, bsearch, strtol, memory functions",
+        code: c`#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+static int by_value(const void *a, const void *b) {
+    int x = *static_cast<const int *>(a), y = *static_cast<const int *>(b);
+    return (x > y) - (x < y);
+}
+int main() {
+    int v[] = { 9, 4, 7, 1, 8 };
+    std::qsort(v, 5, sizeof(int), by_value);
+    int key = 7;
+    const int *hit = static_cast<const int *>(std::bsearch(&key, v, 5, sizeof(int), by_value));
+    std::printf("%d %d %d at %d\n", v[0], v[2], v[4], (int)(hit - v));
+    char *end = nullptr;
+    long n = std::strtol("0x1fz", &end, 16);
+    std::printf("%ld %s %d %.2f\n", n, end, std::atoi("-37abc"), std::strtod("2.75", nullptr));
+    char buf[16];
+    std::strcpy(buf, "ab");
+    std::strcat(buf, "cd");
+    std::size_t len = std::strlen(buf);
+    std::memset(buf + len, 'z', 2);
+    buf[len + 2] = '\0';
+    std::printf("%s %d %s\n", buf, std::strcmp("a", "b") < 0, std::strchr(buf, 'c'));
+    std::div_t d = std::div(17, 5);
+    std::printf("%d %d\n", d.quot, d.rem);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_pair_swap_exchange", stage: 11, title: "T48: std::pair, make_pair, swap and exchange",
+        note: "does not compile yet (call to overloaded function is ambiguous)",
+        code: c`#include <cstdio>
+#include <utility>
+static std::pair<int, int> div_mod(int a, int b) { return { a / b, a % b }; }
+int main() {
+    std::pair<int, double> p(3, 1.5);
+    auto q = std::make_pair(3, 2.5);
+    std::printf("%d %.1f %d %d %d\n", p.first, q.second, p < q, p == q, p != q);
+    auto [d, m] = div_mod(17, 5);
+    std::printf("%d %d\n", d, m);
+    int a = 1, b = 2;
+    std::swap(a, b);
+    int old = std::exchange(a, 50);
+    std::printf("%d %d %d\n", a, b, old);
+    int x[3] = { 1, 2, 3 }, y[3] = { 7, 8, 9 };
+    std::swap(x, y);
+    std::printf("%d %d\n", x[0], y[2]);
+    std::pair<int, std::pair<char, int>> nest{ 1, { 'k', 9 } };
+    p = std::pair<int, double>(8, 0.25);
+    std::printf("%c %d %d %.2f\n", nest.second.first, nest.second.second, std::get<0>(p), std::get<1>(p));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_std_move_forward", stage: 11, title: "T49: std::move and std::forward",
+        note: "does not compile yet (use of undeclared identifier)",
+        code: c`#include <cstdio>
+#include <utility>
+struct Buf {
+    int *p;
+    explicit Buf(int v) : p(new int(v)) {}
+    Buf(const Buf &o) : p(new int(*o.p)) { std::printf("copy "); }
+    Buf(Buf &&o) noexcept : p(o.p) { o.p = nullptr; std::printf("move "); }
+    Buf &operator=(Buf &&o) noexcept { std::swap(p, o.p); std::printf("move= "); return *this; }
+    ~Buf() { delete p; }
+};
+template <typename T, typename... A> static T build(A &&...a) { return T(std::forward<A>(a)...); }
+int main() {
+    Buf a(1);
+    Buf b = a;
+    Buf c2 = std::move(a);
+    std::printf("| %d %d %d\n", a.p == nullptr, *b.p, *c2.p);
+    b = Buf(7);
+    Buf d = build<Buf>(b);
+    Buf e = build<Buf>(std::move(b));
+    std::printf("| %d %d %d\n", *d.p, *e.p, b.p == nullptr);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_numeric_limits_types", stage: 11, status: "supported", title: "T50: std::numeric_limits, <climits> and <cfloat>",
+        code: c`#include <cfloat>
+#include <climits>
+#include <cstdint>
+#include <cstdio>
+#include <limits>
+template <typename T> static T largest(const T *v, int n) {
+    T best = std::numeric_limits<T>::lowest();
+    for (int i = 0; i < n; ++i) if (v[i] > best) best = v[i];
+    return best;
+}
+int main() {
+    std::printf("%d %d %d\n", std::numeric_limits<int>::max() == INT_MAX, std::numeric_limits<int>::min(), SCHAR_MIN);
+    std::printf("%lld %llu\n", std::numeric_limits<long long>::min(), std::numeric_limits<unsigned long long>::max());
+    std::printf("%d %d %d\n", std::numeric_limits<unsigned char>::max(), std::numeric_limits<std::int16_t>::max(), std::numeric_limits<char>::is_signed);
+    std::printf("%d %d %d\n", std::numeric_limits<double>::digits10, std::numeric_limits<float>::digits, std::numeric_limits<int>::digits);
+    std::printf("%g %d\n", std::numeric_limits<double>::epsilon(), std::numeric_limits<double>::max() == DBL_MAX);
+    double d[] = { -5.5, -2.25, -9.0 };
+    std::printf("%.2f %d\n", largest(d, 3), std::numeric_limits<double>::infinity() > DBL_MAX);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_string_basics", stage: 11, title: "T51: std::string construction, concatenation and element access",
+        note: "does not compile yet (no matching function for call)",
+        code: c`#include <cstdio>
+#include <string>
+int main() {
+    std::string a = "Hello", b("World"), empty, dashes(5, '-');
+    std::string s = a + ", " + b + '!';
+    std::printf("%s %d %d %d\n", s.c_str(), (int)s.size(), (int)s.length(), empty.empty());
+    s[0] = 'J';
+    s.at(1) = 'u';
+    std::printf("%s %c %c %s\n", s.c_str(), s.front(), s.back(), dashes.c_str());
+    std::string copy = s;
+    copy += " again and again, long enough to need heap storage";
+    std::printf("%s|%d\n%s\n", copy.c_str(), (int)copy.size(), s.c_str());
+    std::string part(a, 1, 3), few("abcdef", 2);
+    std::printf("%s %s %s\n", part.c_str(), few.c_str(), ("x" + part).c_str());
+    s.clear();
+    std::printf("[%s] %d\n", s.c_str(), (int)s.size());
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_string_find_substr", stage: 11, title: "T52: std::string find, rfind, substr and npos",
+        note: "does not compile yet (use of undeclared identifier)",
+        code: c`#include <cstdio>
+#include <string>
+int main() {
+    const std::string s = "the cat and the dog and the bird";
+    int count = 0;
+    for (std::string::size_type pos = s.find("the"); pos != std::string::npos; pos = s.find("the", pos + 1)) {
+        std::printf("%d ", (int)pos);
+        ++count;
+    }
+    std::printf("= %d\n", count);
+    std::printf("%d %d %d\n", (int)s.rfind("and"), (int)s.find('d'), s.find("cow") == std::string::npos);
+    std::printf("%s|%s\n", s.substr(4, 3).c_str(), s.substr(28).c_str());
+    std::printf("%d %d %d\n", (int)s.find_first_of("aeiou"), (int)s.find_last_of("aeiou"), (int)s.find_first_not_of("teh "));
+    std::string path = "/usr/local/lib/file.tar.gz";
+    std::printf("%s %s\n", path.substr(path.rfind('/') + 1).c_str(), path.substr(path.find('.')).c_str());
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_string_modify", stage: 11, title: "T53: std::string insert, erase, replace, append, push_back, resize",
+        note: "does not compile yet (no member with that name)",
+        code: c`#include <cstdio>
+#include <string>
+int main() {
+    std::string s = "one three";
+    s.insert(4, "two ");
+    std::printf("%s\n", s.c_str());
+    s.replace(0, 3, "1st");
+    s.erase(3, 4);
+    std::printf("%s\n", s.c_str());
+    s.append(" four").append(2, '!');
+    s.push_back('?');
+    s.pop_back();
+    std::printf("%s %d\n", s.c_str(), (int)s.size());
+    s.resize(3);
+    s.resize(6, '.');
+    std::printf("%s\n", s.c_str());
+    std::string t = "swap me";
+    s.swap(t);
+    std::printf("%s %s\n", s.c_str(), t.c_str());
+    s.erase(s.begin());
+    s.insert(s.begin(), 'S');
+    s.assign(s, 0, 4);
+    std::printf("%s\n", s.c_str());
+    s = "x";
+    s = s + s + s;
+    std::printf("%s\n", s.c_str());
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_string_convert", stage: 11, title: "T54: std::to_string, stoi, stol, stod",
+        note: "does not compile yet (use of undeclared identifier)",
+        code: c`#include <cstdio>
+#include <string>
+int main() {
+    std::string s = std::to_string(42) + "/" + std::to_string(-7L) + "/" + std::to_string(3000000000u);
+    std::printf("%s\n", s.c_str());
+    std::printf("%s %s\n", std::to_string(3.5).c_str(), std::to_string(1234567890123LL).c_str());
+    std::size_t used = 0;
+    int n = std::stoi("123abc", &used);
+    std::printf("%d %d\n", n, (int)used);
+    std::printf("%d %d %d\n", std::stoi("ff", nullptr, 16), std::stoi("-101", nullptr, 2), std::stoi("  77"));
+    std::printf("%lld %.3f %.2f\n", std::stoll("-9000000000"), std::stod("6.25e1"), (double)std::stof("0.5"));
+    std::printf("%lu\n", std::stoul("4000000000"));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_string_iterate_compare", stage: 11, title: "T55: Iterating over and comparing std::string",
+        note: "does not compile yet (no member with that name)",
+        code: c`#include <cstdio>
+#include <string>
+int main() {
+    std::string s = "banana";
+    int a = 0;
+    for (char ch : s) if (ch == 'a') ++a;
+    for (char &ch : s) if (ch == 'n') ch = 'N';
+    std::string rev(s.rbegin(), s.rend());
+    std::printf("%d %s %s\n", a, s.c_str(), rev.c_str());
+    for (std::string::iterator it = s.begin(); it != s.end(); it += 2) std::printf("%c", *it);
+    std::printf("\n");
+    std::string x = "apple", y = "apricot";
+    std::printf("%d %d %d %d %d\n", x < y, x == "apple", x != y, x >= y, "b" > x);
+    std::printf("%d %d %d\n", x.compare(y) < 0, x.compare("apple"), y.compare(0, 2, "ap"));
+    std::string pre = "app";
+    std::printf("%d %d\n", pre < x, x.compare(0, pre.size(), pre) == 0);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_string_view_params", stage: 11, title: "T56: std::string_view parameters, trimming and splitting",
+        note: "does not compile yet (unknown namespace)",
+        code: c`#include <cstdio>
+#include <string>
+#include <string_view>
+static std::string_view trim(std::string_view s) {
+    while (!s.empty() && s.front() == ' ') s.remove_prefix(1);
+    while (!s.empty() && s.back() == ' ') s.remove_suffix(1);
+    return s;
+}
+int main() {
+    using namespace std::literals;
+    std::string owned = "  red, green ,blue  ";
+    std::string_view rest = owned;
+    while (true) {
+        std::size_t comma = rest.find(',');
+        std::string_view word = trim(rest.substr(0, comma));
+        std::printf("[%.*s]", (int)word.size(), word.data());
+        if (comma == std::string_view::npos) break;
+        rest.remove_prefix(comma + 1);
+    }
+    std::printf("\n");
+    constexpr std::string_view k = "constant";
+    static_assert(k.size() == 8, "size at compile time");
+    std::string back(trim("  ok "sv));
+    std::printf("%s %d %d %d\n", back.c_str(), back == "ok"sv, k < "d"sv, k[3] == 's');
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_vector_basics", stage: 11, title: "T57: std::vector creation, access and loops",
+        note: "does not compile yet (no member with that name)",
+        code: c`#include <cstdio>
+#include <vector>
+static double mean(const std::vector<int> &v) {
+    int total = 0;
+    for (int x : v) total += x;
+    return v.empty() ? 0.0 : (double)total / v.size();
+}
+int main() {
+    std::vector<int> v = { 5, 3, 8 };
+    v.push_back(10);
+    std::vector<double> zeros(3), halves(2, 0.5);
+    std::printf("%d %d %d %.2f\n", (int)v.size(), v.front(), v.back(), mean(v));
+    v[1] = 4;
+    v.at(0) += 1;
+    for (std::size_t i = 0; i < v.size(); ++i) std::printf("%d ", v[i]);
+    v.pop_back();
+    std::printf("| %d %.1f %.1f\n", (int)v.size(), zeros[2], halves[1]);
+    std::vector<int> w = v;
+    w[0] = 99;
+    std::printf("%d %d %d\n", v[0], w[0], v == w);
+    v.clear();
+    std::printf("%d %d %.1f\n", v.empty(), v < w, mean(v));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_vector_insert_erase", stage: 11, title: "T58: std::vector insert, erase, resize, reserve and growth",
+        note: "does not compile yet (no member with that name)",
+        code: c`#include <cstdio>
+#include <vector>
+static void show(const std::vector<int> &v) {
+    for (int x : v) std::printf("%d ", x);
+    std::printf("(%d/%d)\n", (int)v.size(), (int)v.capacity());
+}
+int main() {
+    std::vector<int> v;
+    for (int i = 1; i <= 9; ++i) {
+        v.push_back(i);
+        std::printf("%d ", (int)v.capacity());
+    }
+    std::printf("\n");
+    v.insert(v.begin() + 2, 77);
+    v.insert(v.end(), 3, 5);
+    show(v);
+    v.erase(v.begin());
+    v.erase(v.begin() + 1, v.begin() + 4);
+    show(v);
+    int more[] = { 100, 200 };
+    v.insert(v.begin() + 1, more, more + 2);
+    v.resize(5);
+    show(v);
+    v.resize(7, -1);
+    v.shrink_to_fit();
+    show(v);
+    std::vector<int> r;
+    r.reserve(20);
+    r.assign(4, 6);
+    show(r);
+    r.swap(v);
+    show(v);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_vector_2d", stage: 11, title: "T59: Two-dimensional std::vector",
+        note: "does not compile yet (expected ')')",
+        code: c`#include <cstdio>
+#include <vector>
+typedef std::vector<std::vector<int>> Grid;
+static Grid multiply(const Grid &a, const Grid &b) {
+    Grid r(a.size(), std::vector<int>(b[0].size(), 0));
+    for (std::size_t i = 0; i < a.size(); ++i)
+        for (std::size_t j = 0; j < b[0].size(); ++j)
+            for (std::size_t k = 0; k < b.size(); ++k) r[i][j] += a[i][k] * b[k][j];
+    return r;
+}
+int main() {
+    Grid a = { { 1, 2, 3 }, { 4, 5, 6 } };
+    Grid b = { { 1, 0 }, { 0, 1 }, { 2, 2 } };
+    for (const auto &row : multiply(a, b)) {
+        for (int x : row) std::printf("%3d", x);
+        std::printf("\n");
+    }
+    Grid jagged;
+    for (int i = 0; i < 4; ++i) {
+        jagged.push_back(std::vector<int>());
+        for (int j = 0; j <= i; ++j) jagged.back().push_back(i * j);
+    }
+    std::printf("%d %d %d\n", (int)jagged.size(), (int)jagged[3].size(), jagged[3][2]);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_vector_objects", stage: 11, title: "T60: std::vector of class objects: emplace_back, moves and destructors",
+        note: "does not compile yet (call to deleted function)",
+        code: c`#include <cstdio>
+#include <string>
+#include <utility>
+#include <vector>
+struct Pet {
+    std::string name;
+    int age;
+    Pet(std::string n, int a) : name(std::move(n)), age(a) { std::printf("+%s ", name.c_str()); }
+    Pet(const Pet &o) : name(o.name), age(o.age) { std::printf("c%s ", name.c_str()); }
+    Pet(Pet &&o) noexcept : name(std::move(o.name)), age(o.age) { std::printf("m%s ", name.c_str()); }
+    Pet &operator=(Pet &&o) noexcept { name = std::move(o.name); age = o.age; std::printf("=%s ", name.c_str()); return *this; }
+    ~Pet() { std::printf("-%d ", age); }
+};
+int main() {
+    {
+        std::vector<Pet> pets;
+        pets.reserve(2);
+        pets.emplace_back("Rex", 3);
+        Pet cat("Tom", 5);
+        pets.push_back(cat);
+        std::printf("|\n");
+        pets.push_back(Pet("Kiwi", 1));
+        std::printf("|\n");
+        pets.erase(pets.begin());
+        std::printf("| %d %s\n", (int)pets.size(), pets[0].name.c_str());
+    }
+    std::printf("\n");
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_std_array", stage: 11, title: "T61: std::array",
+        note: "does not compile yet (no member with that name)",
+        code: c`#include <array>
+#include <cstdio>
+template <std::size_t N> static int total(const std::array<int, N> &a) {
+    int s = 0;
+    for (int x : a) s += x;
+    return s;
+}
+int main() {
+    std::array<int, 5> a = { 4, 1, 3 };
+    std::array<int, 3> b{ { 7, 8, 9 } };
+    std::printf("%d %d %d %d\n", (int)a.size(), total(a), total(b), a[4]);
+    a.fill(2);
+    a.back() = 10;
+    std::printf("%d %d %d\n", a.front(), a.at(4), std::get<1>(b));
+    std::array<int, 3> c2 = b;
+    c2[0] = 0;
+    std::printf("%d %d %d\n", b == c2, c2 < b, (int)std::tuple_size<decltype(b)>::value);
+    std::array<std::array<int, 2>, 2> m = { { { { 1, 2 } }, { { 3, 4 } } } };
+    auto [x, y, z] = b;
+    std::printf("%d %d %d\n", m[1][0], x + y + z, *(b.end() - 1));
+    for (auto it = b.rbegin(); it != b.rend(); ++it) std::printf("%d ", *it);
+    std::printf("\n");
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_unique_ptr", stage: 11, title: "T62: std::unique_ptr ownership, reset, release and arrays",
+        note: "does not compile yet (call to deleted constructor)",
+        code: c`#include <cstdio>
+#include <memory>
+#include <utility>
+#include <vector>
+struct Shape { virtual ~Shape() { std::printf("~Shape "); } virtual int area() const = 0; };
+struct Sq : Shape { int s; explicit Sq(int n) : s(n) {} ~Sq() override { std::printf("~Sq%d ", s); } int area() const override { return s * s; } };
+static std::unique_ptr<Shape> make(int n) { return std::make_unique<Sq>(n); }
+int main() {
+    std::unique_ptr<Shape> a = make(3);
+    std::unique_ptr<Shape> b = std::move(a);
+    std::printf("%d %d %d\n", a == nullptr, (bool)b, b->area());
+    b.reset(new Sq(4));
+    std::printf("| %d\n", (*b).area());
+    Shape *raw = b.release();
+    std::printf("%d %d\n", b.get() == nullptr, raw->area());
+    delete raw;
+    std::printf("|\n");
+    std::unique_ptr<int[]> arr = std::make_unique<int[]>(4);
+    for (int i = 0; i < 4; ++i) arr[i] = i * i;
+    std::printf("%d %d\n", arr[2], arr[3]);
+    std::vector<std::unique_ptr<Shape>> all;
+    for (int i = 1; i <= 3; ++i) all.push_back(make(i));
+    int sum = 0;
+    for (const auto &s : all) sum += s->area();
+    std::printf("%d\n", sum);
+    all.clear();
+    std::printf("|\n");
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_shared_weak_ptr", stage: 11, title: "T63: std::shared_ptr and std::weak_ptr",
+        note: "compiles but prints wrong results",
+        code: c`#include <cstdio>
+#include <memory>
+struct Node {
+    int v;
+    std::shared_ptr<Node> next;
+    std::weak_ptr<Node> prev;
+    explicit Node(int n) : v(n) {}
+    ~Node() { std::printf("~%d ", v); }
+};
+int main() {
+    std::weak_ptr<Node> watch;
+    {
+        std::shared_ptr<Node> a = std::make_shared<Node>(1);
+        std::shared_ptr<Node> b(new Node(2));
+        a->next = b;
+        b->prev = a;
+        watch = b;
+        std::printf("%ld %ld %d\n", a.use_count(), b.use_count(), b->prev.lock()->v);
+        std::shared_ptr<Node> c2 = a;
+        std::printf("%ld %d ", a.use_count(), a == c2);
+        c2.reset();
+        std::printf("%ld %d %d\n", a.use_count(), c2 == nullptr, watch.expired());
+        if (auto s = watch.lock()) std::printf("alive %d %ld\n", s->v, s.use_count());
+    }
+    std::printf("| %d %d\n", watch.expired(), watch.lock() == nullptr);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_iterators", stage: 11, title: "T64: Iterators: advance, distance, next, prev, reverse and inserters",
+        note: "does not compile yet (expected ';' after declaration)",
+        code: c`#include <cstdio>
+#include <iterator>
+#include <vector>
+template <typename It> static typename std::iterator_traits<It>::value_type sum(It first, It last) {
+    typename std::iterator_traits<It>::value_type t = 0;
+    for (; first != last; ++first) t += *first;
+    return t;
+}
+int main() {
+    std::vector<int> v = { 10, 20, 30, 40, 50 };
+    std::vector<int>::iterator it = v.begin();
+    std::advance(it, 3);
+    std::printf("%d %d %d %d\n", *it, (int)std::distance(v.begin(), it), *std::next(it), *std::prev(it, 2));
+    *it = 41;
+    for (std::vector<int>::const_iterator ci = v.cbegin(); ci != v.cend(); ++ci) std::printf("%d ", *ci);
+    for (std::vector<int>::reverse_iterator r = v.rbegin(); r != v.rend(); ++r) std::printf("%d ", *r);
+    int raw[] = { 1, 2, 3 };
+    std::printf("\n%d %d %d\n", sum(v.begin(), v.end()), sum(std::begin(raw), std::end(raw)), (int)std::size(raw));
+    std::vector<int> out;
+    std::back_insert_iterator<std::vector<int>> ins = std::back_inserter(out);
+    *ins++ = 5;
+    *ins++ = 6;
+    std::printf("%d %d %d\n", (int)out.size(), out[1], (int)(v.end() - v.begin()));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_algo_sort_search", stage: 11, title: "T65: sort, stable_sort, binary_search, lower_bound and min/max",
+        note: "does not compile yet (use of undeclared identifier)",
+        code: c`#include <algorithm>
+#include <cstdio>
+#include <functional>
+#include <vector>
+struct Item { int key; char tag; };
+int main() {
+    std::vector<int> v = { 42, 7, 19, 3, 25, 7, 88 };
+    std::sort(v.begin(), v.end());
+    for (int x : v) std::printf("%d ", x);
+    std::printf("| %d %d\n", std::binary_search(v.begin(), v.end(), 19), std::binary_search(v.begin(), v.end(), 20));
+    auto lo = std::lower_bound(v.begin(), v.end(), 7), hi = std::upper_bound(v.begin(), v.end(), 7);
+    std::printf("%d %d\n", (int)(lo - v.begin()), (int)(hi - lo));
+    std::sort(v.begin(), v.end(), std::greater<int>());
+    std::printf("%d %d %d\n", v[0], v[6], std::is_sorted(v.rbegin(), v.rend()));
+    std::vector<Item> items = { { 2, 'a' }, { 1, 'b' }, { 2, 'c' }, { 1, 'd' }, { 0, 'e' } };
+    std::stable_sort(items.begin(), items.end(), [](const Item &a, const Item &b) { return a.key < b.key; });
+    for (const Item &i : items) std::printf("%d%c ", i.key, i.tag);
+    int raw[] = { 5, 9, 2 };
+    std::printf("\n%d %d %d %d\n", *std::min_element(raw, raw + 3), (int)(std::max_element(raw, raw + 3) - raw), std::max(3, 8), std::min({ 4, 2, 6 }));
+    auto mm = std::minmax_element(v.begin(), v.end());
+    std::printf("%d %d %d\n", *mm.first, *mm.second, std::clamp(15, 0, 10));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_algo_transform_remove", stage: 11, title: "T66: find, count, transform, copy_if, remove_if, unique, reverse, rotate",
+        note: "does not compile yet (use of undeclared identifier)",
+        code: c`#include <algorithm>
+#include <cstdio>
+#include <iterator>
+#include <string>
+#include <vector>
+static void show(const std::vector<int> &v) {
+    std::for_each(v.begin(), v.end(), [](int x) { std::printf("%d ", x); });
+    std::printf("\n");
+}
+int main() {
+    std::vector<int> v = { 1, 2, 2, 3, 4, 4, 4, 5, 6 };
+    std::printf("%d %d %d\n", (int)(std::find(v.begin(), v.end(), 3) - v.begin()), (int)std::count(v.begin(), v.end(), 4),
+        (int)std::count_if(v.begin(), v.end(), [](int x) { return x % 2 == 0; }));
+    v.erase(std::unique(v.begin(), v.end()), v.end());
+    show(v);
+    std::vector<int> sq(v.size()), odd;
+    std::transform(v.begin(), v.end(), sq.begin(), [](int x) { return x * x; });
+    std::copy_if(sq.begin(), sq.end(), std::back_inserter(odd), [](int x) { return x % 2 != 0; });
+    show(sq);
+    show(odd);
+    sq.erase(std::remove_if(sq.begin(), sq.end(), [](int x) { return x > 10; }), sq.end());
+    std::reverse(sq.begin(), sq.end());
+    show(sq);
+    std::rotate(v.begin(), v.begin() + 2, v.end());
+    std::replace(v.begin(), v.end(), 1, 100);
+    show(v);
+    std::printf("%d %d %d\n", std::all_of(v.begin(), v.end(), [](int x) { return x > 0; }), std::any_of(v.begin(), v.end(), [](int x) { return x == 7; }),
+        std::none_of(v.begin(), v.end(), [](int x) { return x < 0; }));
+    std::string s = "mixed Case";
+    std::transform(s.begin(), s.end(), s.begin(), [](char ch) { return ch >= 'a' && ch <= 'z' ? (char)(ch - 32) : ch; });
+    std::fill_n(s.begin(), 2, '*');
+    std::printf("%s\n", s.c_str());
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_numeric_heap_permute", stage: 11, title: "T67: <numeric>, heap functions, merge and next_permutation",
+        note: "does not compile yet (use of undeclared identifier)",
+        code: c`#include <algorithm>
+#include <cstdio>
+#include <functional>
+#include <numeric>
+#include <string>
+#include <vector>
+int main() {
+    std::vector<int> v(6);
+    std::iota(v.begin(), v.end(), 1);
+    std::printf("%d %d %.1f\n", std::accumulate(v.begin(), v.end(), 0), std::accumulate(v.begin(), v.end(), 1, std::multiplies<int>()),
+        std::accumulate(v.begin(), v.end(), 0.5));
+    std::vector<int> ps(6);
+    std::partial_sum(v.begin(), v.end(), ps.begin());
+    std::printf("%d %d %d %d\n", ps[2], ps[5], std::inner_product(v.begin(), v.end(), v.begin(), 0), std::gcd(84, 36) + std::lcm(4, 6));
+    std::vector<int> h = { 3, 9, 4, 1 };
+    std::make_heap(h.begin(), h.end());
+    h.push_back(7);
+    std::push_heap(h.begin(), h.end());
+    while (!h.empty()) {
+        std::pop_heap(h.begin(), h.end());
+        std::printf("%d ", h.back());
+        h.pop_back();
+    }
+    int a[] = { 1, 4, 6 }, b[] = { 2, 3, 9 }, m[6];
+    std::merge(a, a + 3, b, b + 3, m);
+    for (int x : m) std::printf("%d", x);
+    std::printf("\n");
+    std::string s = "abc";
+    do std::printf("%s ", s.c_str()); while (std::next_permutation(s.begin(), s.end()));
+    std::printf("%s\n", s.c_str());
+    int nth[] = { 9, 1, 8, 2, 7 };
+    std::nth_element(nth, nth + 2, nth + 5);
+    std::printf("%d\n", nth[2]);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_std_function", stage: 11, title: "T68: std::function, function objects, std::hash and std::ref",
+        note: "does not compile yet (use of undeclared identifier)",
+        code: c`#include <cstdio>
+#include <functional>
+#include <string>
+#include <vector>
+static int twice(int x) { return 2 * x; }
+struct Adder { int n; int operator()(int x) const { return x + n; } };
+static int call_or(const std::function<int(int)> &f, int x) { return f ? f(x) : -1; }
+template <typename F> static void bump(F f) { f(); }
+int main() {
+    int calls = 0;
+    std::vector<std::function<int(int)>> fs = { twice, Adder{ 10 }, [&calls](int x) { ++calls; return x * x; } };
+    for (const auto &f : fs) std::printf("%d ", call_or(f, 7));
+    std::function<int(int)> none;
+    std::printf("%d %d\n", call_or(none, 1), calls);
+    std::function<int(int)> fact = [&fact](int n) { return n <= 1 ? 1 : n * fact(n - 1); };
+    std::function<int(int)> copy = fact;
+    std::printf("%d %d\n", copy(5), std::plus<>()(3, 4) + std::negate<int>()(2));
+    std::printf("%d %d\n", std::less<int>()(1, 2), std::equal_to<std::string>()("a", "b"));
+    std::hash<std::string> h;
+    std::printf("%d %d\n", h("key") == h(std::string("k") + "ey"), std::hash<int>()(5) == std::hash<int>()(5));
+    auto inc = [n = 0]() mutable { return ++n; };
+    bump(std::ref(inc));
+    bump(std::ref(inc));
+    std::printf("%d\n", inc());
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_ctor_templates", stage: 10, status: "supported", title: "T69: Constructor templates and converting assignment templates",
+        code: c`#include <cstdio>
+template <typename T> struct Box {
+    T v;
+    Box() : v() {}
+    Box(const T &x) : v(x) {}
+    template <typename U> Box(const Box<U> &o) : v(static_cast<T>(o.v)) { std::printf("conv\n"); }
+    template <typename U> Box &operator=(const Box<U> &o) { v = static_cast<T>(o.v); return *this; }
+};
+struct Any {
+    int n;
+    template <typename A, typename B> Any(A a, B b) : n(static_cast<int>(a + b)) {}
+    template <typename... Ts> explicit Any(int, int, Ts... ts) : n(sizeof...(ts)) {}
+};
+struct FromAll {
+    int k;
+    FromAll(const FromAll &) = default;
+    template <typename T> FromAll(T x, int extra = 5) : k(static_cast<int>(x) + extra) {}
+};
+static int take(FromAll f) { return f.k; }
+int main() {
+    Box<int> a(3);
+    Box<double> b(a);
+    Box<double> c = a;
+    Box<int> d;
+    d = c;
+    Any e(1, 2.5);
+    Any f(1, 2, 3, 4);
+    FromAll g(1.5, 2);
+    FromAll h(g);
+    std::printf("%d %.1f %.1f %d %d %d\n", a.v, b.v, c.v, d.v, e.n, f.n);
+    std::printf("%d %d %d\n", h.k, take(7), take(g));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_adl_templates", stage: 10, status: "supported", title: "T70: Operator templates and argument-dependent lookup of templates",
+        code: c`#include <cstdio>
+namespace lib {
+template <typename T> struct Vec { T x, y; };
+template <typename T> Vec<T> operator+(const Vec<T> &a, const Vec<T> &b) { return Vec<T>{ a.x + b.x, a.y + b.y }; }
+template <typename T> bool operator==(const Vec<T> &a, const Vec<T> &b) { return a.x == b.x && a.y == b.y; }
+template <typename T> T dot(const Vec<T> &a, const Vec<T> &b) { return a.x * b.x + a.y * b.y; }
+struct Tag {};
+template <typename T> int probe(T, Tag) { return 7; }
+template <typename T> struct Wrap { T t; };
+int peek(const Wrap<Tag> &) { return 9; }
+template <typename T> struct Span3 { T v[3]; };
+template <typename T> T *begin(Span3<T> &s) { return s.v; }
+template <typename T> T *end(Span3<T> &s) { return s.v + 3; }
+enum class Bits : unsigned char { none = 0, low = 1, high = 2 };
+constexpr Bits operator|(Bits a, Bits b) { return static_cast<Bits>(static_cast<int>(a) | static_cast<int>(b)); }
+constexpr Bits operator~(Bits a) { return static_cast<Bits>(~static_cast<int>(a) & 3); }
+constexpr bool operator!(Bits a) { return a == Bits::none; }
+Bits &operator++(Bits &a) { return a = static_cast<Bits>(static_cast<int>(a) + 1); }
+}
+int main() {
+    lib::Vec<int> a{ 1, 2 }, b{ 3, 4 };
+    lib::Vec<int> c = a + b;
+    lib::Wrap<lib::Tag> w{};
+    lib::Span3<int> s{ { 4, 5, 6 } };
+    int sum = 0;
+    for (int &x : s) sum += x;
+    lib::Bits bits = lib::Bits::low;
+    ++bits;
+    std::printf("%d %d %d %d %d %d\n", c.x, c.y, a == b, dot(a, b), probe(1, lib::Tag()), peek(w));
+    std::printf("%d %d %d %d\n", sum, static_cast<int>(~(bits | lib::Bits::low)), !bits, static_cast<int>(bits));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_friend_definitions", stage: 10, status: "supported", title: "T71: Friend functions defined in a class, friend templates",
+        code: c`#include <cstdio>
+template <typename T> class Num {
+    T v;
+public:
+    explicit Num(T x) : v(x) {}
+    friend Num operator+(const Num &a, const Num &b) { return Num(a.v + b.v); }
+    friend bool operator<(const Num &a, const Num &b) { return a.v < b.v; }
+    template <typename U> friend class Num;
+    template <typename U> friend U reveal(const Num<U> &n);
+    template <typename U> bool same(const Num<U> &o) const { return v == o.v; }
+    T get() const { return v; }
+};
+template <typename U> U reveal(const Num<U> &n) { return n.v; }
+int open(const class Plain &p);
+class Plain {
+    int k = 5;
+    friend int open(const Plain &p);
+    friend void swap(Plain &a, Plain &b) { int t = a.k; a.k = b.k; b.k = t; }
+    template <typename T> friend T scaled(const Plain &p, T by) { return p.k * by; }
+    friend class Viewer;
+public:
+    void set(int x) { k = x; }
+};
+int open(const Plain &p) { return p.k; }
+class Viewer {
+public:
+    static int look(const Plain &p) { return p.k + 100; }
+};
+int main() {
+    Num<int> a(2), b(3);
+    Num<double> d(2.0);
+    Plain p, q;
+    q.set(8);
+    swap(p, q);
+    std::printf("%d %d %d %d %d\n", (a + b).get(), a < b, reveal(a), open(p), open(q));
+    std::printf("%d %.1f %d\n", a.same(d), scaled(p, 0.5), Viewer::look(q));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_template_ordering", stage: 10, status: "supported", title: "T72: Choosing between function templates, constraints, unused member bodies",
+        code: c`#include <cstdio>
+template <typename T> int rank_of(T) { return 0; }
+template <typename T> int rank_of(T *) { return 1; }
+template <typename T> int rank_of(const T *) { return 2; }
+template <bool B, typename T = void> struct on {};
+template <typename T> struct on<true, T> { using type = T; };
+template <typename T> struct is_ptr { static constexpr bool value = false; };
+template <typename T> struct is_ptr<T *> { static constexpr bool value = true; };
+template <typename T, typename on<is_ptr<T>::value, int>::type = 0> int kind(T) { return 1; }
+template <typename T, typename on<!is_ptr<T>::value, int>::type = 0> int kind(T) { return 2; }
+template <typename T> auto has_size(const T &t, int) -> decltype(t.size(), true) { return true; }
+template <typename T> bool has_size(const T &, long) { return false; }
+struct Sized { int size() const { return 1; } };
+int which(float) { return 1; }
+int which(double) { return 2; }
+int which(long double) { return 3; }
+struct Mixed {
+    int f(int) { return 1; }
+    template <typename T> int f(T) { return 2; }
+    int g() { return f(1) * 10 + f('c'); }
+};
+template <typename T> struct Lazy { T t; void ok() {} void bad() { t.no_such_member(); } };
+template <typename T> T twice(T x) { return x + x; }
+int apply(int (*fn)(int), int x) { return fn(x); }
+int main() {
+    int i = 0;
+    const int *cp = &i;
+    Mixed m;
+    Lazy<int> z{};
+    z.ok();
+    std::printf("%d %d %d\n", rank_of(i), rank_of(&i), rank_of(cp));
+    std::printf("%d %d %d %d\n", kind(&i), kind(i), has_size(Sized(), 0), has_size(1, 0));
+    std::printf("%d %d %d\n", which(1.0f), which(1.0), which(1.0L));
+    std::printf("%d %d %d %d\n", m.f(1), m.f(1.5), m.f<int>(3), m.g());
+    std::printf("%d %d\n", apply(twice, 21), apply(twice<int>, 4));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_member_initializers", stage: 10, status: "supported", title: "T73: Constructor initializers for arrays, bases, unions and empty values",
+        code: c`#include <cstdio>
+struct Noisy {
+    int id;
+    Noisy() : id(-1) { std::printf("[default]"); }
+    Noisy(int i) : id(i) { std::printf("[%d]", i); }
+    Noisy(const Noisy &o) : id(o.id * 10) { std::printf("[copy %d]", o.id); }
+    ~Noisy() { std::printf("[~%d]", id); }
+};
+struct Pair { int a, b; };
+template <typename T> struct Base { T t; Base(T x, int more = 1) : t(x + more) {} };
+template <typename T> struct Derived : Base<T> {
+    using Parent = Base<T>;
+    int n;
+    Derived(T x) : Parent(x), n{} {}
+    Derived(T x, int k) : Base<T>(x, k), n(k) {}
+    Derived() : Derived(40, 2) {}
+};
+struct All {
+    int zero[4], some[4];
+    Pair p, q;
+    char text[6];
+    Noisy objs[2];
+    Noisy one;
+    int *ptr;
+    double d;
+    union { char none; int num; };
+    int filled[3] = { 7, 8 };
+    char tag[4] = "ab";
+    All(Noisy src) : zero(), some{ 1, 2 }, p{ 3, 4 }, q(), text{ "hey" }, objs{ 5, 6 }, one(src), ptr(), d{}, num(99) {}
+};
+int main() {
+    {
+        All a(Noisy(3));
+        std::printf("\n%d %d %d %d %d\n", a.zero[3], a.some[1], a.some[3], a.p.b, a.q.a);
+        std::printf("%s %d %d %d %.1f %d\n", a.text, a.text[5], a.one.id, a.ptr == nullptr, a.d, a.num);
+        std::printf("%d %d %s\n", a.filled[1], a.filled[2], a.tag);
+    }
+    Derived<int> x, y(5), z(1, 2);
+    std::printf("\n%d %d %d %d %d %d\n", x.t, x.n, y.t, y.n, z.t, z.n);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_all_c_wrappers", stage: 11, status: "supported", title: "T76: Every C wrapper header, with its names in std",
+        code: c`#include <cassert>
+#include <cctype>
+#include <cerrno>
+#include <cfenv>
+#include <cfloat>
+#include <cinttypes>
+#include <climits>
+#include <clocale>
+#include <cmath>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <cuchar>
+#include <cwchar>
+#include <cwctype>
+#include <type_traits>
+template <typename A, typename B> static int same() { return std::is_same<A, B>::value; }
+static int total(int n, ...) {
+    std::va_list ap;
+    va_start(ap, n);
+    int s = 0;
+    for (int i = 0; i < n; ++i) s += va_arg(ap, int);
+    va_end(ap);
+    return s;
+}
+int main() {
+    std::printf("%d%d%d%d\n", same<decltype(std::pow(2, 3)), double>(), same<decltype(std::pow(2.0f, 3.0f)), float>(),
+        same<decltype(std::pow(2.0f, 3)), double>(), same<decltype(std::sqrt(2.0L)), long double>());
+    std::printf("%d%d%d%d\n", same<decltype(abs(2.5)), double>(), same<decltype(std::abs(2L)), long>(),
+        same<decltype(std::fma(1.0f, 2.0f, 3)), double>(), same<decltype(std::lround(2.5f)), long>());
+    std::printf("%.3f %.3f %.3f\n", std::hypot(1.0, 2.0, 2.0), std::pow(2, 10), std::fmax(1, 2.5f));
+    std::printf("%d %d %d\n", (int)std::isless(1, 2.5), (int)std::isunordered(NAN, 1.0), std::ilogb(8));
+    std::byte b{ 0x0f };
+    b = (b << 4) | std::byte{ 1 };
+    std::printf("%d %d\n", std::to_integer<int>(b), std::to_integer<int>(~b & std::byte{ 0xff }));
+    errno = ERANGE;
+    std::printf("%d %d\n", errno == ERANGE, total(3, 1, 2, 3));
+    std::printf("%d %d\n", std::fegetround() == FE_TONEAREST, std::fetestexcept(FE_ALL_EXCEPT) == 0);
+    std::printf("%s %d\n", std::localeconv()->decimal_point, std::setlocale(LC_ALL, "C") != nullptr);
+    std::printf("%" PRId64 " %d\n", (std::int64_t)std::strtoimax("-99", nullptr, 10), (int)std::imaxabs(-5));
+    std::mbstate_t st{};
+    char32_t c32 = 0;
+    std::printf("%d %x\n", (int)std::mbrtoc32(&c32, "A", 1, &st), (unsigned)c32);
+    std::printf("%d %d %d\n", (int)std::wcslen(L"wide"), std::wcscmp(L"a", L"b") < 0, std::iswalpha(L'x') != 0);
+    wchar_t w = 0;
+    char mb[8] = "";
+    std::printf("%d %c %d %s\n", std::mbtowc(&w, "Q", 1), (char)w, std::wctomb(mb, L'R'), mb);
+    std::lldiv_t d = std::div(17LL, 5LL);
+    std::printf("%d %d %d %d\n", (int)d.quot, (int)d.rem, INT_MAX == 2147483647, DBL_DIG);
+    std::printf("%d %d\n", std::toupper('q'), (int)std::strlen("four"));
+    std::time_t t = 0;
+    assert(std::gmtime(&t)->tm_year == 70);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_assignment_results", stage: 10, status: "supported", title: "T75: Using the result of =, += and ++ as an object, and = { }",
+        code: c`#include <cstdio>
+struct P { int x, y; P &bump() { ++x; return *this; } };
+struct V { int n; V(int a = 0, int b = 0) : n(a * 10 + b) {} };
+static int &set(int &a, int b) { return a = b; }
+static int &up(int &a) { return ++a; }
+static void twice(int &a) { a *= 2; }
+static int calls = 0;
+static int *next(int *p) { ++calls; return p; }
+int main() {
+    int a = 1, b = 5;
+    twice(a = b);
+    twice(a += 1);
+    set(a, 3) += up(b);
+    ++(++a);
+    (b = 7) -= 2;
+    *&(a += 1) += 4;
+    int *q = &(*next(&b) += 10);
+    std::printf("%d %d %d %d\n", a, b, *q, calls);
+    P p{ 1, 2 }, r;
+    r = { 3, 4 };
+    (p = r).bump().bump();
+    std::printf("%d %d %d\n", p.x, p.y, (r = p).x);
+    r = {};
+    V v;
+    v = { 4, 2 };
+    int n = 9;
+    n = {};
+    std::printf("%d %d %d %d\n", r.x, r.y, v.n, n);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_wide_literals", stage: 10, status: "supported", title: "T74: wchar_t, char16_t, char32_t, prefixed literals and __func__",
+        code: c`#include <cstdio>
+int kind(char) { return 1; }
+int kind(wchar_t) { return 2; }
+int kind(char16_t) { return 3; }
+int kind(char32_t) { return 4; }
+int kind(int) { return 5; }
+int kind(unsigned) { return 6; }
+template <typename T, int N> int length(const T (&)[N]) { return N - 1; }
+static const wchar_t *const global_text = L"global";
+struct Wide { char16_t s[4]; Wide() : s{ u"xy" } {} const char *name() { return __func__; } };
+int main() {
+    const wchar_t w[] = L"a\u00e9\U0001F600";
+    const char16_t u16[] = u"\U0001F600z";
+    const char32_t u32[] = U"\x41\u4e2d";
+    const char u8s[] = u8"\u00e9";
+    std::printf("%d%d%d%d%d%d\n", kind('a'), kind(L'a'), kind(u'a'), kind(U'a'), kind(+L'a'), kind(+U'a'));
+    std::printf("%d %d %d %d\n", length(w), length(u16), length(u32), length(u8s));
+    std::printf("%x %x %x %x\n", (unsigned)w[1], (unsigned)w[2], (unsigned)u16[0], (unsigned)u16[1]);
+    std::printf("%x %x %x\n", (unsigned)u32[1], (unsigned char)u8s[0], (unsigned char)u8s[1]);
+    std::printf("%s|%s\n", "\u20ac", R"x(raw\n)")x" "tail");
+    std::printf("%d %d %d\n", (int)global_text[5], (int)sizeof(L"ab" L"c"), (int)(L"ab" "c")[2]);
+    Wide v;
+    std::printf("%d %d %s %s %d\n", v.s[1], v.s[3], v.name(), __func__, (int)sizeof(__func__));
+    return 0;
+}
+`,
+    }),
 ];

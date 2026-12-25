@@ -14,8 +14,40 @@ static void emit_inst_notes(const cx_parser *p)
     }
 }
 
+/* Starts parsing in a mode where errors are recorded, not reported. */
+void cx_soft_enter(cx_parser *p, cx_soft_ctx *ctx, cx_soft_mode mode)
+{
+    ctx->mode = p->soft_mode;
+    ctx->failed = p->soft_failed;
+    ctx->panic = p->panic;
+    ctx->pos = p->pos;
+    ctx->pending_gt = p->pending_gt;
+    ctx->scope = p->scope;
+    p->soft_mode = mode;
+    p->soft_failed = 0;
+    p->panic = 0;
+}
+
+/* Puts the state back; returns 1 when an error was recorded. */
+int cx_soft_leave(cx_parser *p, const cx_soft_ctx *ctx)
+{
+    int failed = p->soft_failed;
+    p->soft_mode = ctx->mode;
+    p->soft_failed = ctx->failed;
+    p->panic = ctx->panic;
+    p->pos = ctx->pos;
+    p->pending_gt = ctx->pending_gt;
+    p->scope = ctx->scope;
+    return failed;
+}
+
 void cx_error_at(cx_parser *p, wasmicc_span sp, const char *msg, const char *fix)
 {
+    if (p->soft_mode != CXSOFT_NONE) {
+        p->soft_failed = 1;
+        p->panic = 1;
+        return;
+    }
     if (p->panic) return;
     if (p->error_count >= 32) return;
     p->error_count++;
@@ -28,6 +60,10 @@ void cx_error_at(cx_parser *p, wasmicc_span sp, const char *msg, const char *fix
 
 void cx_error_always(cx_parser *p, wasmicc_span sp, const char *msg, const char *fix)
 {
+    if (p->soft_mode != CXSOFT_NONE) {
+        p->soft_failed = 1;
+        return;
+    }
     if (p->error_count >= 32) return;
     p->error_count++;
     if (p->diags != NULL) {

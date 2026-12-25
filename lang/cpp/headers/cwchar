@@ -1,0 +1,34 @@
+#ifndef WASMICC_CPP_CWCHAR
+#define WASMICC_CPP_CWCHAR
+#include <wchar.h>
+namespace std {
+using ::mbstate_t;
+using ::size_t;
+using ::wint_t;
+using ::mbrtowc;
+using ::wcrtomb;
+using ::wcslen;
+using ::wcscmp;
+using ::wcsncmp;
+using ::wcscpy;
+using ::wmemcpy;
+using ::wmemset;
+using ::wmemmove;
+using ::wmemcmp;
+using ::wmemchr;
+using ::wcsncpy;
+using ::wcscat;
+using ::wcsncat;
+using ::wcschr;
+using ::wcsrchr;
+using ::wcsspn;
+using ::wcscspn;
+using ::wcspbrk;
+using ::wcsstr;
+using ::wcstol;
+using ::wcstod;
+using ::btowc;
+using ::wctob;
+using ::mbsinit;
+}
+#endif

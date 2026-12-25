@@ -9,7 +9,6 @@ using ::memset;
 using ::memcmp;
 using ::memchr;
 using ::strlen;
-using ::strnlen;
 using ::strcpy;
 using ::strncpy;
 using ::strcat;

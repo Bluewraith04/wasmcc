@@ -486,13 +486,69 @@ wasmicc_cx_expr *cx_make_call_expr(
     return call;
 }
 
+/* Says whether e changes an object and then stands for that object, as a = b and ++a do. */
+static int modifies_and_yields(const wasmicc_cx_expr *e)
+{
+    return cx_is_lvalue_expr(e) &&
+           (e->kind == WASMICC_CXEXPR_BINARY ||
+            (e->kind == WASMICC_CXEXPR_UNARY && e->as.unary.op != WASMICC_CUNOP_DEREF));
+}
+
 wasmicc_cx_expr *cx_make_addr_of(cx_parser *p, wasmicc_cx_expr *lv, wasmicc_span sp)
 {
-    wasmicc_cx_expr *a = cx_alloc_expr(p, WASMICC_CXEXPR_UNARY, sp);
-    a->as.unary.op = WASMICC_CUNOP_ADDR;
-    a->as.unary.operand = lv;
-    a->type = wasmicc_cx_type_ptr(p->arena, lv->type);
-    return a;
+    wasmicc_cx_expr *a, *id, *obj, *se;
+    wasmicc_cx_sym *tmp;
+    wasmicc_cx_stmt *vd, *es;
+    size_t cap = 0u;
+    if (!modifies_and_yields(lv)) {
+        a = cx_alloc_expr(p, WASMICC_CXEXPR_UNARY, sp);
+        a->as.unary.op = WASMICC_CUNOP_ADDR;
+        a->as.unary.operand = lv;
+        a->type = wasmicc_cx_type_ptr(p->arena, lv->type);
+        return a;
+    }
+    /* Take the address first, then change the object through it. */
+    obj = lv->kind == WASMICC_CXEXPR_BINARY ? lv->as.binary.lhs : lv->as.unary.operand;
+    a = cx_make_addr_of(p, obj, sp);
+    tmp = (wasmicc_cx_sym *)wasmicc_arena_calloc(p->arena, 1u, sizeof(wasmicc_cx_sym));
+    tmp->name = cx_fmt_temp_name(p, "_obj", p->temp_counter++);
+    tmp->mangled_name = tmp->name;
+    tmp->type = a->type;
+    tmp->kind = WASMICC_CXSYM_LOCAL;
+    vd = cx_alloc_stmt(p, WASMICC_CXSTMT_VAR_DECL, sp);
+    vd->as.var_decl.sym = tmp;
+    vd->as.var_decl.init = a;
+    id = cx_alloc_expr(p, WASMICC_CXEXPR_IDENT, sp);
+    id->as.ident.sym = tmp;
+    id->type = tmp->type;
+    a = cx_alloc_expr(p, WASMICC_CXEXPR_UNARY, sp);
+    a->as.unary.op = WASMICC_CUNOP_DEREF;
+    a->as.unary.operand = id;
+    a->type = obj->type;
+    obj = cx_alloc_expr(p, lv->kind, sp);
+    *obj = *lv;
+    if (lv->kind == WASMICC_CXEXPR_BINARY) obj->as.binary.lhs = a;
+    else obj->as.unary.operand = a;
+    es = cx_alloc_stmt(p, WASMICC_CXSTMT_EXPR, sp);
+    es->as.expr_stmt.expr = obj;
+    se = cx_alloc_expr(p, WASMICC_CXEXPR_STMT_EXPR, sp);
+    cx_append_stmt(p, &se->as.stmt_expr.stmts, &se->as.stmt_expr.count, &cap, vd);
+    cx_append_stmt(p, &se->as.stmt_expr.stmts, &se->as.stmt_expr.count, &cap, es);
+    se->as.stmt_expr.value = id;
+    se->type = tmp->type;
+    return se;
+}
+
+/* Rewrites a = b and ++a so that the result can be changed again or have members taken. */
+wasmicc_cx_expr *cx_as_object(cx_parser *p, wasmicc_cx_expr *e)
+{
+    wasmicc_cx_expr *d;
+    if (!modifies_and_yields(e)) return e;
+    d = cx_alloc_expr(p, WASMICC_CXEXPR_UNARY, e->span);
+    d->as.unary.op = WASMICC_CUNOP_DEREF;
+    d->as.unary.operand = cx_make_addr_of(p, e, e->span);
+    d->type = e->type;
+    return d;
 }
 
 wasmicc_cx_expr *cx_adjust_ptr_offset(
@@ -683,12 +739,10 @@ wasmicc_cx_expr *cx_make_ctor_call_with_this(
     size_t k;
     call_args[0] = this_ptr;
     for (k = 0u; k < acnt; ++k) {
-        if (ctor_ty != NULL && k < ctor_ty->param_count && ctor_ty->params[k] != NULL &&
-            wasmicc_cx_type_is_ref(ctor_ty->params[k])) {
-            call_args[k + 1u] = cx_bind_ref_arg(p, ctor_ty->params[k], args[k], args[k]->span);
-        } else {
-            call_args[k + 1u] = cx_decay(p, args[k]);
-        }
+        const wasmicc_cx_type *pt = NULL;
+        if (ctor_ty != NULL && k < ctor_ty->param_count) pt = ctor_ty->params[k];
+        else if (ctor_ty == NULL && k + 1u < ctor_sym->type->param_count) pt = ctor_sym->type->params[k + 1u];
+        call_args[k + 1u] = cx_convert_arg(p, pt, args[k]);
     }
     return cx_make_call_expr(p, ctor_sym, call_args, acnt + 1u, sp);
 }
@@ -848,7 +902,7 @@ wasmicc_cx_stmt *cx_emit_object_init_stmts_ex(
             return es;
         }
         {
-            wasmicc_cx_sym *csym = cm != NULL ? cm->sym : ty->cls->def_ctor_sym;
+            wasmicc_cx_sym *csym = cm != NULL ? cm->sym : acnt == 0u ? ty->cls->def_ctor_sym : NULL;
             const wasmicc_cx_type *cty = cm != NULL ? cm->type : NULL;
             if (csym != NULL) {
                 wasmicc_cx_stmt *es = cx_alloc_stmt(p, WASMICC_CXSTMT_EXPR, sp);
@@ -857,6 +911,7 @@ wasmicc_cx_stmt *cx_emit_object_init_stmts_ex(
             }
         }
     }
+    if (ty->cls->has_user_ctor) cx_error_always(p, sp, "no matching constructor", NULL);
     return NULL;
 }
 

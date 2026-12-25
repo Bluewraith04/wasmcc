@@ -58,6 +58,7 @@ typedef struct wasmicc_cx_member {
     const char **param_names;
     size_t param_count;
     void *tmpl_def;
+    const void *fn_decl; /* its declarator when a parameter pack needs naming */
 } wasmicc_cx_member;
 
 struct wasmicc_cx_class_info {
@@ -83,6 +84,10 @@ struct wasmicc_cx_class_info {
     size_t friend_func_count;
     const wasmicc_cx_type **friend_classes;
     size_t friend_class_count;
+    wasmicc_cx_sym **friend_syms; /* friend functions declared here, found through their arguments */
+    size_t friend_sym_count;
+    void **friend_tmpls; /* friend class and function templates */
+    size_t friend_tmpl_count;
     const wasmicc_cx_type *base_class;
     wasmicc_cx_access base_access;
     uint32_t base_offset;
@@ -102,6 +107,9 @@ typedef enum wasmicc_cx_type_kind {
     WASMICC_CX_CHAR,
     WASMICC_CX_SCHAR,
     WASMICC_CX_UCHAR,
+    WASMICC_CX_WCHAR,
+    WASMICC_CX_CHAR16,
+    WASMICC_CX_CHAR32,
     WASMICC_CX_SHORT,
     WASMICC_CX_USHORT,
     WASMICC_CX_INT,
@@ -112,6 +120,7 @@ typedef enum wasmicc_cx_type_kind {
     WASMICC_CX_ULLONG,
     WASMICC_CX_FLOAT,
     WASMICC_CX_DOUBLE,
+    WASMICC_CX_LDOUBLE, /* 64 bits wide, but a type of its own */
     WASMICC_CX_PTR,
     WASMICC_CX_LREF,
     WASMICC_CX_RREF,
@@ -132,6 +141,8 @@ typedef struct wasmicc_cx_targ_desc {
     void *tmpl_def;
     const char *tmpl_name;
     int tparam_idx; /* >= 0 if dependent non-type or dependent template-template arg */
+    int dependent;   /* non-type argument whose value uses template parameters */
+    int is_pack_exp; /* pattern followed by "..." whose packs are still unknown */
     const struct wasmicc_cx_targ_desc *pack_elems;
     size_t pack_count;
 } wasmicc_cx_targ_desc;

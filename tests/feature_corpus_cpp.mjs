@@ -945,8 +945,7 @@ int main() { std::vector<int> v = { 4, 1, 3, 2 }; std::sort(v.begin(), v.end(), 
 `,
     }),
     cpp({
-        id: "lib_utility", stage: 11, area: LIB, title: "<utility>: pair, make_pair, swap, move, forward, exchange", status: "limitation",
-        note: "compiled program crashes at run time",
+        id: "lib_utility", stage: 11, area: LIB, title: "<utility>: pair, make_pair, swap, move, forward, exchange", status: "supported",
         code: c`#include "tout.h"
 #include <utility>
 #include <string>
@@ -1306,8 +1305,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "lib_functional", stage: 11, area: LIB, title: "std::function and function objects", status: "limitation",
-        note: "does not compile yet (use of undeclared identifier)",
+        id: "lib_functional", stage: 11, area: LIB, title: "std::function and function objects", status: "supported",
         code: c`#include "tout.h"
 #include <functional>
 static int sub(int a, int b) { return a - b; }
@@ -1466,8 +1464,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "lib_iostream_basic", stage: 13, area: LIB, title: "std::cout basics (ints, strings, endl)", status: "limitation",
-        note: "compiles but prints wrong results",
+        id: "lib_iostream_basic", stage: 13, area: LIB, title: "std::cout basics (ints, strings, endl)", status: "supported",
         code: c`#include <iostream>
 #include <string>
 int main() { std::string s = "hello"; std::cout << s << " " << 42 << std::endl; return 0; }

@@ -2,7 +2,7 @@
 
 #include <string.h>
 
-static wasmicc_cx_type g_cx_prims[WASMICC_CX_DOUBLE + 1];
+static wasmicc_cx_type g_cx_prims[WASMICC_CX_LDOUBLE + 1];
 static int g_cx_prims_init = 0;
 
 static wasmicc_c_type_kind cx_kind_to_c_prim(wasmicc_cx_type_kind k)
@@ -13,6 +13,9 @@ static wasmicc_c_type_kind cx_kind_to_c_prim(wasmicc_cx_type_kind k)
     case WASMICC_CX_CHAR:   return WASMICC_CTYPE_CHAR;
     case WASMICC_CX_SCHAR:  return WASMICC_CTYPE_CHAR;
     case WASMICC_CX_UCHAR:  return WASMICC_CTYPE_UCHAR;
+    case WASMICC_CX_WCHAR:  return WASMICC_CTYPE_INT;
+    case WASMICC_CX_CHAR16: return WASMICC_CTYPE_USHORT;
+    case WASMICC_CX_CHAR32: return WASMICC_CTYPE_UINT;
     case WASMICC_CX_SHORT:  return WASMICC_CTYPE_SHORT;
     case WASMICC_CX_USHORT: return WASMICC_CTYPE_USHORT;
     case WASMICC_CX_INT:    return WASMICC_CTYPE_INT;
@@ -23,6 +26,7 @@ static wasmicc_c_type_kind cx_kind_to_c_prim(wasmicc_cx_type_kind k)
     case WASMICC_CX_ULLONG: return WASMICC_CTYPE_ULLONG;
     case WASMICC_CX_FLOAT:  return WASMICC_CTYPE_FLOAT;
     case WASMICC_CX_DOUBLE: return WASMICC_CTYPE_DOUBLE;
+    case WASMICC_CX_LDOUBLE: return WASMICC_CTYPE_DOUBLE;
     default:                return WASMICC_CTYPE_INT;
     }
 }
@@ -31,7 +35,7 @@ static void init_cx_prims(void)
 {
     int i;
     if (g_cx_prims_init) return;
-    for (i = 0; i <= (int)WASMICC_CX_DOUBLE; ++i) {
+    for (i = 0; i <= (int)WASMICC_CX_LDOUBLE; ++i) {
         memset(&g_cx_prims[i], 0, sizeof(g_cx_prims[i]));
         g_cx_prims[i].kind = (wasmicc_cx_type_kind)i;
         if (i == (int)WASMICC_CX_SCHAR) {
@@ -49,7 +53,7 @@ static void init_cx_prims(void)
 const wasmicc_cx_type *wasmicc_cx_type_prim(wasmicc_cx_type_kind kind)
 {
     init_cx_prims();
-    if ((int)kind >= 0 && (int)kind <= (int)WASMICC_CX_DOUBLE) {
+    if ((int)kind >= 0 && (int)kind <= (int)WASMICC_CX_LDOUBLE) {
         return &g_cx_prims[(int)kind];
     }
     return &g_cx_prims[WASMICC_CX_INT];
@@ -313,7 +317,7 @@ int wasmicc_cx_type_is_int(const wasmicc_cx_type *ty)
 int wasmicc_cx_type_is_float(const wasmicc_cx_type *ty)
 {
     if (ty == NULL) return 0;
-    return ty->kind == WASMICC_CX_FLOAT || ty->kind == WASMICC_CX_DOUBLE;
+    return ty->kind == WASMICC_CX_FLOAT || ty->kind == WASMICC_CX_DOUBLE || ty->kind == WASMICC_CX_LDOUBLE;
 }
 
 int wasmicc_cx_type_is_arith(const wasmicc_cx_type *ty)
@@ -337,6 +341,8 @@ int wasmicc_cx_type_is_signed(const wasmicc_cx_type *ty)
     switch (ty->kind) {
     case WASMICC_CX_BOOL:
     case WASMICC_CX_UCHAR:
+    case WASMICC_CX_CHAR16:
+    case WASMICC_CX_CHAR32:
     case WASMICC_CX_USHORT:
     case WASMICC_CX_UINT:
     case WASMICC_CX_ULONG:
@@ -412,9 +418,11 @@ const wasmicc_cx_type *wasmicc_cx_type_promote(const wasmicc_cx_type *ty)
     }
     if (ty->kind == WASMICC_CX_BOOL || ty->kind == WASMICC_CX_CHAR ||
         ty->kind == WASMICC_CX_SCHAR || ty->kind == WASMICC_CX_UCHAR ||
+        ty->kind == WASMICC_CX_WCHAR || ty->kind == WASMICC_CX_CHAR16 ||
         ty->kind == WASMICC_CX_SHORT || ty->kind == WASMICC_CX_USHORT) {
         return wasmicc_cx_type_prim(WASMICC_CX_INT);
     }
+    if (ty->kind == WASMICC_CX_CHAR32) return wasmicc_cx_type_prim(WASMICC_CX_UINT);
     return ty;
 }
 
@@ -437,6 +445,9 @@ const wasmicc_cx_type *wasmicc_cx_type_usual_arith(
     (void)arena;
     if (a == NULL) return b;
     if (b == NULL) return a;
+    if (a->kind == WASMICC_CX_LDOUBLE || b->kind == WASMICC_CX_LDOUBLE) {
+        return wasmicc_cx_type_prim(WASMICC_CX_LDOUBLE);
+    }
     if (a->kind == WASMICC_CX_DOUBLE || b->kind == WASMICC_CX_DOUBLE) {
         return wasmicc_cx_type_prim(WASMICC_CX_DOUBLE);
     }

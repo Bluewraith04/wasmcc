@@ -1,6 +1,16 @@
 #ifndef WASMICC_CPP_CSTDLIB
 #define WASMICC_CPP_CSTDLIB
 #include <stdlib.h>
+#include <math.h>
+
+inline long abs(long x) { return labs(x); }
+inline long long abs(long long x) { return llabs(x); }
+inline float abs(float x) { return fabsf(x); }
+inline double abs(double x) { return fabs(x); }
+inline long double abs(long double x) { return fabsl(x); }
+inline ldiv_t div(long x, long y) { return ldiv(x, y); }
+inline lldiv_t div(long long x, long long y) { return lldiv(x, y); }
+
 namespace std {
 using ::size_t;
 using ::div_t;
@@ -17,10 +27,6 @@ using ::llabs;
 using ::div;
 using ::ldiv;
 using ::lldiv;
-inline long abs(long x) { return ::labs(x); }
-inline long long abs(long long x) { return ::llabs(x); }
-inline ldiv_t div(long x, long y) { return ::ldiv(x, y); }
-inline lldiv_t div(long long x, long long y) { return ::lldiv(x, y); }
 using ::atoi;
 using ::atol;
 using ::atoll;
@@ -42,5 +48,9 @@ using ::_Exit;
 using ::atexit;
 using ::getenv;
 using ::system;
+using ::mbtowc;
+using ::wctomb;
+using ::mbstowcs;
+using ::wcstombs;
 }
 #endif

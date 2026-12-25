@@ -1,146 +1,316 @@
 #ifndef WASMICC_CPP_CMATH
 #define WASMICC_CPP_CMATH
 #include <math.h>
+#include <cstdlib>
 #include <type_traits>
 
-#ifdef isnan
 #undef isnan
-#endif
-#ifdef isinf
 #undef isinf
-#endif
-#ifdef isfinite
 #undef isfinite
-#endif
-#ifdef signbit
 #undef signbit
-#endif
-#ifdef fpclassify
 #undef fpclassify
-#endif
-#ifdef isnormal
 #undef isnormal
-#endif
-#ifdef isunordered
-#undef isunordered
-#endif
-#ifdef isgreater
 #undef isgreater
-#endif
-#ifdef isgreaterequal
 #undef isgreaterequal
-#endif
-#ifdef isless
 #undef isless
-#endif
-#ifdef islessequal
 #undef islessequal
-#endif
-#ifdef islessgreater
 #undef islessgreater
-#endif
+#undef isunordered
+
+namespace std {
+// The type C++ computes in for mixed arguments: integers count as double.
+template <typename T> struct __math_type { using type = double; };
+template <> struct __math_type<float> { using type = float; };
+template <> struct __math_type<long double> { using type = long double; };
+template <typename A, typename B, typename C = float>
+using __math_promote_t = decltype(typename __math_type<A>::type() + typename __math_type<B>::type() + typename __math_type<C>::type());
+template <typename T> using __math_int_t = enable_if_t<is_integral<T>::value, int>;
+template <typename A, typename B> using __math_two_t = enable_if_t<is_arithmetic<A>::value && is_arithmetic<B>::value, int>;
+}
+
+// Overloads are global, as in libc++, so unqualified calls also pick the right type.
+#define __WASMICC_MATH1(fn) \
+    inline float fn(float x) { return fn##f(x); } \
+    inline long double fn(long double x) { return fn##l(x); } \
+    template <typename T, std::__math_int_t<T> = 0> inline double fn(T x) { return fn(static_cast<double>(x)); }
+
+#define __WASMICC_MATH2(fn) \
+    inline float fn(float x, float y) { return fn##f(x, y); } \
+    inline long double fn(long double x, long double y) { return fn##l(x, y); } \
+    template <typename A, typename B, std::__math_two_t<A, B> = 0> inline std::__math_promote_t<A, B> fn(A x, B y) \
+    { \
+        using R = std::__math_promote_t<A, B>; \
+        return fn(static_cast<R>(x), static_cast<R>(y)); \
+    }
+
+#define __WASMICC_MATH_INT(ret, fn) \
+    inline ret fn(float x) { return fn##f(x); } \
+    inline ret fn(long double x) { return fn##l(x); } \
+    template <typename T, std::__math_int_t<T> = 0> inline ret fn(T x) { return fn(static_cast<double>(x)); }
+
+#define __WASMICC_MATH_CMP(fn, expr) \
+    template <typename A, typename B, std::__math_two_t<A, B> = 0> inline bool fn(A a, B b) \
+    { \
+        std::__math_promote_t<A, B> x = a, y = b; \
+        return expr; \
+    }
+
+__WASMICC_MATH1(fabs)
+__WASMICC_MATH1(floor)
+__WASMICC_MATH1(ceil)
+__WASMICC_MATH1(trunc)
+__WASMICC_MATH1(round)
+__WASMICC_MATH1(rint)
+__WASMICC_MATH1(nearbyint)
+__WASMICC_MATH1(sqrt)
+__WASMICC_MATH1(cbrt)
+__WASMICC_MATH1(sin)
+__WASMICC_MATH1(cos)
+__WASMICC_MATH1(tan)
+__WASMICC_MATH1(asin)
+__WASMICC_MATH1(acos)
+__WASMICC_MATH1(atan)
+__WASMICC_MATH1(sinh)
+__WASMICC_MATH1(cosh)
+__WASMICC_MATH1(tanh)
+__WASMICC_MATH1(asinh)
+__WASMICC_MATH1(acosh)
+__WASMICC_MATH1(atanh)
+__WASMICC_MATH1(exp)
+__WASMICC_MATH1(exp2)
+__WASMICC_MATH1(expm1)
+__WASMICC_MATH1(log)
+__WASMICC_MATH1(log2)
+__WASMICC_MATH1(log10)
+__WASMICC_MATH1(log1p)
+__WASMICC_MATH1(logb)
+__WASMICC_MATH1(erf)
+__WASMICC_MATH1(erfc)
+__WASMICC_MATH1(tgamma)
+__WASMICC_MATH1(lgamma)
+
+__WASMICC_MATH2(fmod)
+__WASMICC_MATH2(remainder)
+__WASMICC_MATH2(copysign)
+__WASMICC_MATH2(fmin)
+__WASMICC_MATH2(fmax)
+__WASMICC_MATH2(fdim)
+__WASMICC_MATH2(hypot)
+__WASMICC_MATH2(atan2)
+__WASMICC_MATH2(pow)
+__WASMICC_MATH2(nextafter)
+
+__WASMICC_MATH_INT(int, ilogb)
+__WASMICC_MATH_INT(long, lround)
+__WASMICC_MATH_INT(long long, llround)
+__WASMICC_MATH_INT(long, lrint)
+__WASMICC_MATH_INT(long long, llrint)
+
+__WASMICC_MATH_CMP(isgreater, x > y)
+__WASMICC_MATH_CMP(isgreaterequal, x >= y)
+__WASMICC_MATH_CMP(isless, x < y)
+__WASMICC_MATH_CMP(islessequal, x <= y)
+__WASMICC_MATH_CMP(islessgreater, x < y || x > y)
+__WASMICC_MATH_CMP(isunordered, x != x || y != y)
+
+#undef __WASMICC_MATH1
+#undef __WASMICC_MATH2
+#undef __WASMICC_MATH_INT
+#undef __WASMICC_MATH_CMP
+
+inline float fma(float x, float y, float z) { return fmaf(x, y, z); }
+inline long double fma(long double x, long double y, long double z) { return fmal(x, y, z); }
+template <typename A, typename B, typename C, std::__math_two_t<A, B> = 0, std::__math_two_t<C, C> = 0>
+inline std::__math_promote_t<A, B, C> fma(A x, B y, C z)
+{
+    using R = std::__math_promote_t<A, B, C>;
+    return fma(static_cast<R>(x), static_cast<R>(y), static_cast<R>(z));
+}
+
+inline float ldexp(float x, int e) { return ldexpf(x, e); }
+inline long double ldexp(long double x, int e) { return ldexpl(x, e); }
+template <typename T, std::__math_int_t<T> = 0> inline double ldexp(T x, int e) { return ldexp(static_cast<double>(x), e); }
+inline float scalbn(float x, int e) { return scalbnf(x, e); }
+inline long double scalbn(long double x, int e) { return scalbnl(x, e); }
+template <typename T, std::__math_int_t<T> = 0> inline double scalbn(T x, int e) { return scalbn(static_cast<double>(x), e); }
+inline float scalbln(float x, long e) { return scalblnf(x, e); }
+inline long double scalbln(long double x, long e) { return scalblnl(x, e); }
+template <typename T, std::__math_int_t<T> = 0> inline double scalbln(T x, long e) { return scalbln(static_cast<double>(x), e); }
+inline float frexp(float x, int *e) { return frexpf(x, e); }
+inline long double frexp(long double x, int *e) { return frexpl(x, e); }
+template <typename T, std::__math_int_t<T> = 0> inline double frexp(T x, int *e) { return frexp(static_cast<double>(x), e); }
+inline float modf(float x, float *whole) { return modff(x, whole); }
+inline long double modf(long double x, long double *whole) { return modfl(x, whole); }
+inline float remquo(float x, float y, int *q) { return remquof(x, y, q); }
+inline long double remquo(long double x, long double y, int *q) { return remquol(x, y, q); }
+template <typename A, typename B, std::__math_two_t<A, B> = 0>
+inline std::__math_promote_t<A, B> remquo(A x, B y, int *q)
+{
+    using R = std::__math_promote_t<A, B>;
+    return remquo(static_cast<R>(x), static_cast<R>(y), q);
+}
+inline float nexttoward(float x, long double y) { return nexttowardf(x, y); }
+inline long double nexttoward(long double x, long double y) { return nexttowardl(x, y); }
+template <typename T, std::__math_int_t<T> = 0> inline double nexttoward(T x, long double y) { return nexttoward(static_cast<double>(x), y); }
+
+inline bool isnan(float x) { return __wasmicc_isnan(static_cast<double>(x)) != 0; }
+inline bool isnan(double x) { return __wasmicc_isnan(static_cast<double>(x)) != 0; }
+inline bool isnan(long double x) { return __wasmicc_isnan(static_cast<double>(x)) != 0; }
+inline bool isinf(float x) { return __wasmicc_isinf(static_cast<double>(x)) != 0; }
+inline bool isinf(double x) { return __wasmicc_isinf(static_cast<double>(x)) != 0; }
+inline bool isinf(long double x) { return __wasmicc_isinf(static_cast<double>(x)) != 0; }
+inline bool isfinite(float x) { return __wasmicc_isfinite(static_cast<double>(x)) != 0; }
+inline bool isfinite(double x) { return __wasmicc_isfinite(static_cast<double>(x)) != 0; }
+inline bool isfinite(long double x) { return __wasmicc_isfinite(static_cast<double>(x)) != 0; }
+inline bool signbit(float x) { return __wasmicc_signbit(static_cast<double>(x)) != 0; }
+inline bool signbit(double x) { return __wasmicc_signbit(static_cast<double>(x)) != 0; }
+inline bool signbit(long double x) { return __wasmicc_signbit(static_cast<double>(x)) != 0; }
+inline int fpclassify(float x) { return __wasmicc_fpclassify(static_cast<double>(x)); }
+inline bool isnormal(float x) { return fpclassify(x) == FP_NORMAL; }
+inline int fpclassify(double x) { return __wasmicc_fpclassify(static_cast<double>(x)); }
+inline bool isnormal(double x) { return fpclassify(x) == FP_NORMAL; }
+inline int fpclassify(long double x) { return __wasmicc_fpclassify(static_cast<double>(x)); }
+inline bool isnormal(long double x) { return fpclassify(x) == FP_NORMAL; }
+template <typename T, std::__math_int_t<T> = 0> inline bool isnan(T x) { return isnan(static_cast<double>(x)); }
+template <typename T, std::__math_int_t<T> = 0> inline bool isinf(T x) { return isinf(static_cast<double>(x)); }
+template <typename T, std::__math_int_t<T> = 0> inline bool isfinite(T x) { return isfinite(static_cast<double>(x)); }
+template <typename T, std::__math_int_t<T> = 0> inline bool signbit(T x) { return signbit(static_cast<double>(x)); }
+template <typename T, std::__math_int_t<T> = 0> inline bool isnormal(T x) { return isnormal(static_cast<double>(x)); }
+template <typename T, std::__math_int_t<T> = 0> inline int fpclassify(T x) { return fpclassify(static_cast<double>(x)); }
 
 namespace std {
 using ::float_t;
 using ::double_t;
-
+using ::abs;
 using ::fabs;
 using ::fabsf;
 using ::fabsl;
-inline float abs(float x) { return ::fabsf(x); }
-inline double abs(double x) { return ::fabs(x); }
-inline float fabs(float x) { return ::fabsf(x); }
-
-#define __WASMICC_CPP_MATH1(fn) \
-    using ::fn; \
-    using ::fn##f; \
-    using ::fn##l; \
-    inline float fn(float x) { return ::fn##f(x); } \
-    template <typename T, typename = typename enable_if<is_integral<T>::value>::type> \
-    inline double fn(T x) { return ::fn(static_cast<double>(x)); }
-
-#define __WASMICC_CPP_MATH2(fn) \
-    using ::fn; \
-    using ::fn##f; \
-    using ::fn##l; \
-    inline float fn(float x, float y) { return ::fn##f(x, y); }
-
-__WASMICC_CPP_MATH1(floor)
-__WASMICC_CPP_MATH1(ceil)
-__WASMICC_CPP_MATH1(trunc)
-__WASMICC_CPP_MATH1(round)
-__WASMICC_CPP_MATH1(rint)
-__WASMICC_CPP_MATH1(nearbyint)
-__WASMICC_CPP_MATH1(sqrt)
-__WASMICC_CPP_MATH1(cbrt)
-__WASMICC_CPP_MATH1(sin)
-__WASMICC_CPP_MATH1(cos)
-__WASMICC_CPP_MATH1(tan)
-__WASMICC_CPP_MATH1(asin)
-__WASMICC_CPP_MATH1(acos)
-__WASMICC_CPP_MATH1(atan)
-__WASMICC_CPP_MATH1(sinh)
-__WASMICC_CPP_MATH1(cosh)
-__WASMICC_CPP_MATH1(tanh)
-__WASMICC_CPP_MATH1(asinh)
-__WASMICC_CPP_MATH1(acosh)
-__WASMICC_CPP_MATH1(atanh)
-__WASMICC_CPP_MATH1(exp)
-__WASMICC_CPP_MATH1(exp2)
-__WASMICC_CPP_MATH1(expm1)
-__WASMICC_CPP_MATH1(log)
-__WASMICC_CPP_MATH1(log2)
-__WASMICC_CPP_MATH1(log10)
-__WASMICC_CPP_MATH1(log1p)
-__WASMICC_CPP_MATH1(logb)
-__WASMICC_CPP_MATH1(erf)
-__WASMICC_CPP_MATH1(erfc)
-__WASMICC_CPP_MATH1(tgamma)
-__WASMICC_CPP_MATH1(lgamma)
-
-__WASMICC_CPP_MATH2(fmod)
-__WASMICC_CPP_MATH2(remainder)
-__WASMICC_CPP_MATH2(copysign)
-__WASMICC_CPP_MATH2(fmin)
-__WASMICC_CPP_MATH2(fmax)
-__WASMICC_CPP_MATH2(fdim)
-__WASMICC_CPP_MATH2(hypot)
-__WASMICC_CPP_MATH2(atan2)
-__WASMICC_CPP_MATH2(pow)
-__WASMICC_CPP_MATH2(nextafter)
-
-#undef __WASMICC_CPP_MATH1
-#undef __WASMICC_CPP_MATH2
-
-using ::fma;
-using ::fmaf;
-using ::fmal;
-inline float fma(float x, float y, float z) { return ::fmaf(x, y, z); }
-
-using ::ldexp;
-using ::ldexpf;
-using ::ldexpl;
-inline float ldexp(float x, int e) { return ::ldexpf(x, e); }
-
-using ::scalbn;
-using ::scalbnf;
-using ::scalbnl;
-using ::scalbln;
-using ::scalblnf;
-using ::scalblnl;
-using ::frexp;
-using ::frexpf;
-using ::frexpl;
-inline float frexp(float x, int *e) { return ::frexpf(x, e); }
-
-using ::modf;
-using ::modff;
-using ::modfl;
-inline float modf(float x, float *iptr) { return ::modff(x, iptr); }
-
-using ::remquo;
-using ::remquof;
-using ::remquol;
+using ::floor;
+using ::floorf;
+using ::floorl;
+using ::ceil;
+using ::ceilf;
+using ::ceill;
+using ::trunc;
+using ::truncf;
+using ::truncl;
+using ::round;
+using ::roundf;
+using ::roundl;
+using ::rint;
+using ::rintf;
+using ::rintl;
+using ::nearbyint;
+using ::nearbyintf;
+using ::nearbyintl;
+using ::sqrt;
+using ::sqrtf;
+using ::sqrtl;
+using ::cbrt;
+using ::cbrtf;
+using ::cbrtl;
+using ::sin;
+using ::sinf;
+using ::sinl;
+using ::cos;
+using ::cosf;
+using ::cosl;
+using ::tan;
+using ::tanf;
+using ::tanl;
+using ::asin;
+using ::asinf;
+using ::asinl;
+using ::acos;
+using ::acosf;
+using ::acosl;
+using ::atan;
+using ::atanf;
+using ::atanl;
+using ::sinh;
+using ::sinhf;
+using ::sinhl;
+using ::cosh;
+using ::coshf;
+using ::coshl;
+using ::tanh;
+using ::tanhf;
+using ::tanhl;
+using ::asinh;
+using ::asinhf;
+using ::asinhl;
+using ::acosh;
+using ::acoshf;
+using ::acoshl;
+using ::atanh;
+using ::atanhf;
+using ::atanhl;
+using ::exp;
+using ::expf;
+using ::expl;
+using ::exp2;
+using ::exp2f;
+using ::exp2l;
+using ::expm1;
+using ::expm1f;
+using ::expm1l;
+using ::log;
+using ::logf;
+using ::logl;
+using ::log2;
+using ::log2f;
+using ::log2l;
+using ::log10;
+using ::log10f;
+using ::log10l;
+using ::log1p;
+using ::log1pf;
+using ::log1pl;
+using ::logb;
+using ::logbf;
+using ::logbl;
+using ::erf;
+using ::erff;
+using ::erfl;
+using ::erfc;
+using ::erfcf;
+using ::erfcl;
+using ::tgamma;
+using ::tgammaf;
+using ::tgammal;
+using ::lgamma;
+using ::lgammaf;
+using ::lgammal;
+using ::fmod;
+using ::fmodf;
+using ::fmodl;
+using ::remainder;
+using ::remainderf;
+using ::remainderl;
+using ::copysign;
+using ::copysignf;
+using ::copysignl;
+using ::fmin;
+using ::fminf;
+using ::fminl;
+using ::fmax;
+using ::fmaxf;
+using ::fmaxl;
+using ::fdim;
+using ::fdimf;
+using ::fdiml;
+using ::hypot;
+using ::hypotf;
+using ::hypotl;
+using ::atan2;
+using ::atan2f;
+using ::atan2l;
+using ::pow;
+using ::powf;
+using ::powl;
+using ::nextafter;
+using ::nextafterf;
+using ::nextafterl;
 using ::ilogb;
 using ::ilogbf;
 using ::ilogbl;
@@ -156,24 +326,66 @@ using ::lrintl;
 using ::llrint;
 using ::llrintf;
 using ::llrintl;
-using ::nan;
-using ::nanf;
-using ::nanl;
+using ::fma;
+using ::fmaf;
+using ::fmal;
+using ::ldexp;
+using ::ldexpf;
+using ::ldexpl;
+using ::scalbn;
+using ::scalbnf;
+using ::scalbnl;
+using ::scalbln;
+using ::scalblnf;
+using ::scalblnl;
+using ::frexp;
+using ::frexpf;
+using ::frexpl;
+using ::modf;
+using ::modff;
+using ::modfl;
+using ::remquo;
+using ::remquof;
+using ::remquol;
 using ::nexttoward;
 using ::nexttowardf;
 using ::nexttowardl;
+using ::nan;
+using ::nanf;
+using ::nanl;
+using ::isnan;
+using ::isinf;
+using ::isfinite;
+using ::signbit;
+using ::fpclassify;
+using ::isnormal;
+using ::isgreater;
+using ::isgreaterequal;
+using ::isless;
+using ::islessequal;
+using ::islessgreater;
+using ::isunordered;
 
-inline bool isnan(double x) { return ::__wasmicc_isnan(x) != 0; }
-inline bool isnan(float x) { return ::__wasmicc_isnan(static_cast<double>(x)) != 0; }
-inline bool isinf(double x) { return ::__wasmicc_isinf(x) != 0; }
-inline bool isinf(float x) { return ::__wasmicc_isinf(static_cast<double>(x)) != 0; }
-inline bool isfinite(double x) { return ::__wasmicc_isfinite(x) != 0; }
-inline bool isfinite(float x) { return ::__wasmicc_isfinite(static_cast<double>(x)) != 0; }
-inline bool signbit(double x) { return ::__wasmicc_signbit(x) != 0; }
-inline bool signbit(float x) { return ::__wasmicc_signbit(static_cast<double>(x)) != 0; }
-inline int fpclassify(double x) { return ::__wasmicc_fpclassify(x); }
-inline int fpclassify(float x) { return ::__wasmicc_fpclassify(static_cast<double>(x)); }
-inline bool isnormal(double x) { return ::__wasmicc_fpclassify(x) == FP_NORMAL; }
-inline bool isnormal(float x) { return ::__wasmicc_fpclassify(static_cast<double>(x)) == FP_NORMAL; }
+// Scaled only when squares could overflow or underflow, as in libc++.
+template <typename T> inline T __hypot3(T x, T y, T z, int half_exp)
+{
+    const T big = ldexp(T(1), half_exp);
+    const T down = ldexp(T(1), -(half_exp + 20));
+    const T top = fmax(fabs(x), fmax(fabs(y), fabs(z)));
+    const T scale = top > big ? down : top < 1 / big ? 1 / down : T(1);
+    x *= scale;
+    y *= scale;
+    z *= scale;
+    return sqrt(x * x + y * y + z * z) / scale;
+}
+inline float hypot(float x, float y, float z) { return __hypot3(x, y, z, 64); }
+inline double hypot(double x, double y, double z) { return __hypot3(x, y, z, 512); }
+inline long double hypot(long double x, long double y, long double z) { return __hypot3(x, y, z, 512); }
+template <typename A, typename B, typename C, __math_two_t<A, B> = 0, __math_two_t<C, C> = 0>
+inline __math_promote_t<A, B, C> hypot(A x, B y, C z)
+{
+    using R = __math_promote_t<A, B, C>;
+    return hypot(static_cast<R>(x), static_cast<R>(y), static_cast<R>(z));
+}
 }
 #endif

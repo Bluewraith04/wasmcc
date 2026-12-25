@@ -6,6 +6,19 @@ using size_t = ::size_t;
 using ptrdiff_t = ::ptrdiff_t;
 using max_align_t = ::max_align_t;
 using nullptr_t = decltype(nullptr);
+
 enum class byte : unsigned char {};
+constexpr byte operator|(byte a, byte b) noexcept { return static_cast<byte>(static_cast<unsigned>(a) | static_cast<unsigned>(b)); }
+constexpr byte operator&(byte a, byte b) noexcept { return static_cast<byte>(static_cast<unsigned>(a) & static_cast<unsigned>(b)); }
+constexpr byte operator^(byte a, byte b) noexcept { return static_cast<byte>(static_cast<unsigned>(a) ^ static_cast<unsigned>(b)); }
+constexpr byte operator~(byte a) noexcept { return static_cast<byte>(~static_cast<unsigned>(a)); }
+constexpr byte &operator|=(byte &a, byte b) noexcept { return a = a | b; }
+constexpr byte &operator&=(byte &a, byte b) noexcept { return a = a & b; }
+constexpr byte &operator^=(byte &a, byte b) noexcept { return a = a ^ b; }
+template <typename I> constexpr byte operator<<(byte a, I n) noexcept { return static_cast<byte>(static_cast<unsigned>(a) << n); }
+template <typename I> constexpr byte operator>>(byte a, I n) noexcept { return static_cast<byte>(static_cast<unsigned>(a) >> n); }
+template <typename I> constexpr byte &operator<<=(byte &a, I n) noexcept { return a = a << n; }
+template <typename I> constexpr byte &operator>>=(byte &a, I n) noexcept { return a = a >> n; }
+template <typename I> constexpr I to_integer(byte a) noexcept { return static_cast<I>(a); }
 }
 #endif

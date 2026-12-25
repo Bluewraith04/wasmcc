@@ -147,6 +147,9 @@ static void mangle_type(mangle_buf *b, const wasmicc_cx_type *ty, int top_level)
     case WASMICC_CX_CHAR:   mb_ch(b, 'c'); break;
     case WASMICC_CX_SCHAR:  mb_ch(b, 'a'); break;
     case WASMICC_CX_UCHAR:  mb_ch(b, 'h'); break;
+    case WASMICC_CX_WCHAR:  mb_ch(b, 'w'); break;
+    case WASMICC_CX_CHAR16: mb_ch(b, 'D'); mb_ch(b, 's'); break;
+    case WASMICC_CX_CHAR32: mb_ch(b, 'D'); mb_ch(b, 'i'); break;
     case WASMICC_CX_SHORT:  mb_ch(b, 's'); break;
     case WASMICC_CX_USHORT: mb_ch(b, 't'); break;
     case WASMICC_CX_INT:    mb_ch(b, 'i'); break;
@@ -157,6 +160,7 @@ static void mangle_type(mangle_buf *b, const wasmicc_cx_type *ty, int top_level)
     case WASMICC_CX_ULLONG: mb_ch(b, 'y'); break;
     case WASMICC_CX_FLOAT:  mb_ch(b, 'f'); break;
     case WASMICC_CX_DOUBLE: mb_ch(b, 'd'); break;
+    case WASMICC_CX_LDOUBLE: mb_ch(b, 'e'); break;
     case WASMICC_CX_PTR:
         mb_ch(b, 'P');
         mangle_type(b, ty->pointee, 0);

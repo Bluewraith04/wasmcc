@@ -163,4 +163,8 @@ long double nexttowardl(long double x, long double y);
 #ifdef __cplusplus
 }
 #endif
+
+#ifdef __cplusplus
+#include <cmath>
+#endif
 #endif /* _WASMICC_MATH_H */

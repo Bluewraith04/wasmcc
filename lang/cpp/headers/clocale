@@ -1,0 +1,9 @@
+#ifndef WASMICC_CPP_CLOCALE
+#define WASMICC_CPP_CLOCALE
+#include <locale.h>
+namespace std {
+using ::lconv;
+using ::setlocale;
+using ::localeconv;
+}
+#endif

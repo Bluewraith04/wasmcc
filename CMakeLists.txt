@@ -335,6 +335,7 @@ target_link_libraries(wasmicc_cpp PRIVATE
 target_sources(wasmicc_cpp PRIVATE 
     lang/cpp/cpp_class.c
     lang/cpp/cpp_constexpr.c
+    lang/cpp/cpp_deduce.c
     lang/cpp/cpp_diag.c
     lang/cpp/cpp_elab.c
     lang/cpp/cpp_frontend.c

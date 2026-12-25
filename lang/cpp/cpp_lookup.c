@@ -534,6 +534,36 @@ void cx_insert_template(cx_parser *p, cx_template_def *td)
     insert_template_in(p, p->scope, td);
 }
 
+/* The definition that owns the instantiations and specialisations of td. */
+cx_template_def *cx_tmpl_canon(cx_template_def *td)
+{
+    return td != NULL && td->canon != NULL ? td->canon : td;
+}
+
+/* Adds the function templates of src to *list, skipping ones already there. */
+void cx_tmpl_list_add(cx_parser *p, cx_template_def **list, cx_template_def *src)
+{
+    cx_template_def *td, *it;
+    if (src == NULL || src->kind != CXTMPL_FUNC) return;
+    if (*list == NULL) {
+        *list = src;
+        return;
+    }
+    for (td = src; td != NULL; td = td->next_overload) {
+        cx_template_def *copy;
+        for (it = *list; it != NULL; it = it->next_overload) {
+            if (cx_tmpl_canon(it) == cx_tmpl_canon(td)) break;
+        }
+        if (it != NULL) continue;
+        copy = (cx_template_def *)wasmicc_arena_alloc(p->arena, sizeof(cx_template_def));
+        if (copy == NULL) return;
+        *copy = *td;
+        copy->canon = cx_tmpl_canon(td);
+        copy->next_overload = *list;
+        *list = copy;
+    }
+}
+
 static cx_template_def *lookup_template_in(const cx_scope *s, const char *name)
 {
     size_t i;
@@ -544,6 +574,45 @@ static cx_template_def *lookup_template_in(const cx_scope *s, const char *name)
         }
     }
     return NULL;
+}
+
+/* Brings every meaning of ns::name into the current scope; returns 0 when there is none. */
+int cx_import_name(cx_parser *p, const cx_namespace *ns, const char *name)
+{
+    wasmicc_cx_sym **fns = NULL;
+    size_t cnt = 0u, cap = 0u, i, k;
+    wasmicc_cx_sym *sym;
+    cx_template_def *td;
+    int found = 0;
+    if (ns == NULL || ns->scope == NULL || name == NULL) return 0;
+    sym = lookup_sym_in_scope_rec(ns->scope, name, 0);
+    td = cx_lookup_template_in_scope_rec(ns->scope, name, 0);
+    if (sym != NULL && sym->kind != WASMICC_CXSYM_FUNC) {
+        cx_insert_existing_sym(p, p->scope, sym);
+        found = 1;
+    }
+    cx_collect_scope_cands_rec(ns->scope, name, &fns, &cnt, &cap, p->arena, 0);
+    for (i = cnt; i > 0u; --i) {
+        for (k = 0u; k < p->scope->sym_count; ++k) {
+            if (p->scope->syms[k] == fns[i - 1u]) break;
+        }
+        if (k == p->scope->sym_count) cx_insert_existing_sym(p, p->scope, fns[i - 1u]);
+        found = 1;
+    }
+    if (td != NULL && td->kind == CXTMPL_FUNC) {
+        cx_template_def *own = lookup_template_in(p->scope, name);
+        cx_template_def *merged = own != NULL && own->kind == CXTMPL_FUNC ? own : NULL;
+        cx_tmpl_list_add(p, &merged, td);
+        for (i = 0u; i < p->scope->template_count; ++i) {
+            if (own != NULL && p->scope->templates[i] == own) p->scope->templates[i] = merged;
+        }
+        if (own == NULL) insert_template_in(p, p->scope, merged);
+        found = 1;
+    } else if (td != NULL) {
+        if (lookup_template_in(p->scope, name) != td) insert_template_in(p, p->scope, td);
+        found = 1;
+    }
+    return found;
 }
 
 cx_template_def *cx_lookup_template_in_scope_rec(const cx_scope *s, const char *name, int depth)
@@ -651,6 +720,12 @@ void cx_check_member_access(
                     return;
                 }
             }
+            for (i = 0u; p->cur_class->tmpl_def != NULL && i < rec->cls->friend_tmpl_count; ++i) {
+                if (cx_tmpl_canon((cx_template_def *)rec->cls->friend_tmpls[i]) ==
+                    cx_tmpl_canon((cx_template_def *)p->cur_class->tmpl_def)) {
+                    return;
+                }
+            }
         }
         if (p->cur_func_name != NULL) {
             for (i = 0u; i < rec->cls->friend_func_count; ++i) {
@@ -737,7 +812,7 @@ int cx_resolve_qualified_mut_ex(
                 if (out_end_gt != NULL) *out_end_gt = end_gt;
                 return 1;
             }
-            if (p->sfinae_depth > 0) p->sfinae_failed = 1;
+            if (p->soft_mode == CXSOFT_SUBST) p->soft_failed = 1;
             return 0;
         }
         if (cur_rec != NULL && cur_rec->kind == WASMICC_CX_ENUM &&
@@ -754,7 +829,7 @@ int cx_resolve_qualified_mut_ex(
                     return 1;
                 }
             }
-            if (p->sfinae_depth > 0) p->sfinae_failed = 1;
+            if (p->soft_mode == CXSOFT_SUBST) p->soft_failed = 1;
             return 0;
         }
         if (cur_rec != NULL && cur_rec->kind == WASMICC_CX_TPARAM &&
@@ -949,48 +1024,98 @@ void cx_collect_scope_cands_rec(
     }
 }
 
+/* Collects the functions and function templates called name in the nearest scope that has any. */
 void cx_collect_lexical_cands(
-    const cx_parser *p, const char *name, wasmicc_cx_sym ***cands, size_t *cnt, size_t *cap)
+    cx_parser *p, const char *name, wasmicc_cx_sym ***cands, size_t *cnt, size_t *cap,
+    cx_template_def **tmpls)
 {
     const cx_scope *s;
     for (s = p->scope; s != NULL; s = s->parent) {
         size_t before = *cnt;
-        wasmicc_cx_sym *non_fn = cx_lookup_sym_in(s, name);
+        cx_template_def *td;
+        const wasmicc_cx_sym *non_fn = cx_lookup_sym_in(s, name);
         if (non_fn != NULL && non_fn->kind != WASMICC_CXSYM_FUNC) break;
         cx_collect_scope_cands_rec(s, name, cands, cnt, cap, p->arena, 0);
+        td = tmpls != NULL && s->class_scope == NULL ? cx_lookup_template_in_scope_rec(s, name, 0) : NULL;
+        if (td != NULL && td->kind == CXTMPL_FUNC) {
+            cx_tmpl_list_add(p, tmpls, td);
+            break;
+        }
         if (*cnt > before) break;
     }
 }
 
-static cx_namespace *find_ns_by_parts(const cx_parser *p, const char *const *parts, size_t cnt)
+/* The namespace a class or enum was declared in. */
+static cx_namespace *ns_of_type(const cx_parser *p, const wasmicc_cx_type *ty)
 {
     cx_namespace *cur = p->global_ns;
-    size_t i;
-    for (i = 0u; i < cnt && cur != NULL; ++i) {
-        cur = cx_find_child_ns(cur, parts[i], 0, 0);
+    size_t i, k;
+    if (ty->tmpl_def != NULL) return ((const cx_template_def *)ty->tmpl_def)->def_ns;
+    for (i = 0u; i < ty->ns_count && ty->ns_parts != NULL; ++i) {
+        cx_namespace *next = cx_find_child_ns(cur, ty->ns_parts[i], 0, 0);
+        for (k = 0u; next == NULL && k < cur->child_count; ++k) {
+            if (cur->children[k]->is_anon && strcmp(ty->ns_parts[i], "_GLOBAL__N_1") == 0) next = cur->children[k];
+        }
+        if (next == NULL) break; /* the rest are enclosing classes */
+        cur = next;
     }
     return cur;
 }
 
-void cx_collect_adl_cands_for_type(
-    const cx_parser *p, const wasmicc_cx_type *ty, const char *name,
-    wasmicc_cx_sym ***cands, size_t *cnt, size_t *cap)
+static void collect_adl(
+    cx_parser *p, const wasmicc_cx_type *ty, const char *name, wasmicc_cx_sym ***cands,
+    size_t *cnt, size_t *cap, cx_template_def **tmpls, int is_targ, int depth)
 {
-    cx_namespace *ns = NULL;
+    const cx_namespace *ns;
+    size_t i, k;
+    if (depth > 16) return;
     while (ty != NULL && (ty->kind == WASMICC_CX_PTR || ty->kind == WASMICC_CX_LREF ||
                           ty->kind == WASMICC_CX_RREF || ty->kind == WASMICC_CX_ARRAY)) {
         ty = (ty->kind == WASMICC_CX_ARRAY) ? ty->elem : ty->pointee;
     }
     if (ty == NULL) return;
     if (ty->unqual_self != NULL) ty = ty->unqual_self;
-    if (ty->ns_count > 0u && ty->ns_parts != NULL) {
-        ns = find_ns_by_parts(p, ty->ns_parts, ty->ns_count);
+    if (ty->kind == WASMICC_CX_FUNC) {
+        collect_adl(p, ty->ret, name, cands, cnt, cap, tmpls, 0, depth + 1);
+        for (i = 0u; i < ty->param_count; ++i) {
+            collect_adl(p, ty->params[i], name, cands, cnt, cap, tmpls, 0, depth + 1);
+        }
+        return;
     }
+    if (ty->kind != WASMICC_CX_STRUCT && ty->kind != WASMICC_CX_UNION && ty->kind != WASMICC_CX_ENUM) return;
+    ns = ns_of_type(p, ty);
     if (ns != NULL && ns->scope != NULL) {
         cx_collect_scope_cands_rec(ns->scope, name, cands, cnt, cap, p->arena, 0);
+        if (tmpls != NULL) cx_tmpl_list_add(p, tmpls, cx_lookup_template_in_scope_rec(ns->scope, name, 0));
+    }
+    if (ty->cls == NULL || is_targ) return;
+    for (i = 0u; i < ty->cls->friend_sym_count; ++i) {
+        if (strcmp(ty->cls->friend_syms[i]->name, name) == 0) {
+            cx_add_cand_sym(cands, cnt, cap, p->arena, ty->cls->friend_syms[i]);
+        }
+    }
+    for (i = 0u; tmpls != NULL && i < ty->cls->friend_tmpl_count; ++i) {
+        cx_template_def *td = (cx_template_def *)ty->cls->friend_tmpls[i];
+        if (td->kind == CXTMPL_FUNC && strcmp(td->name, name) == 0) cx_tmpl_list_add(p, tmpls, td);
+    }
+    collect_adl(p, ty->cls->base_class, name, cands, cnt, cap, tmpls, 0, depth + 1);
+    for (i = 0u; i < ty->tmpl_arg_count; ++i) {
+        const wasmicc_cx_targ_desc *a = &ty->tmpl_args[i];
+        if (a->kind == 0) collect_adl(p, a->type, name, cands, cnt, cap, tmpls, 1, depth + 1);
+        for (k = 0u; a->kind == 3 && k < a->pack_count; ++k) {
+            if (a->pack_elems[k].kind != 0) continue;
+            collect_adl(p, a->pack_elems[k].type, name, cands, cnt, cap, tmpls, 1, depth + 1);
+        }
     }
 }
 
+/* Collects the functions that argument-dependent lookup finds for an argument of type ty. */
+void cx_collect_adl_cands_for_type(
+    cx_parser *p, const wasmicc_cx_type *ty, const char *name,
+    wasmicc_cx_sym ***cands, size_t *cnt, size_t *cap, cx_template_def **tmpls)
+{
+    collect_adl(p, ty, name, cands, cnt, cap, tmpls, 0, 0);
+}
 wasmicc_cx_sym *cx_find_conv_op_sym(
     const wasmicc_cx_type *src_cls, const wasmicc_cx_type *dst, int allow_explicit)
 {

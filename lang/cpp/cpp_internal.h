@@ -35,6 +35,9 @@ typedef struct cx_tparam {
     int has_default;
     int is_pack;
     size_t tmpl_param_count;
+    size_t ty_start;     /* tokens of a non-type parameter's type */
+    int ty_dependent;    /* its type uses earlier parameters */
+    int is_auto;         /* template <auto V> */
 } cx_tparam;
 
 typedef struct cx_tmpl_spec {
@@ -102,9 +105,13 @@ struct cx_template_def {
     size_t inst_count;
     size_t inst_cap;
     cx_template_def *next_overload;
+    cx_template_def *canon; /* the original definition when this is a copy, else NULL */
     int is_generic_lambda;
     int lambda_is_const;
+    int is_ctor; /* a constructor template */
 };
+
+#define CX_INST_DEPTH_MAX 256u
 
 typedef struct cx_inst_frame {
     const char *desc;
@@ -190,6 +197,23 @@ struct cx_namespace {
     size_t child_cap;
 };
 
+/* What an error means while template code is parsed for its types only. */
+typedef enum cx_soft_mode {
+    CXSOFT_NONE = 0,    /* a real error: report it */
+    CXSOFT_PLACEHOLDER, /* parameters are still unknown: ignore it */
+    CXSOFT_SUBST        /* substitution failure: the candidate is dropped */
+} cx_soft_mode;
+
+/* State put back when a soft parse ends. */
+typedef struct cx_soft_ctx {
+    cx_soft_mode mode;
+    int failed;
+    int panic;
+    size_t pos;
+    int pending_gt;
+    cx_scope *scope;
+} cx_soft_ctx;
+
 typedef struct cx_parser {
     wasmicc_arena *arena;
     wasmicc_diag_list *diags;
@@ -228,13 +252,15 @@ typedef struct cx_parser {
     const wasmicc_cx_type **auto_param_types;
     size_t auto_param_count;
     size_t auto_param_cursor;
-    cx_inst_frame inst_stack[32];
+    cx_inst_frame inst_stack[CX_INST_DEPTH_MAX];
     size_t inst_depth;
-    int sfinae_depth;
-    int sfinae_failed;
+    cx_soft_mode soft_mode;
+    int soft_failed;
     int pack_elem_cursor;
     int panic;
     int error_count;
+    wasmicc_cx_sym **hidden_friends; /* functions known only from friend declarations */
+    size_t hidden_friend_count;
 } cx_parser;
 
 typedef struct cx_decl_specs {
@@ -270,6 +296,47 @@ typedef struct cx_declarator {
     size_t ppack_count;
 } cx_declarator;
 
+/* A function made from a template whose body is parsed only when it is used. */
+typedef struct cx_fn_body {
+    wasmicc_cx_sym *sym;
+    cx_template_def *td; /* NULL for a member of a class template */
+    wasmicc_cx_type *rec;       /* class of a member function, else NULL */
+    wasmicc_cx_member *member;  /* the member function itself, else NULL */
+    cx_scope *scope;
+    cx_namespace *ns;
+    cx_declarator decl;
+    int is_auto;
+    int is_decltype_auto;
+    int has_body;
+    size_t body_pos;
+    int done;
+    const char *desc;
+    wasmicc_span span;
+} cx_fn_body;
+
+/* Parser state put back when an instantiation ends. */
+typedef struct cx_inst_ctx {
+    cx_soft_ctx soft;
+    cx_namespace *cur_ns;
+    int in_extern_c;
+    const wasmicc_cx_type *cur_ret_type;
+    const wasmicc_cx_type *cur_class;
+    wasmicc_cx_sym *cur_this_sym;
+    const char *cur_func_name;
+    int in_tmpl_args;
+    int in_unevaluated;
+    int deduce_ret_auto;
+    const wasmicc_cx_type *deduced_ret_type;
+    const wasmicc_cx_type **auto_param_types;
+    size_t auto_param_count;
+    size_t auto_param_cursor;
+    size_t inst_depth;
+    int pack_elem_cursor;
+} cx_inst_ctx;
+
+/* Array length index of a bound that uses template parameters but cannot be deduced. */
+#define CX_DEPENDENT_LEN 0x7fffffff
+
 typedef enum cx_ics_rank_fwd {
     CX_ICS_EXACT = 0,
     CX_ICS_PROMO = 1,
@@ -300,6 +367,9 @@ int cx_is_type_start(const cx_parser *p);
 void cx_skip_braced_range(cx_parser *p, size_t *out_start, size_t *out_end);
 const wasmicc_cx_type *cx_parse_record_spec_into(
     cx_parser *p, int is_union, int is_class, wasmicc_cx_type *pre_rec);
+void cx_parse_member_body_range(cx_parser *p, wasmicc_cx_member *m);
+void cx_parse_method_body(
+    cx_parser *p, wasmicc_cx_type *rec, wasmicc_cx_member *m, const cx_declarator *decl);
 void cx_parse_decl_specs(cx_parser *p, cx_decl_specs *ds);
 const char *cx_parse_operator_name(cx_parser *p);
 const wasmicc_cx_type *cx_parse_declarator(
@@ -316,12 +386,17 @@ wasmicc_cx_expr *cx_parse_initializer(cx_parser *p, const wasmicc_cx_type **io_t
 void cx_append_stmt(cx_parser *p, wasmicc_cx_stmt ***arr, size_t *cnt, size_t *cap, wasmicc_cx_stmt *s);
 wasmicc_cx_stmt *cx_parse_block(cx_parser *p);
 void cx_append_tu_decl(cx_parser *p, wasmicc_cx_tu *tu, wasmicc_cx_decl *d, size_t *cap);
+void cx_parse_arg_list(
+    cx_parser *p, wasmicc_cpp_punct_id close_p, wasmicc_cx_expr ***out_args, size_t *out_cnt);
+void cx_finish_method_body(cx_parser *p, wasmicc_cx_type *rec, wasmicc_cx_member *m);
 void cx_parse_top_decl(cx_parser *p, wasmicc_cx_tu *tu, size_t *tu_cap);
 
 /* cpp_diag.c */
 void cx_error_at(cx_parser *p, wasmicc_span sp, const char *msg, const char *fix);
 void cx_error_always(cx_parser *p, wasmicc_span sp, const char *msg, const char *fix);
 const char *cx_find_similar_sym(const cx_parser *p, const char *name);
+void cx_soft_enter(cx_parser *p, cx_soft_ctx *ctx, cx_soft_mode mode);
+int cx_soft_leave(cx_parser *p, const cx_soft_ctx *ctx);
 
 /* cpp_lookup.c */
 void cx_push_scope_kind(cx_parser *p, cx_scope_kind kind);
@@ -356,7 +431,10 @@ wasmicc_cx_sym *cx_insert_sym(
 void cx_insert_existing_sym(cx_parser *p, cx_scope *s, wasmicc_cx_sym *sym);
 wasmicc_cx_type *cx_lookup_tag(const cx_parser *p, const char *name);
 void cx_insert_tag(cx_parser *p, const char *name, wasmicc_cx_type *ty, wasmicc_span sp);
+cx_template_def *cx_tmpl_canon(cx_template_def *td);
+void cx_tmpl_list_add(cx_parser *p, cx_template_def **list, cx_template_def *src);
 void cx_insert_template(cx_parser *p, cx_template_def *td);
+int cx_import_name(cx_parser *p, const cx_namespace *ns, const char *name);
 cx_template_def *cx_lookup_template_in_scope_rec(const cx_scope *s, const char *name, int depth);
 cx_template_def *cx_lookup_template(const cx_parser *p, const char *name);
 cx_template_def *cx_find_class_member_template(const wasmicc_cx_type *rec, const char *name);
@@ -384,14 +462,19 @@ void cx_collect_scope_cands_rec(
     const cx_scope *s, const char *name, wasmicc_cx_sym ***cands, size_t *cnt, size_t *cap,
     wasmicc_arena *arena, int depth);
 void cx_collect_lexical_cands(
-    const cx_parser *p, const char *name, wasmicc_cx_sym ***cands, size_t *cnt, size_t *cap);
+    cx_parser *p, const char *name, wasmicc_cx_sym ***cands, size_t *cnt, size_t *cap,
+    cx_template_def **tmpls);
 void cx_collect_adl_cands_for_type(
-    const cx_parser *p, const wasmicc_cx_type *ty, const char *name,
-    wasmicc_cx_sym ***cands, size_t *cnt, size_t *cap);
+    cx_parser *p, const wasmicc_cx_type *ty, const char *name,
+    wasmicc_cx_sym ***cands, size_t *cnt, size_t *cap, cx_template_def **tmpls);
 wasmicc_cx_sym *cx_find_conv_op_sym(
     const wasmicc_cx_type *src_cls, const wasmicc_cx_type *dst, int allow_explicit);
 wasmicc_cx_sym *cx_lookup_local_above_class(const cx_parser *p, const char *name);
 wasmicc_cx_sym *cx_lookup_func_by_mangled(const cx_scope *s, const char *mname);
+wasmicc_cx_sym *cx_find_declared_fn(cx_parser *p, const char *mname);
+void cx_add_friend_name(cx_parser *p, wasmicc_cx_class_info *ci, const char *name);
+void cx_add_friend_tmpl(cx_parser *p, wasmicc_cx_class_info *ci, cx_template_def *td);
+const char *cx_class_short_name(const wasmicc_cx_type *rec);
 
 /* cpp_constexpr.c */
 void cx_ce_eval_const_struct(
@@ -420,6 +503,7 @@ wasmicc_cx_expr *cx_resolve_and_build_call_tmpl(
     void *tmpl_cands, const wasmicc_cx_targ_desc *exp_targs, size_t exp_cnt,
     wasmicc_cx_expr *bound_this, const wasmicc_cx_type *obj_ty, int obj_is_lval,
     int is_qualified, wasmicc_cx_expr **raw_args, size_t raw_acnt, wasmicc_span sp);
+wasmicc_cx_expr *cx_convert_arg(cx_parser *p, const wasmicc_cx_type *pt, wasmicc_cx_expr *a);
 wasmicc_cx_expr *cx_resolve_and_build_call(
     cx_parser *p, wasmicc_cx_sym *const *cands, size_t cand_cnt,
     wasmicc_cx_expr *bound_this, const wasmicc_cx_type *obj_ty, int obj_is_lval,
@@ -436,14 +520,28 @@ int cx_skip_tmpl_angle_pos(const cx_parser *p, size_t start_lt, size_t *out_afte
 int cx_parse_tmpl_arg_list(
     cx_parser *p, const cx_template_def *td,
     wasmicc_cx_targ_desc **out_args, size_t *out_cnt, wasmicc_span sp);
-wasmicc_cx_sym *cx_instantiate_func_template(
-    cx_parser *p, cx_template_def *td, const wasmicc_cx_targ_desc *args, size_t acnt,
-    const wasmicc_cx_type *enclosing_cls, wasmicc_span sp);
-int cx_deduce_func_template(
-    cx_parser *p, cx_template_def *td,
-    const wasmicc_cx_targ_desc *exp_args, size_t exp_cnt,
-    wasmicc_cx_expr *const *raw_args, size_t raw_acnt,
-    wasmicc_cx_targ_desc **out_args, size_t *out_cnt, wasmicc_span sp);
+void cx_inst_enter(
+    cx_parser *p, cx_inst_ctx *ctx, cx_namespace *ns, const wasmicc_cx_type *cls, cx_soft_mode mode);
+int cx_inst_leave(cx_parser *p, const cx_inst_ctx *ctx);
+void cx_bind_fn_pack(cx_parser *p, const cx_declarator *decl, wasmicc_cx_sym **params);
+cx_scope *cx_push_tmpl_scope(
+    cx_parser *p, const cx_template_def *td, const cx_tparam *params, size_t pcnt,
+    const wasmicc_cx_targ_desc *args, size_t acnt, wasmicc_span sp);
+void cx_bind_tparam(
+    cx_parser *p, const cx_tparam *tp, const wasmicc_cx_targ_desc *arg, wasmicc_span sp);
+int cx_parse_tmpl_default(
+    cx_parser *p, const cx_template_def *td, size_t idx, const wasmicc_cx_targ_desc *args,
+    wasmicc_cx_targ_desc *out, wasmicc_span sp);
+void cx_parse_tmpl_signature(
+    cx_parser *p, const cx_template_def *td, const wasmicc_cx_targ_desc *args,
+    cx_decl_specs *ds, cx_declarator *decl, int *out_const, int *out_rq);
+wasmicc_cx_type *cx_instantiate_class_template(
+    cx_parser *p, cx_template_def *td, const wasmicc_cx_targ_desc *args, size_t acnt, wasmicc_span sp);
+wasmicc_cx_sym *cx_declare_func_template(
+    cx_parser *p, cx_template_def *td, const wasmicc_cx_targ_desc *args, size_t acnt, wasmicc_span sp);
+void cx_complete_fn(cx_parser *p, wasmicc_cx_sym *sym);
+void cx_use_fn(cx_parser *p, wasmicc_cx_sym *sym);
+void cx_complete_used_fns(cx_parser *p, const wasmicc_cx_tu *tu);
 wasmicc_cx_type *cx_parse_and_instantiate_tmpl_type(
     cx_parser *p, cx_template_def *td, wasmicc_span sp);
 wasmicc_cx_sym *cx_instantiate_var_template(
@@ -452,6 +550,35 @@ void cx_parse_template_decl(cx_parser *p, wasmicc_cx_tu *tu, size_t *tu_cap);
 void cx_parse_template_in_class(cx_parser *p, wasmicc_cx_type *rec, wasmicc_cx_access access);
 const wasmicc_cx_type *cx_deduce_auto_type(
     cx_parser *p, const cx_decl_specs *ds, const wasmicc_cx_type *decl_ty, const wasmicc_cx_expr *init);
+
+/* cpp_deduce.c */
+int cx_targ_equal(const wasmicc_cx_targ_desc *a, const wasmicc_cx_targ_desc *b);
+int cx_targs_equal(
+    const wasmicc_cx_targ_desc *a, size_t acnt, const wasmicc_cx_targ_desc *b, size_t bcnt);
+int cx_type_is_dependent(const wasmicc_cx_type *t);
+int cx_targ_is_dependent(const wasmicc_cx_targ_desc *a);
+int cx_range_is_dependent(const cx_parser *p, size_t start, size_t end);
+size_t cx_skip_tmpl_arg(const cx_parser *p, size_t start, int *out_half_gt);
+void cx_bind_placeholder(cx_parser *p, const cx_tparam *tp, size_t idx, wasmicc_span sp);
+cx_scope *cx_push_placeholder_scope(
+    cx_parser *p, const cx_template_def *td, const cx_tparam *params, size_t pcnt,
+    const wasmicc_cx_targ_desc *exp_args, size_t exp_cnt, wasmicc_span sp);
+int cx_match_spec_pattern(
+    cx_parser *p, cx_template_def *primary, const cx_tmpl_spec *spec,
+    const wasmicc_cx_targ_desc *concrete, size_t ccnt,
+    wasmicc_cx_targ_desc **out_deduced, int *out_score, wasmicc_span sp);
+int cx_deduce_func_template(
+    cx_parser *p, cx_template_def *td,
+    const wasmicc_cx_targ_desc *exp_args, size_t exp_cnt,
+    wasmicc_cx_expr *const *raw_args, size_t raw_acnt,
+    wasmicc_cx_targ_desc **out_args, size_t *out_cnt, wasmicc_span sp);
+int cx_deduce_from_func_type(
+    cx_parser *p, cx_template_def *td, const wasmicc_cx_targ_desc *exp_args, size_t exp_cnt,
+    const wasmicc_cx_type *fty, wasmicc_cx_targ_desc **out_args, size_t *out_cnt, wasmicc_span sp);
+int cx_tmpl_compare(cx_parser *p, const cx_template_def *a, const cx_template_def *b, size_t nargs);
+int cx_resolve_nontype_type(
+    cx_parser *p, const cx_template_def *td, size_t idx, const wasmicc_cx_targ_desc *args,
+    size_t acnt, const wasmicc_cx_type **out, wasmicc_span sp);
 wasmicc_cx_type *cx_deduce_ctad_class(
     cx_parser *p, cx_template_def *td, wasmicc_cx_expr **cargs, size_t cacnt, wasmicc_span sp);
 
@@ -496,6 +623,7 @@ void cx_add_init_stmt(cx_parser *p, wasmicc_cx_stmt *s);
 wasmicc_cx_expr *cx_make_call_expr(
     cx_parser *p, wasmicc_cx_sym *fn, wasmicc_cx_expr **args, size_t acnt, wasmicc_span sp);
 wasmicc_cx_expr *cx_make_addr_of(cx_parser *p, wasmicc_cx_expr *lv, wasmicc_span sp);
+wasmicc_cx_expr *cx_as_object(cx_parser *p, wasmicc_cx_expr *e);
 wasmicc_cx_expr *cx_adjust_ptr_offset(
     cx_parser *p, wasmicc_cx_expr *ptr, const wasmicc_cx_type *target_ptr_ty, int32_t delta, wasmicc_span sp);
 wasmicc_cx_expr *cx_step_to_owner_expr(

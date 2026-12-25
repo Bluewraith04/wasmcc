@@ -403,12 +403,20 @@ C files. The language checks pass; most standard library checks do not.
 - lambdas, range-based `for`, structured bindings, `constexpr` functions, `if constexpr`;
 - `new` and `delete`, global objects, C headers and `extern "C"`.
 
-**Working library parts:** `<type_traits>`, `<limits>`, `<complex>`, `<cstdio>`, the other C wrapper
-headers, basic `std::string` operations, and `std::unique_ptr` with a custom deleter.
+**Working library parts:** `<type_traits>`, `<limits>`, `<complex>`, all the C wrapper headers
+(`<cstdio>`, `<cmath>`, `<cwchar>` and the rest), basic `std::string`, `std::cout`, `<utility>` and
+`std::function` programs, and `std::unique_ptr` with a custom deleter.
+
+- `long double`, `wchar_t`, `char16_t` and `char32_t` are types of their own, as C++ requires.
+  `long double` still has the size and precision of `double`.
+- `<csetjmp>` can be included, but `setjmp` and `longjmp` are not supported.
+- The C wrappers offer every function of the C library. Functions the C library lacks are missing
+  from `std` too: `tmpfile`, `tmpnam`, `mblen`, `quick_exit`, `at_quick_exit`, `strcoll`, `strxfrm`,
+  `asctime`, `ctime`, `timespec_get`, `wcstoimax`, `wcstoumax`, wide-character input and output, and
+  the less common `wcs*` functions.
 
 **Not working yet:** the containers (`vector`, `map`, `set` and the rest), `<algorithm>`,
-`<iostream>` and string streams, `<functional>`, `<memory>` as a whole, `<chrono>`, `<random>` and
-the other library headers. The headers are built into `wasmicc++`, but programs that use them fail
+string streams, `<memory>` as a whole, `<chrono>`, `<random>` and the other library headers. The headers are built into `wasmicc++`, but programs that use them fail
 to compile, crash or print wrong results.
 
 `node scripts/gen_cpp_limitations.mjs` writes a table of every C++ check, with the cause of each
@@ -715,7 +723,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 61.7 KB (170,212 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 162.5 KB (525,689 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 172.8 KB (550,402 bytes raw) |
 | `libc` pack | 45.1 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |
