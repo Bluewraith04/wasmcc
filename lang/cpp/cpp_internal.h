@@ -280,13 +280,58 @@ typedef enum cx_ics_rank_fwd {
 } cx_ics_rank_fwd;
 
 /* cpp_parse.c */
+wasmicc_cx_expr *cx_alloc_expr(cx_parser *p, wasmicc_cx_expr_kind kind, wasmicc_span sp);
+wasmicc_cx_stmt *cx_alloc_stmt(cx_parser *p, wasmicc_cx_stmt_kind kind, wasmicc_span sp);
+const char *cx_fmt_temp_name(cx_parser *p, const char *prefix, uint32_t id);
+wasmicc_cx_expr *cx_make_call_expr(
+    cx_parser *p, wasmicc_cx_sym *fn, wasmicc_cx_expr **args, size_t acnt, wasmicc_span sp);
+wasmicc_cx_expr *cx_make_addr_of(cx_parser *p, wasmicc_cx_expr *lv, wasmicc_span sp);
+wasmicc_cx_expr *cx_adjust_ptr_offset(
+    cx_parser *p, wasmicc_cx_expr *ptr, const wasmicc_cx_type *target_ptr_ty, int32_t delta, wasmicc_span sp);
+wasmicc_cx_expr *cx_step_to_owner_expr(
+    cx_parser *p, wasmicc_cx_expr *base_expr, int is_arrow, const wasmicc_cx_type *derived_ty,
+    const wasmicc_cx_type *target_owner, wasmicc_span sp);
+wasmicc_cx_expr *cx_emit_virtual_call_expr(
+    cx_parser *p, int vslot, const wasmicc_cx_type *fty, wasmicc_cx_expr **args, size_t acnt, wasmicc_span sp);
+wasmicc_cx_expr *cx_make_ctor_call_with_this(
+    cx_parser *p, wasmicc_cx_sym *ctor_sym, const wasmicc_cx_type *ctor_ty,
+    wasmicc_cx_expr *this_ptr, wasmicc_cx_expr **args, size_t acnt, wasmicc_span sp);
+int cx_is_init_list_type(const wasmicc_cx_type *ty, const wasmicc_cx_type **out_elem);
+wasmicc_cx_expr *cx_build_initializer_list_expr(
+    cx_parser *p, const wasmicc_cx_type *il_ty, const wasmicc_cx_type *elem_ty,
+    wasmicc_cx_expr *const *elems, size_t ecnt, wasmicc_span sp);
+wasmicc_cx_stmt *cx_emit_object_init_stmts_ex(
+    cx_parser *p, wasmicc_cx_expr *obj_addr, const wasmicc_cx_type *ty,
+    wasmicc_cx_expr **args, size_t acnt, int allow_explicit, wasmicc_span sp);
+wasmicc_cx_stmt *cx_emit_object_init_stmts(
+    cx_parser *p, wasmicc_cx_expr *obj_addr, const wasmicc_cx_type *ty,
+    wasmicc_cx_expr **args, size_t acnt, wasmicc_span sp);
+int cx_type_is_record(const wasmicc_cx_type *ty);
+int cx_is_derived(const wasmicc_cx_type *derived, const wasmicc_cx_type *base);
+uint32_t cx_compute_base_offset(const wasmicc_cx_type *derived, const wasmicc_cx_type *base);
+int cx_type_needs_copy_move_ctor(const wasmicc_cx_type *ty, int is_move);
 int cx_parse_tmpl_arg_list(
     cx_parser *p, const cx_template_def *td,
+    wasmicc_cx_targ_desc **out_args, size_t *out_cnt, wasmicc_span sp);
+wasmicc_cx_sym *cx_instantiate_func_template(
+    cx_parser *p, cx_template_def *td, const wasmicc_cx_targ_desc *args, size_t acnt,
+    const wasmicc_cx_type *enclosing_cls, wasmicc_span sp);
+int cx_deduce_func_template(
+    cx_parser *p, cx_template_def *td,
+    const wasmicc_cx_targ_desc *exp_args, size_t exp_cnt,
+    wasmicc_cx_expr *const *raw_args, size_t raw_acnt,
     wasmicc_cx_targ_desc **out_args, size_t *out_cnt, wasmicc_span sp);
 wasmicc_cx_type *cx_parse_and_instantiate_tmpl_type(
     cx_parser *p, cx_template_def *td, wasmicc_span sp);
 wasmicc_cx_sym *cx_instantiate_var_template(
     cx_parser *p, cx_template_def *td, const wasmicc_cx_targ_desc *args, size_t acnt, wasmicc_span sp);
+wasmicc_cx_expr *cx_decay(cx_parser *p, wasmicc_cx_expr *e);
+void cx_append_agg_init_flat(
+    cx_parser *p, const wasmicc_cx_type *ty, wasmicc_cx_expr **args, size_t acnt, size_t *arg_i,
+    uint32_t base_off, wasmicc_cx_init_item **items, size_t *icnt, size_t *icap);
+wasmicc_cx_expr *cx_make_cast(cx_parser *p, const wasmicc_cx_type *ty, wasmicc_cx_expr *e, wasmicc_span sp);
+void cx_append_stmt(cx_parser *p, wasmicc_cx_stmt ***arr, size_t *cnt, size_t *cap, wasmicc_cx_stmt *s);
+void cx_append_tu_decl(cx_parser *p, wasmicc_cx_tu *tu, wasmicc_cx_decl *d, size_t *cap);
 
 /* cpp_diag.c */
 void cx_error_at(cx_parser *p, wasmicc_span sp, const char *msg, const char *fix);
@@ -368,5 +413,37 @@ void cx_ce_eval_const_struct(
     wasmicc_arena *arena, wasmicc_cx_sym *sym, const wasmicc_cx_type *ty,
     const wasmicc_cx_stmt *ctor_stmt, const wasmicc_cx_expr *init_expr);
 int cx_eval_int(const wasmicc_cx_expr *e, int64_t *out);
+
+/* cpp_overload.c */
+wasmicc_cx_member *cx_select_class_ctor_ex(
+    cx_parser *p, const wasmicc_cx_type *rec, wasmicc_cx_expr ***io_args, size_t *io_acnt,
+    int allow_explicit, wasmicc_span sp);
+wasmicc_cx_member *cx_select_class_ctor(
+    cx_parser *p, const wasmicc_cx_type *rec, wasmicc_cx_expr ***io_args, size_t *io_acnt, wasmicc_span sp);
+wasmicc_cx_expr *cx_coerce_overload_for_target(
+    cx_parser *p, wasmicc_cx_expr *e, const wasmicc_cx_type *target_ty);
+int cx_is_lvalue_expr(const wasmicc_cx_expr *e);
+wasmicc_cx_expr *cx_bind_ref_arg(
+    cx_parser *p, const wasmicc_cx_type *ref_ty, wasmicc_cx_expr *rhs, wasmicc_span sp);
+int cx_is_convertible_ty(cx_parser *p, const wasmicc_cx_type *from, const wasmicc_cx_type *to);
+wasmicc_cx_expr *cx_materialize_braced_arg(
+    cx_parser *p, const wasmicc_cx_expr *b, const wasmicc_cx_type *target_ty);
+wasmicc_cx_expr *cx_apply_conv_op(
+    cx_parser *p, wasmicc_cx_sym *conv_sym, wasmicc_cx_expr *obj, wasmicc_span sp);
+wasmicc_cx_expr *cx_resolve_and_build_call_tmpl(
+    cx_parser *p, wasmicc_cx_sym *const *in_cands, size_t in_cnt,
+    void *tmpl_cands, const wasmicc_cx_targ_desc *exp_targs, size_t exp_cnt,
+    wasmicc_cx_expr *bound_this, const wasmicc_cx_type *obj_ty, int obj_is_lval,
+    int is_qualified, wasmicc_cx_expr **raw_args, size_t raw_acnt, wasmicc_span sp);
+wasmicc_cx_expr *cx_resolve_and_build_call(
+    cx_parser *p, wasmicc_cx_sym *const *cands, size_t cand_cnt,
+    wasmicc_cx_expr *bound_this, const wasmicc_cx_type *obj_ty, int obj_is_lval,
+    wasmicc_cx_expr **raw_args, size_t raw_acnt, wasmicc_span sp);
+wasmicc_cx_expr *cx_try_overloaded_op(
+    cx_parser *p, const char *opname, wasmicc_cx_expr **args, size_t acnt, wasmicc_span sp);
+wasmicc_cx_expr *cx_coerce_for_target(
+    cx_parser *p, const wasmicc_cx_type *dst_ty, wasmicc_cx_expr *e, wasmicc_span sp);
+wasmicc_cx_expr *cx_coerce_contextual_bool(cx_parser *p, wasmicc_cx_expr *e, wasmicc_span sp);
+const char *cx_binop_to_opname(wasmicc_c_binop op);
 
 #endif /* WASMICC_CPP_INTERNAL_H */
