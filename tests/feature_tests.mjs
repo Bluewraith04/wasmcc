@@ -251,6 +251,9 @@ export async function runFeatureTests({ fail, filter = null, cppStage = null } =
         const { buildPacks } = await import("../scripts/build_packs.mjs");
         buildPacks();
     }
+    for (const tc of [...CPP_FEATURES, ...CPP_NEGATIVE, ...CPP_TUTORIAL, ...CPP_EXAMPLES]) {
+        if (!Number.isInteger(tc.stage)) fail(`C++ check '${tc.id}' has no stage, so --cpp-stage would skip it`);
+    }
     const match = (tc) => !filter || tc.id.includes(filter) || tc.area.includes(filter);
     const stageOk = (tc) => cppStage === null || (tc.lang === "cpp" && tc.stage === cppStage);
     const programs = [...C_FEATURES, ...CPP_FEATURES, ...CPP_NEGATIVE, ...CPP_TUTORIAL, ...CPP_EXAMPLES]
