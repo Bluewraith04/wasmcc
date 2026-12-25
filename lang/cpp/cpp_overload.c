@@ -189,10 +189,15 @@ static const call_cand *pick_ctor(
     const wasmicc_cx_type *urec = rec->unqual_self != NULL ? rec->unqual_self : rec;
     call_set set = { NULL, 0u, 0u };
     size_t i;
+    int copy_deleted = 0;
     for (i = 0u; i < ci->member_count; ++i) {
         wasmicc_cx_member *m = &ci->members[i];
         call_cand *c;
         if (m->kind == WASMICC_CXMEM_CTOR && m->type != NULL) {
+            if (m->is_deleted && m->type->param_count == 1u &&
+                wasmicc_cx_type_equal_unqual(wasmicc_cx_type_strip_ref(m->type->params[0]), urec)) {
+                copy_deleted = 1;
+            }
             if (m->is_explicit && !allow_explicit) continue;
             c = add_cand(p, &set, m->sym, NULL, 0u);
             c->ctor = m;
@@ -217,7 +222,7 @@ static const call_cand *pick_ctor(
         c->off = 0u;
     }
     if (acnt == 1u && ci->copy_ctor_sym == NULL && ci->move_ctor_sym == NULL &&
-        !ci->has_user_copy_ctor && !ci->has_user_move_ctor) {
+        !ci->has_user_copy_ctor && !ci->has_user_move_ctor && !copy_deleted) {
         const wasmicc_cx_type **pt = (const wasmicc_cx_type **)wasmicc_arena_alloc(p->arena, sizeof(*pt));
         call_cand *c = add_cand(p, &set, NULL, NULL, 0u);
         pt[0] = wasmicc_cx_type_lref(p->arena, wasmicc_cx_type_qual(p->arena, urec, 1, 0));

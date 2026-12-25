@@ -1,6 +1,13 @@
 #ifndef WASMICC_CPP_CSTDIO
 #define WASMICC_CPP_CSTDIO
 #include <stdio.h>
+
+/* There are no temporary files, so both functions report failure. */
+#define L_tmpnam 20
+#define TMP_MAX 32
+inline FILE *tmpfile() { return nullptr; }
+inline char *tmpnam(char *) { return nullptr; }
+
 namespace std {
 using ::FILE;
 using ::fpos_t;
@@ -47,6 +54,8 @@ using ::vfscanf;
 using ::vsscanf;
 using ::remove;
 using ::rename;
+using ::tmpfile;
+using ::tmpnam;
 using ::perror;
 }
 #endif

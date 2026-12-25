@@ -163,4 +163,8 @@ uintmax_t strtoumax(const char *nptr, char **endptr, int base);
 #ifdef __cplusplus
 }
 #endif
+
+#ifdef __cplusplus
+#include <cinttypes>
+#endif
 #endif /* _WASMICC_INTTYPES_H */

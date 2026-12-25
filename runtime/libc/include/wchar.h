@@ -54,4 +54,8 @@ int mbsinit(const mbstate_t *ps);
 #ifdef __cplusplus
 }
 #endif
+
+#ifdef __cplusplus
+#include <cwchar>
+#endif
 #endif /* _WASMICC_WCHAR_H */

@@ -1,12 +1,20 @@
 #ifndef WASMICC_CPP_CINTTYPES
 #define WASMICC_CPP_CINTTYPES
 #include <cstdint>
+#include <cwchar>
 #include <inttypes.h>
+
+/* The functions below are missing from the C library, so C++ defines them here. */
+inline intmax_t wcstoimax(const wchar_t *s, wchar_t **end, int base) { return wcstoll(s, end, base); }
+inline uintmax_t wcstoumax(const wchar_t *s, wchar_t **end, int base) { return wcstoull(s, end, base); }
+
 namespace std {
 using ::imaxdiv_t;
 using ::imaxabs;
 using ::imaxdiv;
 using ::strtoimax;
 using ::strtoumax;
+using ::wcstoimax;
+using ::wcstoumax;
 }
 #endif

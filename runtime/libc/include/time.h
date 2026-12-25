@@ -41,4 +41,8 @@ size_t strftime(char *s, size_t maxsize, const char *format, const struct tm *ti
 #ifdef __cplusplus
 }
 #endif
+
+#ifdef __cplusplus
+#include <ctime>
+#endif
 #endif /* _WASMICC_TIME_H */

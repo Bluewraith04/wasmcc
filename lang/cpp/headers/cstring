@@ -1,6 +1,17 @@
 #ifndef WASMICC_CPP_CSTRING
 #define WASMICC_CPP_CSTRING
 #include <string.h>
+
+/* The functions below are missing from the C library, so C++ defines them here. */
+inline int strcoll(const char *a, const char *b) { return strcmp(a, b); }
+
+inline size_t strxfrm(char *dest, const char *src, size_t n)
+{
+    size_t len = strlen(src);
+    if (len < n) strcpy(dest, src);
+    return len;
+}
+
 namespace std {
 using ::size_t;
 using ::memcpy;
@@ -23,5 +34,7 @@ using ::strcspn;
 using ::strpbrk;
 using ::strtok;
 using ::strerror;
+using ::strcoll;
+using ::strxfrm;
 }
 #endif

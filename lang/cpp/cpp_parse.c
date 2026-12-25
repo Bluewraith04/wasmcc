@@ -6308,7 +6308,7 @@ static int parens_have_init_semi(const cx_parser *p)
 static int find_range_for_colon(const cx_parser *p, size_t *out_colon_pos)
 {
     size_t pos = p->pos;
-    int pd = 0, bd = 0, ad = 0;
+    int pd = 0, bd = 0, ad = 0, questions = 0;
     while (pos < p->count && p->toks[pos].kind != WASMICC_TOK_EOF) {
         const wasmicc_tok *tk = &p->toks[pos];
         if (tk->kind == WASMICC_TOK_PUNCT) {
@@ -6322,7 +6322,9 @@ static int find_range_for_colon(const cx_parser *p, size_t *out_colon_pos)
             else if (tk->subkind == WASMICC_CPPPUNCT_RBRACE && ad > 0) ad--;
             else if (pd == 0 && bd == 0 && ad == 0) {
                 if (tk->subkind == WASMICC_CPPPUNCT_SEMI) return 0;
-                if (tk->subkind == WASMICC_CPPPUNCT_COLON) {
+                if (tk->subkind == WASMICC_CPPPUNCT_QUESTION) questions++;
+                else if (tk->subkind == WASMICC_CPPPUNCT_COLON && questions > 0) questions--;
+                else if (tk->subkind == WASMICC_CPPPUNCT_COLON) {
                     *out_colon_pos = pos;
                     return 1;
                 }

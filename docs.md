@@ -410,10 +410,12 @@ C files. The language checks pass; most standard library checks do not.
 - `long double`, `wchar_t`, `char16_t` and `char32_t` are types of their own, as C++ requires.
   `long double` still has the size and precision of `double`.
 - `<csetjmp>` can be included, but `setjmp` and `longjmp` are not supported.
-- The C wrappers offer every function of the C library. Functions the C library lacks are missing
-  from `std` too: `tmpfile`, `tmpnam`, `mblen`, `quick_exit`, `at_quick_exit`, `strcoll`, `strxfrm`,
-  `asctime`, `ctime`, `timespec_get`, `wcstoimax`, `wcstoumax`, wide-character input and output, and
-  the less common `wcs*` functions.
+- The C wrappers have every C++17 name. Some functions exist only in C++, because the C library lacks
+  them: `tmpfile`, `tmpnam` (both report failure), `mblen`, `quick_exit`, `at_quick_exit`, `strcoll`,
+  `strxfrm`, `asctime`, `ctime`, `timespec_get`, `wcstoimax`, `wcstoumax`, wide-character input and
+  output (`wprintf`, `wscanf`, `fgetws` and the rest), and the less common `wcs*` functions.
+- `printf` and `strftime` come from the C library, with the limits listed in
+  [section 5](#5-c-library).
 
 **Not working yet:** the containers (`vector`, `map`, `set` and the rest), `<algorithm>`,
 string streams, `<memory>` as a whole, `<chrono>`, `<random>` and the other library headers. The headers are built into `wasmicc++`, but programs that use them fail
@@ -445,7 +447,7 @@ Missing on purpose: processes, signals, threads, sockets. `getenv` returns `NULL
 - **stdio:** `stdout` is line-buffered and `stderr` unbuffered; both go to the host. `stdin` reads
   from the host (the runner's standard input, or the `stdin` option in a page). `fopen`
   reads and writes the virtual file system. Output is flushed at exit.
-- **printf and scanf:** every C99 conversion, including `%a`, `%n`, `%[...]`, field widths and
+- **printf and scanf:** every C99 conversion except `%ls` and `%lc`, including `%a`, `%n`, `%[...]`, field widths and
   length modifiers. `printf` prints the exact decimal value of a double, correctly rounded.
   `strtod`, `strtof` and `scanf` round correctly and accept hex floats, `inf` and `nan`.
 - **math.h:** every C99 function, with `f` and `l` variants, and the classification macros.
@@ -456,6 +458,7 @@ Missing on purpose: processes, signals, threads, sockets. `getenv` returns `NULL
 - **inttypes.h:** all `PRI*` and `SCN*` macros. **wchar.h:** the common `wcs*` and `wmem*`
   functions, `wcstol`, `wcstod`, `btowc`, `wctob`, `mbsinit`.
 - **time.h:** `time()` and `clock()` read the host's wall clock and monotonic clock.
+  `strftime` knows only `%Y`, `%m`, `%d`, `%H`, `%M`, `%S` and `%%`.
 
 ---
 
@@ -723,7 +726,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 61.7 KB (170,212 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 172.8 KB (550,402 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 181.1 KB (585,015 bytes raw) |
 | `libc` pack | 45.1 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |

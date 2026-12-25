@@ -1317,6 +1317,72 @@ static void emit_special_assign_body(
     if (p->cur_tu != NULL && p->cur_tu_cap != NULL) cx_append_tu_decl(p, p->cur_tu, d, p->cur_tu_cap);
 }
 
+/* What a generated copy or move of one part would use. */
+typedef enum special_op { COPY_INIT, MOVE_INIT, COPY_ASSIGN, MOVE_ASSIGN } special_op;
+
+/* Finds the constructor or operator= that takes rec by the wanted kind of reference, or NULL. */
+static const wasmicc_cx_member *find_special(const wasmicc_cx_type *rec, special_op op, int by_rref)
+{
+    int is_init = op == COPY_INIT || op == MOVE_INIT;
+    size_t i;
+    for (i = 0u; i < rec->cls->member_count; ++i) {
+        const wasmicc_cx_member *m = &rec->cls->members[i];
+        const wasmicc_cx_type *p0;
+        if (m->type == NULL || m->type->kind != WASMICC_CX_FUNC || m->type->param_count == 0u) continue;
+        if (is_init ? m->kind != WASMICC_CXMEM_CTOR
+                    : (m->kind != WASMICC_CXMEM_METHOD || m->name == NULL || strcmp(m->name, "operator=") != 0)) {
+            continue;
+        }
+        if (m->type->param_count > 1u &&
+            (m->sym == NULL || m->sym->default_args == NULL || m->sym->default_arg_count < 2u ||
+             m->sym->default_args[1] == NULL)) {
+            continue;
+        }
+        p0 = m->type->params[0];
+        if ((p0->kind == WASMICC_CX_RREF) != by_rref) continue;
+        if (wasmicc_cx_type_equal_unqual(wasmicc_cx_type_strip_ref(p0), rec)) return m;
+    }
+    return NULL;
+}
+
+/* Says whether an object of type ty can be copied or moved by a generated function. */
+static int part_allows(const wasmicc_cx_type *ty, special_op op)
+{
+    int is_init = op == COPY_INIT || op == MOVE_INIT;
+    int is_move = op == MOVE_INIT || op == MOVE_ASSIGN;
+    const wasmicc_cx_member *m = NULL;
+    if (ty == NULL) return 1;
+    if (ty->kind == WASMICC_CX_ARRAY) return part_allows(ty->elem, op);
+    if (wasmicc_cx_type_is_ref(ty)) return is_init && (is_move || ty->kind == WASMICC_CX_LREF);
+    if (ty->is_const && !is_init) return 0;
+    if (!cx_type_is_record(ty) || ty->cls == NULL) return 1;
+    if (is_move && !ty->is_const) m = find_special(ty, op, 1);
+    if (m == NULL) m = find_special(ty, op, 0);
+    return m == NULL || !m->is_deleted;
+}
+
+/* Says whether every base and member of rec allows op; if not, the generated function is deleted. */
+static int parts_allow(const wasmicc_cx_type *rec, special_op op)
+{
+    const wasmicc_cx_class_info *ci = rec->cls;
+    size_t i;
+    if (ci->base_class != NULL && !part_allows(ci->base_class, op)) return 0;
+    for (i = 0u; i < ci->member_count; ++i) {
+        const wasmicc_cx_member *m = &ci->members[i];
+        if (m->kind == WASMICC_CXMEM_FIELD && !part_allows(m->type, op)) return 0;
+    }
+    return 1;
+}
+
+/* Marks a member that was declared = default as deleted when rec cannot support it. */
+static int delete_if_impossible(const wasmicc_cx_type *rec, wasmicc_cx_member *m, special_op op)
+{
+    if (parts_allow(rec, op)) return 0;
+    m->is_deleted = 1;
+    m->sym->is_deleted = 1;
+    return 1;
+}
+
 void cx_ensure_implicit_special_members(cx_parser *p, wasmicc_cx_type *rec, wasmicc_span sp)
 {
     wasmicc_cx_class_info *ci = rec->cls;
@@ -1337,20 +1403,20 @@ void cx_ensure_implicit_special_members(cx_parser *p, wasmicc_cx_type *rec, wasm
             const wasmicc_cx_type *p0 = m->type->params[0];
             if (p0 != NULL && p0->kind == WASMICC_CX_RREF &&
                 wasmicc_cx_type_equal_unqual(p0->pointee, rec)) {
-                emit_special_ctor_body(p, rec, m->sym, 1, sp);
+                if (!delete_if_impossible(rec, m, MOVE_INIT)) emit_special_ctor_body(p, rec, m->sym, 1, sp);
             } else if (p0 != NULL && p0->kind == WASMICC_CX_LREF &&
                        wasmicc_cx_type_equal_unqual(p0->pointee, rec)) {
-                emit_special_ctor_body(p, rec, m->sym, 0, sp);
+                if (!delete_if_impossible(rec, m, COPY_INIT)) emit_special_ctor_body(p, rec, m->sym, 0, sp);
             }
         } else if (m->kind == WASMICC_CXMEM_METHOD && !m->is_static && m->name != NULL &&
                    strcmp(m->name, "operator=") == 0 && m->type != NULL && m->type->param_count == 1u) {
             const wasmicc_cx_type *p0 = m->type->params[0];
             if (p0 != NULL && p0->kind == WASMICC_CX_RREF &&
                 wasmicc_cx_type_equal_unqual(p0->pointee, rec)) {
-                emit_special_assign_body(p, rec, m->sym, 1, sp);
+                if (!delete_if_impossible(rec, m, MOVE_ASSIGN)) emit_special_assign_body(p, rec, m->sym, 1, sp);
             } else if (p0 != NULL && p0->kind == WASMICC_CX_LREF &&
                        wasmicc_cx_type_equal_unqual(p0->pointee, rec)) {
-                emit_special_assign_body(p, rec, m->sym, 0, sp);
+                if (!delete_if_impossible(rec, m, COPY_ASSIGN)) emit_special_assign_body(p, rec, m->sym, 0, sp);
             }
         }
     }
@@ -1359,7 +1425,7 @@ void cx_ensure_implicit_special_members(cx_parser *p, wasmicc_cx_type *rec, wasm
     if (!ci->has_user_copy_ctor) {
         const wasmicc_cx_type *pt = wasmicc_cx_type_lref(p->arena, wasmicc_cx_type_qual(p->arena, rec, 1, 0));
         const wasmicc_cx_type *u_fty = wasmicc_cx_type_func(p->arena, wasmicc_cx_type_prim(WASMICC_CX_VOID), &pt, 1u, 0);
-        if (ci->has_user_move_ctor || ci->has_user_move_assign) {
+        if (ci->has_user_move_ctor || ci->has_user_move_assign || !parts_allow(rec, COPY_INIT)) {
             wasmicc_cx_member *cm = cx_add_class_member(p, ci);
             if (cm != NULL) {
                 cm->kind = WASMICC_CXMEM_CTOR; cm->access = WASMICC_CXACC_PUBLIC;
@@ -1388,7 +1454,7 @@ void cx_ensure_implicit_special_members(cx_parser *p, wasmicc_cx_type *rec, wasm
     /* 3. Implicit move constructor */
     if (!ci->has_user_move_ctor && !ci->has_user_copy_ctor &&
         !ci->has_user_copy_assign && !ci->has_user_move_assign && !ci->has_user_dtor &&
-        cx_type_needs_copy_move_ctor(rec, 1)) {
+        cx_type_needs_copy_move_ctor(rec, 1) && parts_allow(rec, MOVE_INIT)) {
         const wasmicc_cx_type *pt = wasmicc_cx_type_rref(p->arena, rec);
         const wasmicc_cx_type *u_fty = wasmicc_cx_type_func(p->arena, wasmicc_cx_type_prim(WASMICC_CX_VOID), &pt, 1u, 0);
         const wasmicc_cx_type *c_ptys[2];
@@ -1413,7 +1479,7 @@ void cx_ensure_implicit_special_members(cx_parser *p, wasmicc_cx_type *rec, wasm
     if (!ci->has_user_copy_assign) {
         const wasmicc_cx_type *pt = wasmicc_cx_type_lref(p->arena, wasmicc_cx_type_qual(p->arena, rec, 1, 0));
         const wasmicc_cx_type *u_fty = wasmicc_cx_type_func(p->arena, ret_lref, &pt, 1u, 0);
-        if (ci->has_user_move_ctor || ci->has_user_move_assign) {
+        if (ci->has_user_move_ctor || ci->has_user_move_assign || !parts_allow(rec, COPY_ASSIGN)) {
             const wasmicc_cx_type *c_ptys[2];
             const wasmicc_cx_type *c_fty;
             wasmicc_cx_sym *msym = (wasmicc_cx_sym *)wasmicc_arena_calloc(p->arena, 1u, sizeof(wasmicc_cx_sym));
@@ -1451,7 +1517,7 @@ void cx_ensure_implicit_special_members(cx_parser *p, wasmicc_cx_type *rec, wasm
     /* 5. Implicit move assignment */
     if (!ci->has_user_move_assign && !ci->has_user_copy_ctor &&
         !ci->has_user_copy_assign && !ci->has_user_move_ctor && !ci->has_user_dtor &&
-        type_needs_copy_move_assign(rec, 1)) {
+        type_needs_copy_move_assign(rec, 1) && parts_allow(rec, MOVE_ASSIGN)) {
         const wasmicc_cx_type *pt = wasmicc_cx_type_rref(p->arena, rec);
         const wasmicc_cx_type *u_fty = wasmicc_cx_type_func(p->arena, ret_lref, &pt, 1u, 0);
         const wasmicc_cx_type *c_ptys[2];

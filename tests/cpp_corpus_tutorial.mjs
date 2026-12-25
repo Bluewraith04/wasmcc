@@ -1836,6 +1836,201 @@ int main() {
 `,
     }),
     tut({
+        id: "t_wide_printf", stage: 11, status: "supported", title: "T77: Wide output: wprintf, swprintf, fputws, putwchar",
+        code: c`#include <clocale>
+#include <cstdarg>
+#include <cstdio>
+#include <cwchar>
+static int show(const wchar_t *f, ...) {
+    std::va_list ap;
+    va_start(ap, f);
+    int n = std::vwprintf(f, ap);
+    va_end(ap);
+    return n;
+}
+int main() {
+    std::setlocale(LC_CTYPE, "C.UTF-8");
+    std::wprintf(L"%d|%5d|%-5d|%05d|%+d|%x|%#X|%o\n", 42, 42, 42, 42, 42, 255, 255, 8);
+    std::wprintf(L"%lld %llu %hhd %hd %zu %ld\n", -5000000000LL, 18446744073709551615ULL, 300, 70000, sizeof(int), 7L);
+    std::wprintf(L"%.3f|%10.2f|%-10.1e|%g|%*.*f\n", 3.14159, 2.5, 12345.678, 0.0001, 8, 3, 1.0);
+    std::wprintf(L"[%s] [%ls] [%6s] [%-6ls] [%.2s] [%.3ls]\n", "char", L"wide", "ab", L"cd", "xyz", L"wxyz");
+    std::wprintf(L"[%5ls] [%.2ls] [%4s]\n", L"\u00e9\u20ac", L"\u00e9\u20ac\u00fc", "\u00e9");
+    std::wprintf(L"%c%lc%3c%-3lc|%%\n", 'a', L'\u03c0', 'b', L'c');
+    int at = 0;
+    int n = show(L"abc%n %s\n", &at, "va");
+    std::wprintf(L"%d %d\n", at, n);
+    wchar_t buf[16];
+    n = std::swprintf(buf, 16, L"%d-%ls", 12, L"xy");
+    std::wprintf(L"%d %ls %zu\n", n, buf, std::wcslen(buf));
+    std::wprintf(L"%d %d\n", std::swprintf(buf, 4, L"%d", 12345) < 0, std::swprintf(buf, 6, L"%d", 12345));
+    std::fputws(L"line \u2713", stdout);
+    std::putwchar(L'\n');
+    std::wprintf(L"%d ", (int)(std::fputwc(L'Z', stdout) == L'Z'));
+    std::putwc(L'!', stdout);
+    std::fwprintf(stdout, L" %u %a\n", 3000000000u, 0.5);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_wide_scanf", stage: 11, status: "supported", title: "T78: Wide input: wscanf, swscanf, fgetws, getwchar, ungetwc",
+        stdin: "12 0x1f 2.5e1 word\nsecond line \u00e9\u20ac\nlast 7;8\n",
+        code: c`#include <clocale>
+#include <cstdio>
+#include <cwchar>
+int main() {
+    std::setlocale(LC_CTYPE, "C.UTF-8");
+    int a = 0, b = 0;
+    double d = 0;
+    wchar_t w[32] = L"";
+    int n = std::wscanf(L"%d %i %lf %ls", &a, &b, &d, w);
+    std::wprintf(L"%d: %d %d %.1f %ls\n", n, a, b, d, w);
+    std::wint_t c = std::getwchar();
+    std::wprintf(L"%d ", c == L'\n');
+    c = std::fgetwc(stdin);
+    std::ungetwc(c, stdin);
+    std::fgetws(w, 32, stdin);
+    std::wprintf(L"%d %ls", (int)std::wcslen(w), w);
+    std::fwscanf(stdin, L"%*ls %d;%d", &a, &b);
+    std::wprintf(L"%d %d\n", a, b);
+    std::getwc(stdin);
+    std::wprintf(L"%d\n", std::getwchar() == WEOF);
+    char s[16] = "";
+    wchar_t set[16] = L"", ch[3] = L"";
+    int at = 0;
+    n = std::swscanf(L"  ab1 xyzw q\u00e9r", L"%2s%d %2lc%l[a-z] %n", s, &a, ch, set, &at);
+    std::wprintf(L"%d: %s %d %lc%lc %ls %d\n", n, s, a, ch[0], ch[1], set, at);
+    n = std::swscanf(L"q\u00e9r]", L"%s", s);
+    std::wprintf(L"%d %s\n", n, s);
+    long long big = 0;
+    unsigned u = 0;
+    short sh = 0;
+    float f = 0;
+    n = std::swscanf(L"-9000000000 ff 077 1.5,x", L"%lld %x %hi %f%*[,]%l[^y]", &big, &u, &sh, &f, w);
+    std::wprintf(L"%d: %lld %u %d %.2f %ls\n", n, big, u, sh, f, w);
+    std::wprintf(L"%d %d %d\n", std::swscanf(L"", L"%d", &a), std::swscanf(L"x", L"%d", &a), std::swscanf(L"5 x", L"%d %d", &a, &b));
+    std::wprintf(L"%d %d\n", std::swscanf(L"50%", L"%d%%", &a), a);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_wide_strings", stage: 11, status: "supported", title: "T79: Wide string conversion, splitting, comparison and time",
+        code: c`#include <cerrno>
+#include <cinttypes>
+#include <climits>
+#include <clocale>
+#include <cstdio>
+#include <cstring>
+#include <ctime>
+#include <cwchar>
+static const char *plain(const wchar_t *w) {
+    static char text[256];
+    std::mbstate_t st{};
+    std::wcsrtombs(text, &w, sizeof(text), &st);
+    return text;
+}
+int main() {
+    std::setlocale(LC_CTYPE, "C.UTF-8");
+    wchar_t *end = nullptr;
+    std::printf("%lld %d\n", std::wcstoll(L"  -123abc", &end, 10), *end == L'a');
+    std::printf("%lu %llu\n", std::wcstoul(L"0x1F", nullptr, 0), std::wcstoull(L"777", nullptr, 8));
+    std::printf("%d", std::wcstoull(L"99999999999999999999999", nullptr, 10) == ULLONG_MAX);
+    std::printf("%d", errno == ERANGE);
+    std::printf("%d", std::wcstoll(L"-99999999999999999999999", nullptr, 10) == LLONG_MIN);
+    const wchar_t *none = L"zz";
+    std::printf("%d%d\n", (int)std::wcstoul(none, &end, 10), end == none);
+    std::printf("%.3f %.3f\n", std::wcstof(L"1.25x", &end), (double)std::wcstold(L"-2.5e2", nullptr));
+    std::printf("%lld %llu\n", (long long)std::wcstoimax(L"-44", nullptr, 10), (unsigned long long)std::wcstoumax(L"z", nullptr, 36));
+    wchar_t text[] = L"one,two;;three", *state = nullptr;
+    for (wchar_t *t = std::wcstok(text, L",;", &state); t != nullptr; t = std::wcstok(nullptr, L",;", &state)) {
+        std::printf("<%s>", plain(t));
+    }
+    wchar_t copy[8];
+    std::printf("\n%d %d %d\n", std::wcscoll(L"a", L"b") < 0, (int)std::wcsxfrm(copy, L"abc", 8), std::wcscmp(copy, L"abc"));
+    std::mbstate_t st{};
+    const char *mb = "h\u00e9\u20ac!";
+    std::printf("%d %d %d\n", (int)std::mbrlen(mb, 9, &st), (int)std::mbrlen(mb + 1, 9, &st), (int)std::mbrlen(mb + 3, 9, &st));
+    const char *src = mb;
+    wchar_t w[8];
+    int n = (int)std::mbsrtowcs(nullptr, &src, 0, &st);
+    std::printf("%d %d ", n, src == mb);
+    n = (int)std::mbsrtowcs(w, &src, 8, &st);
+    std::printf("%d %d %x\n", n, src == nullptr, (unsigned)w[2]);
+    const wchar_t *ws = w;
+    char back[16];
+    n = (int)std::wcsrtombs(back, &ws, 4, &st);
+    std::printf("%d %d ", n, (int)(ws - w));
+    n = (int)std::wcsrtombs(back + n, &ws, 12, &st);
+    std::printf("%d %d %d\n", n, ws == nullptr, std::strcmp(back, mb));
+    std::tm t{};
+    t.tm_year = 125; t.tm_mon = 11; t.tm_mday = 5; t.tm_wday = 5; t.tm_yday = 338; t.tm_hour = 15; t.tm_min = 4; t.tm_sec = 9;
+    wchar_t when[128];
+    std::size_t len = std::wcsftime(when, 128, L"%A %a %B %b %d %e %F %D %T %R %I %p %j %u %w %y %C", &t);
+    std::printf("%d %s\n", (int)len, plain(when));
+    len = std::wcsftime(when, 128, L"%c|%x|%X|%r|%U %W %V %G %g|%h %%", &t);
+    std::printf("%d %s\n", (int)len, plain(when));
+    std::printf("%d\n", (int)std::wcsftime(when, 5, L"%F", &t));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_c_library_rest", stage: 11, status: "supported", title: "T80: asctime, ctime, timespec_get, strcoll, strxfrm, mblen, setvbuf modes",
+        code: c`#include <clocale>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+int main() {
+    std::setvbuf(stdout, nullptr, _IOLBF, BUFSIZ);
+    std::time_t t = 86400 * 40 + 3661;
+    std::printf("%s", std::ctime(&t));
+    std::tm tm = *std::gmtime(&t);
+    std::printf("%s", std::asctime(&tm));
+    std::timespec ts{};
+    std::printf("%d %d\n", std::timespec_get(&ts, TIME_UTC) == TIME_UTC, ts.tv_sec > 1000000);
+    char x[8];
+    std::printf("%d %d %s\n", std::strcoll("abc", "abd") < 0, (int)std::strxfrm(x, "hello", 8), x);
+    std::setlocale(LC_CTYPE, "C.UTF-8");
+    std::printf("%d %d %d\n", std::mblen("a", 4), std::mblen("\u00e9", 4), std::mblen("", 1));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_printf_wide_args", stage: 11, title: "T82: Wide strings and characters in printf and sscanf (%ls, %lc)",
+        note: "prints wrong results (printf and scanf in the C library treat %ls as %s)",
+        code: c`#include <clocale>
+#include <cstdio>
+#include <cwchar>
+int main() {
+    std::setlocale(LC_CTYPE, "C.UTF-8");
+    std::printf("%ls|%lc|%6ls|%-4ls|%.2ls\n", L"wide", L'x', L"ab", L"cd", L"xyz");
+    std::printf("%ls %lc\n", L"\u00e9\u20ac", L'\u03c0');
+    wchar_t w[16] = L"";
+    std::sscanf("some text", "%ls", w);
+    std::printf("%d\n", (int)std::wcslen(w));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_strftime", stage: 11, title: "T83: strftime with every kind of field",
+        note: "prints wrong results (strftime in the C library knows only %Y %m %d %H %M %S)",
+        code: c`#include <cstdio>
+#include <ctime>
+int main() {
+    std::time_t t = 86400LL * 20000 + 3600 * 15 + 61;
+    char text[128];
+    std::size_t n = std::strftime(text, sizeof(text), "%A %a %B %b %e %j %U %w %y|%I:%M %p|%c|%x %X|%F %T|%G-W%V-%u", std::gmtime(&t));
+    std::printf("%d %s\n", (int)n, text);
+    std::printf("%d\n", (int)std::strftime(text, 4, "%Y-%m", std::gmtime(&t)));
+    return 0;
+}
+`,
+    }),
+    tut({
         id: "t_all_c_wrappers", stage: 11, status: "supported", title: "T76: Every C wrapper header, with its names in std",
         code: c`#include <cassert>
 #include <cctype>
@@ -1898,6 +2093,47 @@ int main() {
 `,
     }),
     tut({
+        id: "t_noncopyable_members", stage: 7, status: "supported", title: "T81: Classes with members that cannot be copied or assigned",
+        code: c`#include <cstdio>
+#include <type_traits>
+struct Pinned { int v; Pinned(int x) : v(x) {} Pinned(const Pinned &) = delete; Pinned &operator=(const Pinned &) = delete; };
+struct MoveOnly {
+    int v;
+    MoveOnly(int x) : v(x) {}
+    MoveOnly(MoveOnly &&o) : v(o.v) { o.v = -1; std::printf("[move %d]", v); }
+    MoveOnly &operator=(MoveOnly &&o) { v = o.v; o.v = -2; std::printf("[assign %d]", v); return *this; }
+};
+struct Holder { Pinned p; int n; Holder(int a) : p(a), n(a * 2) {} };
+struct Derived : Pinned { int extra = 5; Derived() : Pinned(4) {} };
+struct Owner { MoveOnly m; int n; Owner(int a) : m(a), n(a + 1) {} };
+struct Defaulted { MoveOnly m; Defaulted(int a) : m(a) {} Defaulted(Defaulted &&) = default; Defaulted(const Defaulted &) = default; };
+struct Ref { int &r; const int c; Ref(int &x) : r(x), c(x) {} };
+template <typename T> struct Box { T t; Box(int x) : t(x) {} };
+static Owner make(int n) { Owner o(n); o.n = 100; return o; }
+int main() {
+    Holder h(3);
+    Derived d;
+    std::printf("%d %d %d %d\n", h.p.v, h.n, d.v, d.extra);
+    Owner a(1);
+    Owner b(static_cast<Owner &&>(a));
+    std::printf("%d %d %d\n", a.m.v, b.m.v, b.n);
+    a = static_cast<Owner &&>(b);
+    std::printf("%d %d\n", a.m.v, b.m.v);
+    a = make(7);
+    std::printf("%d %d\n", a.m.v, a.n);
+    Defaulted e(8), f(static_cast<Defaulted &&>(e));
+    std::printf("%d %d\n", e.m.v, f.m.v);
+    int x = 9;
+    Ref r(x), s(r);
+    x = 10;
+    std::printf("%d %d\n", s.r, s.c);
+    Box<Pinned> bp(6);
+    std::printf("%d\n", bp.t.v);
+    return 0;
+}
+`,
+    }),
+    tut({
         id: "t_assignment_results", stage: 10, status: "supported", title: "T75: Using the result of =, += and ++ as an object, and = { }",
         code: c`#include <cstdio>
 struct P { int x, y; P &bump() { ++x; return *this; } };
@@ -1927,6 +2163,7 @@ int main() {
     int n = 9;
     n = {};
     std::printf("%d %d %d %d\n", r.x, r.y, v.n, n);
+    for (int i = n == 0 ? 2 : 1; i < 4; ++i) std::printf("%d", i);
     return 0;
 }
 `,

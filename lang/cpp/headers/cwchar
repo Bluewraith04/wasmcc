@@ -1,34 +1,1071 @@
 #ifndef WASMICC_CPP_CWCHAR
 #define WASMICC_CPP_CWCHAR
+#include <errno.h>
+#include <limits.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
 #include <wchar.h>
+#include <wctype.h>
+
+/* The functions below are missing from the C library, so C++ defines them here. */
+
+/* ---------- Strings and numbers ---------- */
+
+inline int wcscoll(const wchar_t *a, const wchar_t *b) { return wcscmp(a, b); }
+
+inline size_t wcsxfrm(wchar_t *dest, const wchar_t *src, size_t n)
+{
+    size_t len = wcslen(src);
+    if (len < n) wcscpy(dest, src);
+    return len;
+}
+
+inline wchar_t *wcstok(wchar_t *s, const wchar_t *delim, wchar_t **state)
+{
+    if (s == nullptr) s = *state;
+    if (s == nullptr) return nullptr;
+    s += wcsspn(s, delim);
+    if (*s == 0) {
+        *state = nullptr;
+        return nullptr;
+    }
+    wchar_t *end = s + wcscspn(s, delim);
+    *state = nullptr;
+    if (*end != 0) {
+        *end = 0;
+        *state = end + 1;
+    }
+    return s;
+}
+
+namespace __wasmicc {
+
+/* Growing text of plain characters, for handing numbers to the C library. */
+struct char_text {
+    char *data = nullptr;
+    size_t size = 0;
+    size_t room = 0;
+    char_text() {}
+    char_text(const char_text &) = delete;
+    char_text &operator=(const char_text &) = delete;
+    ~char_text() { free(data); }
+    void add(char c)
+    {
+        if (size + 1 >= room) {
+            room = room == 0 ? 64 : room * 2;
+            data = static_cast<char *>(realloc(data, room));
+            if (data == nullptr) abort();
+        }
+        data[size++] = c;
+        data[size] = 0;
+    }
+};
+
+inline int digit_of(wint_t c)
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'z') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'Z') return c - 'A' + 10;
+    return 99;
+}
+
+/* The digits of a number: its size, its sign and whether it was too large. */
+struct whole_number {
+    unsigned long long value;
+    bool negative;
+    bool too_large;
+};
+
+inline whole_number read_whole(const wchar_t *s, wchar_t **end, int base)
+{
+    whole_number r = { 0, false, false };
+    const wchar_t *p = s;
+    while (iswspace(*p)) ++p;
+    if (*p == L'+' || *p == L'-') r.negative = *p++ == L'-';
+    if ((base == 0 || base == 16) && p[0] == L'0' && (p[1] == L'x' || p[1] == L'X') && digit_of(p[2]) < 16) {
+        p += 2;
+        base = 16;
+    }
+    if (base == 0) base = *p == L'0' ? 8 : 10;
+    const wchar_t *first = p;
+    for (; digit_of(*p) < base; ++p) {
+        unsigned d = static_cast<unsigned>(digit_of(*p));
+        if (r.value > (ULLONG_MAX - d) / static_cast<unsigned>(base)) r.too_large = true;
+        else r.value = r.value * static_cast<unsigned>(base) + d;
+    }
+    if (end != nullptr) *end = const_cast<wchar_t *>(p == first ? s : p);
+    return r;
+}
+
+/* Copies the plain characters at the start of s, for strtof and strtold. */
+inline void copy_plain(char_text &text, const wchar_t *s)
+{
+    text.add(' ');
+    for (; *s > 0 && *s < 0x80; ++s) text.add(static_cast<char>(*s));
+}
+
+} // namespace __wasmicc
+
+inline long long wcstoll(const wchar_t *s, wchar_t **end, int base)
+{
+    __wasmicc::whole_number n = __wasmicc::read_whole(s, end, base);
+    unsigned long long limit = static_cast<unsigned long long>(LLONG_MAX) + (n.negative ? 1u : 0u);
+    if (n.too_large || n.value > limit) {
+        errno = ERANGE;
+        return n.negative ? LLONG_MIN : LLONG_MAX;
+    }
+    return static_cast<long long>(n.negative ? 0ULL - n.value : n.value);
+}
+
+inline unsigned long long wcstoull(const wchar_t *s, wchar_t **end, int base)
+{
+    __wasmicc::whole_number n = __wasmicc::read_whole(s, end, base);
+    if (n.too_large) {
+        errno = ERANGE;
+        return ULLONG_MAX;
+    }
+    return n.negative ? 0ULL - n.value : n.value;
+}
+
+inline unsigned long wcstoul(const wchar_t *s, wchar_t **end, int base)
+{
+    __wasmicc::whole_number n = __wasmicc::read_whole(s, end, base);
+    if (n.too_large || n.value > ULONG_MAX) {
+        errno = ERANGE;
+        return ULONG_MAX;
+    }
+    unsigned long v = static_cast<unsigned long>(n.value);
+    return n.negative ? 0UL - v : v;
+}
+
+inline float wcstof(const wchar_t *s, wchar_t **end)
+{
+    __wasmicc::char_text text;
+    char *stop = nullptr;
+    __wasmicc::copy_plain(text, s);
+    float v = strtof(text.data, &stop);
+    if (end != nullptr) *end = const_cast<wchar_t *>(stop == text.data ? s : s + (stop - text.data - 1));
+    return v;
+}
+
+inline long double wcstold(const wchar_t *s, wchar_t **end)
+{
+    __wasmicc::char_text text;
+    char *stop = nullptr;
+    __wasmicc::copy_plain(text, s);
+    long double v = strtold(text.data, &stop);
+    if (end != nullptr) *end = const_cast<wchar_t *>(stop == text.data ? s : s + (stop - text.data - 1));
+    return v;
+}
+
+/* ---------- UTF-8 ---------- */
+
+inline size_t mbrlen(const char *s, size_t n, mbstate_t *state) { return mbrtowc(nullptr, s, n, state); }
+
+inline size_t mbsrtowcs(wchar_t *dest, const char **src, size_t n, mbstate_t *state)
+{
+    const char *p = *src;
+    size_t count = 0;
+    while (dest == nullptr || count < n) {
+        wchar_t c = 0;
+        size_t used = mbrtowc(&c, p, 4, state);
+        if (used > 4) {
+            errno = EILSEQ;
+            if (dest != nullptr) *src = p;
+            return static_cast<size_t>(-1);
+        }
+        if (dest != nullptr) dest[count] = c;
+        if (c == 0) {
+            if (dest != nullptr) *src = nullptr;
+            return count;
+        }
+        p += used;
+        ++count;
+    }
+    *src = p;
+    return count;
+}
+
+inline size_t wcsrtombs(char *dest, const wchar_t **src, size_t n, mbstate_t *state)
+{
+    const wchar_t *p = *src;
+    size_t count = 0;
+    for (;; ++p) {
+        char bytes[4];
+        size_t used = wcrtomb(bytes, *p, state);
+        if (used > 4) {
+            if (dest != nullptr) *src = p;
+            return used;
+        }
+        if (dest != nullptr) {
+            if (count + used > n) {
+                *src = p;
+                return count;
+            }
+            memcpy(dest + count, bytes, used);
+        }
+        if (*p == 0) {
+            if (dest != nullptr) *src = nullptr;
+            return count;
+        }
+        count += used;
+    }
+}
+
+/* ---------- Characters in files ---------- */
+
+namespace __wasmicc {
+
+/* What wide input and output remember about a file. */
+struct wide_state {
+    FILE *file;
+    int orientation; /* as fwide gives it; only wide functions change it */
+    wint_t pushed;   /* a character given back by ungetwc, or WEOF */
+    long at;         /* the file position the pushed character belongs to */
+};
+
+inline wide_state *state_of(FILE *file)
+{
+    static wide_state states[FOPEN_MAX + 3];
+    for (wide_state &s : states) {
+        if (s.file == nullptr) {
+            s.file = file;
+            s.pushed = WEOF;
+        }
+        if (s.file == file) return &s;
+    }
+    abort();
+}
+
+} // namespace __wasmicc
+
+inline int fwide(FILE *file, int mode)
+{
+    __wasmicc::wide_state *s = __wasmicc::state_of(file);
+    if (s->orientation == 0) s->orientation = mode > 0 ? 1 : mode < 0 ? -1 : 0;
+    return s->orientation;
+}
+
+inline wint_t fputwc(wchar_t c, FILE *file)
+{
+    char bytes[4];
+    size_t n = wcrtomb(bytes, c, nullptr);
+    fwide(file, 1);
+    if (n > 4) return WEOF;
+    for (size_t i = 0; i < n; ++i) {
+        if (fputc(static_cast<unsigned char>(bytes[i]), file) == EOF) return WEOF;
+    }
+    return static_cast<wint_t>(c);
+}
+
+inline wint_t putwc(wchar_t c, FILE *file) { return fputwc(c, file); }
+inline wint_t putwchar(wchar_t c) { return fputwc(c, stdout); }
+
+inline int fputws(const wchar_t *s, FILE *file)
+{
+    fwide(file, 1);
+    for (; *s != 0; ++s) {
+        if (fputwc(*s, file) == WEOF) return -1;
+    }
+    return 0;
+}
+
+inline wint_t fgetwc(FILE *file)
+{
+    __wasmicc::wide_state *s = __wasmicc::state_of(file);
+    fwide(file, 1);
+    if (s->pushed != WEOF) {
+        wint_t c = s->pushed;
+        s->pushed = WEOF;
+        if (s->at == ftell(file)) return c;
+    }
+    int first = fgetc(file);
+    if (first == EOF) return WEOF;
+    if (first < 0x80) return first;
+    char bytes[4] = { static_cast<char>(first) };
+    size_t need = first >= 0xf0 ? 4 : first >= 0xe0 ? 3 : 2;
+    size_t have = 1;
+    for (; have < need; ++have) {
+        int next = fgetc(file);
+        if (next == EOF) break;
+        bytes[have] = static_cast<char>(next);
+    }
+    wchar_t c = 0;
+    if (mbrtowc(&c, bytes, have, nullptr) != have) {
+        errno = EILSEQ;
+        return WEOF;
+    }
+    return static_cast<wint_t>(c);
+}
+
+inline wint_t getwc(FILE *file) { return fgetwc(file); }
+inline wint_t getwchar() { return fgetwc(stdin); }
+
+inline wint_t ungetwc(wint_t c, FILE *file)
+{
+    __wasmicc::wide_state *s = __wasmicc::state_of(file);
+    fwide(file, 1);
+    if (c == WEOF) return WEOF;
+    if (c < 0x80) return ungetc(c, file);
+    s->pushed = c;
+    s->at = ftell(file);
+    return c;
+}
+
+inline wchar_t *fgetws(wchar_t *s, int n, FILE *file)
+{
+    int i = 0;
+    while (i + 1 < n) {
+        wint_t c = fgetwc(file);
+        if (c == WEOF) break;
+        s[i++] = static_cast<wchar_t>(c);
+        if (c == L'\n') break;
+    }
+    if (i == 0 || ferror(file)) return nullptr;
+    s[i] = 0;
+    return s;
+}
+
+/* ---------- Formats ---------- */
+
+namespace __wasmicc {
+
+/* The length letters of a conversion: hh h l ll j z t L. */
+enum class length { none, hh, h, l, ll, z, L };
+
+inline length read_length(const wchar_t *&f)
+{
+    switch (*f) {
+    case L'h':
+        if (*++f != L'h') return length::h;
+        ++f;
+        return length::hh;
+    case L'l':
+        if (*++f != L'l') return length::l;
+        ++f;
+        return length::ll;
+    case L'j': ++f; return length::ll;
+    case L'z':
+    case L't': ++f; return length::z;
+    case L'L': ++f; return length::L;
+    default: return length::none;
+    }
+}
+
+inline int read_digits(const wchar_t *&f)
+{
+    int n = 0;
+    for (; *f >= L'0' && *f <= L'9'; ++f) n = n * 10 + (*f - L'0');
+    return n;
+}
+
+/* Stores v in the integer type that the length letters name. */
+inline void store_whole(void *to, length len, long long v)
+{
+    switch (len) {
+    case length::hh: *static_cast<signed char *>(to) = static_cast<signed char>(v); break;
+    case length::h: *static_cast<short *>(to) = static_cast<short>(v); break;
+    case length::l:
+    case length::z: *static_cast<long *>(to) = static_cast<long>(v); break;
+    case length::ll:
+    case length::L: *static_cast<long long *>(to) = v; break;
+    default: *static_cast<int *>(to) = static_cast<int>(v); break;
+    }
+}
+
+/* Where formatted text goes: a file, or a buffer with room for cap characters. */
+struct wide_out {
+    FILE *file;
+    wchar_t *buf;
+    size_t cap;
+    int count;
+    bool failed;
+
+    void put(wchar_t c)
+    {
+        if (file != nullptr) {
+            if (fputwc(c, file) == WEOF) failed = true;
+        } else if (static_cast<size_t>(count) < cap) {
+            buf[count] = c;
+        }
+        ++count;
+    }
+
+    void pad(int n)
+    {
+        for (; n > 0; --n) put(L' ');
+    }
+
+    void wide(const wchar_t *s, int n, int width, bool left)
+    {
+        if (!left) pad(width - n);
+        for (int i = 0; i < n; ++i) put(s[i]);
+        if (left) pad(width - n);
+    }
+
+    /* Writes at most limit characters of the UTF-8 text s. */
+    void narrow(const char *s, int limit, int width, bool left)
+    {
+        int n = 0;
+        wchar_t c = 0;
+        for (const char *p = s; limit < 0 || n < limit; ++n) {
+            size_t used = mbrtowc(&c, p, 4, nullptr);
+            if (used > 4) {
+                failed = true;
+                return;
+            }
+            if (c == 0) break;
+            p += used;
+        }
+        if (!left) pad(width - n);
+        for (int i = 0; i < n; ++i) {
+            s += mbrtowc(&c, s, 4, nullptr);
+            put(c);
+        }
+        if (left) pad(width - n);
+    }
+
+    /* Writes a number the way printf does; spec is a complete printf conversion. */
+    template <typename T> void number(const char *spec, T v)
+    {
+        int n = snprintf(nullptr, 0, spec, v);
+        char *text = static_cast<char *>(malloc(static_cast<size_t>(n) + 1));
+        if (text == nullptr) abort();
+        snprintf(text, static_cast<size_t>(n) + 1, spec, v);
+        for (int i = 0; i < n; ++i) put(static_cast<wchar_t>(text[i]));
+        free(text);
+    }
+};
+
+/* Writes the text for f and its arguments; out.failed says whether something went wrong. */
+inline void format_wide(wide_out &out, const wchar_t *f, va_list ap)
+{
+    for (; *f != 0 && !out.failed; ++f) {
+        if (*f != L'%') {
+            out.put(*f);
+            continue;
+        }
+        if (*++f == L'%') {
+            out.put(L'%');
+            continue;
+        }
+        char spec[48] = "%";
+        size_t n = 1;
+        for (; *f == L'-' || *f == L'+' || *f == L' ' || *f == L'#' || *f == L'0'; ++f) {
+            if (memchr(spec, static_cast<char>(*f), n) == nullptr) spec[n++] = static_cast<char>(*f);
+        }
+        bool left = memchr(spec, '-', n) != nullptr;
+        int width = 0;
+        int precision = -1;
+        if (*f == L'*') {
+            ++f;
+            width = va_arg(ap, int);
+            if (width < 0) {
+                width = -width;
+                if (!left) spec[n++] = '-';
+                left = true;
+            }
+        } else {
+            width = read_digits(f);
+        }
+        if (*f == L'.') {
+            if (*++f == L'*') {
+                ++f;
+                precision = va_arg(ap, int);
+            } else {
+                precision = read_digits(f);
+            }
+        }
+        length len = read_length(f);
+        if (width > 0) n += static_cast<size_t>(snprintf(spec + n, 12, "%d", width));
+        if (precision >= 0) n += static_cast<size_t>(snprintf(spec + n, 13, ".%d", precision));
+        switch (*f) {
+        case L'd':
+        case L'i': {
+            long long v = 0;
+            if (len == length::hh) v = static_cast<signed char>(va_arg(ap, int));
+            else if (len == length::h) v = static_cast<short>(va_arg(ap, int));
+            else if (len == length::none) v = va_arg(ap, int);
+            else if (len == length::ll) v = va_arg(ap, long long);
+            else v = va_arg(ap, long);
+            strcpy(spec + n, "lld");
+            out.number(spec, v);
+            break;
+        }
+        case L'u':
+        case L'o':
+        case L'x':
+        case L'X': {
+            unsigned long long v = 0;
+            if (len == length::hh) v = static_cast<unsigned char>(va_arg(ap, unsigned));
+            else if (len == length::h) v = static_cast<unsigned short>(va_arg(ap, unsigned));
+            else if (len == length::none) v = va_arg(ap, unsigned);
+            else if (len == length::ll) v = va_arg(ap, unsigned long long);
+            else v = va_arg(ap, unsigned long);
+            strcpy(spec + n, "ll");
+            spec[n + 2] = static_cast<char>(*f);
+            spec[n + 3] = 0;
+            out.number(spec, v);
+            break;
+        }
+        case L'a': case L'A': case L'e': case L'E': case L'f': case L'F': case L'g': case L'G':
+            if (len == length::L) spec[n++] = 'L';
+            spec[n] = static_cast<char>(*f);
+            spec[n + 1] = 0;
+            if (len == length::L) out.number(spec, va_arg(ap, long double));
+            else out.number(spec, va_arg(ap, double));
+            break;
+        case L'p':
+            strcpy(spec + n, "p");
+            out.number(spec, va_arg(ap, void *));
+            break;
+        case L'c': {
+            wint_t v = len == length::l ? va_arg(ap, wint_t) : btowc(va_arg(ap, int));
+            wchar_t c = static_cast<wchar_t>(v);
+            if (len != length::l && v == WEOF) out.failed = true;
+            else out.wide(&c, 1, width, left);
+            break;
+        }
+        case L's':
+            if (len == length::l) {
+                const wchar_t *s = va_arg(ap, const wchar_t *);
+                if (s == nullptr) s = L"(null)";
+                int size = 0;
+                while ((precision < 0 || size < precision) && s[size] != 0) ++size;
+                out.wide(s, size, width, left);
+            } else {
+                const char *s = va_arg(ap, const char *);
+                out.narrow(s == nullptr ? "(null)" : s, precision, width, left);
+            }
+            break;
+        case L'n':
+            store_whole(va_arg(ap, void *), len, out.count);
+            break;
+        default:
+            errno = EINVAL;
+            out.failed = true;
+            return;
+        }
+    }
+}
+
+/* Where formatted input comes from: a file, or text. */
+struct wide_in {
+    FILE *file;
+    const wchar_t *text;
+    int count;
+
+    wint_t get()
+    {
+        wint_t c = WEOF;
+        if (file != nullptr) c = fgetwc(file);
+        else if (*text != 0) c = static_cast<wint_t>(*text++);
+        if (c != WEOF) ++count;
+        return c;
+    }
+
+    void unget(wint_t c)
+    {
+        if (c == WEOF) return;
+        --count;
+        if (file != nullptr) ungetwc(c, file);
+        else --text;
+    }
+
+    /* Skips white space and says whether anything is left. */
+    bool skip_space()
+    {
+        wint_t c = get();
+        while (iswspace(c)) c = get();
+        unget(c);
+        return c != WEOF;
+    }
+};
+
+/* Reads the characters of one number, at most width of them. */
+struct number_reader {
+    wide_in &in;
+    int width;
+    wint_t c;
+    char_text text;
+
+    number_reader(wide_in &i, int w) : in(i), width(w), c(i.get()) {}
+
+    void take()
+    {
+        text.add(static_cast<char>(c));
+        c = --width > 0 ? in.get() : WEOF;
+    }
+
+    bool take_if(char a, char b)
+    {
+        if (c != a && c != b) return false;
+        take();
+        return true;
+    }
+
+    int take_digits(int base)
+    {
+        int n = 0;
+        for (; digit_of(c) < base; ++n) take();
+        return n;
+    }
+
+    bool take_word(const char *lower)
+    {
+        for (; *lower != 0; ++lower) {
+            if (!take_if(*lower, static_cast<char>(*lower - 'a' + 'A'))) return false;
+        }
+        return true;
+    }
+
+    bool whole(int base)
+    {
+        bool zero = false;
+        (void)take_if('+', '-');
+        if (c == '0') {
+            take();
+            zero = true;
+            if ((base == 0 || base == 16) && take_if('x', 'X')) {
+                base = 16;
+                zero = false;
+            } else if (base == 0) {
+                base = 8;
+            }
+        }
+        if (base == 0) base = 10;
+        bool some = take_digits(base) > 0;
+        in.unget(c);
+        return some || zero;
+    }
+
+    bool real()
+    {
+        bool ok = real_text();
+        in.unget(c);
+        return ok;
+    }
+
+    bool real_text()
+    {
+        int base = 10;
+        bool zero = false;
+        (void)take_if('+', '-');
+        if (c == 'i' || c == 'I') return take_word("inf") && ((c != 'i' && c != 'I') || take_word("inity"));
+        if (c == 'n' || c == 'N') return take_word("nan");
+        if (c == '0') {
+            take();
+            zero = true;
+            if (take_if('x', 'X')) {
+                base = 16;
+                zero = false;
+            }
+        }
+        bool some = take_digits(base) > 0;
+        if (take_if('.', '.') && take_digits(base) > 0) some = true;
+        if (!some && !zero) return false;
+        if (base == 16 ? take_if('p', 'P') : take_if('e', 'E')) {
+            (void)take_if('+', '-');
+            return take_digits(10) > 0;
+        }
+        return true;
+    }
+};
+
+/* A set such as [a-z] from a scanf format. */
+struct char_set {
+    const wchar_t *first;
+    const wchar_t *last;
+    bool inverted;
+
+    /* Reads the set after '[' and leaves f at the closing bracket. */
+    explicit char_set(const wchar_t *&f) : inverted(false)
+    {
+        if (*f == L'^') {
+            inverted = true;
+            ++f;
+        }
+        first = f;
+        if (*f == L']') ++f;
+        while (*f != 0 && *f != L']') ++f;
+        last = f;
+    }
+
+    bool has(wint_t c) const
+    {
+        for (const wchar_t *p = first; p < last; ++p) {
+            if (p + 2 < last && p[1] == L'-') {
+                if (c >= p[0] && c <= p[2]) return !inverted;
+                p += 2;
+            } else if (c == *p) {
+                return !inverted;
+            }
+        }
+        return inverted;
+    }
+};
+
+/* Stores characters as wchar_t or as UTF-8, or drops them when to is null. */
+struct char_store {
+    void *to;
+    bool wide;
+
+    void add(wchar_t c)
+    {
+        if (to == nullptr) return;
+        if (wide) {
+            wchar_t *w = static_cast<wchar_t *>(to);
+            *w = c;
+            to = w + 1;
+        } else {
+            char *s = static_cast<char *>(to);
+            to = s + wcrtomb(s, c, nullptr);
+        }
+    }
+};
+
+/* Reads input as f says; returns the number of values stored, or EOF. */
+inline int scan_wide(wide_in &in, const wchar_t *f, va_list ap)
+{
+    int stored = 0;
+    for (; *f != 0; ++f) {
+        if (iswspace(*f)) {
+            (void)in.skip_space();
+            continue;
+        }
+        if (*f != L'%' || f[1] == L'%') {
+            if (*f == L'%') {
+                ++f;
+                (void)in.skip_space();
+            }
+            wint_t c = in.get();
+            if (c == static_cast<wint_t>(*f)) continue;
+            in.unget(c);
+            return c == WEOF && stored == 0 ? EOF : stored;
+        }
+        ++f;
+        bool drop = *f == L'*';
+        if (drop) ++f;
+        int width = read_digits(f);
+        length len = read_length(f);
+        wchar_t kind = *f;
+        if (kind == L'n') {
+            if (!drop) store_whole(va_arg(ap, void *), len, in.count);
+            continue;
+        }
+        if (kind != L'c' && kind != L'[' && !in.skip_space()) return stored == 0 ? EOF : stored;
+        void *to = drop ? nullptr : va_arg(ap, void *);
+        switch (kind) {
+        case L'd': case L'i': case L'u': case L'o': case L'x': case L'X': case L'p': {
+            int base = kind == L'i' ? 0 : kind == L'o' ? 8 : kind == L'd' || kind == L'u' ? 10 : 16;
+            number_reader r(in, width > 0 ? width : INT_MAX);
+            if (!r.whole(base)) return stored;
+            if (kind == L'p') len = length::l;
+            if (to != nullptr) {
+                long long v = kind == L'd' || kind == L'i' ? strtoll(r.text.data, nullptr, base)
+                    : static_cast<long long>(strtoull(r.text.data, nullptr, base));
+                store_whole(to, len, v);
+            }
+            break;
+        }
+        case L'a': case L'A': case L'e': case L'E': case L'f': case L'F': case L'g': case L'G': {
+            number_reader r(in, width > 0 ? width : INT_MAX);
+            if (!r.real()) return stored;
+            if (to == nullptr) break;
+            if (len == length::l) *static_cast<double *>(to) = strtod(r.text.data, nullptr);
+            else if (len == length::L) *static_cast<long double *>(to) = strtold(r.text.data, nullptr);
+            else *static_cast<float *>(to) = strtof(r.text.data, nullptr);
+            break;
+        }
+        case L'c': {
+            char_store store = { to, len == length::l };
+            for (int left = width > 0 ? width : 1; left > 0; --left) {
+                wint_t c = in.get();
+                if (c == WEOF) return stored == 0 ? EOF : stored;
+                store.add(static_cast<wchar_t>(c));
+            }
+            break;
+        }
+        case L's':
+        case L'[': {
+            const wchar_t *none = L"";
+            if (kind == L'[') ++f;
+            char_set set(kind == L'[' ? f : none);
+            char_store store = { to, len == length::l };
+            int left = width > 0 ? width : INT_MAX;
+            int taken = 0;
+            wint_t c = in.get();
+            wint_t first = c;
+            while (c != WEOF && (kind == L's' ? !iswspace(c) : set.has(c))) {
+                store.add(static_cast<wchar_t>(c));
+                ++taken;
+                c = --left > 0 ? in.get() : WEOF;
+            }
+            in.unget(c);
+            if (taken == 0) return first == WEOF && stored == 0 ? EOF : stored;
+            store.add(0);
+            break;
+        }
+        default:
+            errno = EINVAL;
+            return stored;
+        }
+        if (!drop) ++stored;
+    }
+    return stored;
+}
+
+} // namespace __wasmicc
+
+inline int vfwprintf(FILE *file, const wchar_t *format, va_list ap)
+{
+    __wasmicc::wide_out out = { file, nullptr, 0, 0, false };
+    fwide(file, 1);
+    __wasmicc::format_wide(out, format, ap);
+    return out.failed ? -1 : out.count;
+}
+
+inline int vswprintf(wchar_t *s, size_t n, const wchar_t *format, va_list ap)
+{
+    __wasmicc::wide_out out = { nullptr, s, n, 0, false };
+    if (n == 0) return -1;
+    __wasmicc::format_wide(out, format, ap);
+    if (out.failed || static_cast<size_t>(out.count) >= n) {
+        s[n - 1] = 0;
+        return -1;
+    }
+    s[out.count] = 0;
+    return out.count;
+}
+
+inline int vwprintf(const wchar_t *format, va_list ap) { return vfwprintf(stdout, format, ap); }
+
+inline int fwprintf(FILE *file, const wchar_t *format, ...)
+{
+    va_list ap;
+    va_start(ap, format);
+    int n = vfwprintf(file, format, ap);
+    va_end(ap);
+    return n;
+}
+
+inline int wprintf(const wchar_t *format, ...)
+{
+    va_list ap;
+    va_start(ap, format);
+    int n = vfwprintf(stdout, format, ap);
+    va_end(ap);
+    return n;
+}
+
+inline int swprintf(wchar_t *s, size_t n, const wchar_t *format, ...)
+{
+    va_list ap;
+    va_start(ap, format);
+    int r = vswprintf(s, n, format, ap);
+    va_end(ap);
+    return r;
+}
+
+inline int vfwscanf(FILE *file, const wchar_t *format, va_list ap)
+{
+    __wasmicc::wide_in in = { file, nullptr, 0 };
+    return __wasmicc::scan_wide(in, format, ap);
+}
+
+inline int vswscanf(const wchar_t *s, const wchar_t *format, va_list ap)
+{
+    __wasmicc::wide_in in = { nullptr, s, 0 };
+    return __wasmicc::scan_wide(in, format, ap);
+}
+
+inline int vwscanf(const wchar_t *format, va_list ap) { return vfwscanf(stdin, format, ap); }
+
+inline int fwscanf(FILE *file, const wchar_t *format, ...)
+{
+    va_list ap;
+    va_start(ap, format);
+    int n = vfwscanf(file, format, ap);
+    va_end(ap);
+    return n;
+}
+
+inline int wscanf(const wchar_t *format, ...)
+{
+    va_list ap;
+    va_start(ap, format);
+    int n = vfwscanf(stdin, format, ap);
+    va_end(ap);
+    return n;
+}
+
+inline int swscanf(const wchar_t *s, const wchar_t *format, ...)
+{
+    va_list ap;
+    va_start(ap, format);
+    int n = vswscanf(s, format, ap);
+    va_end(ap);
+    return n;
+}
+
+/* ---------- Time ---------- */
+
+namespace __wasmicc {
+
+inline bool leap_year(int y) { return (y % 4 == 0 && y % 100 != 0) || y % 400 == 0; }
+
+/* The ISO 8601 week of t; year is changed when the week belongs to the year before or after. */
+inline int iso_week(const tm *t, int &year)
+{
+    int week = (t->tm_yday + 10 - (t->tm_wday + 6) % 7 - 1 + 1) / 7;
+    if (week < 1) {
+        --year;
+        int yday = t->tm_yday + (leap_year(year) ? 366 : 365);
+        return (yday + 10 - (t->tm_wday + 6) % 7) / 7;
+    }
+    int days = leap_year(year) ? 366 : 365;
+    if (week == 53 && t->tm_yday - (t->tm_wday + 6) % 7 + 3 >= days) {
+        ++year;
+        return 1;
+    }
+    return week;
+}
+
+/* Adds the text for f at out.count; fields made of other fields call this again. */
+inline void format_time(wide_out &out, const wchar_t *f, const tm *t)
+{
+    static const char days[7][10] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
+    static const char months[12][10] = { "January", "February", "March", "April", "May", "June", "July",
+        "August", "September", "October", "November", "December" };
+    for (; *f != 0; ++f) {
+        if (*f != L'%') {
+            out.put(*f);
+            continue;
+        }
+        ++f;
+        if (*f == L'E' || *f == L'O') ++f;
+        int year = t->tm_year + 1900;
+        int hour12 = t->tm_hour % 12 == 0 ? 12 : t->tm_hour % 12;
+        switch (*f) {
+        case L'a': out.narrow(days[t->tm_wday], 3, 0, false); break;
+        case L'A': out.narrow(days[t->tm_wday], -1, 0, false); break;
+        case L'b':
+        case L'h': out.narrow(months[t->tm_mon], 3, 0, false); break;
+        case L'B': out.narrow(months[t->tm_mon], -1, 0, false); break;
+        case L'c': format_time(out, L"%a %b %e %H:%M:%S %Y", t); break;
+        case L'C': out.number("%02d", year / 100); break;
+        case L'd': out.number("%02d", t->tm_mday); break;
+        case L'x':
+        case L'D': format_time(out, L"%m/%d/%y", t); break;
+        case L'e': out.number("%2d", t->tm_mday); break;
+        case L'F': format_time(out, L"%Y-%m-%d", t); break;
+        case L'g': (void)iso_week(t, year); out.number("%02d", year % 100); break;
+        case L'G': (void)iso_week(t, year); out.number("%d", year); break;
+        case L'H': out.number("%02d", t->tm_hour); break;
+        case L'I': out.number("%02d", hour12); break;
+        case L'j': out.number("%03d", t->tm_yday + 1); break;
+        case L'm': out.number("%02d", t->tm_mon + 1); break;
+        case L'M': out.number("%02d", t->tm_min); break;
+        case L'n': out.put(L'\n'); break;
+        case L'p': out.narrow(t->tm_hour < 12 ? "AM" : "PM", -1, 0, false); break;
+        case L'r': format_time(out, L"%I:%M:%S %p", t); break;
+        case L'R': format_time(out, L"%H:%M", t); break;
+        case L'S': out.number("%02d", t->tm_sec); break;
+        case L't': out.put(L'\t'); break;
+        case L'X':
+        case L'T': format_time(out, L"%H:%M:%S", t); break;
+        case L'u': out.number("%d", t->tm_wday == 0 ? 7 : t->tm_wday); break;
+        case L'U': out.number("%02d", (t->tm_yday + 7 - t->tm_wday) / 7); break;
+        case L'V': out.number("%02d", iso_week(t, year)); break;
+        case L'w': out.number("%d", t->tm_wday); break;
+        case L'W': out.number("%02d", (t->tm_yday + 7 - (t->tm_wday + 6) % 7) / 7); break;
+        case L'y': out.number("%02d", year % 100); break;
+        case L'Y': out.number("%d", year); break;
+        case L'z': out.narrow("+0000", -1, 0, false); break;
+        case L'Z': out.narrow("UTC", -1, 0, false); break;
+        case L'%': out.put(L'%'); break;
+        default: out.failed = true; return;
+        }
+    }
+}
+
+} // namespace __wasmicc
+
+inline size_t wcsftime(wchar_t *s, size_t n, const wchar_t *format, const tm *t)
+{
+    __wasmicc::wide_out out = { nullptr, s, n, 0, false };
+    __wasmicc::format_time(out, format, t);
+    if (out.failed || static_cast<size_t>(out.count) >= n) return 0;
+    s[out.count] = 0;
+    return static_cast<size_t>(out.count);
+}
+
 namespace std {
 using ::mbstate_t;
 using ::size_t;
+using ::tm;
 using ::wint_t;
-using ::mbrtowc;
-using ::wcrtomb;
-using ::wcslen;
-using ::wcscmp;
-using ::wcsncmp;
-using ::wcscpy;
-using ::wmemcpy;
-using ::wmemset;
-using ::wmemmove;
-using ::wmemcmp;
-using ::wmemchr;
-using ::wcsncpy;
-using ::wcscat;
-using ::wcsncat;
-using ::wcschr;
-using ::wcsrchr;
-using ::wcsspn;
-using ::wcscspn;
-using ::wcspbrk;
-using ::wcsstr;
-using ::wcstol;
-using ::wcstod;
 using ::btowc;
-using ::wctob;
+using ::fgetwc;
+using ::fgetws;
+using ::fputwc;
+using ::fputws;
+using ::fwide;
+using ::fwprintf;
+using ::fwscanf;
+using ::getwc;
+using ::getwchar;
+using ::mbrlen;
+using ::mbrtowc;
 using ::mbsinit;
+using ::mbsrtowcs;
+using ::putwc;
+using ::putwchar;
+using ::swprintf;
+using ::swscanf;
+using ::ungetwc;
+using ::vfwprintf;
+using ::vfwscanf;
+using ::vswprintf;
+using ::vswscanf;
+using ::vwprintf;
+using ::vwscanf;
+using ::wcrtomb;
+using ::wcscat;
+using ::wcschr;
+using ::wcscmp;
+using ::wcscoll;
+using ::wcscpy;
+using ::wcscspn;
+using ::wcsftime;
+using ::wcslen;
+using ::wcsncat;
+using ::wcsncmp;
+using ::wcsncpy;
+using ::wcspbrk;
+using ::wcsrchr;
+using ::wcsrtombs;
+using ::wcsspn;
+using ::wcsstr;
+using ::wcstod;
+using ::wcstof;
+using ::wcstok;
+using ::wcstol;
+using ::wcstold;
+using ::wcstoll;
+using ::wcstoul;
+using ::wcstoull;
+using ::wcsxfrm;
+using ::wctob;
+using ::wmemchr;
+using ::wmemcmp;
+using ::wmemcpy;
+using ::wmemmove;
+using ::wmemset;
+using ::wprintf;
+using ::wscanf;
 }
 #endif

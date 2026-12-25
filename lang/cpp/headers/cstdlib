@@ -11,6 +11,33 @@ inline long double abs(long double x) { return fabsl(x); }
 inline ldiv_t div(long x, long y) { return ldiv(x, y); }
 inline lldiv_t div(long long x, long long y) { return lldiv(x, y); }
 
+/* The functions below are missing from the C library, so C++ defines them here. */
+inline int mblen(const char *s, size_t n) { return mbtowc(nullptr, s, n); }
+
+namespace __wasmicc {
+/* The functions that quick_exit calls, last one first. */
+struct quick_exit_list {
+    void (*functions[32])();
+    int count;
+};
+inline quick_exit_list quick_exits;
+}
+
+inline int at_quick_exit(void (*f)())
+{
+    __wasmicc::quick_exit_list &list = __wasmicc::quick_exits;
+    if (f == nullptr || list.count == 32) return -1;
+    list.functions[list.count++] = f;
+    return 0;
+}
+
+[[noreturn]] inline void quick_exit(int status)
+{
+    __wasmicc::quick_exit_list &list = __wasmicc::quick_exits;
+    while (list.count > 0) list.functions[--list.count]();
+    _Exit(status);
+}
+
 namespace std {
 using ::size_t;
 using ::div_t;
@@ -46,8 +73,11 @@ using ::abort;
 using ::exit;
 using ::_Exit;
 using ::atexit;
+using ::at_quick_exit;
+using ::quick_exit;
 using ::getenv;
 using ::system;
+using ::mblen;
 using ::mbtowc;
 using ::wctomb;
 using ::mbstowcs;

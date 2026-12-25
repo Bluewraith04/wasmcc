@@ -1,18 +1,46 @@
 #ifndef WASMICC_CPP_CTIME
 #define WASMICC_CPP_CTIME
+#include <stdio.h>
 #include <time.h>
+
+/* The functions below are missing from the C library, so C++ defines them here. */
+#define TIME_UTC 1
+
+inline int timespec_get(timespec *ts, int base)
+{
+    if (base != TIME_UTC) return 0;
+    ts->tv_sec = time(nullptr); /* the host clock counts whole seconds */
+    ts->tv_nsec = 0;
+    return base;
+}
+
+inline char *asctime(const tm *t)
+{
+    static const char days[] = "SunMonTueWedThuFriSat";
+    static const char months[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
+    static char text[64];
+    snprintf(text, sizeof(text), "%.3s %.3s%3d %.2d:%.2d:%.2d %d\n", days + t->tm_wday * 3, months + t->tm_mon * 3,
+        t->tm_mday, t->tm_hour, t->tm_min, t->tm_sec, t->tm_year + 1900);
+    return text;
+}
+
+inline char *ctime(const time_t *t) { return asctime(localtime(t)); }
+
 namespace std {
 using ::size_t;
 using ::clock_t;
 using ::time_t;
 using ::tm;
 using ::timespec;
+using ::asctime;
 using ::clock;
-using ::time;
+using ::ctime;
 using ::difftime;
-using ::mktime;
 using ::gmtime;
 using ::localtime;
+using ::mktime;
 using ::strftime;
+using ::time;
+using ::timespec_get;
 }
 #endif

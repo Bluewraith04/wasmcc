@@ -34,4 +34,8 @@ char *strerror(int errnum);
 #ifdef __cplusplus
 }
 #endif
+
+#ifdef __cplusplus
+#include <cstring>
+#endif
 #endif /* _WASMICC_STRING_H */
