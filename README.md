@@ -7,7 +7,8 @@ and no server involved. The same compiler also runs as a normal command-line pro
 There are two builds:
 
 - `wasmicc` compiles C (C99, C11, C17 and common C23 features).
-- `wasmicc++` also compiles C++. C++ support is experimental and most of it does not work yet.
+- `wasmicc++` also compiles C++. C++ support is experimental: the core language
+  works, but most of the C++ standard library does not work yet.
 
 ## What it does
 

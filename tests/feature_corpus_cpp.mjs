@@ -794,7 +794,7 @@ int main() { out << Outer().run() << "\n"; return 0; }
     // ---------------------------------------------------------------- Standard library
     cpp({
         id: "lib_vector", stage: 11, area: LIB, title: "std::vector", status: "limitation",
-        note: "not parsed yet (expected ')')",
+        note: "does not compile yet (no member with that name)",
         code: c`#include "tout.h"
 #include <vector>
 int main() {
@@ -823,7 +823,7 @@ int main() {
     }),
     cpp({
         id: "lib_vector_basic", stage: 11, area: LIB, title: "std::vector basics (push_back, size, [], range-for)", status: "limitation",
-        note: "compiles but prints wrong results",
+        note: "compiles to invalid WebAssembly (a function leaves an extra value on the stack)",
         code: c`#include "tout.h"
 #include <vector>
 int main() { std::vector<int> v; for (int i = 1; i <= 4; i++) v.push_back(i * i); int s = 0; for (int x : v) s += x; out << (unsigned long)v.size() << " " << v[3] << " " << s << "\n"; return 0; }
@@ -831,7 +831,7 @@ int main() { std::vector<int> v; for (int i = 1; i <= 4; i++) v.push_back(i * i)
     }),
     cpp({
         id: "lib_string", stage: 11, area: LIB, title: "std::string", status: "limitation",
-        note: "not parsed yet (expected ')')",
+        note: "does not compile yet (no member with that name)",
         code: c`#include "tout.h"
 #include <string>
 int main() {
@@ -861,7 +861,7 @@ int main() { std::string a = "hi"; std::string b = a + " there"; out << b.c_str(
     }),
     cpp({
         id: "lib_array", stage: 11, area: LIB, title: "std::array", status: "limitation",
-        note: "compiled program crashes at run time",
+        note: "does not compile yet (no member with that name)",
         code: c`#include "tout.h"
 #include <array>
 int main() {
@@ -878,9 +878,8 @@ int main() {
     }),
     cpp({
         id: "lib_span", stage: 11, area: LIB, title: "std::span (C++20, offered in C++17 mode)", status: "limitation",
-        note: "compiles but prints wrong results",
         std: "c++20",
-        note: "the Clang reference builds this test with -std=c++20",
+        note: "does not compile yet (no matching function for call); the Clang reference builds this test with -std=c++20",
         code: c`#include "tout.h"
 #include <span>
 static int sum(std::span<const int> s) { int t = 0; for (int v : s) t += v; return t; }
@@ -894,7 +893,7 @@ int main() {
     }),
     cpp({
         id: "lib_algorithm", stage: 11, area: LIB, title: "<algorithm>", status: "limitation",
-        note: "compiled program crashes at run time",
+        note: "does not compile yet (no matching function for call)",
         code: c`#include "tout.h"
 #include <vector>
 #include <algorithm>
@@ -938,7 +937,7 @@ int main() {
     }),
     cpp({
         id: "lib_sort_comparator", stage: 11, area: LIB, title: "std::sort with a lambda comparator", status: "limitation",
-        note: "compiled program crashes at run time",
+        note: "does not compile yet (no matching function for call)",
         code: c`#include "tout.h"
 #include <vector>
 #include <algorithm>
@@ -947,7 +946,7 @@ int main() { std::vector<int> v = { 4, 1, 3, 2 }; std::sort(v.begin(), v.end(), 
     }),
     cpp({
         id: "lib_utility", stage: 11, area: LIB, title: "<utility>: pair, make_pair, swap, move, forward, exchange", status: "limitation",
-        note: "not parsed yet (expected declaration)",
+        note: "compiled program crashes at run time",
         code: c`#include "tout.h"
 #include <utility>
 #include <string>
@@ -968,7 +967,7 @@ int main() {
     }),
     cpp({
         id: "lib_memory", stage: 11, area: LIB, title: "<memory>: unique_ptr, shared_ptr, weak_ptr", status: "limitation",
-        note: "not parsed yet (expected ';' after member)",
+        note: "does not compile yet (call to deleted constructor)",
         code: c`#include "tout.h"
 #include <memory>
 struct N { int v; N(int x) : v(x) {} ~N() { out << "~N" << v << " "; } };
@@ -1001,7 +1000,7 @@ int main() { { std::unique_ptr<int, Closer> p(new int(7)); } return 0; }
     }),
     cpp({
         id: "lib_iterator", stage: 11, area: LIB, title: "<iterator>: back_inserter, distance, advance, next, prev, reverse iterators", status: "limitation",
-        note: "compiled program crashes at run time",
+        note: "does not compile yet (expected expression)",
         code: c`#include "tout.h"
 #include <vector>
 #include <iterator>
@@ -1073,7 +1072,7 @@ int main() { std::printf("%d\n", 5); return 0; }
     }),
     cpp({
         id: "lib_map", stage: 12, area: LIB, title: "std::map", status: "limitation",
-        note: "not parsed yet (expected expression)",
+        note: "does not compile yet (no member with that name)",
         code: c`#include "tout.h"
 #include <map>
 #include <string>
@@ -1101,7 +1100,7 @@ int main() {
     }),
     cpp({
         id: "lib_map_basic", stage: 12, area: LIB, title: "std::map basics (operator[], find, count, erase, iteration)", status: "limitation",
-        note: "compiles but prints wrong results",
+        note: "compiles to invalid WebAssembly (a function leaves an extra value on the stack)",
         code: c`#include "tout.h"
 #include <map>
 int main() {
@@ -1118,7 +1117,7 @@ int main() {
     }),
     cpp({
         id: "lib_set", stage: 12, area: LIB, title: "std::set", status: "limitation",
-        note: "compiled program crashes at run time",
+        note: "compiles to invalid WebAssembly (a function leaves an extra value on the stack)",
         code: c`#include "tout.h"
 #include <set>
 int main() {
@@ -1133,7 +1132,7 @@ int main() {
     }),
     cpp({
         id: "lib_multiset_multimap", stage: 12, area: LIB, title: "std::multiset and std::multimap", status: "limitation",
-        note: "not parsed yet (expected expression)",
+        note: "does not compile yet (use of undeclared identifier)",
         code: c`#include "tout.h"
 #include <set>
 #include <map>
@@ -1149,7 +1148,7 @@ int main() {
     }),
     cpp({
         id: "lib_unordered", stage: 12, area: LIB, title: "std::unordered_map and std::unordered_set", status: "limitation",
-        note: "compiled program crashes at run time",
+        note: "compiles to invalid WebAssembly (a function leaves an extra value on the stack)",
         code: c`#include "tout.h"
 #include <unordered_map>
 #include <unordered_set>
@@ -1189,7 +1188,7 @@ int main() {
     }),
     cpp({
         id: "lib_list", stage: 12, area: LIB, title: "std::list and std::forward_list", status: "limitation",
-        note: "compiles to invalid WebAssembly (type mismatch in generated code)",
+        note: "does not compile yet (no member with that name)",
         code: c`#include "tout.h"
 #include <list>
 #include <forward_list>
@@ -1210,7 +1209,7 @@ int main() {
     }),
     cpp({
         id: "lib_adaptors", stage: 12, area: LIB, title: "std::queue, std::stack, std::priority_queue (with comparator)", status: "limitation",
-        note: "compiled program crashes at run time",
+        note: "does not compile yet (expected ';' after return)",
         code: c`#include "tout.h"
 #include <queue>
 #include <stack>
@@ -1233,7 +1232,7 @@ int main() {
     }),
     cpp({
         id: "lib_optional", stage: 12, area: LIB, title: "std::optional", status: "limitation",
-        note: "compiled program crashes at run time",
+        note: "does not compile yet (no member with that name)",
         code: c`#include "tout.h"
 #include <optional>
 static std::optional<int> parse(int x) { if (x < 0) return std::nullopt; return x * 2; }
@@ -1250,7 +1249,7 @@ int main() {
     }),
     cpp({
         id: "lib_variant", stage: 12, area: LIB, title: "std::variant and std::visit", status: "limitation",
-        note: "not parsed yet (expected ')')",
+        note: "does not compile yet (use of undeclared identifier)",
         code: c`#include "tout.h"
 #include <variant>
 #include <string>
@@ -1273,7 +1272,7 @@ int main() {
     }),
     cpp({
         id: "lib_any", stage: 12, area: LIB, title: "std::any", status: "limitation",
-        note: "not parsed yet (expected expression)",
+        note: "does not compile yet (use of undeclared identifier)",
         code: c`#include "tout.h"
 #include <any>
 int main() {
@@ -1291,7 +1290,7 @@ int main() {
     }),
     cpp({
         id: "lib_tuple", stage: 12, area: LIB, title: "std::tuple, std::get, std::tie, tuple_size", status: "limitation",
-        note: "not parsed yet (expected expression)",
+        note: "does not compile yet (no matching function for call)",
         code: c`#include "tout.h"
 #include <tuple>
 #include <string>
@@ -1308,7 +1307,7 @@ int main() {
     }),
     cpp({
         id: "lib_functional", stage: 11, area: LIB, title: "std::function and function objects", status: "limitation",
-        note: "not parsed yet (expected expression)",
+        note: "does not compile yet (use of undeclared identifier)",
         code: c`#include "tout.h"
 #include <functional>
 static int sub(int a, int b) { return a - b; }
@@ -1325,7 +1324,7 @@ int main() {
     }),
     cpp({
         id: "lib_bind", stage: 12, area: LIB, title: "std::bind and placeholders", status: "limitation",
-        note: "compiles but prints wrong results",
+        note: "does not compile yet (use of undeclared identifier)",
         code: c`#include "tout.h"
 #include <functional>
 static int sub(int a, int b) { return a - b; }
@@ -1334,7 +1333,7 @@ int main() { auto minus10 = std::bind(sub, std::placeholders::_1, 10); out << mi
     }),
     cpp({
         id: "lib_numeric", stage: 11, area: LIB, title: "<numeric>: iota, accumulate, inner_product, partial_sum, gcd, lcm", status: "limitation",
-        note: "not parsed yet (expected ')')",
+        note: "compiles to invalid WebAssembly (a function leaves an extra value on the stack)",
         code: c`#include "tout.h"
 #include <numeric>
 #include <vector>
@@ -1351,7 +1350,7 @@ int main() {
     }),
     cpp({
         id: "lib_bitset", stage: 12, area: LIB, title: "std::bitset", status: "limitation",
-        note: "not parsed yet (expected ';')",
+        note: "does not compile yet (expected ';' after declaration)",
         code: c`#include "tout.h"
 #include <bitset>
 #include <string>
@@ -1368,7 +1367,7 @@ int main() {
     }),
     cpp({
         id: "lib_chrono", stage: 13, area: LIB, title: "std::chrono durations, duration_cast, steady_clock", status: "limitation",
-        note: "not parsed yet (expected expression)",
+        note: "does not compile yet (expected ';' after expression)",
         code: c`#include "tout.h"
 #include <chrono>
 int main() {
@@ -1387,7 +1386,7 @@ int main() {
     }),
     cpp({
         id: "lib_random", stage: 13, area: LIB, title: "std::mt19937 and std::minstd_rand engines (fixed sequences)", status: "limitation",
-        note: "compiles to invalid WebAssembly (type mismatch in generated code)",
+        note: "compiles but prints wrong results",
         code: c`#include "tout.h"
 #include <random>
 int main() {
@@ -1407,7 +1406,7 @@ int main() {
     }),
     cpp({
         id: "lib_charconv", stage: 13, area: LIB, title: "std::to_chars and std::from_chars (integers)", status: "limitation",
-        note: "header not provided",
+        note: "needs a header that is not provided",
         code: c`#include "tout.h"
 #include <charconv>
 #include <system_error>
@@ -1425,7 +1424,7 @@ int main() {
     }),
     cpp({
         id: "lib_valarray", stage: 13, area: LIB, title: "std::valarray", status: "limitation",
-        note: "compiled program crashes at run time",
+        note: "does not compile yet (no member with that name)",
         code: c`#include "tout.h"
 #include <valarray>
 int main() {
@@ -1450,7 +1449,7 @@ int main() {
     }),
     cpp({
         id: "lib_iostream", stage: 13, area: LIB, title: "std::cout with manipulators", status: "limitation",
-        note: "compiles to invalid WebAssembly (type mismatch in generated code)",
+        note: "does not compile yet (use of undeclared identifier)",
         code: c`#include <iostream>
 #include <iomanip>
 #include <string>
@@ -1476,7 +1475,7 @@ int main() { std::string s = "hello"; std::cout << s << " " << 42 << std::endl; 
     }),
     cpp({
         id: "lib_sstream", stage: 13, area: LIB, title: "std::ostringstream, std::istringstream, std::getline", status: "limitation",
-        note: "compiles to invalid WebAssembly (type mismatch in generated code)",
+        note: "compiles but prints wrong results",
         code: c`#include "tout.h"
 #include <sstream>
 #include <string>
@@ -1513,7 +1512,7 @@ int main() {
     }),
     cpp({
         id: "lib_ratio", stage: 13, area: LIB, title: "std::ratio", status: "limitation",
-        note: "not parsed yet (expected expression)",
+        note: "does not compile yet (expected ';' after type alias)",
         code: c`#include "tout.h"
 #include <ratio>
 int main() {
@@ -1525,7 +1524,7 @@ int main() {
     }),
     cpp({
         id: "lib_student_program", stage: 13, area: LIB, title: "Typical second-course program (structs, vector, sort, map, string)", status: "limitation",
-        note: "not parsed yet (expected expression)",
+        note: "does not compile yet (no matching function for call)",
         code: c`#include "tout.h"
 #include <vector>
 #include <string>

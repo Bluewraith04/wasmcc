@@ -63,9 +63,9 @@ wasmicc is two compilers built from one source tree:
 
 <!-- cards -->
 - `wasmicc` — Compiles C: C99, C11, C17 and the common C23 features.
-- `wasmicc++` (experimental) — Compiles C and C++. Only `extern "C"`, plain control flow and a few
-  simple member function calls pass the feature checks so far; most of C++ and the C++ standard
-  library do not work yet ([details](#c-experimental)). It says so in `--version` and `--help`.
+- `wasmicc++` (experimental) — Compiles C and C++17. The core language works, including classes,
+  templates and lambdas; most of the C++ standard library does not work yet
+  ([details](#c-experimental)). It says so in `--version` and `--help`.
 
 Both turn source code directly into WebAssembly. No LLVM, Clang, Emscripten or server is involved.
 Both are written in plain C99 with no third-party code, and the C compiler can compile itself.
@@ -391,22 +391,31 @@ The full list, with notes, is in `tests/feature_corpus_c.mjs`, `tests/feature_co
 
 ### C++ (experimental)
 
-`wasmicc++` builds and keeps C output identical, but C++ is not usable yet. Only `extern "C"`,
-`do`/`while` with `break`/`continue`, and chained calls through `const` member functions work.
-Everything else in the C++ checks is listed with a cause:
+`wasmicc++` compiles C++17 (`-std=c++17` is the default) and gives the same output as `wasmicc` for
+C files. The language checks pass; most standard library checks do not.
 
-- not parsed yet: namespaces, references, most class member syntax, templates, lambdas,
-  `constexpr`, `static_assert`, `enum class`, casts, raw strings, and some operators such as `%=`;
-- invalid WebAssembly for `long long`, `float` and `double` values;
-- wrong results for `unsigned`, `char` and `short` arithmetic;
-- crashes at run time in the standard containers;
-- missing `<cstdio>` and `<charconv>`.
+**Working language features:**
 
-The C++ standard library headers (including `vector`, `string`, `map`, `iostream`) are built
-into `wasmicc++`, but none of the library checks pass yet. A generated table of every C++ check is
-written to `build/dist/cpp_limitations.md` by `node scripts/gen_cpp_limitations.mjs`.
+- namespaces, references, `enum class`, casts, `auto`, `decltype`, `static_assert`, raw strings;
+- classes: constructors, destructors, copy and move, `friend`, static members, operator overloading;
+- single inheritance, virtual functions, abstract classes, pointers to members;
+- function and class templates, specialisation, variadic templates, fold expressions;
+- lambdas, range-based `for`, structured bindings, `constexpr` functions, `if constexpr`;
+- `new` and `delete`, global objects, C headers and `extern "C"`.
 
-Not planned for C++: exceptions and RTTI.
+**Working library parts:** `<type_traits>`, `<limits>`, `<complex>`, `<cstdio>`, the other C wrapper
+headers, basic `std::string` operations, and `std::unique_ptr` with a custom deleter.
+
+**Not working yet:** the containers (`vector`, `map`, `set` and the rest), `<algorithm>`,
+`<iostream>` and string streams, `<functional>`, `<memory>` as a whole, `<chrono>`, `<random>` and
+the other library headers. The headers are built into `wasmicc++`, but programs that use them fail
+to compile, crash or print wrong results.
+
+`node scripts/gen_cpp_limitations.mjs` writes a table of every C++ check, with the cause of each
+failure, to `build/dist/cpp_limitations.md`.
+
+Not supported: exceptions, RTTI (`dynamic_cast`, `typeid`), and multiple or virtual inheritance. Each
+gives an error that names the feature.
 
 ---
 
@@ -705,16 +714,16 @@ bindings crate over the four groups.
 
 | File | Size (gzip) |
 | --- | --- |
-| `wasmicc.wasm` (C) | 59.5 KB (165,700 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 97.7 KB (307,453 bytes raw) |
-| `libc` pack | 44.8 KB |
+| `wasmicc.wasm` (C) | 61.7 KB (170,212 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 162.5 KB (525,689 bytes raw) |
+| `libc` pack | 45.1 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |
-| `wasmicc_host.mjs` | 5.9 KB |
+| `wasmicc_host.mjs` | 6.3 KB |
 | `wasmicc_embed.mjs` | 5.3 KB |
 | power pack (optional) | 17.5 KB |
 
-The base download for C is about 119 KB gzipped.
+The base download for C is about 122 KB gzipped.
 
 Program sizes: an empty program is 53 bytes. A hello world with `puts` is 5,845 bytes; one that
 calls `printf` is about 16.7 KB, because `printf` always includes the floating-point formatter.
