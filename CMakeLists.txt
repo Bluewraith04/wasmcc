@@ -333,6 +333,7 @@ target_link_libraries(wasmicc_cpp PRIVATE
 )
 # private sourcefiles from sourcebatch c.build for target wasmicc_cpp
 target_sources(wasmicc_cpp PRIVATE 
+    lang/cpp/cpp_constexpr.c
     lang/cpp/cpp_diag.c
     lang/cpp/cpp_elab.c
     lang/cpp/cpp_frontend.c

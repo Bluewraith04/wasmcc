@@ -363,4 +363,10 @@ wasmicc_cx_sym *cx_find_conv_op_sym(
 wasmicc_cx_sym *cx_lookup_local_above_class(const cx_parser *p, const char *name);
 wasmicc_cx_sym *cx_lookup_func_by_mangled(const cx_scope *s, const char *mname);
 
+/* cpp_constexpr.c */
+void cx_ce_eval_const_struct(
+    wasmicc_arena *arena, wasmicc_cx_sym *sym, const wasmicc_cx_type *ty,
+    const wasmicc_cx_stmt *ctor_stmt, const wasmicc_cx_expr *init_expr);
+int cx_eval_int(const wasmicc_cx_expr *e, int64_t *out);
+
 #endif /* WASMICC_CPP_INTERNAL_H */
