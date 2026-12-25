@@ -3,29 +3,151 @@
 #include <type_traits>
 namespace std {
 template <typename T>
-typename remove_reference<T>::type &&move(T &&t) {
+constexpr typename remove_reference<T>::type &&move(T &&t) noexcept {
     return static_cast<typename remove_reference<T>::type &&>(t);
 }
+
 template <typename T>
-T &&forward(typename remove_reference<T>::type &t) {
+constexpr T &&forward(typename remove_reference<T>::type &t) noexcept {
     return static_cast<T &&>(t);
 }
+
 template <typename T>
-void swap(T &a, T &b) {
-    T tmp = static_cast<T &&>(a);
+constexpr T &&forward(typename remove_reference<T>::type &&t) noexcept {
+    return static_cast<T &&>(t);
+}
+
+template <typename T>
+inline void swap(T &a, T &b) noexcept {
+    T tmp(static_cast<T &&>(a));
     a = static_cast<T &&>(b);
     b = static_cast<T &&>(tmp);
 }
-template <typename A, typename B>
-struct pair {
-    A first;
-    B second;
-    pair() : first(), second() {}
-    pair(const A &a, const B &b) : first(a), second(b) {}
+
+template <typename T, size_t N>
+inline void swap(T (&a)[N], T (&b)[N]) noexcept {
+    for (size_t i = 0; i < N; ++i) {
+        swap(a[i], b[i]);
+    }
+}
+
+template <typename T, typename U = T>
+inline T exchange(T &obj, U &&new_value) {
+    T old_value = static_cast<T &&>(obj);
+    obj = static_cast<U &&>(new_value);
+    return old_value;
+}
+
+template <typename T, T... Ints>
+struct integer_sequence {
+    using value_type = T;
+    static constexpr size_t size() noexcept { return sizeof...(Ints); }
 };
-template <typename A, typename B>
-pair<A, B> make_pair(const A &a, const B &b) {
-    return pair<A, B>(a, b);
+
+template <size_t... Ints>
+using index_sequence = integer_sequence<size_t, Ints...>;
+
+namespace __detail {
+template <typename T, T N, typename Seq>
+struct make_int_seq_impl;
+
+template <typename T, T N, T... Ints>
+struct make_int_seq_helper {
+    using type = typename make_int_seq_helper<T, N - 1, N - 1, Ints...>::type;
+};
+
+template <typename T, T... Ints>
+struct make_int_seq_helper<T, 0, Ints...> {
+    using type = integer_sequence<T, Ints...>;
+};
+}
+
+template <typename T, T N>
+using make_integer_sequence = typename __detail::make_int_seq_helper<T, N>::type;
+
+template <size_t N>
+using make_index_sequence = make_integer_sequence<size_t, N>;
+
+template <typename... Ts>
+using index_sequence_for = make_index_sequence<sizeof...(Ts)>;
+
+template <typename T1, typename T2>
+struct pair {
+    using first_type = T1;
+    using second_type = T2;
+    T1 first;
+    T2 second;
+
+    constexpr pair() : first(), second() {}
+    constexpr pair(const T1 &a, const T2 &b) : first(a), second(b) {}
+    template <typename U1, typename U2>
+    constexpr pair(U1 &&a, U2 &&b)
+        : first(static_cast<U1 &&>(a)), second(static_cast<U2 &&>(b)) {}
+    template <typename U1, typename U2>
+    constexpr pair(const pair<U1, U2> &p) : first(p.first), second(p.second) {}
+    template <typename U1, typename U2>
+    constexpr pair(pair<U1, U2> &&p)
+        : first(static_cast<U1 &&>(p.first)), second(static_cast<U2 &&>(p.second)) {}
+
+    pair(const pair &) = default;
+    pair(pair &&) = default;
+
+    pair &operator=(const pair &other) {
+        first = other.first;
+        second = other.second;
+        return *this;
+    }
+    pair &operator=(pair &&other) noexcept {
+        first = static_cast<T1 &&>(other.first);
+        second = static_cast<T2 &&>(other.second);
+        return *this;
+    }
+
+    void swap(pair &other) noexcept {
+        std::swap(first, other.first);
+        std::swap(second, other.second);
+    }
+};
+
+template <typename T1, typename T2>
+inline pair<typename decay<T1>::type, typename decay<T2>::type> make_pair(T1 &&a, T2 &&b) {
+    return pair<typename decay<T1>::type, typename decay<T2>::type>(
+        static_cast<T1 &&>(a), static_cast<T2 &&>(b));
+}
+
+template <typename T1, typename T2>
+inline bool operator==(const pair<T1, T2> &lhs, const pair<T1, T2> &rhs) {
+    return lhs.first == rhs.first && lhs.second == rhs.second;
+}
+
+template <typename T1, typename T2>
+inline bool operator!=(const pair<T1, T2> &lhs, const pair<T1, T2> &rhs) {
+    return !(lhs == rhs);
+}
+
+template <typename T1, typename T2>
+inline bool operator<(const pair<T1, T2> &lhs, const pair<T1, T2> &rhs) {
+    return lhs.first < rhs.first || (!(rhs.first < lhs.first) && lhs.second < rhs.second);
+}
+
+template <typename T1, typename T2>
+inline bool operator<=(const pair<T1, T2> &lhs, const pair<T1, T2> &rhs) {
+    return !(rhs < lhs);
+}
+
+template <typename T1, typename T2>
+inline bool operator>(const pair<T1, T2> &lhs, const pair<T1, T2> &rhs) {
+    return rhs < lhs;
+}
+
+template <typename T1, typename T2>
+inline bool operator>=(const pair<T1, T2> &lhs, const pair<T1, T2> &rhs) {
+    return !(lhs < rhs);
+}
+
+template <typename T1, typename T2>
+inline void swap(pair<T1, T2> &lhs, pair<T1, T2> &rhs) noexcept {
+    lhs.swap(rhs);
 }
 }
 #endif

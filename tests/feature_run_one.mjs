@@ -6,11 +6,14 @@ import { WASI } from "node:wasi";
 import { wasmiccCreateHost, runMain } from "../platform/host_abi/wasmicc_host.mjs";
 
 const [mode, wasmPath, dir] = process.argv.slice(2);
+const stdinPath = path.join(dir, "stdin.txt");
+const hasStdin = fs.existsSync(stdinPath);
 
 /** Runs a wasmicc-built module on the wasmicc host. */
 async function runOurs() {
     let out = "";
-    const host = wasmiccCreateHost({ onStdout: (t) => { out += t; }, onStderr: () => {} });
+    const stdin = hasStdin ? fs.readFileSync(stdinPath, "utf8") : "";
+    const host = wasmiccCreateHost({ stdin, onStdout: (t) => { out += t; }, onStderr: () => {} });
     try {
         const { instance } = await WebAssembly.instantiate(fs.readFileSync(wasmPath), host.importObject);
         if (instance.exports.memory) host.bindMemory(instance.exports.memory);
@@ -27,15 +30,25 @@ async function runWasi() {
     const outFile = path.join(dir, "ref_stdout.txt");
     const outFd = fs.openSync(outFile, "w");
     const errFd = fs.openSync(path.join(dir, "ref_stderr.txt"), "w");
+    const inFd = hasStdin ? fs.openSync(stdinPath, "r") : null;
     let rc = null;
     let error = null;
     try {
-        const wasi = new WASI({ version: "preview1", args: ["main"], env: {}, stdout: outFd, stderr: errFd, returnOnExit: true });
+        const wasi = new WASI({
+            version: "preview1",
+            args: ["main"],
+            env: {},
+            ...(inFd !== null ? { stdin: inFd } : {}),
+            stdout: outFd,
+            stderr: errFd,
+            returnOnExit: true,
+        });
         const instance = await WebAssembly.instantiate(await WebAssembly.compile(fs.readFileSync(wasmPath)), wasi.getImportObject());
         rc = wasi.start(instance);
     } catch (err) {
         error = `trap: ${err.message}`;
     } finally {
+        if (inFd !== null) fs.closeSync(inFd);
         fs.closeSync(outFd);
         fs.closeSync(errFd);
     }

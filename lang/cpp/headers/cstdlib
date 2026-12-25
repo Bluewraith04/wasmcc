@@ -1,14 +1,46 @@
 #ifndef WASMICC_CPP_CSTDLIB
 #define WASMICC_CPP_CSTDLIB
-extern "C" {
 #include <stdlib.h>
-}
 namespace std {
+using ::size_t;
+using ::div_t;
+using ::ldiv_t;
+using ::lldiv_t;
 using ::malloc;
 using ::calloc;
 using ::realloc;
 using ::free;
-using ::abort;
+using ::aligned_alloc;
 using ::abs;
+using ::labs;
+using ::llabs;
+using ::div;
+using ::ldiv;
+using ::lldiv;
+inline long abs(long x) { return ::labs(x); }
+inline long long abs(long long x) { return ::llabs(x); }
+inline ldiv_t div(long x, long y) { return ::ldiv(x, y); }
+inline lldiv_t div(long long x, long long y) { return ::lldiv(x, y); }
+using ::atoi;
+using ::atol;
+using ::atoll;
+using ::atof;
+using ::strtol;
+using ::strtoul;
+using ::strtoll;
+using ::strtoull;
+using ::strtod;
+using ::strtof;
+using ::strtold;
+using ::rand;
+using ::srand;
+using ::qsort;
+using ::bsearch;
+using ::abort;
+using ::exit;
+using ::_Exit;
+using ::atexit;
+using ::getenv;
+using ::system;
 }
 #endif

@@ -1,0 +1,4 @@
+#ifndef WASMICC_CPP_CASSERT
+#define WASMICC_CPP_CASSERT
+#include <assert.h>
+#endif

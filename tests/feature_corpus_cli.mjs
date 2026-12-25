@@ -134,5 +134,6 @@ export const CLI_FEATURES = [
     flag("c_only_cpp_refusal", "wasmicc refuses C++ and names wasmicc++", ["{DIR}/prog.cpp", "-o", "{OUT}"], {
         files: { "prog.cpp": "int main() { return 0; }\n" },
         status: "reject",
+        expectStderr: "wasmicc++",
     }),
 ];

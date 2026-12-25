@@ -7,11 +7,23 @@ class initializer_list {
     const T *ptr_;
     size_t len_;
 public:
-    initializer_list() : ptr_(nullptr), len_(0) {}
-    initializer_list(const T *p, size_t n) : ptr_(p), len_(n) {}
-    size_t size() const { return len_; }
-    const T *begin() const { return ptr_; }
-    const T *end() const { return ptr_ + len_; }
+    using value_type = T;
+    using reference = const T &;
+    using const_reference = const T &;
+    using size_type = size_t;
+    using iterator = const T *;
+    using const_iterator = const T *;
+
+    constexpr initializer_list() noexcept : ptr_(nullptr), len_(0) {}
+    constexpr initializer_list(const T *p, size_t n) noexcept : ptr_(p), len_(n) {}
+    constexpr size_t size() const noexcept { return len_; }
+    constexpr const T *begin() const noexcept { return ptr_; }
+    constexpr const T *end() const noexcept { return ptr_ + len_; }
 };
+
+template <typename T>
+constexpr const T *begin(initializer_list<T> il) noexcept { return il.begin(); }
+template <typename T>
+constexpr const T *end(initializer_list<T> il) noexcept { return il.end(); }
 }
 #endif

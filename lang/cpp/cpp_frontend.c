@@ -1,9 +1,9 @@
 #include "cpp_frontend.h"
-#include "cpp_ast.h"
+#include "c_lower.h"
+#include "cpp_elab.h"
 #include "cpp_headers.h"
 #include "cpp_lex_tables.h"
-#include "cpp_lower.h"
-#include "cpp_parser.h"
+#include "cpp_parse.h"
 #include "ir/ir.h"
 #include "pp/pp.h"
 #include "wasm_emit/wasm_emit.h"
@@ -16,7 +16,8 @@ static int wasmicc_cpp_compile_to_ir(const wasmicc_compile_req *req, wasmicc_ir_
     wasmicc_pp_opts opts;
     wasmicc_tok *toks = NULL;
     size_t tok_count = 0u;
-    wasmicc_cpp_tu tu;
+    wasmicc_cx_tu cx_tu;
+    wasmicc_c_tu c_tu;
     size_t i;
 
     if (req == NULL || req->arena == NULL || req->src == NULL || out_mod == NULL) {
@@ -32,8 +33,7 @@ static int wasmicc_cpp_compile_to_ir(const wasmicc_compile_req *req, wasmicc_ir_
     opts.extra_header_lookup = wasmicc_cpp_header_lookup;
     wasmicc_pp_init(&pp, req->arena, req->src, req->diags, &opts);
     {
-        /* __cplusplus follows -std=c++NN / gnu++NN; the default is C++20. */
-        const char *cxx = "202002L";
+        const char *cxx = "201703L";
         const char *sn = req->std_name;
         if (sn != NULL) {
             const char *v = strstr(sn, "++");
@@ -42,6 +42,7 @@ static int wasmicc_cpp_compile_to_ir(const wasmicc_compile_req *req, wasmicc_ir_
             else if (strcmp(v, "11") == 0 || strcmp(v, "0x") == 0) cxx = "201103L";
             else if (strcmp(v, "14") == 0 || strcmp(v, "1y") == 0) cxx = "201402L";
             else if (strcmp(v, "17") == 0 || strcmp(v, "1z") == 0) cxx = "201703L";
+            else if (strcmp(v, "20") == 0 || strcmp(v, "2a") == 0) cxx = "202002L";
             else if (strcmp(v, "23") == 0 || strcmp(v, "2b") == 0) cxx = "202302L";
         }
         wasmicc_pp_define(&pp, "__cplusplus", cxx);
@@ -68,11 +69,13 @@ static int wasmicc_cpp_compile_to_ir(const wasmicc_compile_req *req, wasmicc_ir_
         return 1;
     }
 
-    if (!wasmicc_cpp_parse(req->arena, req->diags, toks, tok_count, &tu)) {
+    if (!wasmicc_cx_parse(req->arena, req->diags, toks, tok_count, &cx_tu)) {
         return 0;
     }
-
-    return wasmicc_cpp_lower(req->arena, req->diags, &tu, req->debug_info, req->trap_signed_overflow, out_mod);
+    if (!wasmicc_cx_elaborate(req->arena, req->diags, &cx_tu, &c_tu)) {
+        return 0;
+    }
+    return wasmicc_c_lower(req->arena, req->diags, &c_tu, req->debug_info, req->trap_signed_overflow, out_mod);
 }
 
 static int wasmicc_cpp_compile(const wasmicc_compile_req *req, uint8_t **out_bytes, size_t *out_len)

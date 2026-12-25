@@ -19,9 +19,9 @@ import { runHostAbiTests } from "./host_abi_tests.mjs";
 import { runEnvTests } from "./env_tests.mjs";
 import { runPackSysrootTests } from "./pack_sysroot_tests.mjs";
 import { runGuardrailChecks } from "../scripts/check_guardrails.mjs";
-import { runCppTests } from "./cpp_tests.mjs";
 import { runSimdTests } from "./simd_tests.mjs";
 import { runFeatureTests } from "./feature_tests.mjs";
+import { COMPILE_JOBS, pool, run } from "./pool.mjs";
 import { WASMICC, WASMICCPP, BIN_DIR, EXE_EXT } from "../scripts/paths.mjs";
 
 const ALL_CORPUS = [...M1_CORPUS, ...M2_CORPUS];
@@ -60,49 +60,60 @@ async function runWasm(wasmPath) {
 // builds a module from C trees made without the parser (lang/c/c_build.h); it is run here.
 {
     const builders = path.join(OUT_DIR, "builders.wasm");
+    const buildersInit = path.join(OUT_DIR, "builders_init.wasm");
     for (const name of ["wasmicc_tests", "wasmicc_pp_tests", "wasmicc_c_tests"]) {
         const bin = path.join(BIN_DIR, `${name}${EXE_EXT}`);
-        const r = spawnSync(bin, name === "wasmicc_c_tests" ? [builders] : [], { encoding: "utf8" });
+        const r = spawnSync(bin, name === "wasmicc_c_tests" ? [builders, buildersInit] : [], { encoding: "utf8" });
         if (r.status !== 0) fail(`${name} failed (${r.error?.message || `exit ${r.status}`}):\n${r.stdout}${r.stderr}`);
     }
     try {
         const x = new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(builders)), {}).exports;
-        const got = [x.mul64(3000000000n, 3n), x.avg(7, 2), x.narrow(300), x.narrow(-1)].join(" ");
-        if (got !== "9000000001 3.5 45 257") fail(`module built from C trees gave ${got}`);
+        const got = [x.mul64(3000000000n, 3n), x.avg(7, 2), x.narrow(300), x.narrow(-1), x.stmt_expr_sum(10)].join(" ");
+        if (got !== "9000000001 3.5 45 257 24") fail(`module built from C trees gave ${got}`);
     } catch (err) {
         fail(`module built from C trees did not run: ${err.message}`);
+    }
+    try {
+        const { runMain } = await import("../platform/host_abi/wasmicc_host.mjs");
+        const initLog = [];
+        const { instance } = await WebAssembly.instantiate(fs.readFileSync(buildersInit), { env: { emit: (v) => initLog.push(v) } });
+        const rc = runMain(instance);
+        if (rc !== 147 || JSON.stringify(initLog) !== "[1,2]") {
+            fail(`weak+init module gave rc=${rc} log=${JSON.stringify(initLog)} (expected rc=147 [1,2])`);
+        }
+    } catch (err) {
+        fail(`weak+init module did not run: ${err.message}`);
     }
     console.log("[harness] native unit tests and C tree builders: done");
 }
 
 // 1. Differential Corpus (V-01, V-02, FR-WASM-01)
-for (const tc of ALL_CORPUS) {
+await pool(ALL_CORPUS, COMPILE_JOBS, async (tc) => {
     const cPath = path.join(OUT_DIR, `${tc.name}.c`);
     const wPath = path.join(OUT_DIR, `${tc.name}.wasm`);
     const clangPath = path.join(OUT_DIR, `${tc.name}_clang.wasm`);
 
     fs.writeFileSync(cPath, tc.code, "utf8");
 
-    const wRes = spawnSync(WASMICC, [cPath, "-o", wPath], { encoding: "utf8" });
+    const wRes = await run(WASMICC, [cPath, "-o", wPath]);
     if (wRes.status !== 0) {
         fail(`${tc.name}: wasmicc compile failed:\n${wRes.stderr}`);
-        continue;
+        return;
     }
 
-    const vRes = spawnSync("wasm-tools", ["validate", `--features=${FEATURES}`, wPath], { encoding: "utf8" });
+    const vRes = await run("wasm-tools", ["validate", `--features=${FEATURES}`, wPath]);
     if (vRes.status !== 0) {
         fail(`${tc.name}: wasm-tools validate failed:\n${vRes.stderr}`);
-        continue;
+        return;
     }
 
-    const cRes = spawnSync(
+    const cRes = await run(
         "zig",
-        ["cc", "--target=wasm32-freestanding", "-O2", "-nostdlib", "-Wl,--no-entry", `-I${path.join(ROOT, "core", "headers")}`, cPath, "-o", clangPath],
-        { encoding: "utf8" }
+        ["cc", "--target=wasm32-freestanding", "-O2", "-nostdlib", "-Wl,--no-entry", `-I${path.join(ROOT, "core", "headers")}`, cPath, "-o", clangPath]
     );
     if (cRes.status !== 0) {
         fail(`${tc.name}: zig cc compile failed:\n${cRes.stderr}`);
-        continue;
+        return;
     }
 
     try {
@@ -118,7 +129,7 @@ for (const tc of ALL_CORPUS) {
     } catch (err) {
         fail(`${tc.name}: runtime error: ${err.message}`);
     }
-}
+});
 
 // 2. Diagnostic Exact-Text Tests (V-03, FR-DRV-04)
 function checkDiag(name, args, fileContent, fileName, expectedSubstr) {
@@ -283,7 +294,6 @@ await runHostAbiTests({ WASMICC, OUT_DIR, FEATURES, fail });
 await runEnvTests({ WASMICC, OUT_DIR, FEATURES, fail });
 await runPackSysrootTests({ OUT_DIR, FEATURES, fail });
 await runGuardrailChecks({ fail });
-await runCppTests({ WASMICC, WASMICCPP, OUT_DIR, FEATURES, fail });
 await runSimdTests({ WASMICC, OUT_DIR, fail });
 await runFeatureTests({ fail });
 const perfRes = await runPerfBench({ WASMICC, OUT_DIR, fail });

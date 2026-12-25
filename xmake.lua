@@ -128,7 +128,7 @@ target_end()
 
 target("wasmicc_cpp")
     set_kind("static")
-    add_deps("wasmicc_core")
+    add_deps("wasmicc_core", "wasmicc_c")
     add_includedirs("lang/cpp", {public = true})
     add_files("lang/cpp/*.c")
 target_end()

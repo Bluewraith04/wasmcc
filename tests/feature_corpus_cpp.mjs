@@ -23,9 +23,10 @@ struct TOut {
     TOut &operator<<(int v) {
         char buf[12];
         int n = 0;
-        if (v < 0) { putchar('-'); v = -v; }
-        while (v >= 10) { buf[n] = (char)('0' + v % 10); n++; v = v / 10; }
-        putchar('0' + v);
+        unsigned int u = (unsigned int)v;
+        if (v < 0) { putchar('-'); u = 0u - u; }
+        while (u >= 10u) { buf[n] = (char)('0' + (int)(u % 10u)); n++; u = u / 10u; }
+        putchar('0' + (int)u);
         while (n > 0) { n--; putchar(buf[n]); }
         return *this;
     }
@@ -67,22 +68,19 @@ const cpp = (o) => ({ lang: "cpp", ...o, files: { "tout.h": TOUT, ...(o.files ||
 export const CPP_FEATURES = [
     // ---------------------------------------------------------------- C library from C++
     cpp({
-        id: "cpp_stdio_printf", area: LANG, title: "printf from C++ via <stdio.h>", status: "limitation",
-        note: "not parsed yet (expected ';')",
+        id: "cpp_stdio_printf", stage: 2, area: LANG, title: "printf from C++ via <stdio.h>", status: "supported",
         code: c`#include <stdio.h>
 int main() { printf("%d %s\n", 42, "ok"); return 0; }
 `,
     }),
     cpp({
-        id: "cpp_call_c_variadic", area: LANG, title: "Calling a C variadic function from C++", status: "limitation",
-        note: "compiles but prints wrong results",
+        id: "cpp_call_c_variadic", stage: 2, area: LANG, title: "Calling a C variadic function from C++", status: "supported",
         code: c`extern "C" int printf(const char *, ...);
 int main() { printf("%d %s\n", 42, "ok"); return 0; }
 `,
     }),
     cpp({
-        id: "cpp_c_headers", area: LANG, title: "C library headers from C++ (<string.h>, <stdlib.h>, <math.h>)", status: "limitation",
-        note: "compiles to invalid WebAssembly (type mismatch in generated code)",
+        id: "cpp_c_headers", stage: 2, area: LANG, title: "C library headers from C++ (<string.h>, <stdlib.h>, <math.h>)", status: "supported",
         code: c`#include "tout.h"
 #include <string.h>
 #include <stdlib.h>
@@ -96,8 +94,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "cpp_user_variadic", area: LANG, title: "C-style variadic functions defined in C++", status: "limitation",
-        note: "not parsed yet (expected ';')",
+        id: "cpp_user_variadic", stage: 2, area: LANG, title: "C-style variadic functions defined in C++", status: "supported",
         code: c`#include "tout.h"
 #include <stdarg.h>
 static int sum(int n, ...) { va_list ap; va_start(ap, n); int s = 0; for (int i = 0; i < n; i++) s += va_arg(ap, int); va_end(ap); return s; }
@@ -107,8 +104,7 @@ int main() { out << sum(3, 1, 2, 3) << "\n"; return 0; }
 
     // ---------------------------------------------------------------- Arithmetic types
     cpp({
-        id: "cpp_int_arith", area: LANG, title: "int arithmetic, shifts, compound assignment, ++/--", status: "limitation",
-        note: "not parsed yet (expected ';')",
+        id: "cpp_int_arith", stage: 2, area: LANG, title: "int arithmetic, shifts, compound assignment, ++/--", status: "supported",
         code: c`#include "tout.h"
 int main() {
     int a = 17, b = -5;
@@ -122,7 +118,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "cpp_const_method_chain", area: LANG, title: "Chained calls through const member functions returning const T&", status: "supported",
+        id: "cpp_const_method_chain", stage: 4, area: LANG, title: "Chained calls through const member functions returning const T&", status: "supported",
         code: c`extern "C" int putchar(int);
 struct P { const P &put(int c) const { putchar(c); return *this; } };
 int main() { const P p{}; p.put('a').put('b').put('\n'); return 0; }
@@ -142,8 +138,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "cpp_unsigned", area: LANG, title: "unsigned int division, comparison and shifts", status: "limitation",
-        note: "compiles but prints wrong results",
+        id: "cpp_unsigned", stage: 2, area: LANG, title: "unsigned int division, comparison and shifts", status: "supported",
         code: c`#include "tout.h"
 int main() {
     unsigned a = 4000000000u;
@@ -154,8 +149,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "cpp_long_long", area: LANG, title: "long long arithmetic", status: "limitation",
-        note: "compiles to invalid WebAssembly (type mismatch in generated code)",
+        id: "cpp_long_long", stage: 2, area: LANG, title: "long long arithmetic", status: "supported",
         code: c`#include "tout.h"
 int main() {
     long long x = 3000000000LL;
@@ -167,8 +161,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "cpp_double_arith", area: LANG, title: "double arithmetic and int/double conversions", status: "limitation",
-        note: "compiles to invalid WebAssembly (type mismatch in generated code)",
+        id: "cpp_double_arith", stage: 2, area: LANG, title: "double arithmetic and int/double conversions", status: "supported",
         code: c`#include "tout.h"
 int main() {
     double d = 7;
@@ -181,8 +174,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "cpp_float_arith", area: LANG, title: "float arithmetic", status: "limitation",
-        note: "compiles to invalid WebAssembly (type mismatch in generated code)",
+        id: "cpp_float_arith", stage: 2, area: LANG, title: "float arithmetic", status: "supported",
         code: c`#include "tout.h"
 int main() {
     float f = 1.5f;
@@ -193,8 +185,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "cpp_char_short", area: LANG, title: "char and short conversions", status: "limitation",
-        note: "compiles but prints wrong results",
+        id: "cpp_char_short", stage: 2, area: LANG, title: "char and short conversions", status: "supported",
         code: c`#include "tout.h"
 int main() {
     char c = (char)200;
@@ -209,8 +200,7 @@ int main() {
 
     // ---------------------------------------------------------------- Language
     cpp({
-        id: "cpp_namespaces", area: LANG, title: "Namespaces: nested, anonymous, using, aliases", status: "limitation",
-        note: "not parsed yet (expected '{')",
+        id: "cpp_namespaces", stage: 3, area: LANG, title: "Namespaces: nested, anonymous, using, aliases", status: "supported",
         code: c`#include "tout.h"
 namespace { int hidden = 1; }
 namespace outer { int v = 10; namespace inner { int v = 20; int get() { return v + outer::v; } } }
@@ -226,24 +216,21 @@ int main() {
 `,
     }),
     cpp({
-        id: "cpp_nested_namespace_def", area: LANG, title: "Nested namespace definitions (namespace a::b, C++17)", status: "limitation",
-        note: "not parsed yet (expected '{')",
+        id: "cpp_nested_namespace_def", stage: 3, area: LANG, title: "Nested namespace definitions (namespace a::b, C++17)", status: "supported",
         code: c`#include "tout.h"
 namespace a::b { int deep = 5; }
 int main() { out << a::b::deep << "\n"; return 0; }
 `,
     }),
     cpp({
-        id: "cpp_inline_namespace", area: LANG, title: "Inline namespaces", status: "limitation",
-        note: "not parsed yet (expected ';')",
+        id: "cpp_inline_namespace", stage: 3, area: LANG, title: "Inline namespaces", status: "supported",
         code: c`#include "tout.h"
 namespace lib { inline namespace v2 { int ver() { return 2; } } namespace v1 { int ver() { return 1; } } }
 int main() { out << lib::ver() << " " << lib::v1::ver() << " " << lib::v2::ver() << "\n"; return 0; }
 `,
     }),
     cpp({
-        id: "cpp_references", area: LANG, title: "Lvalue/rvalue references, lifetime extension", status: "limitation",
-        note: "not parsed yet (expected ';')",
+        id: "cpp_references", stage: 7, area: LANG, title: "Lvalue/rvalue references, lifetime extension", status: "supported",
         code: c`#include "tout.h"
 struct T { int v; T(int x) : v(x) {} ~T() { out << "~T" << v << " "; } };
 static int &pick(int &a, int &b, bool first) { return first ? a : b; }
@@ -265,8 +252,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "cpp_classes", area: LANG, title: "Access control, static/const/mutable members, friends, nested types", status: "limitation",
-        note: "not parsed yet (expected ';' after member)",
+        id: "cpp_classes", stage: 4, area: LANG, title: "Access control, static/const/mutable members, friends, nested types", status: "supported",
         code: c`#include "tout.h"
 class Account {
     int balance_ = 0;
@@ -298,8 +284,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "cpp_constructors", area: LANG, title: "Default, copy, move, converting, explicit, delegating constructors", status: "limitation",
-        note: "not parsed yet (expected ';' after member)",
+        id: "cpp_constructors", stage: 7, area: LANG, title: "Default, copy, move, converting, explicit, delegating constructors", status: "supported",
         code: c`#include "tout.h"
 struct V {
     int x = 1, y = 2;
@@ -326,8 +311,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "cpp_destructor_order", area: LANG, title: "Destructors at every scope exit (return, break, continue, goto)", status: "limitation",
-        note: "not parsed yet (expected ';')",
+        id: "cpp_destructor_order", area: LANG, title: "Destructors at every scope exit (return, break, continue, goto)", status: "supported",
         code: c`#include "tout.h"
 struct G { int id; G(int i) : id(i) { out << "+" << id << " "; } ~G() { out << "-" << id << " "; } };
 static int early(int x) { G a(1); if (x) { G b(2); return 5; } G c(3); return 6; }
@@ -353,8 +337,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "cpp_overload_resolution", area: LANG, title: "Overload resolution and implicit conversions", status: "limitation",
-        note: "not parsed yet (expected ')')",
+        id: "cpp_overload_resolution", stage: 5, area: LANG, title: "Overload resolution and implicit conversions", status: "supported",
         code: c`#include "tout.h"
 static const char *f(int) { return "int"; }
 static const char *f(long) { return "long"; }
@@ -381,16 +364,14 @@ int main() {
 `,
     }),
     cpp({
-        id: "cpp_ref_qualifiers", area: LANG, title: "Ref-qualified member functions (& and &&)", status: "limitation",
-        note: "not parsed yet (expected ';')",
+        id: "cpp_ref_qualifiers", stage: 5, area: LANG, title: "Ref-qualified member functions (& and &&)", status: "supported",
         code: c`#include "tout.h"
 struct S { const char *m() & { return "lvalue"; } const char *m() && { return "rvalue"; } };
 int main() { S s; out << s.m() << " " << S().m() << "\n"; return 0; }
 `,
     }),
     cpp({
-        id: "cpp_operator_overloading", area: LANG, title: "Operator overloading (arithmetic, compare, [], (), ++, conversion)", status: "limitation",
-        note: "not parsed yet (expected expression)",
+        id: "cpp_operator_overloading", stage: 5, area: LANG, title: "Operator overloading (arithmetic, compare, [], (), ++, conversion)", status: "supported",
         code: c`#include "tout.h"
 struct V2 {
     int x, y;
@@ -423,8 +404,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "cpp_adl", area: LANG, title: "Argument-dependent lookup", status: "limitation",
-        note: "not parsed yet (expected expression)",
+        id: "cpp_adl", stage: 5, area: LANG, title: "Argument-dependent lookup", status: "supported",
         code: c`#include "tout.h"
 namespace geo {
     struct P { int x; };
@@ -441,8 +421,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "cpp_special_members", area: LANG, title: "Implicit, defaulted and deleted special members", status: "limitation",
-        note: "not parsed yet (expected ';')",
+        id: "cpp_special_members", stage: 7, area: LANG, title: "Implicit, defaulted and deleted special members", status: "supported",
         code: c`#include "tout.h"
 struct Tracker {
     static int copies, moves;
@@ -477,8 +456,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "cpp_inheritance_virtual", area: LANG, title: "Single inheritance, virtual, pure virtual, override, final", status: "limitation",
-        note: "not parsed yet (expected ';' after member)",
+        id: "cpp_inheritance_virtual", area: LANG, title: "Single inheritance, virtual, pure virtual, override, final", status: "supported",
         code: c`#include "tout.h"
 struct Shape {
     const char *name;
@@ -513,8 +491,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "cpp_covariant_return", area: LANG, title: "Covariant virtual return types", status: "limitation",
-        note: "compiled program crashes at run time",
+        id: "cpp_covariant_return", area: LANG, title: "Covariant virtual return types", status: "supported",
         code: c`#include "tout.h"
 struct B { virtual B *clone() const { return new B(*this); } virtual int id() const { return 1; } virtual ~B() {} };
 struct D : B { D *clone() const override { return new D(*this); } int id() const override { return 2; } };
@@ -522,8 +499,7 @@ int main() { D d; B *b = &d; B *c = b->clone(); D *dd = d.clone(); out << c->id(
 `,
     }),
     cpp({
-        id: "cpp_function_templates", area: LANG, title: "Function templates: deduction, explicit args, overloads, non-type params", status: "limitation",
-        note: "not parsed yet (expected ')')",
+        id: "cpp_function_templates", stage: 8, area: LANG, title: "Function templates: deduction, explicit args, overloads, non-type params", status: "supported",
         code: c`#include "tout.h"
 template <typename T> T maxv(T a, T b) { return a > b ? a : b; }
 template <int N> int times(int x) { return N * x; }
@@ -542,16 +518,14 @@ int main() {
 `,
     }),
     cpp({
-        id: "cpp_trailing_decltype_template", area: LANG, title: "Template with trailing decltype return type", status: "limitation",
-        note: "not parsed yet (expected ';')",
+        id: "cpp_trailing_decltype_template", stage: 9, area: LANG, title: "Template with trailing decltype return type", status: "supported",
         code: c`#include "tout.h"
 template <typename T, typename U> auto addv(T a, U b) -> decltype(a + b) { return a + b; }
 int main() { out << addv(1, 0.5) << " " << addv(2, 3) << "\n"; return 0; }
 `,
     }),
     cpp({
-        id: "cpp_class_templates", area: LANG, title: "Class templates, member templates, explicit and partial specialization", status: "limitation",
-        note: "not parsed yet (expected expression)",
+        id: "cpp_class_templates", stage: 8, area: LANG, title: "Class templates, member templates, explicit and partial specialization", status: "supported",
         code: c`#include "tout.h"
 template <typename T, int N = 4> struct Buf {
     T data[N];
@@ -574,8 +548,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "cpp_variadic_templates", area: LANG, title: "Variadic templates and fold expressions", status: "limitation",
-        note: "not parsed yet (expected declaration)",
+        id: "cpp_variadic_templates", stage: 10, area: LANG, title: "Variadic templates and fold expressions", status: "supported",
         code: c`#include "tout.h"
 template <typename... Ts> int count(Ts...) { return (int)sizeof...(Ts); }
 template <typename... Ts> int sum(Ts... xs) { return (xs + ... + 0); }
@@ -585,8 +558,7 @@ int main() { out << count(1, 'a', 2.0) << " " << sum(1, 2, 3, 4) << " " << total
 `,
     }),
     cpp({
-        id: "cpp_template_template_params", area: LANG, title: "Template template parameters", status: "limitation",
-        note: "not parsed yet (expected ';')",
+        id: "cpp_template_template_params", stage: 8, area: LANG, title: "Template template parameters", status: "supported",
         code: c`#include "tout.h"
 template <typename T> struct Box { T v; };
 template <template <typename> class C, typename T> struct Use { C<T> c; };
@@ -594,8 +566,7 @@ int main() { Use<Box, int> u{ { 9 } }; out << u.c.v << "\n"; return 0; }
 `,
     }),
     cpp({
-        id: "cpp_auto_decltype", area: LANG, title: "auto, decltype, trailing return types", status: "limitation",
-        note: "not parsed yet (expected ';')",
+        id: "cpp_auto_decltype", stage: 9, area: LANG, title: "auto, decltype, trailing return types", status: "supported",
         code: c`#include "tout.h"
 static auto half(int x) { return x / 2.0; }
 static auto mk() -> int { return 4; }
@@ -615,8 +586,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "cpp_lambdas", area: LANG, title: "Lambdas: captures by value/reference, mutable, returned, passed to templates", status: "limitation",
-        note: "not parsed yet (expected ')')",
+        id: "cpp_lambdas", stage: 9, area: LANG, title: "Lambdas: captures by value/reference, mutable, returned, passed to templates", status: "supported",
         code: c`#include "tout.h"
 template <typename F> int apply3(F f) { return f(1) + f(2) + f(3); }
 static auto make_adder(int n) { return [n](int x) { return x + n; }; }
@@ -637,22 +607,19 @@ int main() {
 `,
     }),
     cpp({
-        id: "cpp_lambda_init_capture_mutable", area: LANG, title: "Lambda init-captures and mutable lambdas", status: "limitation",
-        note: "not parsed yet (expected ']')",
+        id: "cpp_lambda_init_capture_mutable", stage: 9, area: LANG, title: "Lambda init-captures and mutable lambdas", status: "supported",
         code: c`#include "tout.h"
 int main() { auto counter = [n = 0]() mutable { return ++n; }; counter(); out << counter() << "\n"; return 0; }
 `,
     }),
     cpp({
-        id: "cpp_generic_lambdas", area: LANG, title: "Generic lambdas (auto parameters)", status: "limitation",
-        note: "compiles to invalid WebAssembly (type mismatch in generated code)",
+        id: "cpp_generic_lambdas", stage: 9, area: LANG, title: "Generic lambdas (auto parameters)", status: "supported",
         code: c`#include "tout.h"
 int main() { auto twice = [](auto x) { return x + x; }; out << twice(4) << " " << twice(1.25) << "\n"; return 0; }
 `,
     }),
     cpp({
-        id: "cpp_constexpr_static_assert", area: LANG, title: "constexpr functions and variables, static_assert", status: "limitation",
-        note: "not parsed yet (expected declaration)",
+        id: "cpp_constexpr_static_assert", stage: 9, area: LANG, title: "constexpr functions and variables, static_assert", status: "supported",
         code: c`#include "tout.h"
 constexpr int fib(int n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); }
 constexpr int SIZE = fib(10);
@@ -669,16 +636,14 @@ int main() {
 `,
     }),
     cpp({
-        id: "cpp_if_constexpr", area: LANG, title: "if constexpr (C++17)", status: "limitation",
-        note: "not parsed yet (expected '(')",
+        id: "cpp_if_constexpr", stage: 9, area: LANG, title: "if constexpr (C++17)", status: "supported",
         code: c`#include "tout.h"
 template <typename T> int describe(T v) { if constexpr (sizeof(T) == 8) return 64; else return (int)v; }
 int main() { out << describe(7) << " " << describe(7.0) << "\n"; return 0; }
 `,
     }),
     cpp({
-        id: "cpp_enum_class", area: LANG, title: "enum class, underlying types, switch on scoped enums", status: "limitation",
-        note: "not parsed yet (expected ';')",
+        id: "cpp_enum_class", stage: 3, area: LANG, title: "enum class, underlying types, switch on scoped enums", status: "supported",
         code: c`#include "tout.h"
 enum class Color : unsigned char { Red = 1, Green, Blue = 200 };
 enum class Big : long long { Huge = 1LL << 40 };
@@ -692,8 +657,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "cpp_initialization", area: LANG, title: "Uniform and aggregate initialization, initializer_list, default member init", status: "limitation",
-        note: "not parsed yet (expected ';' after member)",
+        id: "cpp_initialization", stage: 9, area: LANG, title: "Uniform and aggregate initialization, initializer_list, default member init", status: "supported",
         code: c`#include "tout.h"
 #include <initializer_list>
 struct Agg { int a; double b; int c[3]; };
@@ -715,8 +679,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "cpp_structured_bindings", area: LANG, title: "Structured bindings (C++17)", status: "limitation",
-        note: "not parsed yet (expected ']')",
+        id: "cpp_structured_bindings", stage: 9, area: LANG, title: "Structured bindings (C++17)", status: "supported",
         code: c`#include "tout.h"
 struct P { int x; double y; };
 int main() {
@@ -731,8 +694,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "cpp_new_delete", area: LANG, title: "new/delete, new[]/delete[], placement new", status: "limitation",
-        note: "not parsed yet (expected '{')",
+        id: "cpp_new_delete", stage: 4, area: LANG, title: "new/delete, new[]/delete[], placement new", status: "supported",
         code: c`#include "tout.h"
 #include <new>
 struct C { int v; C() : v(7) { out << "C "; } C(int x) : v(x) { out << "C" << x << " "; } ~C() { out << "~C" << v << " "; } };
@@ -753,8 +715,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "cpp_casts", area: LANG, title: "static_cast, const_cast, reinterpret_cast, functional casts", status: "limitation",
-        note: "not parsed yet (expected ';' after member)",
+        id: "cpp_casts", area: LANG, title: "static_cast, const_cast, reinterpret_cast, functional casts", status: "supported",
         code: c`#include "tout.h"
 struct B { int b = 1; };
 struct D : B { int d = 2; };
@@ -784,8 +745,7 @@ int main() { out << c_add(2, 4) << "\n"; return 0; }
 `,
     }),
     cpp({
-        id: "cpp_member_pointers", area: LANG, title: "Pointers to members (.* and ->*)", status: "limitation",
-        note: "not parsed yet (expected ';' after member)",
+        id: "cpp_member_pointers", area: LANG, title: "Pointers to members (.* and ->*)", status: "supported",
         code: c`#include "tout.h"
 struct S { int a = 1, b = 2; int twice(int x) const { return 2 * x + a; } };
 int main() {
@@ -800,8 +760,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "cpp_static_init", area: LANG, title: "Global constructors and static local objects", status: "limitation",
-        note: "not parsed yet (expected ')')",
+        id: "cpp_static_init", stage: 4, area: LANG, title: "Global constructors and static local objects", status: "supported",
         code: c`#include "tout.h"
 struct Reg { int v; Reg(int x) : v(x * 2) {} };
 static Reg g_reg(21);
@@ -811,8 +770,7 @@ int main() { counter()++; counter()++; out << g_reg.v << " " << counter() << " "
 `,
     }),
     cpp({
-        id: "cpp_literals", area: LANG, title: "C++ literals: raw strings, char types, digit separators", status: "limitation",
-        note: "not parsed yet (unterminated string literal)",
+        id: "cpp_literals", stage: 3, area: LANG, title: "C++ literals: raw strings, char types, digit separators", status: "supported",
         code: c`#include "tout.h"
 int main() {
     const char *raw = R"(a\n"b")";
@@ -823,8 +781,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "cpp_local_classes_this_capture", area: LANG, title: "Local classes and capturing this", status: "limitation",
-        note: "not parsed yet (expected ';' after member)",
+        id: "cpp_local_classes_this_capture", stage: 9, area: LANG, title: "Local classes and capturing this", status: "supported",
         code: c`#include "tout.h"
 struct Outer {
     int v = 5;
@@ -896,8 +853,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "lib_string_basic", area: LIB, title: "std::string basics (+, size, [], ==, c_str)", status: "limitation",
-        note: "compiles but prints wrong results",
+        id: "lib_string_basic", area: LIB, title: "std::string basics (+, size, [], ==, c_str)", status: "supported",
         code: c`#include "tout.h"
 #include <string>
 int main() { std::string a = "hi"; std::string b = a + " there"; out << b.c_str() << " " << (unsigned long)b.size() << " " << b[1] << " " << (a == "hi") << "\n"; return 0; }
@@ -1036,8 +992,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "lib_unique_ptr_deleter", area: LIB, title: "unique_ptr with a custom deleter", status: "limitation",
-        note: "compiles but prints wrong results",
+        id: "lib_unique_ptr_deleter", area: LIB, title: "unique_ptr with a custom deleter", status: "supported",
         code: c`#include "tout.h"
 #include <memory>
 struct Closer { void operator()(int *p) const { out << "closing " << *p << "\n"; delete p; } };
@@ -1065,8 +1020,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "lib_type_traits", area: LIB, title: "<type_traits>", status: "limitation",
-        note: "not parsed yet (expected expression)",
+        id: "lib_type_traits", stage: 10, area: LIB, title: "<type_traits>", status: "supported",
         code: c`#include "tout.h"
 #include <type_traits>
 struct A {};
@@ -1082,8 +1036,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "lib_limits", area: LIB, title: "std::numeric_limits", status: "limitation",
-        note: "not parsed yet (expected ')')",
+        id: "lib_limits", stage: 11, area: LIB, title: "std::numeric_limits", status: "supported",
         code: c`#include "tout.h"
 #include <limits>
 int main() {
@@ -1095,8 +1048,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "lib_c_wrappers", area: LIB, title: "<cmath>, <cstdlib>, <cstring>, <cstdint>, <climits>, <cstddef>", status: "limitation",
-        note: "compiles to invalid WebAssembly (type mismatch in generated code)",
+        id: "lib_c_wrappers", stage: 11, area: LIB, title: "<cmath>, <cstdlib>, <cstring>, <cstdint>, <climits>, <cstddef>", status: "supported",
         code: c`#include "tout.h"
 #include <cmath>
 #include <cstdlib>
@@ -1114,8 +1066,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "lib_cstdio", area: LIB, title: "<cstdio> (std::printf)", status: "limitation",
-        note: "header not provided",
+        id: "lib_cstdio", stage: 11, area: LIB, title: "<cstdio> (std::printf)", status: "supported",
         code: c`#include <cstdio>
 int main() { std::printf("%d\n", 5); return 0; }
 `,
@@ -1486,8 +1437,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "lib_complex", area: LIB, title: "std::complex", status: "limitation",
-        note: "compiles to invalid WebAssembly (type mismatch in generated code)",
+        id: "lib_complex", area: LIB, title: "std::complex", status: "supported",
         code: c`#include "tout.h"
 #include <complex>
 int main() {

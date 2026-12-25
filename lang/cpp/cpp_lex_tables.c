@@ -1,12 +1,15 @@
 #include "cpp_lex_tables.h"
 
 static const wasmicc_kw_entry wasmicc_cpp_kws[] = {
+    { "asm", WASMICC_CPPKW_ASM },
     { "auto", WASMICC_CPPKW_AUTO },
     { "bool", WASMICC_CPPKW_BOOL },
     { "break", WASMICC_CPPKW_BREAK },
     { "case", WASMICC_CPPKW_CASE },
     { "catch", WASMICC_CPPKW_CATCH },
     { "char", WASMICC_CPPKW_CHAR },
+    { "char16_t", WASMICC_CPPKW_CHAR16_T },
+    { "char32_t", WASMICC_CPPKW_CHAR32_T },
     { "class", WASMICC_CPPKW_CLASS },
     { "const", WASMICC_CPPKW_CONST },
     { "constexpr", WASMICC_CPPKW_CONSTEXPR },
@@ -23,7 +26,6 @@ static const wasmicc_kw_entry wasmicc_cpp_kws[] = {
     { "explicit", WASMICC_CPPKW_EXPLICIT },
     { "extern", WASMICC_CPPKW_EXTERN },
     { "false", WASMICC_CPPKW_FALSE },
-    { "final", WASMICC_CPPKW_FINAL },
     { "float", WASMICC_CPPKW_FLOAT },
     { "for", WASMICC_CPPKW_FOR },
     { "friend", WASMICC_CPPKW_FRIEND },
@@ -38,7 +40,6 @@ static const wasmicc_kw_entry wasmicc_cpp_kws[] = {
     { "noexcept", WASMICC_CPPKW_NOEXCEPT },
     { "nullptr", WASMICC_CPPKW_NULLPTR },
     { "operator", WASMICC_CPPKW_OPERATOR },
-    { "override", WASMICC_CPPKW_OVERRIDE },
     { "private", WASMICC_CPPKW_PRIVATE },
     { "protected", WASMICC_CPPKW_PROTECTED },
     { "public", WASMICC_CPPKW_PUBLIC },
@@ -55,6 +56,7 @@ static const wasmicc_kw_entry wasmicc_cpp_kws[] = {
     { "switch", WASMICC_CPPKW_SWITCH },
     { "template", WASMICC_CPPKW_TEMPLATE },
     { "this", WASMICC_CPPKW_THIS },
+    { "thread_local", WASMICC_CPPKW_THREAD_LOCAL },
     { "throw", WASMICC_CPPKW_THROW },
     { "true", WASMICC_CPPKW_TRUE },
     { "try", WASMICC_CPPKW_TRY },
@@ -67,9 +69,22 @@ static const wasmicc_kw_entry wasmicc_cpp_kws[] = {
     { "virtual", WASMICC_CPPKW_VIRTUAL },
     { "void", WASMICC_CPPKW_VOID },
     { "volatile", WASMICC_CPPKW_VOLATILE },
+    { "wchar_t", WASMICC_CPPKW_WCHAR_T },
     { "while", WASMICC_CPPKW_WHILE },
     { "alignas", WASMICC_CPPKW_ALIGNAS },
-    { "alignof", WASMICC_CPPKW_ALIGNOF }
+    { "alignof", WASMICC_CPPKW_ALIGNOF },
+    /* C++ alternative operator tokens */
+    { "and", WASMICC_CPPKW_ALT_AND },
+    { "and_eq", WASMICC_CPPKW_ALT_AND_EQ },
+    { "bitand", WASMICC_CPPKW_ALT_BITAND },
+    { "bitor", WASMICC_CPPKW_ALT_BITOR },
+    { "compl", WASMICC_CPPKW_ALT_COMPL },
+    { "not", WASMICC_CPPKW_ALT_NOT },
+    { "not_eq", WASMICC_CPPKW_ALT_NOT_EQ },
+    { "or", WASMICC_CPPKW_ALT_OR },
+    { "or_eq", WASMICC_CPPKW_ALT_OR_EQ },
+    { "xor", WASMICC_CPPKW_ALT_XOR },
+    { "xor_eq", WASMICC_CPPKW_ALT_XOR_EQ }
 };
 
 static const wasmicc_punct_entry wasmicc_cpp_puncts[] = {
@@ -130,7 +145,8 @@ static const wasmicc_lex_tables wasmicc_cpp_lex_tbl = {
     wasmicc_cpp_kws,
     sizeof(wasmicc_cpp_kws) / sizeof(wasmicc_cpp_kws[0]),
     wasmicc_cpp_puncts,
-    sizeof(wasmicc_cpp_puncts) / sizeof(wasmicc_cpp_puncts[0])
+    sizeof(wasmicc_cpp_puncts) / sizeof(wasmicc_cpp_puncts[0]),
+    1
 };
 
 const wasmicc_lex_tables *wasmicc_cpp_lex_tables(void)

@@ -2,30 +2,139 @@
 #define WASMICC_CPP_FUNCTIONAL
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
+#include <utility>
 namespace std {
-template <typename T>
-struct less {
-    bool operator()(const T &a, const T &b) const { return a < b; }
-};
-template <typename T>
-struct greater {
-    bool operator()(const T &a, const T &b) const { return a > b; }
-};
-template <typename T>
-struct equal_to {
-    bool operator()(const T &a, const T &b) const { return a == b; }
-};
-template <typename T>
+template <typename T = void>
 struct plus {
     T operator()(const T &a, const T &b) const { return a + b; }
 };
-template <typename T>
+template <>
+struct plus<void> {
+    template <typename A, typename B>
+    auto operator()(A &&a, B &&b) const -> decltype(static_cast<A &&>(a) + static_cast<B &&>(b)) {
+        return static_cast<A &&>(a) + static_cast<B &&>(b);
+    }
+};
+
+template <typename T = void>
 struct minus {
     T operator()(const T &a, const T &b) const { return a - b; }
 };
-template <typename T>
+template <>
+struct minus<void> {
+    template <typename A, typename B>
+    auto operator()(A &&a, B &&b) const -> decltype(static_cast<A &&>(a) - static_cast<B &&>(b)) {
+        return static_cast<A &&>(a) - static_cast<B &&>(b);
+    }
+};
+
+template <typename T = void>
 struct multiplies {
     T operator()(const T &a, const T &b) const { return a * b; }
+};
+template <>
+struct multiplies<void> {
+    template <typename A, typename B>
+    auto operator()(A &&a, B &&b) const -> decltype(static_cast<A &&>(a) * static_cast<B &&>(b)) {
+        return static_cast<A &&>(a) * static_cast<B &&>(b);
+    }
+};
+
+template <typename T = void>
+struct divides {
+    T operator()(const T &a, const T &b) const { return a / b; }
+};
+template <>
+struct divides<void> {
+    template <typename A, typename B>
+    auto operator()(A &&a, B &&b) const -> decltype(static_cast<A &&>(a) / static_cast<B &&>(b)) {
+        return static_cast<A &&>(a) / static_cast<B &&>(b);
+    }
+};
+
+template <typename T = void>
+struct modulus {
+    T operator()(const T &a, const T &b) const { return a % b; }
+};
+template <>
+struct modulus<void> {
+    template <typename A, typename B>
+    auto operator()(A &&a, B &&b) const -> decltype(static_cast<A &&>(a) % static_cast<B &&>(b)) {
+        return static_cast<A &&>(a) % static_cast<B &&>(b);
+    }
+};
+
+template <typename T = void>
+struct negate {
+    T operator()(const T &a) const { return -a; }
+};
+template <>
+struct negate<void> {
+    template <typename A>
+    auto operator()(A &&a) const -> decltype(-static_cast<A &&>(a)) {
+        return -static_cast<A &&>(a);
+    }
+};
+
+template <typename T = void>
+struct equal_to {
+    bool operator()(const T &a, const T &b) const { return a == b; }
+};
+template <>
+struct equal_to<void> {
+    template <typename A, typename B>
+    bool operator()(A &&a, B &&b) const { return static_cast<A &&>(a) == static_cast<B &&>(b); }
+};
+
+template <typename T = void>
+struct not_equal_to {
+    bool operator()(const T &a, const T &b) const { return a != b; }
+};
+template <>
+struct not_equal_to<void> {
+    template <typename A, typename B>
+    bool operator()(A &&a, B &&b) const { return static_cast<A &&>(a) != static_cast<B &&>(b); }
+};
+
+template <typename T = void>
+struct less {
+    bool operator()(const T &a, const T &b) const { return a < b; }
+};
+template <>
+struct less<void> {
+    template <typename A, typename B>
+    bool operator()(A &&a, B &&b) const { return static_cast<A &&>(a) < static_cast<B &&>(b); }
+};
+
+template <typename T = void>
+struct greater {
+    bool operator()(const T &a, const T &b) const { return a > b; }
+};
+template <>
+struct greater<void> {
+    template <typename A, typename B>
+    bool operator()(A &&a, B &&b) const { return static_cast<A &&>(a) > static_cast<B &&>(b); }
+};
+
+template <typename T = void>
+struct less_equal {
+    bool operator()(const T &a, const T &b) const { return a <= b; }
+};
+template <>
+struct less_equal<void> {
+    template <typename A, typename B>
+    bool operator()(A &&a, B &&b) const { return static_cast<A &&>(a) <= static_cast<B &&>(b); }
+};
+
+template <typename T = void>
+struct greater_equal {
+    bool operator()(const T &a, const T &b) const { return a >= b; }
+};
+template <>
+struct greater_equal<void> {
+    template <typename A, typename B>
+    bool operator()(A &&a, B &&b) const { return static_cast<A &&>(a) >= static_cast<B &&>(b); }
 };
 
 template <typename T>
@@ -34,17 +143,133 @@ struct hash {
         return static_cast<size_t>(v) * 2654435761u;
     }
 };
+template <typename T>
+struct hash<T *> {
+    size_t operator()(T *p) const noexcept {
+        return reinterpret_cast<size_t>(p) * 2654435761u;
+    }
+};
 
-template <typename R, typename A0>
-class function1 {
-    R (*fn_)(A0);
+template <typename T>
+class reference_wrapper {
+    T *ptr_;
 public:
-    function1() : fn_(nullptr) {}
-    function1(R (*f)(A0)) : fn_(f) {}
-    explicit operator bool() const { return fn_ != nullptr; }
-    R operator()(A0 a0) const {
-        if (!fn_) __builtin_trap();
-        return fn_(a0);
+    using type = T;
+    reference_wrapper(T &x) noexcept : ptr_(&x) {}
+    reference_wrapper(T &&) = delete;
+    reference_wrapper(const reference_wrapper &) noexcept = default;
+    reference_wrapper &operator=(const reference_wrapper &) noexcept = default;
+    operator T &() const noexcept { return *ptr_; }
+    T &get() const noexcept { return *ptr_; }
+};
+
+template <typename T>
+inline reference_wrapper<T> ref(T &t) noexcept { return reference_wrapper<T>(t); }
+template <typename T>
+inline reference_wrapper<T> ref(reference_wrapper<T> t) noexcept { return t; }
+template <typename T>
+inline reference_wrapper<const T> cref(const T &t) noexcept { return reference_wrapper<const T>(t); }
+template <typename T>
+inline reference_wrapper<const T> cref(reference_wrapper<T> t) noexcept { return reference_wrapper<const T>(t.get()); }
+
+namespace __detail {
+template <typename R, typename... Args>
+struct fn_base {
+    virtual ~fn_base() {}
+    virtual R call(Args... args) = 0;
+    virtual fn_base *clone() const = 0;
+};
+
+template <typename F, typename R, typename... Args>
+struct fn_model : fn_base<R, Args...> {
+    F fn;
+    explicit fn_model(const F &f) : fn(f) {}
+    explicit fn_model(F &&f) : fn(static_cast<F &&>(f)) {}
+    R call(Args... args) override {
+        return fn(static_cast<Args &&>(args)...);
+    }
+    fn_base<R, Args...> *clone() const override {
+        return new fn_model<F, R, Args...>(fn);
+    }
+};
+
+template <typename F, typename... Args>
+struct fn_model<F, void, Args...> : fn_base<void, Args...> {
+    F fn;
+    explicit fn_model(const F &f) : fn(f) {}
+    explicit fn_model(F &&f) : fn(static_cast<F &&>(f)) {}
+    void call(Args... args) override {
+        fn(static_cast<Args &&>(args)...);
+    }
+    fn_base<void, Args...> *clone() const override {
+        return new fn_model<F, void, Args...>(fn);
+    }
+};
+}
+
+template <typename Sig>
+class function;
+
+template <typename R, typename... Args>
+class function<R(Args...)> {
+    __detail::fn_base<R, Args...> *impl_;
+public:
+    using result_type = R;
+
+    function() noexcept : impl_(nullptr) {}
+    function(nullptr_t) noexcept : impl_(nullptr) {}
+    function(const function &o) : impl_(o.impl_ != nullptr ? o.impl_->clone() : nullptr) {}
+    function(function &&o) noexcept : impl_(o.impl_) { o.impl_ = nullptr; }
+
+    template <typename F,
+              typename = typename enable_if<
+                  !is_same<typename decay<F>::type, function>::value &&
+                  !is_same<typename decay<F>::type, nullptr_t>::value>::type>
+    function(F &&f)
+        : impl_(new __detail::fn_model<typename decay<F>::type, R, Args...>(static_cast<F &&>(f))) {}
+
+    ~function() {
+        if (impl_ != nullptr) delete impl_;
+    }
+
+    function &operator=(nullptr_t) noexcept {
+        if (impl_ != nullptr) { delete impl_; impl_ = nullptr; }
+        return *this;
+    }
+    function &operator=(const function &o) {
+        if (this != &o) {
+            __detail::fn_base<R, Args...> *ni = (o.impl_ != nullptr) ? o.impl_->clone() : nullptr;
+            if (impl_ != nullptr) delete impl_;
+            impl_ = ni;
+        }
+        return *this;
+    }
+    function &operator=(function &&o) noexcept {
+        if (this != &o) {
+            if (impl_ != nullptr) delete impl_;
+            impl_ = o.impl_;
+            o.impl_ = nullptr;
+        }
+        return *this;
+    }
+    template <typename F,
+              typename = typename enable_if<
+                  !is_same<typename decay<F>::type, function>::value>::type>
+    function &operator=(F &&f) {
+        function tmp(static_cast<F &&>(f));
+        swap(tmp);
+        return *this;
+    }
+
+    void swap(function &o) noexcept {
+        std::swap(impl_, o.impl_);
+    }
+
+    explicit operator bool() const noexcept { return impl_ != nullptr; }
+
+    R operator()(Args... args) const {
+        if (impl_ == nullptr) __builtin_trap();
+        return impl_->call(static_cast<Args &&>(args)...);
     }
 };
 }

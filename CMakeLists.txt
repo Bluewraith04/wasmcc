@@ -76,10 +76,10 @@ target_sources(wasmicc PRIVATE
 add_executable(wasmicc++ "")
 set_target_properties(wasmicc++ PROPERTIES OUTPUT_NAME "wasmicc++")
 set_target_properties(wasmicc++ PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-add_dependencies(wasmicc++ wasmicc_core wasmicc_cpp wasmicc_c)
+add_dependencies(wasmicc++ wasmicc_core wasmicc_c wasmicc_cpp)
 target_include_directories(wasmicc++ PRIVATE
-    lang/c
     lang/cpp
+    lang/c
     core
 )
 target_compile_definitions(wasmicc++ PRIVATE
@@ -115,8 +115,8 @@ if(CURRENT_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
         MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 target_link_libraries(wasmicc++ PRIVATE
-    wasmicc_c
     wasmicc_cpp
+    wasmicc_c
     wasmicc_core
 )
 # private sourcefiles from sourcebatch c.build for target wasmicc++
@@ -289,9 +289,10 @@ target_sources(wasmicc_core PRIVATE
 add_library(wasmicc_cpp STATIC "")
 set_target_properties(wasmicc_cpp PROPERTIES OUTPUT_NAME "wasmicc_cpp")
 set_target_properties(wasmicc_cpp PROPERTIES ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-add_dependencies(wasmicc_cpp wasmicc_core)
+add_dependencies(wasmicc_cpp wasmicc_core wasmicc_c)
 target_include_directories(wasmicc_cpp PRIVATE
     lang/cpp
+    lang/c
     core
 )
 target_include_directories(wasmicc_cpp INTERFACE
@@ -327,16 +328,18 @@ if(CURRENT_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
         MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 target_link_libraries(wasmicc_cpp PRIVATE
+    wasmicc_c
     wasmicc_core
 )
 # private sourcefiles from sourcebatch c.build for target wasmicc_cpp
 target_sources(wasmicc_cpp PRIVATE 
+    lang/cpp/cpp_elab.c
     lang/cpp/cpp_frontend.c
     lang/cpp/cpp_headers.c
     lang/cpp/cpp_lex_tables.c
-    lang/cpp/cpp_lower.c
-    lang/cpp/cpp_parser.c
-    lang/cpp/cpp_type.c
+    lang/cpp/cpp_mangle.c
+    lang/cpp/cpp_parse.c
+    lang/cpp/cpp_types.c
 )
 
 # target

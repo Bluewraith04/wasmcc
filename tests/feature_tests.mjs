@@ -17,9 +17,13 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import os from "node:os";
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
+import { pool, run } from "./pool.mjs";
 import { C_FEATURES } from "./feature_corpus_c.mjs";
 import { CPP_FEATURES } from "./feature_corpus_cpp.mjs";
+import { CPP_NEGATIVE } from "./cpp_corpus_negative.mjs";
+import { CPP_TUTORIAL } from "./cpp_corpus_tutorial.mjs";
+import { CPP_EXAMPLES } from "./cpp_corpus_examples.mjs";
 import { CLI_FEATURES } from "./feature_corpus_cli.mjs";
 import { WASMICC, WASMICCPP } from "../scripts/paths.mjs";
 
@@ -28,19 +32,6 @@ const SYSROOT = path.join(ROOT, "build", "dist", "sysroot");
 const OUT_DIR = path.join(ROOT, "build", "test_out", "features");
 const REF_DIR = path.join(OUT_DIR, "ref");
 const REF_VERSION = "1";
-
-/** Runs a command asynchronously and resolves with status/stdout/stderr. */
-function run(cmd, args, opts = {}) {
-    return new Promise((resolve) => {
-        const p = spawn(cmd, args, { ...opts, windowsHide: true });
-        let stdout = "";
-        let stderr = "";
-        p.stdout.on("data", (d) => { stdout += d; });
-        p.stderr.on("data", (d) => { stderr += d; });
-        p.on("close", (status) => resolve({ status, stdout, stderr }));
-        p.on("error", (err) => resolve({ status: -1, stdout, stderr: String(err) }));
-    });
-}
 
 /** Limits how many zig (Clang) builds run at once; libc++ builds use a lot of memory. */
 const ZIG_MAX = 3;
@@ -58,32 +49,25 @@ async function zigLimit(fn) {
     }
 }
 
-/** Maps items through an async fn with bounded concurrency. */
-async function pool(items, limit, fn) {
-    const results = new Array(items.length);
-    let next = 0;
-    const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-        while (next < items.length) {
-            const i = next++;
-            results[i] = await fn(items[i], i);
-        }
-    });
-    await Promise.all(workers);
-    return results;
-}
-
-/** Writes a test's source and extra files into its own directory. */
+/** Writes a test's source, extra files, and optional stdin into its own directory. */
 function writeSources(tc) {
     const dir = path.join(OUT_DIR, tc.id);
     fs.mkdirSync(dir, { recursive: true });
     const ext = tc.lang === "cpp" ? "cpp" : "c";
-    const src = path.join(dir, `main.${ext}`);
-    fs.writeFileSync(src, tc.code, "utf8");
+    const srcs = [path.join(dir, `main.${ext}`)];
+    fs.writeFileSync(srcs[0], tc.code, "utf8");
     for (const [name, content] of Object.entries(tc.files || {})) {
-        fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
-        fs.writeFileSync(path.join(dir, name), content);
+        const full = path.join(dir, name);
+        fs.mkdirSync(path.dirname(full), { recursive: true });
+        fs.writeFileSync(full, content);
+        if ((tc.lang === "cpp" && /\.(cpp|cc|cxx|C)$/.test(name)) || (tc.lang !== "cpp" && /\.c$/.test(name))) {
+            srcs.push(full);
+        }
     }
-    return { dir, src };
+    const stdinPath = path.join(dir, "stdin.txt");
+    if (typeof tc.stdin === "string") fs.writeFileSync(stdinPath, tc.stdin, "utf8");
+    else fs.rmSync(stdinPath, { force: true });
+    return { dir, srcs };
 }
 
 function firstLines(text, n = 3) {
@@ -103,10 +87,11 @@ async function runProgram(mode, wasmPath, dir) {
 }
 
 /** Builds and runs the Clang reference, cached by source hash. */
-async function reference(tc, dir, src) {
+async function reference(tc, dir, srcs) {
     const std = tc.std || (tc.lang === "cpp" ? "c++17" : "c17");
     const key = crypto.createHash("sha256")
         .update(REF_VERSION).update(tc.lang).update(std).update(tc.code)
+        .update(tc.stdin || "")
         .update(JSON.stringify(tc.files || {})).update(JSON.stringify(tc.refArgs || []))
         .digest("hex").slice(0, 24);
     const cacheFile = path.join(REF_DIR, `${key}.json`);
@@ -116,7 +101,7 @@ async function reference(tc, dir, src) {
     const args = tc.lang === "cpp"
         ? ["c++", "-target", "wasm32-wasi", `-std=${std}`, "-fno-exceptions", "-fno-rtti"]
         : ["cc", "-target", "wasm32-wasi", `-std=${std}`];
-    args.push("-O1", "-fno-sanitize=all", "-w", "-I", dir, ...(tc.refArgs || []), src, "-o", wasm, "-lm");
+    args.push("-O1", "-fno-sanitize=all", "-w", "-I", dir, ...(tc.refArgs || []), ...srcs, "-o", wasm, "-lm");
     const c = await zigLimit(() => run("zig", args, { cwd: dir }));
     if (c.status !== 0) {
         return { compiled: false, error: firstLines(c.stderr, 6) };
@@ -128,15 +113,18 @@ async function reference(tc, dir, src) {
 }
 
 /** Builds and runs the wasmicc version. */
-async function ours(tc, dir, src) {
+async function ours(tc, dir, srcs) {
     const wasm = path.join(dir, "ours.wasm");
     const isCpp = tc.lang === "cpp";
-    const args = [src];
+    const args = [...srcs];
     if (!isCpp) args.push(`-std=${tc.std || "c17"}`);
     args.push("-I", dir, "--sysroot", SYSROOT, ...(tc.args || []));
     if (isCpp) args.push("-lstl_rt");
     args.push("-lc", "-o", wasm);
-    const c = spawnSync(isCpp ? WASMICCPP : WASMICC, args, { encoding: "utf8", cwd: dir });
+    const c = spawnSync(isCpp ? WASMICCPP : WASMICC, args, { encoding: "utf8", cwd: dir, timeout: 15000 });
+    if (c.error && c.error.code === "ETIMEDOUT") {
+        return { compiled: false, error: "compiler timed out after 15 s" };
+    }
     if (c.status !== 0) {
         return { compiled: false, error: firstLines(c.stderr || c.stdout, 4) };
     }
@@ -164,16 +152,16 @@ function diffDetail(o, r) {
 
 /** Checks one C or C++ feature test and returns a result row. */
 async function checkProgram(tc) {
-    const { dir, src } = writeSources(tc);
+    const { dir, srcs } = writeSources(tc);
     const row = { id: tc.id, area: tc.area, title: tc.title, status: tc.status, note: tc.note || "" };
 
     if (tc.status === "reject") {
-        const o = await ours(tc, dir, src);
+        const o = await ours(tc, dir, srcs);
         const ok = !o.compiled && o.error.toLowerCase().includes(tc.expectError.toLowerCase());
         return { ...row, ok, detail: ok ? `rejected: ${o.error}` : `expected error containing '${tc.expectError}', got ${o.compiled ? "a successful build" : o.error}` };
     }
 
-    const [o, r] = await Promise.all([ours(tc, dir, src), reference(tc, dir, src)]);
+    const [o, r] = await Promise.all([ours(tc, dir, srcs), reference(tc, dir, srcs)]);
     if (!r.compiled || r.error) {
         return { ...row, ok: false, detail: `bad test: clang reference failed: ${r.error}` };
     }
@@ -224,6 +212,9 @@ async function checkCli(tc) {
     const row = { id: tc.id, area: tc.area, title: tc.title, status: tc.status, note: tc.note || "" };
     if (tc.status === "supported") return { ...row, ok: works, detail: why };
     if (tc.status === "limitation") return { ...row, ok: !works, detail: works ? "now works: change status to supported and update the docs" : why };
+    if (!works && tc.expectStderr && !r.stderr.includes(tc.expectStderr)) {
+        return { ...row, ok: false, detail: `rejected without ${JSON.stringify(tc.expectStderr)}: ${why}` };
+    }
     if (tc.status === "reject") return { ...row, ok: !works, detail: why };
     return { ...row, ok: false, detail: `unknown status ${tc.status}` };
 }
@@ -254,15 +245,18 @@ function writeReport(rows) {
     fs.writeFileSync(path.join(OUT_DIR, "status.txt"), lines.join("\n") + "\n", "utf8");
 }
 
-export async function runFeatureTests({ fail, filter = null } = {}) {
+export async function runFeatureTests({ fail, filter = null, cppStage = null } = {}) {
     fs.mkdirSync(REF_DIR, { recursive: true });
     if (!fs.existsSync(path.join(SYSROOT, "lib", "index"))) {
         const { buildPacks } = await import("../scripts/build_packs.mjs");
         buildPacks();
     }
     const match = (tc) => !filter || tc.id.includes(filter) || tc.area.includes(filter);
-    const programs = [...C_FEATURES, ...CPP_FEATURES].map((tc) => ({ lang: "c", ...tc })).filter(match);
-    const cli = CLI_FEATURES.filter(match);
+    const stageOk = (tc) => cppStage === null || (tc.lang === "cpp" && tc.stage === cppStage);
+    const programs = [...C_FEATURES, ...CPP_FEATURES, ...CPP_NEGATIVE, ...CPP_TUTORIAL, ...CPP_EXAMPLES]
+        .map((tc) => ({ lang: "c", ...tc }))
+        .filter((tc) => match(tc) && stageOk(tc));
+    const cli = cppStage === null ? CLI_FEATURES.filter(match) : [];
 
     const ids = new Set();
     for (const tc of [...programs, ...cli]) {
@@ -275,7 +269,7 @@ export async function runFeatureTests({ fail, filter = null } = {}) {
     const cliRows = [];
     for (const tc of cli) cliRows.push(await checkCli(tc));
     const rows = [...progRows, ...cliRows];
-    if (!filter) writeReport(rows);
+    if (!filter && cppStage === null) writeReport(rows);
 
     for (const r of rows) {
         if (!r.ok) fail(`feature ${r.id} [${r.status}] ${r.title}: ${r.detail}`);
@@ -291,7 +285,14 @@ export async function runFeatureTests({ fail, filter = null } = {}) {
 
 if (process.argv[1] && process.argv[1].endsWith("feature_tests.mjs")) {
     let failures = 0;
-    await runFeatureTests({ fail: (m) => { failures++; console.error(`FAIL: ${m}`); }, filter: process.argv[2] || null });
+    let filter = null;
+    let cppStage = null;
+    for (const arg of process.argv.slice(2)) {
+        const m = arg.match(/^--cpp-stage=(\d+)$/);
+        if (m) cppStage = Number(m[1]);
+        else filter = arg;
+    }
+    await runFeatureTests({ fail: (m) => { failures++; console.error(`FAIL: ${m}`); }, filter, cppStage });
     if (failures > 0) {
         console.error(`[features] FAILED: ${failures}`);
         process.exit(1);
