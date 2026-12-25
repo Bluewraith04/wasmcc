@@ -13,7 +13,7 @@ import { runDiagTests } from "./diag_tests.mjs";
 import { runDebugTests } from "./debug_tests.mjs";
 import { runConformanceTests } from "./conformance_tests.mjs";
 import { runPerfBench } from "./perf_bench.mjs";
-import { buildWasmCompiler } from "../scripts/build_wasm.mjs";
+import { buildWasmCompiler, buildWasmCppCompiler } from "../scripts/build_wasm.mjs";
 import { runEmbedTests } from "./embed_tests.mjs";
 import { runHostAbiTests } from "./host_abi_tests.mjs";
 import { runEnvTests } from "./env_tests.mjs";
@@ -28,6 +28,8 @@ const ALL_CORPUS = [...M1_CORPUS, ...M2_CORPUS];
 
 const ROOT = process.cwd();
 const OUT_DIR = path.join(ROOT, "build", "test_out");
+const CPP_RAW_LIMIT = Math.floor(1.3 * 1024 * 1024);
+const CPP_GZ_LIMIT = 450 * 1024;
 const FEATURES = "mvp,sign-extension,saturating-float-to-int,bulk-memory,mutable-global";
 
 fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -288,6 +290,17 @@ try {
     );
 } catch (err) {
     fail(`buildWasmCompiler failed: ${err && err.message ? err.message : String(err)}`);
+}
+
+// 3c. wasmicc++.wasm size budget (NFR-SIZE-03/04)
+try {
+    const cppRes = buildWasmCppCompiler();
+    console.log(`[size] wasmicc++.wasm raw=${cppRes.rawBytes} B (<= ${CPP_RAW_LIMIT}), gz=${cppRes.gzBytes} B (<= ${CPP_GZ_LIMIT})`);
+    if (!cppRes.usedWasmOpt) fail("wasmicc++.wasm was built without wasm-opt, so its size cannot be checked");
+    if (cppRes.rawBytes > CPP_RAW_LIMIT) fail(`wasmicc++.wasm raw size ${cppRes.rawBytes} exceeds ${CPP_RAW_LIMIT}`);
+    if (cppRes.gzBytes > CPP_GZ_LIMIT) fail(`wasmicc++.wasm gz size ${cppRes.gzBytes} exceeds ${CPP_GZ_LIMIT}`);
+} catch (err) {
+    fail(`buildWasmCppCompiler failed: ${err && err.message ? err.message : String(err)}`);
 }
 await runEmbedTests({ WASMICC, OUT_DIR, FEATURES, fail });
 await runHostAbiTests({ WASMICC, OUT_DIR, FEATURES, fail });
