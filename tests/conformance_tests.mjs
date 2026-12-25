@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { COMPILE_JOBS, pool, run } from "./pool.mjs";
 
 export const GCC_TORTURE_SUBSET = [
     {
@@ -318,31 +319,30 @@ export async function runConformanceTests({ WASMICC, OUT_DIR, FEATURES, fail }) 
     fs.mkdirSync(outDir, { recursive: true });
 
     // 1. Run recorded 25-program GCC torture subset differentially against zig cc -O2
-    for (const tc of GCC_TORTURE_SUBSET) {
+    await pool(GCC_TORTURE_SUBSET, COMPILE_JOBS, async (tc) => {
         const cPath = path.join(outDir, `${tc.name}.c`);
         const wPath = path.join(outDir, `${tc.name}.wasm`);
         const clangPath = path.join(outDir, `${tc.name}_clang.wasm`);
         fs.writeFileSync(cPath, tc.code, "utf8");
 
-        const r1 = spawnSync(WASMICC, [cPath, "-o", wPath], { encoding: "utf8" });
+        const r1 = await run(WASMICC, [cPath, "-o", wPath]);
         if (r1.status !== 0) {
             fail(`${tc.name}: wasmicc compile failed:\n${r1.stderr}`);
-            continue;
+            return;
         }
-        const v1 = spawnSync("wasm-tools", ["validate", `--features=${FEATURES}`, wPath], { encoding: "utf8" });
+        const v1 = await run("wasm-tools", ["validate", `--features=${FEATURES}`, wPath]);
         if (v1.status !== 0) {
             fail(`${tc.name}: wasm-tools validate failed:\n${v1.stderr}`);
-            continue;
+            return;
         }
-        const r2 = spawnSync(
+        const r2 = await run(
             "zig",
             ["cc", "--target=wasm32-freestanding", "-O2", "-nostdlib", "-Wl,--no-entry",
-             "-I", path.join(ROOT, "core", "headers"), cPath, "-o", clangPath],
-            { encoding: "utf8" }
+             "-I", path.join(ROOT, "core", "headers"), cPath, "-o", clangPath]
         );
         if (r2.status !== 0) {
             fail(`${tc.name}: zig cc failed:\n${r2.stderr}`);
-            continue;
+            return;
         }
         const instA = (await WebAssembly.instantiate(fs.readFileSync(wPath), { env: {} })).instance;
         const instB = (await WebAssembly.instantiate(fs.readFileSync(clangPath), { env: {} })).instance;
@@ -351,7 +351,7 @@ export async function runConformanceTests({ WASMICC, OUT_DIR, FEATURES, fail }) 
         if (a !== b) {
             fail(`${tc.name}: mismatch wasmicc=${a} clang=${b}`);
         }
-    }
+    });
 
     // 2. Run c-testsuite single-exec suite if present
     const ctDir = path.join(ROOT, "tests", "fixtures", "c-testsuite", "tests", "single-exec");
@@ -387,10 +387,10 @@ export async function runConformanceTests({ WASMICC, OUT_DIR, FEATURES, fail }) 
     let skipped = 0;
     const failedTests = [];
 
-    for (const fname of files) {
+    await pool(files, COMPILE_JOBS, async (fname) => {
         if (CT_SKIP.has(fname)) {
             skipped++;
-            continue;
+            return;
         }
         const srcPath = path.join(ctDir, fname);
         const expPath = `${srcPath}.expected`;
@@ -398,14 +398,14 @@ export async function runConformanceTests({ WASMICC, OUT_DIR, FEATURES, fail }) 
         const usesArgc = /\bint\s+main\s*\(\s*int\b/.test(srcText);
         const wPath = path.join(outDir, `${fname}.wasm`);
 
-        const comp = spawnSync(
+        const comp = await run(
             WASMICC,
             ["-I", libcInc, srcPath, usesArgc ? entry2O : entry0O, ...libcObjs, "-o", wPath],
-            { encoding: "utf8", timeout: 5000 }
+            { timeout: 5000 }
         );
         if (comp.status !== 0) {
             failedTests.push({ fname, stage: "compile", detail: comp.stderr.split("\n").slice(0, 4).join(" | ") });
-            continue;
+            return;
         }
         try {
             let stdout = "";
@@ -446,7 +446,7 @@ export async function runConformanceTests({ WASMICC, OUT_DIR, FEATURES, fail }) 
         } catch (err) {
             failedTests.push({ fname, stage: "runtime", detail: String(err) });
         }
-    }
+    });
 
     console.log(`[c-testsuite] passed=${passed}, skipped=${skipped}, failed=${failedTests.length} (total=${files.length})`);
     for (const ft of failedTests.slice(0, 20)) {
