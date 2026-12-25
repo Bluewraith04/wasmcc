@@ -1,6 +1,10 @@
 #ifndef _WASMICC_ASSERT_H
 #define _WASMICC_ASSERT_H
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void __wasmicc_assert_fail(const char *expr, const char *file, int line, const char *func);
 
 #ifdef NDEBUG
@@ -18,4 +22,8 @@ void __wasmicc_assert_fail(const char *expr, const char *file, int line, const c
 #endif
 #endif
 
+
+#ifdef __cplusplus
+}
+#endif
 #endif /* _WASMICC_ASSERT_H */

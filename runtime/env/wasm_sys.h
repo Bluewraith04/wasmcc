@@ -4,6 +4,10 @@
 #include <stdint.h>
 #include <wasmicc.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define WASM_SYS_ABI_VERSION 1
 
 WASMICC_IMPORT("wasmicc_sys", "sys_abi_version")
@@ -37,4 +41,8 @@ int sys_kv_set(const char *key, int key_len, const void *val, int val_len);
 WASMICC_IMPORT("wasmicc_sys", "sys_kv_delete")
 int sys_kv_delete(const char *key, int key_len);
 
+
+#ifdef __cplusplus
+}
+#endif
 #endif /* WASMICC_WASM_SYS_H */

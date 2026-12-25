@@ -1,6 +1,10 @@
 #ifndef _WASMICC_ERRNO_H
 #define _WASMICC_ERRNO_H
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 int *__wasmicc_errno_loc(void);
 #define errno (*__wasmicc_errno_loc())
 
@@ -16,4 +20,8 @@ int *__wasmicc_errno_loc(void);
 #define EEXIST 17
 #define ENOSYS 38
 
+
+#ifdef __cplusplus
+}
+#endif
 #endif /* _WASMICC_ERRNO_H */

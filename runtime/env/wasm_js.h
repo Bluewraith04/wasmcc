@@ -5,6 +5,10 @@
 #include <stdint.h>
 #include <wasmicc.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define WASM_JS_IMPORT(ret_type, name, params) \
     WASMICC_IMPORT("wasmicc_js", #name) extern ret_type name params
 
@@ -22,4 +26,8 @@ static inline size_t wasm_js_str_len(const char *s)
     return n;
 }
 
+
+#ifdef __cplusplus
+}
+#endif
 #endif /* WASMICC_WASM_JS_H */

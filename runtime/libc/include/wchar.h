@@ -4,6 +4,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef int wint_t;
 #define WEOF (-1)
 
@@ -46,4 +50,8 @@ wint_t btowc(int c);
 int wctob(wint_t c);
 int mbsinit(const mbstate_t *ps);
 
+
+#ifdef __cplusplus
+}
+#endif
 #endif /* _WASMICC_WCHAR_H */

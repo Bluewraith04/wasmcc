@@ -4,6 +4,10 @@
 #include <stdarg.h>
 #include <stddef.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define EOF (-1)
 #define BUFSIZ 1024
 #define SEEK_SET 0
@@ -75,4 +79,8 @@ int remove(const char *filename);
 int rename(const char *oldname, const char *newname);
 void perror(const char *s);
 
+
+#ifdef __cplusplus
+}
+#endif
 #endif /* _WASMICC_STDIO_H */

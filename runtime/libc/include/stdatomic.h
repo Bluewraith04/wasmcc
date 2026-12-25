@@ -5,6 +5,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef enum memory_order {
     memory_order_relaxed = 0,
     memory_order_consume = 1,
@@ -92,4 +96,8 @@ static inline void atomic_flag_clear(volatile atomic_flag *obj) {
     obj->__val = 0;
 }
 
+
+#ifdef __cplusplus
+}
+#endif
 #endif /* _WASMICC_STDATOMIC_H */

@@ -4,6 +4,10 @@
 #include <stdint.h>
 #include <wasmicc.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define WASM_AUDIO_SAMPLE_RATE     44100
 #define WASM_AUDIO_FORMAT_F32      1
 #define WASM_AUDIO_CHANNELS_MONO   1
@@ -21,4 +25,8 @@ int audio_sample_rate(void);
 WASMICC_IMPORT("wasmicc_audio", "audio_queued_frames")
 int audio_queued_frames(void);
 
+
+#ifdef __cplusplus
+}
+#endif
 #endif /* WASMICC_WASM_AUDIO_H */

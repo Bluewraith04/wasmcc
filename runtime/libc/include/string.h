@@ -3,6 +3,10 @@
 
 #include <stddef.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void *memcpy(void *dest, const void *src, size_t n);
 void *memmove(void *dest, const void *src, size_t n);
 void *memset(void *s, int c, size_t n);
@@ -26,4 +30,8 @@ char *strpbrk(const char *s, const char *accept);
 char *strtok(char *str, const char *delim);
 char *strerror(int errnum);
 
+
+#ifdef __cplusplus
+}
+#endif
 #endif /* _WASMICC_STRING_H */

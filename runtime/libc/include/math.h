@@ -1,6 +1,10 @@
 #ifndef _WASMICC_MATH_H
 #define _WASMICC_MATH_H
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef float float_t;
 typedef double double_t;
 
@@ -155,4 +159,8 @@ long double nexttowardl(long double x, long double y);
 #undef __WASMICC_MATH3
 #undef __WASMICC_MATH3_2
 
+
+#ifdef __cplusplus
+}
+#endif
 #endif /* _WASMICC_MATH_H */

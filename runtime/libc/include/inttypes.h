@@ -3,6 +3,10 @@
 
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct {
     intmax_t quot;
     intmax_t rem;
@@ -155,4 +159,8 @@ imaxdiv_t imaxdiv(intmax_t numer, intmax_t denom);
 intmax_t strtoimax(const char *nptr, char **endptr, int base);
 uintmax_t strtoumax(const char *nptr, char **endptr, int base);
 
+
+#ifdef __cplusplus
+}
+#endif
 #endif /* _WASMICC_INTTYPES_H */

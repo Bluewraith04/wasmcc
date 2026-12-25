@@ -3,6 +3,10 @@
 
 #include <wchar.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef unsigned int wctype_t;
 typedef unsigned int wctrans_t;
 
@@ -26,4 +30,8 @@ int iswctype(wint_t wc, wctype_t desc);
 wctrans_t wctrans(const char *property);
 wint_t towctrans(wint_t wc, wctrans_t desc);
 
+
+#ifdef __cplusplus
+}
+#endif
 #endif /* _WASMICC_WCTYPE_H */

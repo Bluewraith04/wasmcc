@@ -4,6 +4,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define WASM_PAGE_SIZE 65536u
 
 extern uint8_t __data_end[];
@@ -79,4 +83,8 @@ static inline void *wasm_mem_arena_alloc(wasm_mem_arena *a, size_t size, size_t 
     return (void *)(a->base + aligned);
 }
 
+
+#ifdef __cplusplus
+}
+#endif
 #endif /* WASMICC_WASM_MEM_H */

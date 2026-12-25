@@ -1,6 +1,10 @@
 #ifndef _WASMICC_FENV_H
 #define _WASMICC_FENV_H
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef unsigned int fenv_t;
 typedef unsigned int fexcept_t;
 
@@ -30,4 +34,8 @@ int feholdexcept(fenv_t *envp);
 int fesetenv(const fenv_t *envp);
 int feupdateenv(const fenv_t *envp);
 
+
+#ifdef __cplusplus
+}
+#endif
 #endif /* _WASMICC_FENV_H */

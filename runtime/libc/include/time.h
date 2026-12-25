@@ -3,6 +3,10 @@
 
 #include <stddef.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define CLOCKS_PER_SEC 1000000L
 
 typedef long long time_t;
@@ -33,4 +37,8 @@ struct tm *gmtime(const time_t *timer);
 struct tm *localtime(const time_t *timer);
 size_t strftime(char *s, size_t maxsize, const char *format, const struct tm *timeptr);
 
+
+#ifdef __cplusplus
+}
+#endif
 #endif /* _WASMICC_TIME_H */

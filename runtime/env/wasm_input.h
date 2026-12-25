@@ -4,6 +4,10 @@
 #include <stdint.h>
 #include <wasmicc.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define WASM_EVT_NONE         0
 #define WASM_EVT_KEY_DOWN     1
 #define WASM_EVT_KEY_UP       2
@@ -100,4 +104,8 @@ float input_gamepad_axis(int pad, int axis);
 WASMICC_IMPORT("wasmicc_input", "input_poll_events")
 int input_poll_events(wasm_input_event *out_events, int max_events);
 
+
+#ifdef __cplusplus
+}
+#endif
 #endif /* WASMICC_WASM_INPUT_H */

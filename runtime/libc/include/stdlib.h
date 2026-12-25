@@ -3,6 +3,10 @@
 
 #include <stddef.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define EXIT_SUCCESS 0
 #define EXIT_FAILURE 1
 #define RAND_MAX 0x7fffffff
@@ -62,4 +66,8 @@ int atexit(void (*func)(void));
 char *getenv(const char *name);
 int system(const char *string);
 
+
+#ifdef __cplusplus
+}
+#endif
 #endif /* _WASMICC_STDLIB_H */
