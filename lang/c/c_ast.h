@@ -46,6 +46,7 @@ typedef struct wasmicc_c_sym {
     wasmicc_c_sym_kind kind;
     int is_static;
     int is_extern;
+    int is_weak;
     int is_constexpr;
     int has_const_int;
     int64_t const_int_val;
@@ -84,7 +85,8 @@ typedef enum wasmicc_c_expr_kind {
     WASMICC_CEXPR_BUILTIN_MEM_FILL,
     WASMICC_CEXPR_BUILTIN_TRAP,
     WASMICC_CEXPR_BUILTIN_FP, /* one wasm float instruction: sqrt, floor, ceil, trunc, nearest, abs, copysign */
-    WASMICC_CEXPR_SIMD
+    WASMICC_CEXPR_SIMD,
+    WASMICC_CEXPR_STMT_EXPR
 } wasmicc_c_expr_kind;
 
 typedef struct wasmicc_c_init_item {
@@ -243,6 +245,11 @@ struct wasmicc_c_expr {
             wasmicc_c_expr *c;
             const uint8_t *bytes16;
         } simd;
+        struct {
+            wasmicc_c_stmt **stmts;
+            size_t stmt_count;
+            wasmicc_c_expr *result;
+        } stmt_expr;
     } as;
 };
 
@@ -333,6 +340,7 @@ typedef struct wasmicc_c_decl {
     wasmicc_c_stmt *body;
     wasmicc_c_expr *init;
     int is_noreturn;
+    int is_init;
 } wasmicc_c_decl;
 
 typedef struct wasmicc_c_tu {

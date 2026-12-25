@@ -316,6 +316,41 @@ static void test_c23_pp_and_std(void)
     wasmicc_arena_destroy(&arena);
 }
 
+static void test_raw_string_lexing(void)
+{
+    wasmicc_arena arena;
+    wasmicc_diag_list diags;
+    wasmicc_lex_tables raw_tbl;
+    wasmicc_tok *toks = NULL;
+    size_t count;
+    const char src[] =
+        "const char *a = R\"(line1\\nline2)\";\n"
+        "const char *b = R\"delim(x)\"y)delim\";\n"
+        "const char *c = u8R\"tag(hi\nthere)tag\";\n";
+
+    wasmicc_arena_init(&arena, 0u);
+    wasmicc_diag_init(&diags, &arena, 0u);
+
+    /* C tables (allow_raw_strings == 0) must NOT lex R"(...)" as a single raw string. */
+    count = wasmicc_lex_buffer(
+        &arena, &diags, 1u, "R\"(x)\"", 6u, wasmicc_c_lex_tables(), &toks);
+    TEST_ASSERT(count >= 3u);
+    TEST_ASSERT(toks[0].kind == WASMICC_TOK_IDENT && strcmp(toks[0].text, "R") == 0);
+    TEST_ASSERT(toks[1].kind == WASMICC_TOK_STR_LIT && strcmp(toks[1].text, "\"(x)\"") == 0);
+
+    /* With allow_raw_strings == 1, all raw string forms lex as single STR_LIT tokens. */
+    raw_tbl = *wasmicc_c_lex_tables();
+    raw_tbl.allow_raw_strings = 1;
+    count = wasmicc_lex_buffer(&arena, &diags, 2u, src, sizeof(src) - 1u, &raw_tbl, &toks);
+    TEST_ASSERT(wasmicc_diag_error_count(&diags) == 0u);
+    TEST_ASSERT(count >= 21u);
+    TEST_ASSERT(toks[5].kind == WASMICC_TOK_STR_LIT && strcmp(toks[5].text, "R\"(line1\\nline2)\"") == 0);
+    TEST_ASSERT(toks[12].kind == WASMICC_TOK_STR_LIT && strcmp(toks[12].text, "R\"delim(x)\"y)delim\"") == 0);
+    TEST_ASSERT(toks[19].kind == WASMICC_TOK_STR_LIT && strcmp(toks[19].text, "u8R\"tag(hi\nthere)tag\"") == 0);
+
+    wasmicc_arena_destroy(&arena);
+}
+
 int main(void)
 {
     test_lexer_tables_and_splices();
@@ -323,6 +358,7 @@ int main(void)
     test_conditionals_and_predefined();
     test_includes_once_and_limits();
     test_c23_pp_and_std();
+    test_raw_string_lexing();
 
     if (g_failures != 0) {
         fprintf(stderr, "wasmicc_pp_tests: %d failure(s)\n", g_failures);

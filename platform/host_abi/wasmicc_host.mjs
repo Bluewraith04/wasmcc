@@ -503,6 +503,7 @@ export function runMain(instance) {
     const main = ex.main;
     if (typeof main !== "function") throw new Error("missing entry function 'main'");
     try {
+        if (typeof ex.__wasmicc_init === "function") ex.__wasmicc_init();
         const rc = main.length >= 2 ? main(0, 0) : main();
         if (typeof ex.__wasmicc_finish === "function") ex.__wasmicc_finish();
         return typeof rc === "number" ? rc | 0 : 0;

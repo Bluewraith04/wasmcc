@@ -182,7 +182,7 @@ int wasmicc_obj_write(
         const wasmicc_ir_data_obj *obj = &mod->data_objs[i];
         size_t rk;
         obuf_str(&b, obj->name);
-        obuf_u8(&b, (uint8_t)(obj->is_static ? 1u : 0u));
+        obuf_u8(&b, (uint8_t)((obj->is_static ? 1u : 0u) | (obj->is_weak ? 2u : 0u)));
         obuf_u8(&b, (uint8_t)(obj->is_extern ? 1u : 0u));
         obuf_u32(&b, obj->align);
         obuf_u32(&b, obj->size);
@@ -210,7 +210,7 @@ int wasmicc_obj_write(
         obuf_str(&b, fn->import_name);
         obuf_u8(&b, (uint8_t)(fn->is_import ? 1u : 0u));
         obuf_u8(&b, (uint8_t)(fn->is_extern ? 1u : 0u));
-        obuf_u8(&b, (uint8_t)(fn->is_static ? 1u : 0u));
+        obuf_u8(&b, (uint8_t)((fn->is_static ? 1u : 0u) | (fn->is_weak ? 2u : 0u)));
         obuf_u8(&b, (uint8_t)fn->ret_type);
         obuf_u32(&b, (uint32_t)fn->param_count);
         for (p = 0u; p < fn->param_count; ++p) {
@@ -245,6 +245,13 @@ int wasmicc_obj_write(
                 memcpy(&raw, &op->imm, sizeof(uint64_t));
                 obuf_u64(&b, raw);
             }
+        }
+    }
+
+    if (mod->init_func_count > 0u) {
+        obuf_u32(&b, (uint32_t)mod->init_func_count);
+        for (i = 0u; i < mod->init_func_count; ++i) {
+            obuf_u32(&b, mod->init_funcs[i]);
         }
     }
 
@@ -322,7 +329,9 @@ int wasmicc_obj_read(
     data_cnt = rdr_u32(&r);
     for (i = 0u; i < data_cnt && !r.err; ++i) {
         const char *name = rdr_str(&r, arena);
-        int is_static = rdr_u8(&r) != 0u;
+        uint8_t sflags = rdr_u8(&r);
+        int is_static = (sflags & 1u) != 0u;
+        int is_weak = (sflags & 2u) != 0u;
         int is_extern = rdr_u8(&r) != 0u;
         uint32_t align = rdr_u32(&r);
         uint32_t size = rdr_u32(&r);
@@ -339,6 +348,9 @@ int wasmicc_obj_read(
             r.pos += size;
         }
         did = wasmicc_ir_add_data_obj(out_mod, name, is_static, is_extern, bptr, size, align);
+        if (did < out_mod->data_obj_count) {
+            out_mod->data_objs[did].is_weak = is_weak;
+        }
         rcnt = rdr_u32(&r);
         for (rk = 0u; rk < rcnt && !r.err; ++rk) {
             uint32_t off = rdr_u32(&r);
@@ -358,7 +370,9 @@ int wasmicc_obj_read(
         const char *import_name = rdr_str(&r, arena);
         int is_import = rdr_u8(&r) != 0u;
         int is_extern = rdr_u8(&r) != 0u;
-        int is_static = rdr_u8(&r) != 0u;
+        uint8_t sflags = rdr_u8(&r);
+        int is_static = (sflags & 1u) != 0u;
+        int is_weak = (sflags & 2u) != 0u;
         wasmicc_ir_vtype ret_type = (wasmicc_ir_vtype)rdr_u8(&r);
         uint32_t pcount = rdr_u32(&r);
         wasmicc_ir_vtype *ptypes = NULL;
@@ -384,6 +398,7 @@ int wasmicc_obj_read(
             break;
         }
         fn->is_static = is_static;
+        fn->is_weak = is_weak;
 
         lcount = rdr_u32(&r);
         for (p = 0u; p < lcount; ++p) {
@@ -436,6 +451,13 @@ int wasmicc_obj_read(
                     fn->ops[fn->op_count++] = op;
                 }
             }
+        }
+    }
+
+    if (!r.err && r.pos < r.len) {
+        uint32_t icnt = rdr_u32(&r);
+        for (i = 0u; i < icnt && !r.err; ++i) {
+            wasmicc_ir_add_init_func(out_mod, rdr_u32(&r));
         }
     }
 

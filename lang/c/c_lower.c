@@ -99,6 +99,7 @@ static void emit_ptr_check(wasmicc_c_lower_ctx *ctx)
 }
 
 static void lower_expr(wasmicc_c_lower_ctx *ctx, const wasmicc_c_expr *e);
+static void lower_stmt(wasmicc_c_lower_ctx *ctx, const wasmicc_c_stmt *s);
 
 static void emit_simd_ptr_check(
     wasmicc_c_lower_ctx *ctx,
@@ -337,6 +338,7 @@ static void emit_narrow_int(wasmicc_c_lower_ctx *ctx, const wasmicc_c_type *to)
 
 static void emit_cast(wasmicc_c_lower_ctx *ctx, const wasmicc_c_type *from, const wasmicc_c_type *to);
 static void lower_expr(wasmicc_c_lower_ctx *ctx, const wasmicc_c_expr *e);
+static void lower_stmt(wasmicc_c_lower_ctx *ctx, const wasmicc_c_stmt *s);
 
 /**
  * Finishes a compound assignment: the current lhs value (of type lt) is on the stack.
@@ -556,6 +558,7 @@ static void emit_bitfield_store(
 }
 
 static void lower_expr(wasmicc_c_lower_ctx *ctx, const wasmicc_c_expr *e);
+static void lower_stmt(wasmicc_c_lower_ctx *ctx, const wasmicc_c_stmt *s);
 
 static void emit_init_into_addr(
     wasmicc_c_lower_ctx *ctx,
@@ -662,6 +665,7 @@ static void emit_init_into_addr(
 }
 
 static void lower_expr(wasmicc_c_lower_ctx *ctx, const wasmicc_c_expr *e);
+static void lower_stmt(wasmicc_c_lower_ctx *ctx, const wasmicc_c_stmt *s);
 
 static int lower_lvalue(wasmicc_c_lower_ctx *ctx, const wasmicc_c_expr *e)
 {
@@ -714,6 +718,13 @@ static int lower_lvalue(wasmicc_c_lower_ctx *ctx, const wasmicc_c_expr *e)
         emit_init_into_addr(ctx, addr_tmp, ty, e->as.compound_lit.init);
         wasmicc_ir_emit_u32(ctx->mod, ctx->cur_fn, WASMICC_OP_LOCAL_GET, addr_tmp);
         return 1;
+    }
+    case WASMICC_CEXPR_STMT_EXPR: {
+        size_t i;
+        for (i = 0u; i < e->as.stmt_expr.stmt_count; ++i) {
+            lower_stmt(ctx, e->as.stmt_expr.stmts[i]);
+        }
+        return lower_lvalue(ctx, e->as.stmt_expr.result);
     }
     case WASMICC_CEXPR_UNARY:
         if (e->as.unary.op == WASMICC_CUNOP_DEREF) {
@@ -1759,6 +1770,16 @@ static void lower_expr(wasmicc_c_lower_ctx *ctx, const wasmicc_c_expr *e)
                 default: break;
                 }
             }
+        }
+        break;
+    }
+    case WASMICC_CEXPR_STMT_EXPR: {
+        size_t i;
+        for (i = 0u; i < e->as.stmt_expr.stmt_count; ++i) {
+            lower_stmt(ctx, e->as.stmt_expr.stmts[i]);
+        }
+        if (e->as.stmt_expr.result != NULL) {
+            lower_expr(ctx, e->as.stmt_expr.result);
         }
         break;
     }
@@ -3024,8 +3045,11 @@ int wasmicc_c_lower(
             buf = is_ext ? NULL : (uint8_t *)wasmicc_arena_calloc(arena, sz, 1u);
             addr = wasmicc_ir_add_data_obj(
                 out_mod, d->sym->name, d->sym->is_static, is_ext, buf, sz, al);
-            if (debug_info && addr < out_mod->data_obj_count) {
-                out_mod->data_objs[addr].type_name = c_type_name(d->sym->type);
+            if (addr < out_mod->data_obj_count) {
+                out_mod->data_objs[addr].is_weak = d->sym->is_weak;
+                if (debug_info) {
+                    out_mod->data_objs[addr].type_name = c_type_name(d->sym->type);
+                }
             }
             add_sym_map(&ctx, d->sym, addr, 0);
         } else if (d->kind == WASMICC_CDECL_FUNC && d->sym != NULL) {
@@ -3085,6 +3109,10 @@ int wasmicc_c_lower(
                 fn = wasmicc_ir_add_func(out_mod, d->sym->name, exp, ptypes, ir_pcount, rtype);
                 if (fn != NULL) {
                     fn->is_static = d->sym->is_static;
+                    fn->is_weak = d->sym->is_weak;
+                    if (d->is_init) {
+                        wasmicc_ir_add_init_func(out_mod, fn->index);
+                    }
                 }
             }
             if (fn != NULL) {

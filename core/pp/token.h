@@ -51,6 +51,7 @@ typedef struct wasmicc_lex_tables {
     size_t keyword_count;
     const wasmicc_punct_entry *punctuators;
     size_t punctuator_count;
+    int allow_raw_strings;
 } wasmicc_lex_tables;
 
 #endif /* WASMICC_PP_TOKEN_H */

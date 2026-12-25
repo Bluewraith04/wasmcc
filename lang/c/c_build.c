@@ -321,6 +321,17 @@ wasmicc_c_expr *wasmicc_c_build_member(
     return e;
 }
 
+wasmicc_c_expr *wasmicc_c_build_stmt_expr(
+    wasmicc_arena *arena, wasmicc_c_stmt **stmts, size_t stmt_count, wasmicc_c_expr *result, wasmicc_span span)
+{
+    wasmicc_c_expr *e = wasmicc_c_new_expr(arena, WASMICC_CEXPR_STMT_EXPR, span);
+    e->as.stmt_expr.stmts = stmts;
+    e->as.stmt_expr.stmt_count = stmt_count;
+    e->as.stmt_expr.result = result;
+    e->type = (result != NULL && result->type != NULL) ? result->type : wasmicc_c_type_prim(WASMICC_CTYPE_VOID);
+    return e;
+}
+
 int wasmicc_c_eval_int(const wasmicc_c_expr *e, int64_t *out)
 {
     int64_t l, r;

@@ -10,6 +10,8 @@
 #include "source/diag.h"
 #include "source/source.h"
 #include "wasm_emit/wasm_emit.h"
+#include "wasm_link/wasm_link.h"
+#include "wasm_link/wasm_obj.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -224,7 +226,7 @@ static void test_builders_lower(const char *out_path)
     memset(&span, 0, sizeof(span));
     memset(&tu, 0, sizeof(tu));
     tu.arena = &arena;
-    tu.decls = (wasmicc_c_decl **)wasmicc_arena_alloc(&arena, 4u * sizeof(wasmicc_c_decl *));
+    tu.decls = (wasmicc_c_decl **)wasmicc_arena_alloc(&arena, 8u * sizeof(wasmicc_c_decl *));
 
     p64[0] = wasmicc_c_new_sym(&arena, "a", ll, WASMICC_CSYM_PARAM, span);
     p64[1] = wasmicc_c_new_sym(&arena, "b", ll, WASMICC_CSYM_PARAM, span);
@@ -250,6 +252,26 @@ static void test_builders_lower(const char *out_path)
     TEST_ASSERT(e->type == i32);
     add_func(&arena, &tu, "narrow", i32, pn, 1u, block_return(&arena, e));
 
+    /* Statement expression: ({ int t = x * 2; t += 1; t + 3; }) */
+    {
+        wasmicc_c_sym *px = wasmicc_c_new_sym(&arena, "x", i32, WASMICC_CSYM_PARAM, span);
+        wasmicc_c_sym *lt = wasmicc_c_new_sym(&arena, "t", i32, WASMICC_CSYM_LOCAL, span);
+        wasmicc_c_stmt **stmts = (wasmicc_c_stmt **)wasmicc_arena_alloc(&arena, 2u * sizeof(wasmicc_c_stmt *));
+        wasmicc_c_expr *res_expr;
+        stmts[0] = wasmicc_c_new_stmt(&arena, WASMICC_CSTMT_VAR_DECL, span);
+        stmts[0]->as.var_decl.sym = lt;
+        stmts[0]->as.var_decl.init = wasmicc_c_build_binary(&arena, WASMICC_CBIN_MUL,
+            wasmicc_c_build_ident(&arena, px, span), wasmicc_c_build_int(&arena, 2, i32, span), span);
+        stmts[1] = wasmicc_c_new_stmt(&arena, WASMICC_CSTMT_EXPR, span);
+        stmts[1]->as.expr_stmt.expr = wasmicc_c_build_binary(&arena, WASMICC_CBIN_ADD_ASSIGN,
+            wasmicc_c_build_ident(&arena, lt, span), wasmicc_c_build_int(&arena, 1, i32, span), span);
+        res_expr = wasmicc_c_build_binary(&arena, WASMICC_CBIN_ADD,
+            wasmicc_c_build_ident(&arena, lt, span), wasmicc_c_build_int(&arena, 3, i32, span), span);
+        e = wasmicc_c_build_stmt_expr(&arena, stmts, 2u, res_expr, span);
+        TEST_ASSERT(e->type == i32);
+        add_func(&arena, &tu, "stmt_expr_sum", i32, &px, 1u, block_return(&arena, e));
+    }
+
     TEST_ASSERT(wasmicc_c_lower(&arena, &diags, &tu, 0, 0, &mod) == 1);
     TEST_ASSERT(wasmicc_diag_error_count(&diags) == 0u);
     TEST_ASSERT(wasmicc_wasm_emit(&arena, &mod, &bytes, &len) == 1);
@@ -265,12 +287,175 @@ static void test_builders_lower(const char *out_path)
     wasmicc_arena_destroy(&arena);
 }
 
+static void test_weak_and_init_linking(const char *out_path)
+{
+    wasmicc_arena arena;
+    wasmicc_diag_list diags;
+    wasmicc_span span;
+    const wasmicc_c_type *i32 = wasmicc_c_type_prim(WASMICC_CTYPE_INT);
+    const wasmicc_c_type *vty = wasmicc_c_type_prim(WASMICC_CTYPE_VOID);
+    wasmicc_c_tu tu_a, tu_b;
+    wasmicc_ir_module mod_a, mod_b, obj_a, obj_b, linked;
+    uint8_t *bytes_a = NULL, *bytes_b = NULL, *wasm_bytes = NULL;
+    size_t len_a = 0u, len_b = 0u, wasm_len = 0u;
+    const char *err = NULL;
+    wasmicc_link_input inputs[2];
+
+    wasmicc_arena_init(&arena, 0u);
+    wasmicc_diag_init(&diags, &arena, 0u);
+    memset(&span, 0, sizeof(span));
+
+    /* Module A: weak w_dedup()=10, weak w_over()=20, weak g_w=5, init_a() adds 100 to g_acc, main calls all + emits. */
+    memset(&tu_a, 0, sizeof(tu_a));
+    tu_a.arena = &arena;
+    tu_a.decls = (wasmicc_c_decl **)wasmicc_arena_alloc(&arena, 8u * sizeof(wasmicc_c_decl *));
+    {
+        wasmicc_c_sym *g_acc = wasmicc_c_new_sym(&arena, "g_acc", i32, WASMICC_CSYM_GLOBAL, span);
+        wasmicc_c_sym *g_w = wasmicc_c_new_sym(&arena, "g_w", i32, WASMICC_CSYM_GLOBAL, span);
+        wasmicc_c_sym *emit_sym = wasmicc_c_new_sym(&arena, "emit",
+            wasmicc_c_type_func(&arena, vty, &i32, 1u, 0), WASMICC_CSYM_FUNC, span);
+        wasmicc_c_decl *d_acc, *d_w, *d_emit, *d_init;
+        wasmicc_c_stmt *s_inc, *s_blk;
+        wasmicc_c_expr *call_dedup, *call_over, *sum;
+
+        g_w->is_weak = 1;
+        d_acc = (wasmicc_c_decl *)wasmicc_arena_calloc(&arena, 1u, sizeof(wasmicc_c_decl));
+        d_acc->kind = WASMICC_CDECL_GLOBAL_VAR; d_acc->sym = g_acc;
+        d_acc->init = wasmicc_c_build_int(&arena, 0, i32, span);
+        tu_a.decls[tu_a.decl_count++] = d_acc;
+
+        d_w = (wasmicc_c_decl *)wasmicc_arena_calloc(&arena, 1u, sizeof(wasmicc_c_decl));
+        d_w->kind = WASMICC_CDECL_GLOBAL_VAR; d_w->sym = g_w;
+        d_w->init = wasmicc_c_build_int(&arena, 5, i32, span);
+        tu_a.decls[tu_a.decl_count++] = d_w;
+
+        emit_sym->is_extern = 1;
+        d_emit = (wasmicc_c_decl *)wasmicc_arena_calloc(&arena, 1u, sizeof(wasmicc_c_decl));
+        d_emit->kind = WASMICC_CDECL_FUNC; d_emit->sym = emit_sym;
+        d_emit->import_module = "env"; d_emit->import_name = "emit";
+        tu_a.decls[tu_a.decl_count++] = d_emit;
+
+        add_func(&arena, &tu_a, "w_dedup", i32, NULL, 0u,
+            block_return(&arena, wasmicc_c_build_int(&arena, 10, i32, span)));
+        tu_a.decls[tu_a.decl_count - 1u]->sym->is_weak = 1;
+        tu_a.decls[tu_a.decl_count - 1u]->export_name = NULL;
+
+        add_func(&arena, &tu_a, "w_over", i32, NULL, 0u,
+            block_return(&arena, wasmicc_c_build_int(&arena, 20, i32, span)));
+        tu_a.decls[tu_a.decl_count - 1u]->sym->is_weak = 1;
+        tu_a.decls[tu_a.decl_count - 1u]->export_name = NULL;
+
+        /* init_a: g_acc = g_acc + 100; emit(1); */
+        s_blk = wasmicc_c_new_stmt(&arena, WASMICC_CSTMT_BLOCK, span);
+        s_blk->as.block.stmts = (wasmicc_c_stmt **)wasmicc_arena_alloc(&arena, 2u * sizeof(wasmicc_c_stmt *));
+        s_blk->as.block.count = 2u;
+        s_inc = wasmicc_c_new_stmt(&arena, WASMICC_CSTMT_EXPR, span);
+        s_inc->as.expr_stmt.expr = wasmicc_c_build_binary(&arena, WASMICC_CBIN_ADD_ASSIGN,
+            wasmicc_c_build_ident(&arena, g_acc, span), wasmicc_c_build_int(&arena, 100, i32, span), span);
+        s_blk->as.block.stmts[0] = s_inc;
+        s_blk->as.block.stmts[1] = wasmicc_c_new_stmt(&arena, WASMICC_CSTMT_EXPR, span);
+        {
+            wasmicc_c_expr **args1 = (wasmicc_c_expr **)wasmicc_arena_alloc(&arena, sizeof(wasmicc_c_expr *));
+            args1[0] = wasmicc_c_build_int(&arena, 1, i32, span);
+            s_blk->as.block.stmts[1]->as.expr_stmt.expr = wasmicc_c_build_call(
+                &arena, wasmicc_c_build_ident(&arena, emit_sym, span), args1, 1u, span);
+        }
+        add_func(&arena, &tu_a, "init_a", vty, NULL, 0u, s_blk);
+        d_init = tu_a.decls[tu_a.decl_count - 1u];
+        d_init->sym->is_static = 1;
+        d_init->export_name = NULL;
+        d_init->is_init = 1;
+
+        /* main: return g_acc + w_dedup() + w_over() + g_w; */
+        call_dedup = wasmicc_c_build_call(&arena,
+            wasmicc_c_build_ident(&arena, tu_a.decls[3]->sym, span), NULL, 0u, span);
+        call_over = wasmicc_c_build_call(&arena,
+            wasmicc_c_build_ident(&arena, tu_a.decls[4]->sym, span), NULL, 0u, span);
+        sum = wasmicc_c_build_binary(&arena, WASMICC_CBIN_ADD,
+            wasmicc_c_build_ident(&arena, g_acc, span), call_dedup, span);
+        sum = wasmicc_c_build_binary(&arena, WASMICC_CBIN_ADD, sum, call_over, span);
+        sum = wasmicc_c_build_binary(&arena, WASMICC_CBIN_ADD, sum,
+            wasmicc_c_build_ident(&arena, g_w, span), span);
+        add_func(&arena, &tu_a, "main", i32, NULL, 0u, block_return(&arena, sum));
+    }
+
+    /* Module B: weak w_dedup()=999 (loses), strong w_over()=30 (wins), strong g_w=7 (wins), init_b() emits 2. */
+    memset(&tu_b, 0, sizeof(tu_b));
+    tu_b.arena = &arena;
+    tu_b.decls = (wasmicc_c_decl **)wasmicc_arena_alloc(&arena, 8u * sizeof(wasmicc_c_decl *));
+    {
+        wasmicc_c_sym *g_w = wasmicc_c_new_sym(&arena, "g_w", i32, WASMICC_CSYM_GLOBAL, span);
+        wasmicc_c_sym *emit_sym = wasmicc_c_new_sym(&arena, "emit",
+            wasmicc_c_type_func(&arena, vty, &i32, 1u, 0), WASMICC_CSYM_FUNC, span);
+        wasmicc_c_decl *d_w, *d_emit, *d_init;
+        wasmicc_c_stmt *s_blk;
+        wasmicc_c_expr **args2;
+
+        d_w = (wasmicc_c_decl *)wasmicc_arena_calloc(&arena, 1u, sizeof(wasmicc_c_decl));
+        d_w->kind = WASMICC_CDECL_GLOBAL_VAR; d_w->sym = g_w;
+        d_w->init = wasmicc_c_build_int(&arena, 7, i32, span);
+        tu_b.decls[tu_b.decl_count++] = d_w;
+
+        emit_sym->is_extern = 1;
+        d_emit = (wasmicc_c_decl *)wasmicc_arena_calloc(&arena, 1u, sizeof(wasmicc_c_decl));
+        d_emit->kind = WASMICC_CDECL_FUNC; d_emit->sym = emit_sym;
+        d_emit->import_module = "env"; d_emit->import_name = "emit";
+        tu_b.decls[tu_b.decl_count++] = d_emit;
+
+        add_func(&arena, &tu_b, "w_dedup", i32, NULL, 0u,
+            block_return(&arena, wasmicc_c_build_int(&arena, 999, i32, span)));
+        tu_b.decls[tu_b.decl_count - 1u]->sym->is_weak = 1;
+        tu_b.decls[tu_b.decl_count - 1u]->export_name = NULL;
+
+        add_func(&arena, &tu_b, "w_over", i32, NULL, 0u,
+            block_return(&arena, wasmicc_c_build_int(&arena, 30, i32, span)));
+        tu_b.decls[tu_b.decl_count - 1u]->export_name = NULL;
+
+        s_blk = wasmicc_c_new_stmt(&arena, WASMICC_CSTMT_BLOCK, span);
+        s_blk->as.block.stmts = (wasmicc_c_stmt **)wasmicc_arena_alloc(&arena, sizeof(wasmicc_c_stmt *));
+        s_blk->as.block.count = 1u;
+        s_blk->as.block.stmts[0] = wasmicc_c_new_stmt(&arena, WASMICC_CSTMT_EXPR, span);
+        args2 = (wasmicc_c_expr **)wasmicc_arena_alloc(&arena, sizeof(wasmicc_c_expr *));
+        args2[0] = wasmicc_c_build_int(&arena, 2, i32, span);
+        s_blk->as.block.stmts[0]->as.expr_stmt.expr = wasmicc_c_build_call(
+            &arena, wasmicc_c_build_ident(&arena, emit_sym, span), args2, 1u, span);
+        add_func(&arena, &tu_b, "init_b", vty, NULL, 0u, s_blk);
+        d_init = tu_b.decls[tu_b.decl_count - 1u];
+        d_init->sym->is_static = 1;
+        d_init->export_name = NULL;
+        d_init->is_init = 1;
+    }
+
+    TEST_ASSERT(wasmicc_c_lower(&arena, &diags, &tu_a, 0, 0, &mod_a) == 1);
+    TEST_ASSERT(wasmicc_c_lower(&arena, &diags, &tu_b, 0, 0, &mod_b) == 1);
+    TEST_ASSERT(wasmicc_obj_write(&arena, &mod_a, &bytes_a, &len_a) == 1);
+    TEST_ASSERT(wasmicc_obj_write(&arena, &mod_b, &bytes_b, &len_b) == 1);
+    TEST_ASSERT(wasmicc_obj_read(&arena, bytes_a, len_a, &obj_a, &err) == 1);
+    TEST_ASSERT(wasmicc_obj_read(&arena, bytes_b, len_b, &obj_b, &err) == 1);
+    TEST_ASSERT(obj_a.init_func_count == 1u && obj_b.init_func_count == 1u);
+
+    inputs[0].mod = &obj_a; inputs[0].filename = "a.o"; inputs[0].is_library = 0;
+    inputs[1].mod = &obj_b; inputs[1].filename = "b.o"; inputs[1].is_library = 0;
+    TEST_ASSERT(wasmicc_link(&arena, inputs, 2u, &linked, NULL, NULL) == 1);
+    TEST_ASSERT(wasmicc_wasm_emit(&arena, &linked, &wasm_bytes, &wasm_len) == 1);
+    if (out_path != NULL && wasm_bytes != NULL) {
+        FILE *f = fopen(out_path, "wb");
+        TEST_ASSERT(f != NULL);
+        if (f != NULL) {
+            TEST_ASSERT(fwrite(wasm_bytes, 1u, wasm_len, f) == wasm_len);
+            fclose(f);
+        }
+    }
+    wasmicc_arena_destroy(&arena);
+}
+
 int main(int argc, char **argv)
 {
     test_wasm32_abi_layout();
     test_parse_c_subset_and_escape();
     test_semantic_errors();
     test_builders_lower(argc > 1 ? argv[1] : NULL);
+    test_weak_and_init_linking(argc > 2 ? argv[2] : NULL);
 
     if (g_failures != 0) {
         fprintf(stderr, "wasmicc_c_tests: %d failure(s)\n", g_failures);

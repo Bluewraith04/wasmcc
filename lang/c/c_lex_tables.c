@@ -112,7 +112,8 @@ static const wasmicc_lex_tables wasmicc_c_tables = {
     wasmicc_c_keywords,
     sizeof(wasmicc_c_keywords) / sizeof(wasmicc_c_keywords[0]),
     wasmicc_c_punctuators,
-    sizeof(wasmicc_c_punctuators) / sizeof(wasmicc_c_punctuators[0])
+    sizeof(wasmicc_c_punctuators) / sizeof(wasmicc_c_punctuators[0]),
+    0
 };
 
 const wasmicc_lex_tables *wasmicc_c_lex_tables(void)

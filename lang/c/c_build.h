@@ -62,6 +62,9 @@ wasmicc_c_expr *wasmicc_c_build_index(
 /* base.name or base->name. name may be NULL (a parse error the caller has reported): field stays NULL. */
 wasmicc_c_expr *wasmicc_c_build_member(
     wasmicc_arena *arena, wasmicc_c_expr *base, const char *name, int is_arrow, wasmicc_span span, const char **err);
+/* Block-valued expression: executes stmts[0..stmt_count-1], then yields result (or void if NULL). */
+wasmicc_c_expr *wasmicc_c_build_stmt_expr(
+    wasmicc_arena *arena, wasmicc_c_stmt **stmts, size_t stmt_count, wasmicc_c_expr *result, wasmicc_span span);
 
 /*
  * Integer constant evaluation (array bounds, case labels, enumerators, static assertions, bit-field

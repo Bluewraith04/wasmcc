@@ -512,3 +512,23 @@ void wasmicc_ir_add_debug_ext(
     mod->debug_ext[mod->debug_ext_count].detail = detail;
     mod->debug_ext_count++;
 }
+
+void wasmicc_ir_add_init_func(wasmicc_ir_module *mod, uint32_t func_idx)
+{
+    if (mod == NULL || mod->arena == NULL) {
+        return;
+    }
+    if (mod->init_func_count == mod->init_func_cap) {
+        size_t nc = mod->init_func_cap == 0u ? 8u : mod->init_func_cap * 2u;
+        uint32_t *ni = (uint32_t *)wasmicc_arena_alloc(mod->arena, nc * sizeof(uint32_t));
+        if (ni == NULL) {
+            return;
+        }
+        if (mod->init_func_count > 0u && mod->init_funcs != NULL) {
+            memcpy(ni, mod->init_funcs, mod->init_func_count * sizeof(uint32_t));
+        }
+        mod->init_funcs = ni;
+        mod->init_func_cap = nc;
+    }
+    mod->init_funcs[mod->init_func_count++] = func_idx;
+}

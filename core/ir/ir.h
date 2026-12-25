@@ -236,6 +236,7 @@ typedef struct wasmicc_ir_data_obj {
     const char *type_name;
     int is_static;
     int is_extern;
+    int is_weak;
     uint32_t align;
     uint32_t size;
     uint8_t *bytes;
@@ -253,6 +254,7 @@ typedef struct wasmicc_ir_func {
     int is_import;
     int is_extern;
     int is_static;
+    int is_weak;
 
     wasmicc_ir_vtype *param_types;
     size_t param_count;
@@ -306,6 +308,10 @@ typedef struct wasmicc_ir_module {
     size_t debug_ext_cap;
 
     int debug_info;
+
+    uint32_t *init_funcs;
+    size_t init_func_count;
+    size_t init_func_cap;
 } wasmicc_ir_module;
 
 void wasmicc_ir_module_init(wasmicc_ir_module *mod, wasmicc_arena *arena);
@@ -391,6 +397,7 @@ void wasmicc_ir_emit_br_table(
 void wasmicc_ir_emit_call_indirect(wasmicc_ir_module *mod, wasmicc_ir_func *fn, uint32_t sig_idx);
 void wasmicc_ir_emit_simd16(wasmicc_ir_module *mod, wasmicc_ir_func *fn, uint16_t sub_opcode, const uint8_t bytes[16]);
 
+void wasmicc_ir_add_init_func(wasmicc_ir_module *mod, uint32_t func_idx);
 uint32_t wasmicc_ir_add_table_func(wasmicc_ir_module *mod, uint32_t func_idx);
 uint32_t wasmicc_ir_add_indirect_sig(
     wasmicc_ir_module *mod,

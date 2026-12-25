@@ -245,6 +245,55 @@ size_t wasmicc_lex_buffer(
         tok.span.file_id = file_id;
         tok.span.offset = phys_start;
 
+        /* C++ raw string literal (R"delim(...)delim", u8R"...", uR"...", UR"...", LR"...") */
+        if (tables != NULL && tables->allow_raw_strings &&
+            ((c == 'R' && i + 1u < buf_len && buf[i + 1u] == '"') ||
+             ((c == 'u' || c == 'U' || c == 'L') && i + 2u < buf_len && buf[i + 1u] == 'R' && buf[i + 2u] == '"') ||
+             (c == 'u' && i + 3u < buf_len && buf[i + 1u] == '8' && buf[i + 2u] == 'R' && buf[i + 3u] == '"'))) {
+            size_t start = i;
+            size_t rlen = (c == 'R') ? 1u : (c == 'u' && buf[i + 1u] == '8') ? 3u : 2u;
+            size_t dstart = i + rlen + 1u;
+            size_t d = dstart;
+            while (d < buf_len && (d - dstart) <= 16u) {
+                unsigned char dc = (unsigned char)buf[d];
+                if (dc == '(' || dc == ')' || dc == '\\' ||
+                    dc == ' ' || dc == '\t' || dc == '\v' || dc == '\f' || dc == '\n' || dc == '\r') {
+                    break;
+                }
+                d++;
+            }
+            if (d < buf_len && buf[d] == '(' && (d - dstart) <= 16u) {
+                size_t dlen = d - dstart;
+                int closed = 0;
+                i = d + 1u;
+                while (i < buf_len) {
+                    if (buf[i] == ')' && i + 1u + dlen < buf_len &&
+                        (dlen == 0u || memcmp(buf + i + 1u, buf + dstart, dlen) == 0) &&
+                        buf[i + 1u + dlen] == '"') {
+                        i += 2u + dlen;
+                        closed = 1;
+                        break;
+                    }
+                    i++;
+                }
+                if (!closed && diags != NULL) {
+                    wasmicc_span sp;
+                    sp.file_id = file_id;
+                    sp.offset = phys_start;
+                    sp.length = (uint32_t)(rlen + 1u);
+                    wasmicc_diag_add(diags, WASMICC_DIAG_ERROR, sp, "unterminated raw string literal", NULL);
+                }
+                tok.kind = WASMICC_TOK_STR_LIT;
+                tok.text_len = (uint32_t)(i - start);
+                tok.text = wasmicc_arena_strndup(arena, buf + start, tok.text_len);
+                tok.span.length = tok.text_len;
+                wasmicc_tok_vec_push(&vec, &tok);
+                at_bol = 0u;
+                had_space = 0u;
+                continue;
+            }
+        }
+
         /* Unicode / wide string or char literal (u8"...", u"...", U"...", L"...", u8'...', etc.) */
         if (c == 'u' && i + 2u < buf_len && buf[i + 1u] == '8' && (buf[i + 2u] == '"' || buf[i + 2u] == '\'')) {
             unsigned char quote = (unsigned char)buf[i + 2u];
