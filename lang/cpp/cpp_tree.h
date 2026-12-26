@@ -53,6 +53,9 @@ typedef struct wasmicc_cx_sym {
     wasmicc_cx_expr **default_args;
     size_t default_arg_count;
     void *fn_body; /* the frontend's record for a body parsed on first use */
+    int is_elided;        /* a temporary that is built directly in the object it initialises */
+    int nrvo;             /* a local built in the caller's result: 1 = yes, -1 = cannot be */
+    const struct wasmicc_cx_expr *home; /* elaboration: the object this one is built in */
     wasmicc_c_sym *c_sym; /* populated during elaboration */
 } wasmicc_cx_sym;
 
@@ -83,6 +86,8 @@ typedef enum wasmicc_cx_expr_kind {
     WASMICC_CXEXPR_BUILTIN_FP,
     WASMICC_CXEXPR_MAT_TEMP,
     WASMICC_CXEXPR_STMT_EXPR,
+    WASMICC_CXEXPR_RET_SLOT, /* the object a function returns, which its caller provides */
+    WASMICC_CXEXPR_DEFERRED, /* a default argument or initialiser parsed again at each use */
     WASMICC_CXEXPR_BRACED_INIT,
     WASMICC_CXEXPR_OVERLOAD_SET
 } wasmicc_cx_expr_kind;
@@ -100,6 +105,7 @@ struct wasmicc_cx_expr {
     wasmicc_span span;
     int is_null_const;
     int is_xvalue;
+    int is_init; /* an assignment that initialises its left side */
     union {
         struct {
             int64_t val;
@@ -184,6 +190,7 @@ struct wasmicc_cx_expr {
             wasmicc_cx_expr **elems;
             size_t elem_count;
         } braced_init;
+        void *deferred; /* the frontend's record of where the tokens are */
         struct {
             wasmicc_cx_sym **syms;
             size_t count;
@@ -236,7 +243,7 @@ struct wasmicc_cx_stmt {
             wasmicc_cx_expr *init;
         } var_decl;
         struct {
-            wasmicc_cx_stmt *cond_decl; /* optional: if (T x = init) */
+            const wasmicc_cx_sym *unless_nrvo; /* leaves the statement out when this local is built in the result */
             wasmicc_cx_expr *cond;
             wasmicc_cx_stmt *then_branch;
             wasmicc_cx_stmt *else_branch;

@@ -347,7 +347,6 @@ static int ce_eval_stmt(cx_ce_ctx *ctx, size_t fb, const wasmicc_cx_stmt *s)
     case WASMICC_CXSTMT_IF: {
         size_t saved_sc = ctx->slot_count;
         int ok = 1;
-        if (s->as.if_stmt.cond_decl != NULL) ok = ce_eval_stmt(ctx, fb, s->as.if_stmt.cond_decl);
         if (ok && ce_eval_expr(ctx, fb, s->as.if_stmt.cond, &v) && v.kind == 0) {
             if (v.iv) ok = ce_eval_stmt(ctx, fb, s->as.if_stmt.then_branch);
             else if (s->as.if_stmt.else_branch != NULL) ok = ce_eval_stmt(ctx, fb, s->as.if_stmt.else_branch);

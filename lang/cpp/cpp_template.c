@@ -1165,6 +1165,8 @@ static void use_expr(cx_parser *p, const wasmicc_cx_expr *e)
     case WASMICC_CXEXPR_SIZEOF_TYPE:
     case WASMICC_CXEXPR_SIZEOF_EXPR:
     case WASMICC_CXEXPR_BUILTIN_TRAP:
+    case WASMICC_CXEXPR_RET_SLOT:
+    case WASMICC_CXEXPR_DEFERRED:
     case WASMICC_CXEXPR_OVERLOAD_SET:
         break;
     }
@@ -1185,7 +1187,6 @@ static void use_stmt(cx_parser *p, const wasmicc_cx_stmt *s)
         use_expr(p, s->as.var_decl.init);
         break;
     case WASMICC_CXSTMT_IF:
-        use_stmt(p, s->as.if_stmt.cond_decl);
         use_expr(p, s->as.if_stmt.cond);
         use_stmt(p, s->as.if_stmt.then_branch);
         use_stmt(p, s->as.if_stmt.else_branch);
@@ -1244,10 +1245,11 @@ wasmicc_cx_sym *cx_instantiate_var_template(
     cx_inst_ctx ctx;
     cx_decl_specs ds;
     cx_declarator decl;
-    wasmicc_cx_expr *init = NULL;
     wasmicc_cx_sym *sym;
     wasmicc_cx_mangle_targ *margs;
-    size_t fm_cnt = 0u;
+    size_t fm_cnt = 0u, acnt_init;
+    wasmicc_cx_expr **init_args;
+    cx_init_form form;
 
     td = cx_tmpl_canon(td);
     if (td == NULL || td->kind != CXTMPL_VAR) return NULL;
@@ -1270,35 +1272,16 @@ wasmicc_cx_sym *cx_instantiate_var_template(
         p->pos = td->decl_start;
         cx_parse_decl_specs(p, &ds);
         cx_parse_declarator(p, ds.type, 0, &decl);
-        if (cx_match_punct(p, WASMICC_CPPPUNCT_ASSIGN) || cx_at_punct(p, WASMICC_CPPPUNCT_LBRACE)) {
-            init = cx_parse_initializer(p, &decl.type);
-        }
-        if (ds.is_auto) decl.type = cx_deduce_auto_type(p, &ds, decl.type, init);
+        (void)cx_parse_init_clause(p, &init_args, &acnt_init, &form);
+        decl.type = cx_complete_decl_type(p, &ds, decl.type, &init_args, &acnt_init, &form, sp);
         if (decl.type != NULL) sym->type = decl.type;
         sym->is_constexpr = ds.is_constexpr;
         if (ds.is_constexpr && !wasmicc_cx_type_is_ref(sym->type) && !sym->type->is_const) {
             sym->type = wasmicc_cx_type_qual(p->arena, sym->type, 1, 0);
         }
+        cx_define_global(p, sym, init_args, acnt_init, form, sp);
     }
     (void)cx_inst_leave(p, &ctx);
-
-    if (sym->type->is_const && init != NULL && cx_eval_int(init, &sym->const_int_val)) {
-        sym->has_const_int = 1;
-        if (sym->is_constexpr && init->kind != WASMICC_CXEXPR_INT_LIT && !wasmicc_cx_type_is_ref(sym->type)) {
-            wasmicc_cx_expr *lit = cx_alloc_expr(p, WASMICC_CXEXPR_INT_LIT, sp);
-            lit->as.int_lit.val = sym->const_int_val;
-            lit->type = wasmicc_cx_type_unqual(p->arena, sym->type);
-            init = lit;
-        }
-    }
-    if (p->cur_tu != NULL && p->cur_tu_cap != NULL) {
-        wasmicc_cx_decl *vd = (wasmicc_cx_decl *)wasmicc_arena_calloc(p->arena, 1u, sizeof(wasmicc_cx_decl));
-        vd->kind = WASMICC_CXDECL_GLOBAL_VAR;
-        vd->sym = sym;
-        vd->span = sp;
-        vd->init = cx_is_static_init_const(init) ? init : NULL;
-        cx_append_tu_decl(p, p->cur_tu, vd, p->cur_tu_cap);
-    }
     add_inst(p, td, args, acnt)->func_sym = sym;
     return sym;
 }

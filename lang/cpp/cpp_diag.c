@@ -23,6 +23,7 @@ void cx_soft_enter(cx_parser *p, cx_soft_ctx *ctx, cx_soft_mode mode)
     ctx->pos = p->pos;
     ctx->pending_gt = p->pending_gt;
     ctx->scope = p->scope;
+    ctx->full_temp_count = p->full_temp_count;
     p->soft_mode = mode;
     p->soft_failed = 0;
     p->panic = 0;
@@ -38,6 +39,7 @@ int cx_soft_leave(cx_parser *p, const cx_soft_ctx *ctx)
     p->pos = ctx->pos;
     p->pending_gt = ctx->pending_gt;
     p->scope = ctx->scope;
+    if (failed) p->full_temp_count = ctx->full_temp_count;
     return failed;
 }
 

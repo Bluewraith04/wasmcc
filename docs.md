@@ -401,11 +401,13 @@ C files. The language checks pass; most standard library checks do not.
 - single inheritance, virtual functions, abstract classes, pointers to members;
 - function and class templates, specialisation, variadic templates, fold expressions;
 - lambdas, range-based `for`, structured bindings, `constexpr` functions, `if constexpr`;
+- temporaries, returned objects and aggregate members are made and destroyed when C++17 says;
 - `new` and `delete`, global objects, C headers and `extern "C"`.
 
 **Working library parts:** `<type_traits>`, `<limits>`, `<complex>`, all the C wrapper headers
 (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest), basic `std::string`, `std::cout`, `<utility>` and
-`std::function` programs, and `std::unique_ptr` with a custom deleter.
+`std::function` programs, `std::unique_ptr` with a custom deleter, and `std::shared_ptr` with
+`std::weak_ptr`.
 
 - `long double`, `wchar_t`, `char16_t` and `char32_t` are types of their own, as C++ requires.
   `long double` still has the size and precision of `double`.
@@ -726,7 +728,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 61.7 KB (170,212 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 181.1 KB (585,015 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 182.4 KB (581,234 bytes raw) |
 | `libc` pack | 45.1 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |

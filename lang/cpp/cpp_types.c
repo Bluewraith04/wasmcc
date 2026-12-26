@@ -68,6 +68,7 @@ wasmicc_cx_type *wasmicc_cx_type_qual(
     if (copy == NULL) return NULL;
     *copy = *ty;
     copy->unqual_self = ty->unqual_self != NULL ? ty->unqual_self : ty;
+    if (ty->kind == WASMICC_CX_FUNC || wasmicc_cx_type_is_ref(ty)) return copy; /* these are never const */
     if (is_const) copy->is_const = 1;
     if (is_volatile) copy->is_volatile = 1;
     return copy;
@@ -239,9 +240,22 @@ wasmicc_cx_type *wasmicc_cx_type_func(
 {
     wasmicc_cx_type *t = (wasmicc_cx_type *)wasmicc_arena_calloc(arena, 1u, sizeof(wasmicc_cx_type));
     const wasmicc_c_type **c_params = NULL;
-    size_t i;
+    const wasmicc_c_type *c_ret;
+    size_t i, slot;
     if (t == NULL) return NULL;
     if (ret == NULL) ret = wasmicc_cx_type_prim(WASMICC_CX_VOID);
+    /* A class is returned through a pointer to the result, passed before the other arguments. */
+    slot = ret->kind == WASMICC_CX_STRUCT || ret->kind == WASMICC_CX_UNION ? 1u : 0u;
+    c_ret = slot != 0u ? wasmicc_c_type_prim(WASMICC_CTYPE_VOID) : ret->c_type;
+    if (param_count + slot > 0u) {
+        c_params = (const wasmicc_c_type **)wasmicc_arena_alloc(
+            arena, (param_count + slot) * sizeof(const wasmicc_c_type *));
+        if (slot != 0u) c_params[0] = wasmicc_c_type_ptr(arena, ret->c_type);
+        for (i = 0u; i < param_count; ++i) {
+            c_params[i + slot] = params != NULL && params[i] != NULL
+                ? params[i]->c_type : wasmicc_c_type_prim(WASMICC_CTYPE_INT);
+        }
+    }
     t->kind = WASMICC_CX_FUNC;
     t->ret = ret;
     t->param_count = param_count;
@@ -249,14 +263,9 @@ wasmicc_cx_type *wasmicc_cx_type_func(
     if (param_count > 0u && params != NULL) {
         t->params = (const wasmicc_cx_type **)wasmicc_arena_alloc(
             arena, param_count * sizeof(const wasmicc_cx_type *));
-        c_params = (const wasmicc_c_type **)wasmicc_arena_alloc(
-            arena, param_count * sizeof(const wasmicc_c_type *));
-        for (i = 0u; i < param_count; ++i) {
-            t->params[i] = params[i];
-            c_params[i] = params[i] != NULL ? params[i]->c_type : wasmicc_c_type_prim(WASMICC_CTYPE_INT);
-        }
+        for (i = 0u; i < param_count; ++i) t->params[i] = params[i];
     }
-    t->c_type = wasmicc_c_type_func(arena, ret->c_type, c_params, param_count, is_variadic);
+    t->c_type = wasmicc_c_type_func(arena, c_ret, c_params, param_count + slot, is_variadic);
     t->is_complete = 0;
     t->tparam_idx = -1;
     t->array_len_tparam_idx = -1;

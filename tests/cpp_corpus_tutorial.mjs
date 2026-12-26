@@ -1435,8 +1435,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_shared_weak_ptr", stage: 11, title: "T63: std::shared_ptr and std::weak_ptr",
-        note: "compiles but prints wrong results",
+        id: "t_shared_weak_ptr", stage: 11, status: "supported", title: "T63: std::shared_ptr and std::weak_ptr",
         code: c`#include <cstdio>
 #include <memory>
 struct Node {
@@ -2193,6 +2192,201 @@ int main() {
     std::printf("%d %d %d\n", (int)global_text[5], (int)sizeof(L"ab" L"c"), (int)(L"ab" "c")[2]);
     Wide v;
     std::printf("%d %d %s %s %d\n", v.s[1], v.s[3], v.name(), __func__, (int)sizeof(__func__));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_temporary_lifetimes", stage: 11, status: "supported", title: "T84: When temporaries, returned objects and aggregate members are made and destroyed",
+        code: c`#include <cstdio>
+struct S {
+    int v;
+    static int live;
+    S(int x) : v(x) { ++live; std::printf("+%d ", v); }
+    S(const S &o) : v(o.v + 100) { ++live; std::printf("c%d ", v); }
+    S(S &&o) : v(o.v + 1000) { ++live; o.v = -o.v; std::printf("m%d ", v); }
+    S &operator=(const S &o) { v = o.v; std::printf("=%d ", v); return *this; }
+    ~S() { --live; std::printf("-%d ", v); }
+    int get() const { return v; }
+};
+int S::live = 0;
+static S make(int n) { return S(n); }
+static S pass(S s) { return s; }
+static int by_ref(const S &s) { return s.v; }
+static int by_val(S s) { return s.v; }
+static void end(const char *t) { std::printf("| %s %d\n", t, S::live); }
+static int with_default(const S &s = S(77)) { return s.v; }
+static int with_conv(const S &s = 78) { return s.v; }
+struct M { S a; int b; S c; };
+struct H { S m; H() : m(make(5)) {} H(int k) : m(S(k)) {} };
+static S both(bool b, const S &x) { return b ? x : S(9); }
+struct Conv { operator S() const { return S(60); } };
+static S g_s = make(500);
+int main() {
+    end("global");
+    make(1); end("discard");
+    std::printf("%d ", make(2).get()); end("member");
+    by_ref(make(3)); end("ref");
+    by_val(make(4)); end("value");
+    by_val(5); end("convert value");
+    by_ref(6); end("convert ref");
+    { S x = make(7); end("init"); } end("scope");
+    { S x(make(8)); S y{ make(9) }; end("init2"); } end("scope");
+    { M m{ make(1), 2, 3 }; end("agg"); } end("scope");
+    { M *m = new M{ 1, 2, make(3) }; end("new agg"); delete m; } end("deleted");
+    { M m[2] = { { 1, 2, 3 }, { make(4), 5, 6 } }; end("arr"); } end("scope");
+    { H h; H k(3); end("ctor init"); } end("scope");
+    with_default(); end("default"); with_default(); end("default");
+    with_conv(); end("default conv");
+    { S t = both(true, S(1)); S u = both(false, S(2)); end("cond"); } end("scope");
+    { bool f = S::live > 0; S c = f ? make(1) : make(2); end("cond2"); } end("scope");
+    { S c = (by_ref(1), make(2)); end("comma"); } end("scope");
+    { S c = Conv(); end("conv op"); by_val(Conv()); end("conv arg"); } end("scope");
+    pass(pass(S(1))); end("nested");
+    { const S &r = make(3); end("extend"); std::printf("%d ", r.v); } end("scope");
+    { S a(1); a = make(2); end("assign"); a = { 3 }; end("assign brace"); } end("scope");
+    { static S st = make(40); end("static"); }
+    if (make(1).get() == 1) end("if");
+    for (int i = 0; by_ref(make(i)) < 2; ++i) end("for");
+    int k = 0;
+    while (make(k).get() < 1) { ++k; end("while"); }
+    switch (make(3).get()) { case 3: end("switch"); }
+    { S arr[3] = { 1, make(2), S(3) }; end("arr2"); } end("scope");
+    auto lam = [](int q) { return S(q); };
+    lam(12); end("lambda");
+    S (*fp)(int) = make;
+    fp(13); end("fn ptr");
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_declaration_lifetimes", stage: 11, status: "supported", title: "T85: Lifetimes in returns, loops, conditions, bindings, statics and captures",
+        code: c`#include <cstdio>
+#include <initializer_list>
+struct L {
+    int id;
+    L(int i) : id(i) { if (id < 50) std::printf("+%d ", id); }
+    L(const L &o) : id(o.id + 100) { std::printf("c%d ", id); }
+    L(L &&o) : id(o.id + 1000) { o.id = 0; std::printf("m%d ", id); }
+    ~L() { if (id != 60) std::printf("-%d ", id); } // the order of template statics is unspecified
+    explicit operator bool() const { return id > 0; }
+};
+static void nl(const char *t) { std::printf("| %s\n", t); }
+struct Agg { L a; int n = 7; L b = 9; };
+struct Base { L x; Base(int i) : x(i) {} };
+struct Der : Base { L y; Der() : Base(1), y(2) {} };
+static L pick(int n) {
+    L a(1);
+    if (n == 0) return a;
+    L b(2);
+    if (n == 1) return b;
+    return L(3);
+}
+static L named(int n) { L r(n); r.id += 1; return r; }
+static L loop_ret() { for (int i = 0; i < 3; ++i) { L t(i); if (i == 1) return t; } return 99; }
+static L from_param(L p) { return p; }
+static Agg make_agg() { return { 1, 2, 3 }; }
+static int sum(std::initializer_list<L> l) { int s = 0; for (const L &x : l) s += x.id; return s; }
+static const L &ref_pass(const L &l) { return l; }
+struct Range {
+    L items[2];
+    Range() : items{ 1, 2 } {}
+    ~Range() { std::printf("~Range "); }
+    L *begin() { return items; }
+    L *end() { return items + 2; }
+};
+struct Counter { static L shared; static int n; };
+L Counter::shared(50);
+int Counter::n = 4 + 1;
+template <typename T> struct TS { static L s; };
+template <typename T> L TS<T>::s(60);
+template <typename T> const T tval = T(8);
+static L &st() { static L s(70); return s; }
+static void early(int n) { static L z(80); if (n) return; std::printf("late "); }
+struct NoDef { int v; NoDef(int x) : v(x) {} };
+struct HasNo { NoDef m; int k; };
+union U { int i; float f; };
+int main() {
+    nl("start");
+    { L v = pick(0); nl("pick0"); } nl("");
+    { L v = pick(1); nl("pick1"); } nl("");
+    { L v = pick(2); nl("pick2"); } nl("");
+    { L v = named(4); nl("named"); } nl("");
+    { L v = loop_ret(); nl("loop ret"); } nl("");
+    { L v = from_param(5); nl("param"); } nl("");
+    { Agg a = make_agg(); std::printf("%d ", a.n); nl("agg ret"); } nl("");
+    { Agg a{ 1 }; std::printf("%d %d ", a.n, a.b.id); nl("agg defaults"); } nl("");
+    { Der d; Der e(d); nl("derived copy"); } nl("");
+    std::printf("%d ", sum({ 1, 2, L(3) })); nl("init list");
+    { std::initializer_list<L> l = { 1, 2 }; std::printf("%d ", (int)l.size()); nl("list var"); } nl("");
+    std::printf("%d ", ref_pass(6).id); nl("ref pass");
+    for (L &l : Range()) { std::printf("i%d ", l.id); } nl("range temp");
+    for (L l : { L(1), L(2) }) { if (l.id > 100) { std::printf("br "); break; } } nl("range list break");
+    if (L c = 3) { nl("if decl"); } nl("");
+    if (L c(0); c) nl("no"); else nl("if init"); nl("");
+    int n = 2;
+    while (L w = n) { --n; if (n == 1) continue; std::printf("body "); } nl("while decl");
+    for (L i(0); i.id < 3; ++i.id) { if (i.id == 1) break; } nl("for init break");
+    switch (L s(2); s.id) { case 2: std::printf("two "); break; default: break; } nl("switch init");
+    { L arr[3] = { 1, 2 , 3 }; auto &[a, b, c] = arr; std::printf("%d%d%d ", a.id, b.id, c.id); nl("bind arr"); } nl("");
+    { auto [a, k, b] = make_agg(); std::printf("%d%d%d ", a.id, k, b.id); nl("bind agg"); } nl("");
+    { const auto &[a, k, b] = make_agg(); std::printf("%d%d%d ", a.id, k, b.id); nl("bind ref"); } nl("");
+    { L &&r = L(4); const L &s = true ? L(5) : L(6); std::printf("%d%d ", r.id, s.id); nl("extended"); } nl("");
+    { const L &m = Agg{ 1, 2, 3 }.b; std::printf("%d ", m.id); nl("member ext"); } nl("");
+    std::printf("%d %d %d ", Counter::shared.id, Counter::n, TS<int>::s.id); nl("statics");
+    std::printf("%d %d ", tval<int>, (int)tval<double>); nl("var templates");
+    std::printf("%d ", st().id); std::printf("%d ", st().id); nl("local static");
+    early(1); early(0); nl("early");
+    { HasNo h{ 5, 6 }; HasNo hs[2] = { { 1, 2 }, { 3, 4 } }; std::printf("%d%d%d ", h.m.v, hs[1].m.v, hs[0].k); nl("no default"); }
+    { auto f = [v = L(3)](int k) { return v.id + k; }; std::printf("%d ", f(1)); auto g = f; std::printf("%d ", g(1)); nl("capture"); } nl("");
+    { L o(1); auto f = [o] { return o.id; }; std::printf("%d ", f()); nl("capture copy"); } nl("");
+    { U u{ 3 }; U z{}; std::printf("%d%d ", u.i, z.i); nl("union"); }
+    { bool t = L(1) && L(0) || L(2); std::printf("%d ", t); nl("short circuit"); }
+    { int x = n > 5 ? L(1).id : L(2).id; std::printf("%d ", x); nl("cond temp"); }
+    goto done;
+done:
+    nl("end");
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_function_refs", stage: 11, status: "supported", title: "T86: References to functions in constructors and std::function",
+        code: c`#include <cstdio>
+#include <functional>
+static int sub(int a, int b) { return a - b; }
+template <typename F> struct Hold { F f; Hold(F g) : f(static_cast<F &&>(g)) {} };
+template <typename F> struct Hold2 { F f; template <typename U> Hold2(U &&g) : f(static_cast<U &&>(g)) {} };
+int main() {
+    Hold<int (*)(int, int)> h(sub);
+    std::printf("%d\n", h.f == sub);
+    Hold2<int (*)(int, int)> h2(sub);
+    std::printf("%d\n", h2.f == sub);
+    std::function<int(int, int)> f(sub);
+    std::printf("%d\n", (bool)f);
+    std::printf("%d\n", f(9, 4));
+    int calls = 0;
+    std::function<int(int)> g = [&calls](int x) { ++calls; return x * x; };
+    std::printf("%d\n", (bool)g);
+    std::printf("%d\n", g(4));
+    std::function<int(int, int)> f2 = sub;
+    std::printf("%d\n", (bool)f2);
+    std::printf("%d\n", f2(9, 4));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_static_member_constants", stage: 11, status: "supported", title: "T87: Static member constants made from other constants",
+        code: c`#include <cstdio>
+template <unsigned N> struct Fact { static const unsigned value = N * Fact<N - 1>::value; };
+template <> struct Fact<0> { static const unsigned value = 1; };
+struct P { static const unsigned value = 3; static const unsigned twice = value * 2; };
+int main() {
+    std::printf("%d %d %d %d %d\n", (int)P::twice, (int)Fact<0>::value, (int)Fact<1>::value, (int)Fact<2>::value, (int)Fact<10>::value);
+    int a[Fact<3>::value];
+    std::printf("%d\n", (int)sizeof(a));
     return 0;
 }
 `,
