@@ -326,6 +326,68 @@ void cx_collect_ns_parts(const cx_namespace *ns, const char **parts, size_t *out
     }
 }
 
+/* Finds the enumerator of an unscoped enum declared in rec or one of its bases. */
+static const wasmicc_cx_sym *find_class_enumerator(const wasmicc_cx_type *rec, const char *name)
+{
+    while (rec != NULL) {
+        const wasmicc_cx_sym *s;
+        if (rec->unqual_self != NULL) rec = rec->unqual_self;
+        if (rec->cls == NULL) return NULL;
+        s = cx_lookup_sym_in((const cx_scope *)rec->cls->scope, name);
+        if (s != NULL) return s->kind == WASMICC_CXSYM_ENUM_CONST ? s : NULL;
+        rec = rec->cls->base_class;
+    }
+    return NULL;
+}
+
+/* Resolves the rest of a qualified name inside rec, without making anything from templates. */
+static int resolve_in_class_at(
+    const cx_parser *p, const wasmicc_cx_type *rec, size_t pos, size_t *out_end_pos,
+    wasmicc_cx_sym **out_sym, const wasmicc_cx_type **out_enum_ty,
+    int64_t *out_enum_val, int *out_is_enum_val)
+{
+    while (pos < p->count && p->toks[pos].kind == WASMICC_TOK_IDENT) {
+        const char *name = p->toks[pos].text;
+        const wasmicc_cx_sym *es;
+        const wasmicc_cx_member *m;
+        size_t k;
+        for (k = 0u; rec->kind == WASMICC_CX_ENUM && k < rec->enum_count; ++k) {
+            if (strcmp(rec->enum_names[k], name) != 0) continue;
+            *out_is_enum_val = 1;
+            *out_enum_ty = rec;
+            *out_enum_val = rec->enum_vals[k];
+            *out_end_pos = pos + 1u;
+            return 1;
+        }
+        if (!cx_type_is_record(rec) || rec->cls == NULL) return 0;
+        es = find_class_enumerator(rec, name);
+        if (es != NULL) {
+            *out_is_enum_val = 1;
+            *out_enum_ty = es->type;
+            *out_enum_val = es->enum_val;
+            *out_end_pos = pos + 1u;
+            return 1;
+        }
+        m = cx_find_member_in_hierarchy(rec, name, -1, NULL, NULL);
+        if (m == NULL) return 0;
+        if (m->kind == WASMICC_CXMEM_TYPEDEF && m->type != NULL && pos + 2u < p->count &&
+            p->toks[pos + 1u].kind == WASMICC_TOK_PUNCT &&
+            p->toks[pos + 1u].subkind == WASMICC_CPPPUNCT_COLONCOLON) {
+            rec = m->type;
+            pos += 2u;
+            continue;
+        }
+        if (m->sym == NULL || (m->kind != WASMICC_CXMEM_STATIC_VAR && m->kind != WASMICC_CXMEM_TYPEDEF &&
+                               !(m->kind == WASMICC_CXMEM_METHOD && m->is_static))) {
+            return 0;
+        }
+        *out_sym = m->sym;
+        *out_end_pos = pos + 1u;
+        return 1;
+    }
+    return 0;
+}
+
 int cx_resolve_qualified_at(
     const cx_parser *p, size_t start_pos, size_t *out_end_pos,
     wasmicc_cx_sym **out_sym, const wasmicc_cx_type **out_enum_ty,
@@ -360,39 +422,9 @@ int cx_resolve_qualified_at(
             }
             {
                 wasmicc_cx_sym *es = cur == NULL ? cx_lookup_sym(p, seg) : lookup_sym_in_scope_rec(cur->scope, seg, 0);
-                if (es != NULL && es->kind == WASMICC_CXSYM_TYPEDEF && es->type != NULL &&
-                    es->type->kind == WASMICC_CX_ENUM && pos + 2u < p->count &&
-                    p->toks[pos + 2u].kind == WASMICC_TOK_IDENT) {
-                    const char *ename = p->toks[pos + 2u].text;
-                    size_t k;
-                    for (k = 0u; k < es->type->enum_count; ++k) {
-                        if (strcmp(es->type->enum_names[k], ename) == 0) {
-                            *out_is_enum_val = 1;
-                            *out_enum_ty = es->type;
-                            *out_enum_val = es->type->enum_vals[k];
-                            *out_end_pos = pos + 3u;
-                            return 1;
-                        }
-                    }
-                }
-                if (es != NULL && es->kind == WASMICC_CXSYM_TYPEDEF && es->type != NULL &&
-                    (es->type->kind == WASMICC_CX_STRUCT || es->type->kind == WASMICC_CX_UNION) &&
-                    es->type->cls != NULL && pos + 2u < p->count &&
-                    p->toks[pos + 2u].kind == WASMICC_TOK_IDENT) {
-                    const char *mname = p->toks[pos + 2u].text;
-                    const wasmicc_cx_class_info *ci = es->type->cls;
-                    size_t k;
-                    for (k = 0u; k < ci->member_count; ++k) {
-                        const wasmicc_cx_member *m = &ci->members[k];
-                        if (m->name != NULL && strcmp(m->name, mname) == 0 && m->sym != NULL &&
-                            (m->kind == WASMICC_CXMEM_STATIC_VAR ||
-                             (m->kind == WASMICC_CXMEM_METHOD && m->is_static) ||
-                             m->kind == WASMICC_CXMEM_TYPEDEF)) {
-                            *out_sym = m->sym;
-                            *out_end_pos = pos + 3u;
-                            return 1;
-                        }
-                    }
+                if (es != NULL && es->kind == WASMICC_CXSYM_TYPEDEF && es->type != NULL) {
+                    return resolve_in_class_at(p, es->type, pos + 2u, out_end_pos, out_sym,
+                                               out_enum_ty, out_enum_val, out_is_enum_val);
                 }
             }
             return 0;
@@ -510,6 +542,7 @@ static void insert_template_in(cx_parser *p, cx_scope *s, cx_template_def *td)
                 cur->spec_end = td->spec_end;
                 cur->decl_start = td->decl_start;
                 cur->decl_end = td->decl_end;
+                cur->def_scope = td->def_scope;
                 cur->has_body = 1;
                 return;
             }
@@ -648,8 +681,8 @@ cx_template_def *cx_find_class_member_template(const wasmicc_cx_type *rec, const
     while (cur != NULL && cur->cls != NULL && guard++ < 16) {
         size_t i;
         if (cur->unqual_self != NULL) cur = cur->unqual_self;
-        for (i = 0u; i < cur->cls->member_count; ++i) {
-            const wasmicc_cx_member *m = &cur->cls->members[i];
+        for (i = cur->cls->member_count; i > 0u; --i) { /* the newest starts the list of overloads */
+            const wasmicc_cx_member *m = &cur->cls->members[i - 1u];
             if (m->kind == WASMICC_CXMEM_TEMPLATE && m->name != NULL &&
                 strcmp(m->name, name) == 0 && m->tmpl_def != NULL) {
                 return (cx_template_def *)m->tmpl_def;
@@ -805,6 +838,17 @@ int cx_resolve_qualified_mut_ex(
                 *out_end_pos = pos + 1u;
                 if (out_end_gt != NULL) *out_end_gt = end_gt;
                 return 1;
+            }
+            {
+                const wasmicc_cx_sym *es = find_class_enumerator(cur_rec, mname);
+                if (es != NULL) {
+                    *out_is_enum_val = 1;
+                    *out_enum_ty = es->type;
+                    *out_enum_val = es->enum_val;
+                    *out_end_pos = pos + 1u;
+                    if (out_end_gt != NULL) *out_end_gt = end_gt;
+                    return 1;
+                }
             }
             if (cm != NULL && cm->kind == WASMICC_CXMEM_FIELD && cm->sym != NULL) {
                 *out_sym = cm->sym;

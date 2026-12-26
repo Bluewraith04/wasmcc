@@ -55,10 +55,8 @@ typedef struct cx_tmpl_oom {
     size_t param_count;
     size_t pat_start;
     size_t pat_end;
-    int is_static_var;
     size_t decl_start;
-    size_t decl_end;
-    wasmicc_span span;
+    struct cx_scope *scope; /* holds outer template parameters, else NULL */
 } cx_tmpl_oom;
 
 typedef struct cx_tmpl_inst {
@@ -66,6 +64,8 @@ typedef struct cx_tmpl_inst {
     size_t arg_count;
     wasmicc_cx_type *cls_type;
     wasmicc_cx_sym *func_sym;
+    int from_spec;  /* made from a specialisation */
+    int spec_score; /* how closely that one matched */
 } cx_tmpl_inst;
 
 typedef enum cx_tmpl_kind {
@@ -109,6 +109,8 @@ struct cx_template_def {
     int is_generic_lambda;
     int lambda_is_const;
     int is_ctor; /* a constructor template */
+    int is_outside; /* the definition of a member template, written outside the class */
+    cx_template_def *outside; /* such definitions, kept by the first member of that name */
 };
 
 #define CX_INST_DEPTH_MAX 256u
@@ -229,6 +231,13 @@ typedef enum cx_soft_mode {
     CXSOFT_SUBST        /* substitution failure: the candidate is dropped */
 } cx_soft_mode;
 
+/* Which definition outside a class template is being read for one of its classes. */
+typedef enum cx_outside_kind {
+    CXOUT_NONE = 0,
+    CXOUT_GENERIC, /* template <typename T> void Box<T>::f() {} */
+    CXOUT_EXPLICIT /* template <> void Box<int>::f() {} */
+} cx_outside_kind;
+
 /* State put back when a soft parse ends. */
 typedef struct cx_soft_ctx {
     cx_soft_mode mode;
@@ -284,6 +293,7 @@ typedef struct cx_parser {
     int error_count;
     wasmicc_cx_sym **hidden_friends; /* functions known only from friend declarations */
     size_t hidden_friend_count;
+    cx_outside_kind in_outside;
 } cx_parser;
 
 typedef struct cx_decl_specs {
@@ -317,7 +327,24 @@ typedef struct cx_declarator {
     const char *ppack_name;
     size_t ppack_start;
     size_t ppack_count;
+    cx_namespace *qual_ns; /* the namespace or class named in front, as in Outer::f, else NULL */
+    wasmicc_cx_type *qual_rec;
 } cx_declarator;
+
+/* Where names are looked up and declared. */
+typedef struct cx_place {
+    cx_scope *scope;
+    cx_namespace *ns;
+    const wasmicc_cx_type *cls;
+} cx_place;
+
+/* The tokens of a qualified name that a template declares. */
+typedef struct cx_outside_name {
+    size_t start; /* of the qualifier */
+    size_t end;   /* the name after it */
+    int is_ctor;
+    int is_fn;
+} cx_outside_name;
 
 /* A function made from a template whose body is parsed only when it is used. */
 typedef struct cx_fn_body {
@@ -355,6 +382,7 @@ typedef struct cx_inst_ctx {
     size_t auto_param_cursor;
     size_t inst_depth;
     int pack_elem_cursor;
+    cx_outside_kind in_outside;
 } cx_inst_ctx;
 
 /* Array length index of a bound that uses template parameters but cannot be deduced. */
@@ -417,6 +445,8 @@ wasmicc_cx_expr *cx_use_deferred(cx_parser *p, wasmicc_cx_expr *e, wasmicc_cx_sy
 void cx_parse_arg_list(
     cx_parser *p, wasmicc_cpp_punct_id close_p, wasmicc_cx_expr ***out_args, size_t *out_cnt);
 void cx_finish_method_body(cx_parser *p, wasmicc_cx_type *rec, wasmicc_cx_member *m);
+void cx_keep_fn_pack(cx_parser *p, wasmicc_cx_member *m, const cx_declarator *decl);
+const wasmicc_cx_type *cx_parse_conversion_type(cx_parser *p);
 void cx_parse_top_decl(cx_parser *p, wasmicc_cx_tu *tu, size_t *tu_cap);
 
 /* cpp_diag.c */
@@ -652,6 +682,7 @@ wasmicc_cx_member *cx_match_class_ctor_decl(const wasmicc_cx_type *rec, const wa
 wasmicc_cx_member *cx_match_class_method_decl(
     const wasmicc_cx_type *rec, const char *name, const wasmicc_cx_type *fty,
     int is_const_m, int rq, int is_conv);
+void cx_default_member(cx_parser *p, wasmicc_cx_type *rec, wasmicc_cx_member *m, wasmicc_span sp);
 
 /* cpp_elab.c */
 const char *cx_fmt_temp_name(cx_parser *p, const char *prefix, uint32_t id);
@@ -684,6 +715,20 @@ wasmicc_cx_expr *cx_make_ctor_call_with_this(
 wasmicc_cx_sym *cx_synth_global_dtor_fn(
     cx_parser *p, wasmicc_cx_sym *var_sym, const wasmicc_cx_type *ty, wasmicc_span sp);
 int cx_is_static_init_const(const wasmicc_cx_expr *e);
+
+/* cpp_outside.c */
+int cx_at_outside_name(const cx_parser *p, size_t *end);
+void cx_save_place(const cx_parser *p, cx_place *pl);
+void cx_restore_place(cx_parser *p, const cx_place *pl);
+void cx_enter_place(cx_parser *p, cx_namespace *ns, wasmicc_cx_type *rec);
+int cx_enter_qualifier(cx_parser *p, size_t end, cx_namespace **out_ns, wasmicc_cx_type **out_rec);
+int cx_define_special_outside(cx_parser *p);
+int cx_define_member_outside(cx_parser *p, cx_decl_specs *ds, cx_declarator *decl);
+int cx_find_outside_name(const cx_parser *p, size_t start, cx_outside_name *out);
+cx_template_def *cx_find_qualifier_template(
+    cx_parser *p, size_t start, size_t end, const cx_tparam *params, size_t pcnt, int any,
+    size_t *pat_start, size_t *pat_end);
+cx_template_def *cx_outside_holder(const wasmicc_cx_type *rec, const char *name, int is_ctor);
 
 /* cpp_new.c */
 int cx_is_alloc_name(const char *name);

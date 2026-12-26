@@ -159,6 +159,8 @@ void cx_inst_enter(
     ctx->auto_param_cursor = p->auto_param_cursor;
     ctx->inst_depth = p->inst_depth;
     ctx->pack_elem_cursor = p->pack_elem_cursor;
+    ctx->in_outside = p->in_outside;
+    p->in_outside = CXOUT_NONE;
     if (ns != NULL) p->cur_ns = ns;
     p->in_extern_c = 0;
     p->cur_ret_type = NULL;
@@ -194,6 +196,7 @@ int cx_inst_leave(cx_parser *p, const cx_inst_ctx *ctx)
     p->auto_param_cursor = ctx->auto_param_cursor;
     p->inst_depth = ctx->inst_depth;
     p->pack_elem_cursor = ctx->pack_elem_cursor;
+    p->in_outside = ctx->in_outside;
     return cx_soft_leave(p, &ctx->soft);
 }
 
@@ -668,10 +671,10 @@ static const cx_tmpl_inst *find_inst(const cx_template_def *td, const wasmicc_cx
 }
 
 /* Parses an out-of-class member definition for a class made from the template. */
-static void instantiate_oom(
-    cx_parser *p, cx_template_def *td, const cx_tmpl_oom *oom,
-    const wasmicc_cx_targ_desc *args, size_t acnt, wasmicc_span sp)
+static void instantiate_oom(cx_parser *p, cx_template_def *td, const cx_tmpl_oom *oom, size_t idx, wasmicc_span sp)
 {
+    const cx_tmpl_inst inst = td->insts[idx];
+    int is_explicit = oom->param_count == 0u;
     cx_inst_ctx ctx;
     cx_tmpl_spec pat;
     wasmicc_cx_targ_desc *ded = NULL;
@@ -681,12 +684,29 @@ static void instantiate_oom(
     pat.param_count = oom->param_count;
     pat.pat_start = oom->pat_start;
     pat.pat_end = oom->pat_end;
-    if (!cx_match_spec_pattern(p, td, &pat, args, acnt, &ded, &score, sp)) return;
+    if (!cx_match_spec_pattern(p, td, &pat, inst.args, inst.arg_count, &ded, &score, sp)) return;
+    if (inst.from_spec && !is_explicit && score != inst.spec_score) return; /* belongs to the primary template */
     cx_inst_enter(p, &ctx, td->def_ns, td->enclosing_class, CXSOFT_NONE);
-    (void)cx_push_tmpl_scope(p, td, oom->params, oom->param_count, ded, oom->param_count, sp);
-    p->pos = oom->decl_start;
-    cx_parse_top_decl(p, p->cur_tu, p->cur_tu_cap);
+    if (push_inst_frame(p, inst.cls_type->tag, sp)) {
+        (void)cx_push_tmpl_scope(p, td, oom->params, oom->param_count, ded, oom->param_count, sp);
+        if (oom->scope != NULL) p->scope->parent = oom->scope;
+        p->in_outside = is_explicit ? CXOUT_EXPLICIT : CXOUT_GENERIC;
+        p->pos = oom->decl_start;
+        cx_parse_top_decl(p, p->cur_tu, p->cur_tu_cap);
+    }
     (void)cx_inst_leave(p, &ctx);
+}
+
+/* Reads every out-of-class definition for one class, explicit specialisations first. */
+static void instantiate_ooms(cx_parser *p, cx_template_def *td, size_t idx, wasmicc_span sp)
+{
+    size_t i;
+    for (i = 0u; i < td->oom_count; ++i) {
+        if (td->ooms[i].param_count == 0u) instantiate_oom(p, td, &td->ooms[i], idx, sp);
+    }
+    for (i = 0u; i < td->oom_count; ++i) {
+        if (td->ooms[i].param_count > 0u) instantiate_oom(p, td, &td->ooms[i], idx, sp);
+    }
 }
 
 wasmicc_cx_type *cx_instantiate_class_template(
@@ -700,6 +720,7 @@ wasmicc_cx_type *cx_instantiate_class_template(
     wasmicc_cx_type *rec;
     wasmicc_cx_mangle_targ *margs;
     cx_tmpl_inst *slot;
+    size_t slot_idx;
     cx_inst_ctx ctx;
 
     td = cx_tmpl_canon(td);
@@ -726,6 +747,9 @@ wasmicc_cx_type *cx_instantiate_class_template(
     rec->tmpl_def = td;
     slot = add_inst(p, td, args, acnt);
     slot->cls_type = rec;
+    slot->from_spec = best != NULL;
+    slot->spec_score = best_score;
+    slot_idx = (size_t)(slot - td->insts);
     rec->tmpl_args = slot->args;
     rec->tmpl_arg_count = acnt;
 
@@ -739,7 +763,7 @@ wasmicc_cx_type *cx_instantiate_class_template(
             p->pos = td->spec_start;
         }
         cx_parse_record_spec_into(p, td->is_union, !td->is_struct, rec);
-        for (i = 0u; i < td->oom_count; ++i) instantiate_oom(p, td, &td->ooms[i], args, acnt, sp);
+        instantiate_ooms(p, td, slot_idx, sp);
     }
     (void)cx_inst_leave(p, &ctx);
     return rec;
@@ -873,6 +897,23 @@ static wasmicc_cx_sym *find_redeclared_fn(
     const cx_template_def *td, const wasmicc_cx_targ_desc *args, size_t acnt, const char *mname)
 {
     const cx_template_def *c;
+    size_t i;
+    if (td->is_outside) {
+        const wasmicc_cx_class_info *ci = td->enclosing_class->cls;
+        for (i = 0u; i < ci->member_count; ++i) {
+            const cx_template_def *mt = (const cx_template_def *)ci->members[i].tmpl_def;
+            const cx_tmpl_inst *inst;
+            if (ci->members[i].kind != WASMICC_CXMEM_TEMPLATE || mt == NULL || mt->kind != CXTMPL_FUNC ||
+                mt->param_count != td->param_count || strcmp(mt->name, td->name) != 0) {
+                continue;
+            }
+            inst = find_inst(mt, args, acnt);
+            if (inst != NULL && inst->func_sym != NULL && strcmp(inst->func_sym->mangled_name, mname) == 0) {
+                return inst->func_sym;
+            }
+        }
+        return NULL;
+    }
     for (c = cx_lookup_template_in_scope_rec(td->def_scope, td->name, 0); c != NULL; c = c->next_overload) {
         const cx_template_def *ct = c->canon != NULL ? c->canon : c;
         const cx_tmpl_inst *inst;
@@ -942,6 +983,7 @@ wasmicc_cx_sym *cx_declare_func_template(
     sym = find_redeclared_fn(td, args, acnt, mname);
     if (sym != NULL) {
         add_inst(p, td, args, acnt)->func_sym = sym;
+        if (td->is_outside) ds.is_static = sym->is_static; /* only the class says static */
         if (sym->fn_body == NULL || ((cx_fn_body *)sym->fn_body)->has_body || !b->has_body) return sym;
     } else {
         sym = (wasmicc_cx_sym *)wasmicc_arena_calloc(p->arena, 1u, sizeof(wasmicc_cx_sym));
@@ -1052,6 +1094,11 @@ static void find_late_definition(cx_parser *p, cx_fn_body *b)
         cx_template_def *ct = cx_tmpl_canon(c);
         if (ct == td || !ct->has_body || ct->param_count != td->param_count) continue;
         if (cx_declare_func_template(p, ct, inst->args, inst->arg_count, b->span) == b->sym) return;
+    }
+    c = cx_outside_holder(td->enclosing_class, td->name, td->is_ctor);
+    for (c = c != NULL ? c->outside : NULL; c != NULL; c = c->outside) {
+        if (c->param_count != td->param_count) continue;
+        if (cx_declare_func_template(p, c, inst->args, inst->arg_count, b->span) == b->sym) return;
     }
 }
 
@@ -1315,10 +1362,41 @@ static cx_template_def *match_explicit_spec(
     return cx_tmpl_canon(best);
 }
 
+/* Gives a member function template the body that an explicit specialisation starts here. */
+static void define_member_spec(
+    cx_parser *p, cx_template_def *td, const cx_declarator *decl,
+    const wasmicc_cx_targ_desc *sargs, size_t sacnt, wasmicc_span sp)
+{
+    wasmicc_cx_sym *sym = cx_declare_func_template(p, td, sargs, sacnt, sp);
+    cx_fn_body *b;
+    while (cx_match_kw(p, WASMICC_CPPKW_CONST) || cx_match_punct(p, WASMICC_CPPPUNCT_AMP) ||
+           cx_match_punct(p, WASMICC_CPPPUNCT_ANDAND)) {}
+    if (cx_match_kw(p, WASMICC_CPPKW_NOEXCEPT) && cx_at_punct(p, WASMICC_CPPPUNCT_LPAREN)) {
+        cx_skip_balanced_parens(p);
+    }
+    if (sym == NULL || sym->fn_body == NULL || ((cx_fn_body *)sym->fn_body)->done) {
+        cx_error_always(p, sp, "this specialization comes after the function was used", NULL);
+        return;
+    }
+    if (cx_match_punct(p, WASMICC_CPPPUNCT_ASSIGN)) sym->is_deleted = cx_at_kw(p, WASMICC_CPPKW_DELETE);
+    if (!cx_at_punct(p, WASMICC_CPPPUNCT_LBRACE)) return;
+    b = (cx_fn_body *)wasmicc_arena_alloc(p->arena, sizeof(cx_fn_body));
+    *b = *(const cx_fn_body *)sym->fn_body;
+    b->member = (wasmicc_cx_member *)wasmicc_arena_alloc(p->arena, sizeof(wasmicc_cx_member));
+    *b->member = *((const cx_fn_body *)sym->fn_body)->member;
+    b->member->param_names = decl->param_names;
+    b->member->param_count = decl->param_count;
+    b->decl = *decl;
+    b->scope = p->scope;
+    b->has_body = 1;
+    b->body_pos = p->pos;
+    sym->fn_body = b;
+}
+
 /* Parses "template <> R name<args>(params) { ... }" from sig_start. */
 static void parse_explicit_func_spec(cx_parser *p, cx_template_def *list, size_t sig_start, wasmicc_span sp)
 {
-    size_t end_pos = p->pos, sacnt = 0u, fm_cnt = 0u;
+    size_t end_pos = p->pos, sacnt = 0u, fm_cnt = 0u, qual_end;
     int end_pg = p->pending_gt;
     cx_decl_specs ds;
     cx_declarator decl;
@@ -1339,6 +1417,7 @@ static void parse_explicit_func_spec(cx_parser *p, cx_template_def *list, size_t
         else if (cx_match_punct(p, WASMICC_CPPPUNCT_STAR)) ret_ty = wasmicc_cx_type_ptr(p->arena, ret_ty);
         else break;
     }
+    if (cx_at_outside_name(p, &qual_end)) p->pos = qual_end; /* already entered */
     if (cx_match_kw(p, WASMICC_CPPKW_OPERATOR)) (void)cx_parse_operator_name(p);
     else if (cx_peek(p)->kind == WASMICC_TOK_IDENT) cx_advance(p);
     if (cx_at_punct(p, WASMICC_CPPPUNCT_LT)) {
@@ -1349,6 +1428,12 @@ static void parse_explicit_func_spec(cx_parser *p, cx_template_def *list, size_t
         ? match_explicit_spec(p, list, decl.type, &sargs, &sacnt, sp) : NULL;
     if (td == NULL) {
         cx_error_always(p, sp, "no function template matches this explicit specialization", NULL);
+        p->pos = end_pos;
+        p->pending_gt = end_pg;
+        return;
+    }
+    if (td->enclosing_class != NULL) {
+        define_member_spec(p, td, &decl, sargs, sacnt, sp);
         p->pos = end_pos;
         p->pending_gt = end_pg;
         return;
@@ -1480,7 +1565,69 @@ static int parse_friend_class_template(
     return 1;
 }
 
-static void parse_template_decl_ex(
+/* Keeps a definition of a class template's member for every class made from that template. */
+static void add_oom(cx_parser *p, cx_template_def *td, const cx_tmpl_oom *oom, wasmicc_span sp)
+{
+    size_t i;
+    if (td->oom_count == td->oom_cap) {
+        size_t nc = td->oom_cap == 0u ? 4u : td->oom_cap * 2u;
+        cx_tmpl_oom *no = (cx_tmpl_oom *)wasmicc_arena_alloc(p->arena, nc * sizeof(cx_tmpl_oom));
+        if (td->oom_count > 0u) memcpy(no, td->ooms, td->oom_count * sizeof(cx_tmpl_oom));
+        td->ooms = no;
+        td->oom_cap = nc;
+    }
+    td->ooms[td->oom_count++] = *oom;
+    for (i = 0u; i < td->inst_count; ++i) instantiate_oom(p, td, oom, i, sp);
+}
+
+/* Handles a name whose qualifier uses the parameters, as Box<T>::f does; 0 when it does not. */
+static int parse_oom(
+    cx_parser *p, size_t name_start, size_t name_end, size_t decl_start,
+    cx_tparam *params, size_t pcnt, wasmicc_span sp)
+{
+    cx_tmpl_oom oom;
+    cx_template_def *td;
+    size_t end_pos = p->pos;
+    int end_pg = p->pending_gt;
+    memset(&oom, 0, sizeof(oom));
+    td = cx_find_qualifier_template(p, name_start, name_end, params, pcnt,
+                                    pcnt == 0u && p->in_outside == CXOUT_NONE, &oom.pat_start, &oom.pat_end);
+    if (td == NULL) return 0;
+    oom.params = params;
+    oom.param_count = pcnt;
+    oom.decl_start = decl_start;
+    oom.scope = p->scope != p->cur_ns->scope ? p->scope : NULL;
+    add_oom(p, td, &oom, sp);
+    p->pos = end_pos;
+    p->pending_gt = end_pg;
+    return 1;
+}
+
+/* Attaches the outside definition td to the member template it belongs to. */
+static void define_member_template(cx_parser *p, cx_template_def *td, wasmicc_span sp)
+{
+    cx_template_def *holder = cx_outside_holder(td->enclosing_class, td->name, td->is_ctor);
+    if (holder == NULL && td->kind == CXTMPL_VAR) {
+        holder = cx_lookup_template_in_scope_rec((cx_scope *)td->enclosing_class->cls->scope, td->name, 0);
+    }
+    if (holder == NULL || holder->kind != td->kind) {
+        cx_error_always(p, sp, "the class declares no member template of this name", NULL);
+        return;
+    }
+    if (td->kind == CXTMPL_VAR) {
+        holder->params = td->params;
+        holder->def_scope = td->def_scope;
+        holder->decl_start = td->decl_start;
+        holder->decl_end = td->decl_end;
+        holder->has_body = 1;
+        return;
+    }
+    td->is_outside = 1;
+    td->outside = holder->outside;
+    holder->outside = td;
+}
+
+static void parse_template_decl_in(
     cx_parser *p, wasmicc_cx_tu *tu, size_t *tu_cap,
     wasmicc_cx_type *enclosing_rec, wasmicc_cx_access access)
 {
@@ -1488,6 +1635,8 @@ static void parse_template_decl_ex(
     cx_tparam *params = NULL;
     size_t pcnt = 0u;
     wasmicc_cx_class_info *friend_of = NULL;
+    wasmicc_cx_type *outer_rec = NULL; /* the class named in front of the declared name */
+    cx_namespace *outer_ns = NULL;
     (void)tu; (void)tu_cap;
 
     parse_tmpl_param_list(p, &params, &pcnt);
@@ -1502,10 +1651,20 @@ static void parse_template_decl_ex(
         int is_u = cx_at_kw(p, WASMICC_CPPKW_UNION);
         int is_s = cx_at_kw(p, WASMICC_CPPKW_STRUCT);
         const char *tag;
+        size_t head_start = p->pos, qual_end;
         size_t spec_start, bs = 0u, be = 0u; /* spec_start: after "struct", where alignas may stand */
         cx_advance(p);
         spec_start = p->pos;
         cx_skip_class_head_attrs(p);
+        if (enclosing_rec == NULL && cx_at_outside_name(p, &qual_end)) {
+            size_t name_start = p->pos, stop;
+            skip_until_semi_or_brace_top(p, 1, &stop);
+            (void)cx_match_punct(p, WASMICC_CPPPUNCT_SEMI);
+            if (parse_oom(p, name_start, qual_end, head_start, params, pcnt, sp)) return;
+            p->pos = name_start;
+            if (!cx_enter_qualifier(p, qual_end, &outer_ns, &outer_rec)) return;
+            enclosing_rec = outer_rec;
+        }
         if (cx_peek(p)->kind != WASMICC_TOK_IDENT) {
             cx_error_at(p, cx_peek(p)->span, "expected template tag name", NULL);
             cx_sync_stmt(p);
@@ -1612,12 +1771,13 @@ static void parse_template_decl_ex(
         size_t scan = sig_start;
         int pdepth = 0;
         const char *fn_name = NULL;
-        cx_template_def *oom_cls = NULL;
-        size_t oom_pat_start = 0u, oom_pat_end = 0u;
+        cx_outside_name on;
+        int outside = enclosing_rec == NULL && friend_of == NULL && cx_find_outside_name(p, sig_start, &on);
         int is_static_oom = 0, is_ctor;
         size_t first_eq_pos = 0u;
         size_t stop_pos = 0u;
 
+        if (outside && p->toks[on.end].kind == WASMICC_TOK_IDENT) fn_name = p->toks[on.end].text;
         while (scan < p->count && p->toks[scan].kind != WASMICC_TOK_EOF) {
             const wasmicc_tok *tk = &p->toks[scan];
             if (pdepth == 0) {
@@ -1644,31 +1804,14 @@ static void parse_template_decl_ex(
                 if (tk->kind == WASMICC_TOK_PUNCT && tk->subkind == WASMICC_CPPPUNCT_LBRACE) {
                     break;
                 }
-                if (!is_static_oom && tk->kind == WASMICC_TOK_IDENT && scan + 1u < p->count &&
-                    p->toks[scan + 1u].kind == WASMICC_TOK_PUNCT &&
-                    p->toks[scan + 1u].subkind == WASMICC_CPPPUNCT_LT &&
-                    !(scan > sig_start && p->toks[scan - 1u].kind == WASMICC_TOK_KEYWORD &&
-                      p->toks[scan - 1u].subkind == WASMICC_CPPKW_TYPENAME)) {
-                    cx_template_def *cand_ctd = cx_tmpl_canon(cx_lookup_template(p, tk->text));
-                    size_t after_gt = 0u;
-                    if (cand_ctd != NULL && cand_ctd->kind == CXTMPL_CLASS &&
-                        cx_skip_tmpl_angle_pos(p, scan + 1u, &after_gt) &&
-                        after_gt + 2u < p->count &&
-                        p->toks[after_gt].kind == WASMICC_TOK_PUNCT &&
-                        p->toks[after_gt].subkind == WASMICC_CPPPUNCT_COLONCOLON &&
-                        p->toks[after_gt + 1u].kind == WASMICC_TOK_IDENT &&
-                        p->toks[after_gt + 2u].kind == WASMICC_TOK_PUNCT &&
-                        (p->toks[after_gt + 2u].subkind == WASMICC_CPPPUNCT_LPAREN ||
-                         p->toks[after_gt + 2u].subkind == WASMICC_CPPPUNCT_ASSIGN ||
-                         p->toks[after_gt + 2u].subkind == WASMICC_CPPPUNCT_SEMI ||
-                         p->toks[after_gt + 2u].subkind == WASMICC_CPPPUNCT_LBRACKET)) {
-                        oom_cls = cand_ctd;
-                        oom_pat_start = scan + 1u;
-                        oom_pat_end = after_gt;
-                        fn_name = p->toks[after_gt + 1u].text;
-                        scan = after_gt + 2u;
-                        continue;
-                    }
+                if (tk->kind == WASMICC_TOK_PUNCT && tk->subkind == WASMICC_CPPPUNCT_LPAREN && fn_name == NULL &&
+                    scan > sig_start && scan + 1u < p->count && p->toks[scan + 1u].kind == WASMICC_TOK_PUNCT &&
+                    (p->toks[scan + 1u].subkind == WASMICC_CPPPUNCT_STAR ||
+                     p->toks[scan + 1u].subkind == WASMICC_CPPPUNCT_AMP) &&
+                    !(p->toks[scan - 1u].kind == WASMICC_TOK_KEYWORD &&
+                      p->toks[scan - 1u].subkind == WASMICC_CPPKW_DECLTYPE)) {
+                    scan++; /* the name is inside, as in T (*f(int))(T) */
+                    continue;
                 }
                 if (tk->kind == WASMICC_TOK_PUNCT && tk->subkind == WASMICC_CPPPUNCT_LPAREN &&
                     fn_name == NULL && first_eq_pos == 0u && scan > sig_start) {
@@ -1704,36 +1847,32 @@ static void parse_template_decl_ex(
             scan++;
         }
 
-        is_ctor = enclosing_rec != NULL && fn_name != NULL && strcmp(fn_name, cx_class_short_name(enclosing_rec)) == 0;
+        is_ctor = outside ? on.is_ctor
+            : enclosing_rec != NULL && fn_name != NULL && strcmp(fn_name, cx_class_short_name(enclosing_rec)) == 0;
         if (is_ctor) stop_pos = skip_ctor_template(p);
         else skip_until_semi_or_brace_top(p, !is_static_oom, &stop_pos);
 
-        if (oom_cls != NULL) {
-            cx_tmpl_oom oom;
-            size_t ii;
-            memset(&oom, 0, sizeof(oom));
-            oom.params = params;
-            oom.param_count = pcnt;
-            oom.pat_start = oom_pat_start;
-            oom.pat_end = oom_pat_end;
-            oom.is_static_var = is_static_oom;
-            oom.decl_start = sig_start;
-            oom.decl_end = p->pos;
-            oom.span = sp;
-            if (oom_cls->oom_count == oom_cls->oom_cap) {
-                size_t nc = oom_cls->oom_cap == 0u ? 4u : oom_cls->oom_cap * 2u;
-                cx_tmpl_oom *no = (cx_tmpl_oom *)wasmicc_arena_alloc(p->arena, nc * sizeof(cx_tmpl_oom));
-                if (oom_cls->oom_count > 0u) memcpy(no, oom_cls->ooms, oom_cls->oom_count * sizeof(cx_tmpl_oom));
-                oom_cls->ooms = no; oom_cls->oom_cap = nc;
+        if (outside) {
+            size_t end_pos = p->pos;
+            int end_pg = p->pending_gt, ok;
+            if (parse_oom(p, on.start, on.end, sig_start, params, pcnt, sp)) return;
+            p->pos = on.start;
+            ok = cx_enter_qualifier(p, on.end, &outer_ns, &outer_rec);
+            p->pos = end_pos;
+            p->pending_gt = end_pg;
+            if (!ok) return;
+            enclosing_rec = outer_rec;
+            if (!on.is_fn) {
+                first_eq_pos = on.end + 1u;
+                fn_name = NULL;
             }
-            oom_cls->ooms[oom_cls->oom_count++] = oom;
-            for (ii = 0u; ii < oom_cls->inst_count; ++ii) {
-                instantiate_oom(p, oom_cls, &oom, oom_cls->insts[ii].args, oom_cls->insts[ii].arg_count, sp);
-            }
-            return;
+        }
+        if (fn_name == NULL && first_eq_pos == 0u && enclosing_rec != NULL && stop_pos > sig_start &&
+            p->toks[stop_pos].kind == WASMICC_TOK_PUNCT && p->toks[stop_pos].subkind == WASMICC_CPPPUNCT_SEMI) {
+            first_eq_pos = stop_pos; /* a variable template that is defined outside the class */
         }
 
-        if (oom_cls == NULL && fn_name == NULL && first_eq_pos > sig_start &&
+        if (fn_name == NULL && first_eq_pos > sig_start &&
             p->toks[first_eq_pos - 1u].kind == WASMICC_TOK_IDENT) {
             cx_template_def *vtd = (cx_template_def *)wasmicc_arena_calloc(p->arena, 1u, sizeof(cx_template_def));
             vtd->kind = CXTMPL_VAR;
@@ -1748,14 +1887,20 @@ static void parse_template_decl_ex(
             vtd->decl_end = p->pos;
             vtd->spec_start = first_eq_pos + 1u;
             vtd->spec_end = stop_pos;
-            vtd->has_body = 1;
+            vtd->has_body = first_eq_pos < stop_pos;
             vtd->span = sp;
+            if (outer_rec != NULL) {
+                define_member_template(p, vtd, sp);
+                return;
+            }
             cx_insert_template(p, vtd);
             return;
         }
 
         if (fn_name != NULL && pcnt == 0u) {
-            cx_template_def *ftd = cx_lookup_template(p, fn_name);
+            cx_template_def *ftd = enclosing_rec != NULL && enclosing_rec->cls != NULL && enclosing_rec->cls->scope != NULL
+                ? cx_lookup_template_in_scope_rec((cx_scope *)enclosing_rec->cls->scope, fn_name, 0)
+                : cx_lookup_template(p, fn_name);
             if (ftd != NULL && ftd->kind == CXTMPL_FUNC) {
                 parse_explicit_func_spec(p, ftd, sig_start, sp);
                 return;
@@ -1779,6 +1924,10 @@ static void parse_template_decl_ex(
                             p->toks[stop_pos].subkind == WASMICC_CPPPUNCT_LBRACE);
             td->span = sp;
             td->is_ctor = is_ctor;
+            if (outer_rec != NULL) {
+                define_member_template(p, td, sp);
+                return;
+            }
             if (friend_of != NULL) {
                 cx_add_friend_name(p, friend_of, fn_name);
                 if (td->has_body) cx_add_friend_tmpl(p, friend_of, td);
@@ -1797,6 +1946,16 @@ static void parse_template_decl_ex(
             }
         }
     }
+}
+
+static void parse_template_decl_ex(
+    cx_parser *p, wasmicc_cx_tu *tu, size_t *tu_cap,
+    wasmicc_cx_type *enclosing_rec, wasmicc_cx_access access)
+{
+    cx_place place;
+    cx_save_place(p, &place);
+    parse_template_decl_in(p, tu, tu_cap, enclosing_rec, access);
+    cx_restore_place(p, &place);
 }
 
 void cx_parse_template_decl(cx_parser *p, wasmicc_cx_tu *tu, size_t *tu_cap)

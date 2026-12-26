@@ -59,6 +59,7 @@ typedef struct wasmicc_cx_member {
     size_t param_count;
     void *tmpl_def;
     const void *fn_decl; /* its declarator when a parameter pack needs naming */
+    int is_defined;      /* a static data member whose definition was seen */
 } wasmicc_cx_member;
 
 struct wasmicc_cx_class_info {
@@ -99,6 +100,8 @@ struct wasmicc_cx_class_info {
     wasmicc_cx_sym **vtable_entries;
     wasmicc_cx_member **vtable_members;
     wasmicc_cx_sym *vtable_sym;
+    void *scope;  /* the names declared in the class, for definitions outside it */
+    void *def_ns; /* the namespace around it */
 };
 
 typedef enum wasmicc_cx_type_kind {

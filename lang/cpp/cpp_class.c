@@ -1277,6 +1277,48 @@ static int delete_if_impossible(const wasmicc_cx_type *rec, wasmicc_cx_member *m
     return 1;
 }
 
+/* Writes the body of a copy or move function that was declared = default. */
+static void emit_defaulted_copy(cx_parser *p, wasmicc_cx_type *rec, wasmicc_cx_member *m, wasmicc_span sp)
+{
+    const wasmicc_cx_type *p0;
+    int is_init = m->kind == WASMICC_CXMEM_CTOR, is_move;
+    if (!m->is_defaulted || m->is_deleted || m->body_end > m->body_start || m->sym == NULL) return;
+    if (m->type == NULL || m->type->param_count != 1u) return;
+    if (!is_init && (m->kind != WASMICC_CXMEM_METHOD || m->is_static || m->name == NULL ||
+                     strcmp(m->name, "operator=") != 0)) {
+        return;
+    }
+    p0 = m->type->params[0];
+    if (p0 == NULL || (p0->kind != WASMICC_CX_RREF && p0->kind != WASMICC_CX_LREF) ||
+        !wasmicc_cx_type_equal_unqual(p0->pointee, rec)) {
+        return;
+    }
+    is_move = p0->kind == WASMICC_CX_RREF;
+    if (is_init) {
+        if (!delete_if_impossible(rec, m, is_move ? MOVE_INIT : COPY_INIT)) {
+            emit_special_ctor_body(p, rec, m->sym, is_move, sp);
+        }
+    } else if (!delete_if_impossible(rec, m, is_move ? MOVE_ASSIGN : COPY_ASSIGN)) {
+        emit_special_assign_body(p, rec, m->sym, is_move, sp);
+    }
+}
+
+/* Writes the body of a member that is defined as "= default" outside the class. */
+void cx_default_member(cx_parser *p, wasmicc_cx_type *rec, wasmicc_cx_member *m, wasmicc_span sp)
+{
+    int takes_none = m->type == NULL || m->type->param_count == 0u;
+    m->is_defaulted = 1;
+    if (m->kind == WASMICC_CXMEM_DTOR) cx_populate_implicit_dtor_body(p, rec, sp);
+    else if (m->kind == WASMICC_CXMEM_CTOR && takes_none) cx_ensure_implicit_ctor(p, rec, sp);
+    else if (m->kind == WASMICC_CXMEM_CTOR || (m->name != NULL && strcmp(m->name, "operator=") == 0)) {
+        emit_defaulted_copy(p, rec, m, sp);
+    } else {
+        cx_error_at(p, sp, "only special member functions can be defaulted", NULL);
+    }
+    if (m->is_deleted) cx_error_always(p, sp, "this function cannot be generated for the class", NULL);
+    m->is_defaulted = 0; /* it still counts as written by the program */
+}
+
 void cx_ensure_implicit_special_members(cx_parser *p, wasmicc_cx_type *rec, wasmicc_span sp)
 {
     wasmicc_cx_class_info *ci = rec->cls;
@@ -1290,30 +1332,7 @@ void cx_ensure_implicit_special_members(cx_parser *p, wasmicc_cx_type *rec, wasm
     ret_lref = wasmicc_cx_type_lref(p->arena, rec);
 
     /* 1. Emit bodies for user-declared =default copy/move ctors and copy/move assigns */
-    for (i = 0u; i < ci->member_count; ++i) {
-        wasmicc_cx_member *m = &ci->members[i];
-        if (!m->is_defaulted || m->is_deleted || m->body_end > m->body_start || m->sym == NULL) continue;
-        if (m->kind == WASMICC_CXMEM_CTOR && m->type != NULL && m->type->param_count == 1u) {
-            const wasmicc_cx_type *p0 = m->type->params[0];
-            if (p0 != NULL && p0->kind == WASMICC_CX_RREF &&
-                wasmicc_cx_type_equal_unqual(p0->pointee, rec)) {
-                if (!delete_if_impossible(rec, m, MOVE_INIT)) emit_special_ctor_body(p, rec, m->sym, 1, sp);
-            } else if (p0 != NULL && p0->kind == WASMICC_CX_LREF &&
-                       wasmicc_cx_type_equal_unqual(p0->pointee, rec)) {
-                if (!delete_if_impossible(rec, m, COPY_INIT)) emit_special_ctor_body(p, rec, m->sym, 0, sp);
-            }
-        } else if (m->kind == WASMICC_CXMEM_METHOD && !m->is_static && m->name != NULL &&
-                   strcmp(m->name, "operator=") == 0 && m->type != NULL && m->type->param_count == 1u) {
-            const wasmicc_cx_type *p0 = m->type->params[0];
-            if (p0 != NULL && p0->kind == WASMICC_CX_RREF &&
-                wasmicc_cx_type_equal_unqual(p0->pointee, rec)) {
-                if (!delete_if_impossible(rec, m, MOVE_ASSIGN)) emit_special_assign_body(p, rec, m->sym, 1, sp);
-            } else if (p0 != NULL && p0->kind == WASMICC_CX_LREF &&
-                       wasmicc_cx_type_equal_unqual(p0->pointee, rec)) {
-                if (!delete_if_impossible(rec, m, COPY_ASSIGN)) emit_special_assign_body(p, rec, m->sym, 0, sp);
-            }
-        }
-    }
+    for (i = 0u; i < ci->member_count; ++i) emit_defaulted_copy(p, rec, &ci->members[i], sp);
 
     /* 2. Implicit copy constructor */
     if (!ci->has_user_copy_ctor) {

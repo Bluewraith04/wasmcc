@@ -1,0 +1,437 @@
+/* cpp_outside.c: definitions written outside their class or namespace, as in "int *Outer::Inner::f() {}". */
+#include "cpp_internal.h"
+#include <string.h>
+
+static int punct_at(const cx_parser *p, size_t pos, wasmicc_cpp_punct_id pu)
+{
+    return pos < p->count && p->toks[pos].kind == WASMICC_TOK_PUNCT && p->toks[pos].subkind == (int)pu;
+}
+
+static int kw_at(const cx_parser *p, size_t pos, wasmicc_cpp_kw_id kw)
+{
+    return pos < p->count && p->toks[pos].kind == WASMICC_TOK_KEYWORD && p->toks[pos].subkind == (int)kw;
+}
+
+static int ident_at(const cx_parser *p, size_t pos)
+{
+    return pos < p->count && p->toks[pos].kind == WASMICC_TOK_IDENT;
+}
+
+/* ---------- Names with a qualifier ---------- */
+
+/* Reads "A::B<C>::" from pos; end gets the place after the last "::", last the final name. */
+static int scan_qualifier(const cx_parser *p, size_t pos, size_t *end, size_t *last)
+{
+    int found = 0;
+    if (punct_at(p, pos, WASMICC_CPPPUNCT_COLONCOLON)) {
+        *end = ++pos;
+        *last = pos;
+        found = 1;
+    }
+    while (ident_at(p, pos)) {
+        size_t next = pos + 1u;
+        if (punct_at(p, next, WASMICC_CPPPUNCT_LT) && !cx_skip_tmpl_angle_pos(p, next, &next)) break;
+        if (!punct_at(p, next, WASMICC_CPPPUNCT_COLONCOLON)) break;
+        *last = pos;
+        pos = next + 1u;
+        *end = pos;
+        found = 1;
+    }
+    return found;
+}
+
+/* Says whether a qualified name such as Outer::f starts here; end gets the place of f. */
+int cx_at_outside_name(const cx_parser *p, size_t *end)
+{
+    size_t last;
+    return scan_qualifier(p, p->pos, end, &last) &&
+           (ident_at(p, *end) || kw_at(p, *end, WASMICC_CPPKW_OPERATOR));
+}
+
+/* Says whether the qualified name that starts at pos and ends at end names a constructor. */
+static int names_ctor(const cx_parser *p, size_t pos, size_t end)
+{
+    size_t e, last;
+    return ident_at(p, end) && punct_at(p, end + 1u, WASMICC_CPPPUNCT_LPAREN) &&
+           scan_qualifier(p, pos, &e, &last) && e == end && ident_at(p, last) &&
+           strcmp(p->toks[last].text, p->toks[end].text) == 0;
+}
+
+/* ---------- Entering a class or namespace ---------- */
+
+void cx_save_place(const cx_parser *p, cx_place *pl)
+{
+    pl->scope = p->scope;
+    pl->ns = p->cur_ns;
+    pl->cls = p->cur_class;
+}
+
+void cx_restore_place(cx_parser *p, const cx_place *pl)
+{
+    p->scope = pl->scope;
+    p->cur_ns = pl->ns;
+    p->cur_class = pl->cls;
+}
+
+/* Copies the class scopes of s so that they look outward into base, which holds template parameters. */
+static cx_scope *rebase_class_scope(cx_parser *p, const cx_scope *s, cx_scope *base)
+{
+    cx_scope *copy;
+    while (s != NULL && s->class_scope == NULL) s = s->parent;
+    if (s == NULL) return base;
+    copy = (cx_scope *)wasmicc_arena_alloc(p->arena, sizeof(cx_scope));
+    *copy = *s;
+    copy->parent = rebase_class_scope(p, s->parent, base);
+    return copy;
+}
+
+/* Continues inside rec, or inside ns when rec is NULL. */
+void cx_enter_place(cx_parser *p, cx_namespace *ns, wasmicc_cx_type *rec)
+{
+    cx_scope *s;
+    int in_template = p->scope != p->cur_ns->scope;
+    if (rec == NULL) {
+        for (s = p->scope; s != NULL && s != ns->scope; s = s->parent) {}
+        if (s == NULL) p->scope = ns->scope;
+        p->cur_ns = ns;
+        return;
+    }
+    p->cur_class = rec;
+    if (rec->cls->scope == NULL) return;
+    for (s = p->scope; s != NULL && s->class_scope != rec; s = s->parent) {}
+    if (s == NULL) {
+        s = (cx_scope *)rec->cls->scope;
+        p->scope = in_template ? rebase_class_scope(p, s, p->scope) : s;
+    }
+    p->cur_ns = (cx_namespace *)rec->cls->def_ns;
+}
+
+/* Moves past the qualifier that ends at end and enters what it names; 0 when there is no such thing. */
+int cx_enter_qualifier(cx_parser *p, size_t end, cx_namespace **out_ns, wasmicc_cx_type **out_rec)
+{
+    const wasmicc_cx_type *rec = NULL;
+    wasmicc_span sp = cx_peek(p)->span;
+    int ok = cx_resolve_operator_scope(p, end, out_ns, &rec);
+    p->pos = end;
+    p->pending_gt = 0;
+    *out_rec = (wasmicc_cx_type *)rec;
+    if (!ok || (*out_ns == NULL && rec == NULL)) {
+        cx_error_at(p, sp, "no class or namespace of this name was declared", NULL);
+        *out_ns = NULL;
+        *out_rec = NULL;
+        return 0;
+    }
+    cx_enter_place(p, *out_ns, *out_rec);
+    return 1;
+}
+
+/* ---------- Member functions ---------- */
+
+/* Reads const, &, && and noexcept after a parameter list. */
+static void parse_fn_quals(cx_parser *p, int *is_const, int *rq)
+{
+    for (;;) {
+        if (cx_match_kw(p, WASMICC_CPPKW_CONST)) *is_const = 1;
+        else if (cx_match_punct(p, WASMICC_CPPPUNCT_AMP)) *rq = 1;
+        else if (cx_match_punct(p, WASMICC_CPPPUNCT_ANDAND)) *rq = 2;
+        else if (cx_match_kw(p, WASMICC_CPPKW_NOEXCEPT)) {
+            if (cx_at_punct(p, WASMICC_CPPPUNCT_LPAREN)) cx_skip_balanced_parens(p);
+        } else return;
+    }
+}
+
+/* Adds default arguments that only the definition gives. */
+static void merge_default_args(cx_parser *p, wasmicc_cx_sym *sym, const cx_declarator *decl)
+{
+    wasmicc_cx_expr **args;
+    size_t k, n = decl->param_count;
+    if (decl->default_args == NULL || n == 0u) return;
+    args = (wasmicc_cx_expr **)wasmicc_arena_calloc(p->arena, n, sizeof(wasmicc_cx_expr *));
+    for (k = 0u; k < n; ++k) {
+        args[k] = sym->default_args != NULL && k < sym->default_arg_count ? sym->default_args[k] : NULL;
+        if (args[k] == NULL) args[k] = decl->default_args[k];
+    }
+    sym->default_args = args;
+    sym->default_arg_count = n;
+}
+
+/* Reads what follows the declarator of member m: a body, "= default" or ";". */
+static void finish_member_fn(cx_parser *p, wasmicc_cx_type *rec, wasmicc_cx_member *m, const cx_declarator *decl)
+{
+    wasmicc_span sp = cx_peek(p)->span;
+    if (m == NULL || m->sym == NULL || (m->is_defaulted && m->kind != WASMICC_CXMEM_METHOD)) {
+        cx_error_at(p, decl->span, "this definition matches no function declared in the class", NULL);
+        return;
+    }
+    if (m->body_end > m->body_start && p->in_outside == CXOUT_GENERIC) return; /* an explicit one came first */
+    if (m->body_end > m->body_start && m->sym->fn_body == NULL) {
+        cx_error_at(p, decl->span, "this member function is already defined", NULL);
+        return;
+    }
+    m->param_names = decl->param_names;
+    m->param_count = decl->param_count;
+    cx_keep_fn_pack(p, m, decl);
+    merge_default_args(p, m->sym, decl);
+    if (cx_match_punct(p, WASMICC_CPPPUNCT_ASSIGN)) {
+        if (!cx_match_kw(p, WASMICC_CPPKW_DEFAULT)) {
+            cx_error_at(p, sp, "only '= default' can be written outside the class", NULL);
+            return;
+        }
+        cx_default_member(p, rec, m, sp);
+        cx_expect_punct(p, WASMICC_CPPPUNCT_SEMI, "expected ';'", "insert ';'");
+    } else if (cx_at_punct(p, WASMICC_CPPPUNCT_COLON) || cx_at_punct(p, WASMICC_CPPPUNCT_LBRACE)) {
+        cx_parse_member_body_range(p, m);
+        cx_finish_method_body(p, rec, m);
+    } else {
+        cx_expect_punct(p, WASMICC_CPPPUNCT_SEMI, "expected ';'", "insert ';'");
+    }
+}
+
+/* Parses a constructor, destructor or conversion function of rec from its unqualified name. */
+static void parse_special_member(cx_parser *p, wasmicc_cx_type *rec, int is_constexpr)
+{
+    const wasmicc_cx_type *void_ty = wasmicc_cx_type_prim(WASMICC_CX_VOID);
+    cx_declarator decl;
+    wasmicc_cx_member *m;
+    int is_const = 0, rq = 0;
+    memset(&decl, 0, sizeof(decl));
+    decl.span = cx_peek(p)->span;
+    if (cx_match_punct(p, WASMICC_CPPPUNCT_TILDE)) {
+        size_t after;
+        if (ident_at(p, p->pos)) cx_advance(p);
+        if (cx_at_punct(p, WASMICC_CPPPUNCT_LT) && cx_skip_tmpl_angle_pos(p, p->pos, &after)) p->pos = after;
+        cx_skip_balanced_parens(p);
+        m = cx_find_class_member(rec, cx_class_short_name(rec), WASMICC_CXMEM_DTOR);
+        parse_fn_quals(p, &is_const, &rq);
+    } else if (cx_match_kw(p, WASMICC_CPPKW_OPERATOR)) {
+        decl.name = "operator";
+        decl.type = wasmicc_cx_type_func(p->arena, cx_parse_conversion_type(p), NULL, 0u, 0);
+        cx_skip_balanced_parens(p);
+        parse_fn_quals(p, &is_const, &rq);
+        m = cx_match_class_method_decl(rec, decl.name, decl.type, is_const, rq, 1);
+    } else {
+        cx_parse_declarator(p, void_ty, 0, &decl);
+        parse_fn_quals(p, &is_const, &rq);
+        m = cx_match_class_ctor_decl(rec, decl.type);
+    }
+    if (m != NULL && m->sym != NULL && is_constexpr) m->sym->is_constexpr = 1;
+    finish_member_fn(p, rec, m, &decl);
+}
+
+/* Parses "C::C(...)", "C::~C()" or "C::operator T()", which have no return type; 0 when none is here. */
+int cx_define_special_outside(cx_parser *p)
+{
+    cx_place saved;
+    cx_namespace *ns = NULL;
+    const wasmicc_cx_type *rec = NULL;
+    size_t start = p->pos, q = p->pos, end, last;
+    int is_constexpr = 0;
+    while (kw_at(p, q, WASMICC_CPPKW_INLINE) || kw_at(p, q, WASMICC_CPPKW_CONSTEXPR)) {
+        if (kw_at(p, q, WASMICC_CPPKW_CONSTEXPR)) is_constexpr = 1;
+        q++;
+    }
+    if (!scan_qualifier(p, q, &end, &last)) return 0;
+    if (!punct_at(p, end, WASMICC_CPPPUNCT_TILDE) && !kw_at(p, end, WASMICC_CPPKW_OPERATOR) &&
+        !names_ctor(p, q, end)) {
+        return 0;
+    }
+    p->pos = q;
+    if (!cx_resolve_operator_scope(p, end, &ns, &rec) || rec == NULL) {
+        p->pos = start;
+        p->pending_gt = 0;
+        return 0;
+    }
+    p->pos = end;
+    p->pending_gt = 0;
+    cx_save_place(p, &saved);
+    cx_enter_place(p, ns, (wasmicc_cx_type *)rec);
+    parse_special_member(p, (wasmicc_cx_type *)rec, is_constexpr);
+    cx_restore_place(p, &saved);
+    return 1;
+}
+
+/* ---------- Members with a type ---------- */
+
+static void define_static_member(cx_parser *p, cx_decl_specs *ds, cx_declarator *decl)
+{
+    wasmicc_cx_type *rec = decl->qual_rec;
+    wasmicc_cx_member *m = cx_find_class_member(rec, decl->name, WASMICC_CXMEM_STATIC_VAR);
+    wasmicc_cx_expr **args;
+    size_t acnt;
+    cx_init_form form;
+    cx_inst_ctx ctx;
+    size_t after;
+    int after_gt;
+    if (m == NULL) {
+        cx_error_at(p, decl->span, "the class declares no static member of this name", NULL);
+        return;
+    }
+    if (m->is_defined && p->in_outside == CXOUT_GENERIC) return;
+    if (m->is_defined) {
+        cx_error_at(p, decl->span, "this static member is already defined", NULL);
+        return;
+    }
+    m->is_defined = 1;
+    cx_inst_enter(p, &ctx, p->cur_ns, rec, p->soft_mode);
+    if (cx_parse_init_clause(p, &args, &acnt, &form) || !m->sym->is_constexpr) {
+        decl->type = cx_complete_decl_type(p, ds, decl->type, &args, &acnt, &form, decl->span);
+        if (rec->tmpl_def != NULL || ctx.in_outside != CXOUT_NONE || ds->is_inline) m->sym->is_inline = 1;
+        if (acnt > 0u || !m->sym->has_const_int) {
+            m->sym->type = decl->type;
+            m->type = decl->type;
+            cx_set_align(p, m->sym, ds);
+            cx_define_global(p, m->sym, args, acnt, form, decl->span);
+        }
+    }
+    after = p->pos;
+    after_gt = p->pending_gt;
+    (void)cx_inst_leave(p, &ctx);
+    p->pos = after;
+    p->pending_gt = after_gt;
+}
+
+/* Defines the class member that decl names; returns 1 when that ended the whole declaration. */
+int cx_define_member_outside(cx_parser *p, cx_decl_specs *ds, cx_declarator *decl)
+{
+    wasmicc_cx_type *rec = decl->qual_rec;
+    const wasmicc_cx_type *fty = decl->type;
+    wasmicc_cx_member *m;
+    int is_const = 0, rq = 0;
+    if (fty == NULL || fty->kind != WASMICC_CX_FUNC) {
+        define_static_member(p, ds, decl);
+        return 0;
+    }
+    if (fty->is_const) {
+        is_const = 1; /* "const" before a trailing return type */
+        fty = wasmicc_cx_type_unqual(p->arena, fty);
+    }
+    parse_fn_quals(p, &is_const, &rq);
+    m = cx_match_class_method_decl(rec, decl->name, fty, is_const, rq, 0);
+    if (m != NULL && !m->is_auto_ret && !(ds->is_auto && !decl->has_trailing_ret) &&
+        !wasmicc_cx_type_equal_unqual(m->type->ret, fty->ret)) {
+        m = NULL;
+    }
+    if (m != NULL && m->sym != NULL && ds->is_constexpr) m->sym->is_constexpr = 1;
+    finish_member_fn(p, rec, m, decl);
+    return 1;
+}
+
+/* ---------- Templates ---------- */
+
+/* Finds the qualified name that a template declaration from start declares, such as Box<T>::get. */
+int cx_find_outside_name(const cx_parser *p, size_t start, cx_outside_name *out)
+{
+    size_t k = start, end, last, after;
+    while (k < p->count && p->toks[k].kind != WASMICC_TOK_EOF) {
+        int after_typename = k > start && kw_at(p, k - 1u, WASMICC_CPPKW_TYPENAME);
+        if (punct_at(p, k, WASMICC_CPPPUNCT_SEMI) || punct_at(p, k, WASMICC_CPPPUNCT_LBRACE) ||
+            punct_at(p, k, WASMICC_CPPPUNCT_ASSIGN) || kw_at(p, k, WASMICC_CPPKW_OPERATOR)) {
+            return 0;
+        }
+        if (kw_at(p, k, WASMICC_CPPKW_TEMPLATE) && cx_skip_tmpl_angle_pos(p, k + 1u, &after)) {
+            k = after;
+        } else if (scan_qualifier(p, k, &end, &last)) {
+            size_t next = end + 1u;
+            int is_name = kw_at(p, end, WASMICC_CPPKW_OPERATOR) || punct_at(p, end, WASMICC_CPPPUNCT_TILDE);
+            if (ident_at(p, end) && !after_typename) {
+                if (punct_at(p, next, WASMICC_CPPPUNCT_LT) && cx_skip_tmpl_angle_pos(p, next, &after)) next = after;
+                is_name = punct_at(p, next, WASMICC_CPPPUNCT_ASSIGN) || punct_at(p, next, WASMICC_CPPPUNCT_SEMI) ||
+                          punct_at(p, next, WASMICC_CPPPUNCT_LBRACKET) || punct_at(p, next, WASMICC_CPPPUNCT_LBRACE) ||
+                          (punct_at(p, next, WASMICC_CPPPUNCT_LPAREN) &&
+                           !punct_at(p, next + 1u, WASMICC_CPPPUNCT_STAR) &&
+                           !punct_at(p, next + 1u, WASMICC_CPPPUNCT_AMP));
+            }
+            if (is_name) {
+                out->start = k;
+                out->end = end;
+                out->is_ctor = names_ctor(p, k, end);
+                out->is_fn = !ident_at(p, end) || punct_at(p, next, WASMICC_CPPPUNCT_LPAREN);
+                return 1;
+            }
+            k = end;
+        } else if (ident_at(p, k) && punct_at(p, k + 1u, WASMICC_CPPPUNCT_LT) &&
+                   cx_skip_tmpl_angle_pos(p, k + 1u, &after)) {
+            k = after;
+        } else if (punct_at(p, k, WASMICC_CPPPUNCT_LPAREN)) {
+            if (k > start && kw_at(p, k - 1u, WASMICC_CPPKW_DECLTYPE)) {
+                int depth = 0;
+                for (; k < p->count; ++k) {
+                    if (punct_at(p, k, WASMICC_CPPPUNCT_LPAREN)) depth++;
+                    else if (punct_at(p, k, WASMICC_CPPPUNCT_RPAREN) && --depth == 0) break;
+                }
+            } else if (!punct_at(p, k + 1u, WASMICC_CPPPUNCT_STAR) && !punct_at(p, k + 1u, WASMICC_CPPPUNCT_AMP) &&
+                       !punct_at(p, k + 1u, WASMICC_CPPPUNCT_ANDAND)) {
+                return 0; /* the parameters of a function without a qualifier */
+            }
+            k++;
+        } else {
+            k++;
+        }
+    }
+    return 0;
+}
+
+/* Says whether the tokens from start to end use one of the parameters. */
+static int range_uses_param(const cx_parser *p, size_t start, size_t end, const cx_tparam *params, size_t pcnt)
+{
+    size_t i;
+    for (; start < end; ++start) {
+        if (!ident_at(p, start)) continue;
+        for (i = 0u; i < pcnt; ++i) {
+            if (params[i].name != NULL && strcmp(params[i].name, p->toks[start].text) == 0) return 1;
+        }
+    }
+    return 0;
+}
+
+/* Finds the class template in the qualifier whose arguments use params, or the first one when any is set. */
+cx_template_def *cx_find_qualifier_template(
+    cx_parser *p, size_t start, size_t end, const cx_tparam *params, size_t pcnt, int any,
+    size_t *pat_start, size_t *pat_end)
+{
+    size_t pos = start;
+    if (punct_at(p, pos, WASMICC_CPPPUNCT_COLONCOLON)) pos++;
+    while (pos < end) {
+        size_t next = pos + 1u;
+        if (punct_at(p, next, WASMICC_CPPPUNCT_LT)) {
+            if (!cx_skip_tmpl_angle_pos(p, next, &next)) return NULL;
+            if (any || range_uses_param(p, pos + 1u, next, params, pcnt)) {
+                const char *name = p->toks[pos].text;
+                size_t saved_pos = p->pos;
+                int saved_gt = p->pending_gt, ok = 1;
+                cx_namespace *ns = NULL;
+                const wasmicc_cx_type *rec = NULL;
+                cx_template_def *td;
+                p->pos = start;
+                if (pos > start) ok = cx_resolve_operator_scope(p, pos, &ns, &rec);
+                p->pos = saved_pos;
+                p->pending_gt = saved_gt;
+                if (!ok) return NULL;
+                td = rec != NULL ? cx_find_class_member_template(rec, name)
+                    : ns != NULL ? cx_lookup_template_in_scope_rec(ns->scope, name, 0) : cx_lookup_template(p, name);
+                *pat_start = pos + 1u;
+                *pat_end = next;
+                td = cx_tmpl_canon(td);
+                return td != NULL && td->kind == CXTMPL_CLASS ? td : NULL;
+            }
+        }
+        pos = next + 1u;
+    }
+    return NULL;
+}
+
+/* The first template member of rec with this name; it keeps the definitions written outside. */
+cx_template_def *cx_outside_holder(const wasmicc_cx_type *rec, const char *name, int is_ctor)
+{
+    size_t i;
+    if (rec == NULL || rec->cls == NULL) return NULL;
+    for (i = 0u; i < rec->cls->member_count; ++i) {
+        const wasmicc_cx_member *m = &rec->cls->members[i];
+        cx_template_def *td = (cx_template_def *)m->tmpl_def;
+        if (m->kind == WASMICC_CXMEM_TEMPLATE && td != NULL && td->is_ctor == is_ctor &&
+            strcmp(m->name, name) == 0) {
+            return td;
+        }
+    }
+    return NULL;
+}

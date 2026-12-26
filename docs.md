@@ -405,6 +405,8 @@ C files. The language checks pass; most standard library checks do not.
 - every form of `new` and `delete`: arrays, placement, `std::nothrow`, aligned, class-specific and replaced
   global functions; `alignas` and `alignof`;
 - operator and conversion functions called by name;
+- members and namespace functions defined outside their class or namespace, including those of nested
+  classes and class templates; a definition that matches no declaration is an error;
 - global objects, C headers and `extern "C"`.
 
 **Working library parts:** `<type_traits>`, `<limits>`, `<complex>`, all the C wrapper headers
@@ -425,8 +427,7 @@ C files. The language checks pass; most standard library checks do not.
 - `printf` and `strftime` come from the C library, with the limits listed in
   [section 5](#5-c-library).
 
-**Not working yet:** members defined outside their class when the result is a pointer or reference or the
-class is nested, functions defined as `ns::f`, the containers (`vector`, `map`, `set` and the rest), `<algorithm>`,
+**Not working yet:** the containers (`vector`, `map`, `set` and the rest), `<algorithm>`,
 string streams, `<memory>` as a whole, `<chrono>`, `<random>` and the other library headers. The headers are built into `wasmicc++`, but programs that use them fail
 to compile, crash or print wrong results.
 
@@ -735,7 +736,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 61.7 KB (170,212 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 188.4 KB (594,867 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 191.1 KB (600,725 bytes raw) |
 | `libc` pack | 45.1 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |

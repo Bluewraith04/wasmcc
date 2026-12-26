@@ -2719,4 +2719,360 @@ int main() {
 }
 `,
     }),
+    tut({
+        id: "t_defined_outside", stage: 11, status: "supported", title: "T94: Members of classes, nested classes and namespaces defined outside them",
+        code: c`#include <cstdio>
+struct Outer {
+    struct Inner { int v; Inner(int x); int *ptr(); static int made; int twice() const; ~Inner(); operator int() const; };
+    enum Kind { A, B };
+    using Num = int;
+    static const int size = 3;
+    int data[size] = { 1, 2, 3 };
+    int *at(int i);
+    const int &ref(int i) const;
+    Kind kind(Kind k, int n = size);
+    Inner make(Num n);
+    void *operator new[](decltype(sizeof(0)) n);
+    int (*pick())(int);
+    static int *shared;
+    static int table[size];
+    static Num counter;
+    auto trailing(Kind k) -> Kind;
+};
+int *Outer::at(int i) { return &data[i]; }
+const int &Outer::ref(int i) const { return data[i]; }
+Outer::Kind Outer::kind(Kind k, int n) { return n == size ? k : A; }
+Outer::Inner Outer::make(Num n) { return Inner(n); }
+void *Outer::operator new[](decltype(sizeof(0)) n) { static char buf[256]; std::printf("[%d]", (int)n); return buf; }
+static int neg(int x) { return -x; }
+int (*Outer::pick())(int) { return neg; }
+auto Outer::trailing(Kind k) -> Kind { return k == A ? B : A; }
+int *Outer::shared = nullptr;
+int Outer::table[size] = { 4, 5, 6 };
+Outer::Num Outer::counter = size;
+int Outer::Inner::made = 10;
+Outer::Inner::Inner(int x) : v(x) { ++made; }
+Outer::Inner::~Inner() { --made; }
+int *Outer::Inner::ptr() { return &v; }
+int Outer::Inner::twice() const { return v * 2; }
+Outer::Inner::operator int() const { return v + 100; }
+namespace ns {
+struct S { int v; S *next(); static S *head; S &add(const S &o); };
+int free_fn(int x);
+int *free_ptr();
+extern int var;
+extern S *list;
+}
+ns::S *ns::S::head = nullptr;
+ns::S *ns::S::next() { return this + 1; }
+ns::S &ns::S::add(const S &o) { v += o.v; return *this; }
+int ns::free_fn(int x) { return x + var; }
+int *ns::free_ptr() { return &var; }
+int ns::var = 7;
+ns::S *ns::list = nullptr;
+template <typename T> struct Box {
+    T v;
+    struct Item { T t; Item *self(); };
+    T *get();
+    const T &cref() const;
+    Item item(T t);
+    static T *last;
+};
+template <typename T> T *Box<T>::get() { last = &v; return last; }
+template <typename T> const T &Box<T>::cref() const { return v; }
+template <typename T> typename Box<T>::Item Box<T>::item(T t) { return Item{ t }; }
+template <typename T> typename Box<T>::Item *Box<T>::Item::self() { return this; }
+template <typename T> T *Box<T>::last = nullptr;
+int main() {
+    Outer o;
+    *o.at(1) = 20;
+    std::printf("%d %d %d ", o.data[1], o.ref(2), o.kind(Outer::B));
+    {
+        Outer::Inner in = o.make(5);
+        std::printf("%d %d %d %d %d\n", in.v, *in.ptr(), in.twice(), (int)in, Outer::Inner::made);
+    }
+    std::printf("%d %d %d %d %d ", Outer::Inner::made, o.pick()(4), Outer::shared == nullptr, Outer::table[2], Outer::counter);
+    std::printf("%d\n", o.trailing(Outer::A));
+    Outer *os = new Outer[2]; std::printf("%d\n", os[1].data[2]);
+    ns::S s[2] = { { 1 }, { 2 } };
+    std::printf("%d %d %d %d %d\n", s[0].next()->v, s[0].add(s[1]).v, ns::free_fn(1), *ns::free_ptr(), ns::list == ns::S::head);
+    Box<int> b{ 3 }; *b.get() = 9;
+    std::printf("%d %d %d %d\n", b.cref(), *Box<int>::last, b.item(4).t, b.item(6).self()->t);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_template_members_outside", stage: 11, status: "supported", title: "T95: Members of class templates defined outside them",
+        code: c`#include <cstdio>
+#include <cstddef>
+template <typename T, int N> class Ring {
+public:
+    using value_type = T;
+    struct Slot { T t; Slot(); explicit Slot(T v); ~Slot(); T &get(); operator T() const; static int live; };
+    Ring();
+    Ring(const Ring &o);
+    ~Ring();
+    Ring &operator=(const Ring &o);
+    T &operator[](std::size_t i);
+    const T &operator[](std::size_t i) const;
+    explicit operator bool() const;
+    value_type *begin();
+    value_type *end();
+    void push(value_type v);
+    Slot slot(value_type v) const;
+    int (*size_fn() const noexcept)(const Ring &);
+    static int size_of(const Ring &r);
+    static T zero;
+    static int counts[N];
+private:
+    T data[N];
+    int used;
+};
+template <typename T, int N> Ring<T, N>::Slot::Slot() : t() { ++live; }
+template <typename T, int N> Ring<T, N>::Slot::Slot(T v) : t(v) { ++live; }
+template <typename T, int N> Ring<T, N>::Slot::~Slot() { --live; }
+template <typename T, int N> T &Ring<T, N>::Slot::get() { return t; }
+template <typename T, int N> Ring<T, N>::Slot::operator T() const { return t; }
+template <typename T, int N> int Ring<T, N>::Slot::live = 0;
+template <typename T, int N> Ring<T, N>::Ring() : data{}, used(0) {}
+template <typename T, int N> Ring<T, N>::Ring(const Ring &o) : used(o.used) {
+    for (int i = 0; i < N; ++i) data[i] = o.data[i];
+}
+template <typename T, int N> Ring<T, N>::~Ring() { std::printf("~Ring %d\n", used); }
+template <typename T, int N> Ring<T, N> &Ring<T, N>::operator=(const Ring &o) {
+    for (int i = 0; i < N; ++i) data[i] = o.data[i];
+    used = o.used;
+    return *this;
+}
+template <typename T, int N> T &Ring<T, N>::operator[](std::size_t i) { return data[i % N]; }
+template <typename T, int N> const T &Ring<T, N>::operator[](std::size_t i) const { return data[i % N]; }
+template <typename T, int N> Ring<T, N>::operator bool() const { return used > 0; }
+template <typename T, int N> typename Ring<T, N>::value_type *Ring<T, N>::begin() { return data; }
+template <typename T, int N> auto Ring<T, N>::end() -> value_type * { return data + (used < N ? used : N); }
+template <typename T, int N> void Ring<T, N>::push(value_type v) { data[used++ % N] = v; ++counts[0]; }
+template <typename T, int N> typename Ring<T, N>::Slot Ring<T, N>::slot(value_type v) const { return Slot(v); }
+template <typename T, int N> int (*Ring<T, N>::size_fn() const noexcept)(const Ring &) { return &Ring::size_of; }
+template <typename T, int N> int Ring<T, N>::size_of(const Ring &r) { return r.used; }
+template <typename T, int N> T Ring<T, N>::zero = T();
+template <typename T, int N> int Ring<T, N>::counts[N] = { 100 };
+
+class Defaulted {
+public:
+    Defaulted();
+    Defaulted(const Defaulted &);
+    Defaulted &operator=(const Defaulted &);
+    ~Defaulted();
+    int a = 4;
+    Ring<int, 2> r;
+};
+Defaulted::Defaulted() = default;
+Defaulted::Defaulted(const Defaulted &) = default;
+Defaulted &Defaulted::operator=(const Defaulted &) = default;
+Defaulted::~Defaulted() = default;
+
+class Calc {
+    int base;
+public:
+    constexpr explicit Calc(int b);
+    int add(int a, int b) const noexcept;
+    int add(int a) const noexcept;
+    double add(double a) const;
+    auto twice() const;
+    static int count;
+    Calc &operator+=(const Calc &);
+    Calc operator+(const Calc &) const;
+    bool operator()(int) const;
+    friend Calc operator-(const Calc &, const Calc &);
+    int value() const { return base; }
+};
+constexpr Calc::Calc(int b) : base(b) {}
+inline int Calc::add(int a, int b) const noexcept { return base + a + b; }
+int Calc::add(int a) const noexcept { return base + a; }
+double Calc::add(double a) const { return base + a; }
+auto Calc::twice() const { return base * 2L; }
+int Calc::count(3);
+Calc &Calc::operator+=(const Calc &o) { base += o.base; return *this; }
+Calc Calc::operator+(const Calc &o) const { Calc c(*this); c += o; return c; }
+bool Calc::operator()(int n) const { return n == base; }
+Calc operator-(const Calc &a, const Calc &b) { return Calc(a.base - b.base); }
+
+int main() {
+    using R = Ring<int, 3>;
+    {
+        R r;
+        std::printf("%d ", (bool)r);
+        r.push(1); r.push(2);
+        R s(r);
+        s[0] = 7;
+        const R &c = s;
+        std::printf("%d %d %d %d\n", (bool)r, r[0], c[0], c[4]);
+        r = s;
+        int sum = 0;
+        for (int x : r) sum += x;
+        std::printf("%d %d %d %d\n", sum, r.size_fn()(r), R::zero, R::counts[0]);
+        {
+            R::Slot k = r.slot(5);
+            k.get() += 1;
+            std::printf("%d %d\n", (int)k, R::Slot::live);
+        }
+        std::printf("%d\n", R::Slot::live);
+    }
+    {
+        Defaulted d;
+        d.a = 9;
+        d.r.push(8);
+        Defaulted e(d), f;
+        f = e;
+        std::printf("%d %d %d\n", e.a, f.a, f.r[0]);
+    }
+    Calc c(10);
+    std::printf("%d %d %.1f %ld %d ", c.add(1, 2), c.add(1), c.add(0.5), c.twice(), Calc::count);
+    c += Calc(5);
+    std::printf("%d %d %d\n", (c + c).value(), c(15), (c - Calc(1)).value());
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_pimpl_member_templates", stage: 11, status: "supported", title: "T96: A hidden implementation class and member templates defined outside",
+        code: c`#include <cstdio>
+class Widget {
+public:
+    explicit Widget(int n);
+    ~Widget();
+    int total() const;
+    template <typename U> U scaled(U by, int extra = 1) const;
+    template <typename U> U scaled(U *by) const;
+    template <typename U> static const U &pick(const U &a, const U &b);
+private:
+    struct Impl;
+    class Helper;
+    Impl *impl;
+};
+struct Widget::Impl {
+    int n;
+    int doubled() const;
+};
+class Widget::Helper {
+public:
+    static int half(const Impl &i) { return i.n / 2; }
+};
+int Widget::Impl::doubled() const { return n * 2; }
+Widget::Widget(int n) : impl(new Impl{ n }) {}
+Widget::~Widget() { std::printf("gone %d\n", impl->n); delete impl; }
+int Widget::total() const { return impl->doubled() + Helper::half(*impl); }
+template <typename V> V Widget::scaled(V by, int extra) const { return by * impl->n + extra; }
+template <typename U> U Widget::scaled(U *by) const { return *by + impl->n; }
+template <typename U> const U &Widget::pick(const U &a, const U &b) { return a < b ? b : a; }
+
+template <typename T> struct Holder {
+    T v;
+    template <typename U> Holder(U a, int b);
+    template <typename U> U as() const;
+    template <typename U> Holder<U> map(U (*f)(T)) const;
+    struct Node;
+    Node *make();
+};
+template <typename T> struct Holder<T>::Node { T t; int depth; };
+template <typename T> template <typename U> Holder<T>::Holder(U a, int b) : v(static_cast<T>(a + b)) {}
+template <typename T> template <typename U> U Holder<T>::as() const { return static_cast<U>(v); }
+template <typename T> template <typename U> Holder<U> Holder<T>::map(U (*f)(T)) const { return Holder<U>(f(v), 0); }
+template <typename T> typename Holder<T>::Node *Holder<T>::make() { return new Node{ v, 2 }; }
+template <> template <> int Holder<char>::as<int>() const { return -v; }
+
+namespace geo {
+namespace detail { extern const int scale; int helper(int x); struct Tag; }
+template <typename T> T area(T w, T h);
+template <typename T> struct Rect { T w, h; T area() const; };
+struct Point { int x, y; };
+Point operator+(const Point &a, const Point &b);
+int twice(int x, int by = 2);
+enum class Color { Red, Green };
+Color next(Color c);
+}
+struct geo::detail::Tag { int id; };
+const int geo::detail::scale = 10;
+int geo::detail::helper(int x) { return x * scale; }
+template <typename T> T geo::area(T w, T h) { return w * h * detail::scale; }
+template <typename T> T geo::Rect<T>::area() const { return geo::area(w, h); }
+geo::Point geo::operator+(const Point &a, const Point &b) { return Point{ a.x + b.x, a.y + b.y }; }
+int geo::twice(int x, int by) { return x * by; }
+geo::Color geo::next(Color c) { return c == Color::Red ? Color::Green : Color::Red; }
+
+static double third(int x) { return x / 4.0; }
+int main() {
+    {
+        Widget w(10);
+        int four = 4;
+        std::printf("%d %.1f %d %d %d\n", w.total(), w.scaled(1.5), w.scaled(2, 5), w.scaled(&four), Widget::pick(3, 8));
+    }
+    Holder<int> h(2.5, 4);
+    Holder<char> c('a', 1);
+    std::printf("%d %.1f %d %.2f %d\n", h.v, h.as<double>(), c.as<int>(), h.map(third).v, c.as<char>());
+    auto *n = h.make();
+    std::printf("%d %d\n", n->t, n->depth);
+    delete n;
+    geo::Rect<int> r{ 2, 3 };
+    geo::Point q = geo::Point{ 1, 2 } + geo::Point{ 3, 4 };
+    geo::detail::Tag tag{ 6 };
+    std::printf("%d %d %d %d %d %d %d %d\n", r.area(), geo::area(2, 2), geo::detail::helper(3), q.x, q.y,
+                geo::twice(4), tag.id, geo::next(geo::Color::Red) == geo::Color::Green);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_names_through_class", stage: 11, status: "supported", title: "T97: Overloads, templates and enumerators named through their class",
+        code: c`#include <cstdio>
+
+struct In {
+    template <typename U> int one(U, int = 1) const { return 1; }
+    template <typename U> int one(U *) const { return 2; }
+    template <typename U> int two(U) const { return 1; }
+    template <typename U> int two(U *) const { return 2; }
+};
+struct Out {
+    template <typename U> int one(U, int = 1) const;
+    template <typename U> int one(U *) const;
+    template <typename U> int two(U) const;
+    template <typename U> int two(U *) const;
+};
+template <typename V> int Out::one(V, int) const { return 1; }
+template <typename U> int Out::one(U *) const { return 2; }
+template <typename V> int Out::two(V) const { return 1; }
+template <typename U> int Out::two(U *) const { return 2; }
+
+template <typename U> int free_one(U, int = 1) { return 1; }
+template <typename U> int free_one(U *) { return 2; }
+
+struct Outer {
+    struct Slot { int value; Slot *next; };
+    enum Kind { A, B };
+    enum class Mode { Off, On };
+    int value = 9;
+    static int over(int) { return 1; }
+    static int over(double) { return 2; }
+    template <typename T> static T twice(T v) { return v + v; }
+};
+template <typename T> struct Gen {
+    static int over(int) { return 3; }
+    static int over(double) { return 4; }
+};
+
+int main() {
+    int n = 0;
+    In in;
+    Out out;
+    std::printf("%d %d %d %d\n", in.one(&n), in.two(&n), out.one(&n), out.two(&n));
+    std::printf("%d %d\n", free_one(&n), free_one(n));
+    Outer o;
+    std::printf("%d %d %d\n", o.value, Outer::over(1), Outer::over(1.5));
+    std::printf("%d %d %d\n", Outer::twice(4), Outer::twice<int>(5), (int)Outer::twice(1.5));
+    std::printf("%d %d\n", Gen<int>::over(1), Gen<int>::over(1.5));
+    std::printf("%d %d\n", (int)Outer::Mode::On, (int)Outer::B);
+    return 0;
+}
+`,
+    }),
 ];
