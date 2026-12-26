@@ -385,19 +385,20 @@ void cx_append_loop(
     append(p, out, loop);
 }
 
-/* Appends the copy of an array whose elements need no code to copy, as one assignment of a struct that holds it. */
-void cx_copy_block(
-    cx_parser *p, const cx_stmt_list *out, wasmicc_cx_expr *dst, wasmicc_cx_expr *src, wasmicc_span sp)
+/* Appends the copy of the first bytes of src, read as type ty, as one assignment of a struct that holds a ty. */
+static void copy_as(
+    cx_parser *p, const cx_stmt_list *out, wasmicc_cx_expr *dst, wasmicc_cx_expr *src,
+    const wasmicc_cx_type *ty, wasmicc_span sp)
 {
     wasmicc_cx_type *box = wasmicc_cx_type_record(p->arena, cx_fmt_temp_name(p, "__block_", p->temp_counter++), 0);
     wasmicc_c_field *field = (wasmicc_c_field *)wasmicc_arena_calloc(p->arena, 1u, sizeof(wasmicc_c_field));
     const wasmicc_cx_type **types = (const wasmicc_cx_type **)wasmicc_arena_alloc(p->arena, sizeof(*types));
     wasmicc_cx_expr *side[2];
     size_t i;
-    if (dst->type->c_type->size == 0u) return;
-    types[0] = dst->type;
+    if (ty->c_type->size == 0u) return;
+    types[0] = ty;
     field->name = "all";
-    field->type = dst->type->c_type;
+    field->type = ty->c_type;
     wasmicc_cx_type_layout_record(p->arena, box, field, types, 1u);
     for (i = 0u; i < 2u; ++i) {
         side[i] = cx_alloc_expr(p, WASMICC_CXEXPR_UNARY, sp);
@@ -407,6 +408,53 @@ void cx_copy_block(
         side[i]->type = box;
     }
     cx_append_expr(p, out, cx_assign_expr(p, side[0], side[1], sp), sp);
+}
+
+/* Appends the copy of an array whose elements need no code to copy. */
+void cx_copy_block(
+    cx_parser *p, const cx_stmt_list *out, wasmicc_cx_expr *dst, wasmicc_cx_expr *src, wasmicc_span sp)
+{
+    copy_as(p, out, dst, src, dst->type, sp);
+}
+
+/* Assigns the members of a class but not its padding, which can hold members of a derived class. */
+wasmicc_cx_expr *cx_assign_data(cx_parser *p, wasmicc_cx_expr *lhs, wasmicc_cx_expr *rhs, wasmicc_span sp)
+{
+    const wasmicc_cx_type *ty = lhs->type;
+    const wasmicc_cx_type *bytes = wasmicc_cx_type_array(
+        p->arena, wasmicc_cx_type_prim(WASMICC_CX_UCHAR), cx_data_size(ty));
+    const wasmicc_cx_type *from_ty = wasmicc_cx_type_lref(p->arena, wasmicc_cx_type_qual(p->arena, ty, 1, 0));
+    wasmicc_cx_expr *se = cx_alloc_expr(p, WASMICC_CXEXPR_STMT_EXPR, sp);
+    wasmicc_cx_expr *ptr[2], *side[2];
+    wasmicc_cx_stmt **stmts = NULL;
+    size_t cnt = 0u, cap = 0u, i;
+    cx_stmt_list out;
+    out.stmts = &stmts;
+    out.cnt = &cnt;
+    out.cap = &cap;
+    ptr[0] = cx_bind_ref_arg(p, from_ty, rhs, sp);
+    ptr[1] = cx_make_addr_of(p, lhs, sp);
+    for (i = 0u; i < 2u; ++i) {
+        wasmicc_cx_sym *sym = cx_new_local(p, i == 0u ? "_from" : "_to", ptr[i]->type);
+        wasmicc_cx_stmt *decl = cx_alloc_stmt(p, WASMICC_CXSTMT_VAR_DECL, sp);
+        decl->as.var_decl.sym = sym;
+        decl->as.var_decl.init = ptr[i];
+        cx_append_stmt(p, &stmts, &cnt, &cap, decl);
+        side[i] = cx_alloc_expr(p, WASMICC_CXEXPR_UNARY, sp);
+        side[i]->as.unary.op = WASMICC_CUNOP_DEREF;
+        side[i]->as.unary.operand = cx_ident_of(p, sym, sp);
+        side[i]->type = ty;
+    }
+    copy_as(p, &out, side[1], side[0], bytes, sp);
+    se->as.stmt_expr.stmts = stmts;
+    se->as.stmt_expr.count = cnt;
+    se->as.stmt_expr.value = side[1]->as.unary.operand;
+    se->type = ptr[1]->type;
+    side[0] = cx_alloc_expr(p, WASMICC_CXEXPR_UNARY, sp);
+    side[0]->as.unary.op = WASMICC_CUNOP_DEREF;
+    side[0]->as.unary.operand = se;
+    side[0]->type = ty;
+    return side[0];
 }
 
 /* Initialises the elements of an array from first to limit, from src's elements or else each in the same way. */
@@ -438,13 +486,6 @@ static void init_rest_of_array(
     cx_init_elements(p, out, arr, first, limit, src, form, sp);
 }
 
-static int is_aggregate(const wasmicc_cx_type *t)
-{
-    if (t == NULL) return 0;
-    if (t->kind == WASMICC_CX_ARRAY) return 1;
-    return cx_type_is_record(t) && (t->cls == NULL || (!t->cls->has_user_ctor && !t->cls->has_vtable));
-}
-
 static void init_from_values(
     cx_parser *p, const cx_stmt_list *out, wasmicc_cx_expr *obj,
     wasmicc_cx_expr **args, size_t acnt, size_t *io_next, wasmicc_span sp);
@@ -452,7 +493,7 @@ static void init_from_values(
 /* Says whether value a is only the first of those for an aggregate written without inner braces. */
 static int takes_several(cx_parser *p, const wasmicc_cx_type *ty, wasmicc_cx_expr *a)
 {
-    if (!is_aggregate(ty) || a->kind == WASMICC_CXEXPR_BRACED_INIT || is_string_for(a, ty)) return 0;
+    if (!cx_is_aggregate_ty(ty) || a->kind == WASMICC_CXEXPR_BRACED_INIT || is_string_for(a, ty)) return 0;
     if (ty->kind == WASMICC_CX_ARRAY) return !is_same_array(ty, a->type);
     return !cx_can_convert(p, a, ty);
 }
@@ -595,7 +636,7 @@ static void list_part(
         return;
     }
     (*io_next)++;
-    if (a->kind == WASMICC_CXEXPR_BRACED_INIT && is_aggregate(ty) &&
+    if (a->kind == WASMICC_CXEXPR_BRACED_INIT && cx_is_aggregate_ty(ty) &&
         !(a->as.braced_init.elem_count == 1u && is_string_for(a->as.braced_init.elems[0], ty))) {
         size_t next = 0u;
         list_values(p, items, ty, offset, a->as.braced_init.elems, a->as.braced_init.elem_count, &next);
@@ -764,7 +805,7 @@ static void init_class(
         append_init(p, out, obj, cx_take_prvalue(p, args[0]), sp);
         return;
     }
-    if (acnt == 1u && !from_same && !(listed && !ci->has_user_ctor)) {
+    if (acnt == 1u && !from_same && !(listed && cx_is_aggregate_ty(uty))) {
         conv = cx_find_conv_to_class(p, uty, args[0], allow_explicit, sp);
         if (conv != NULL) {
             wasmicc_cx_expr *value = cx_apply_conv_op(p, conv, args[0], sp);
@@ -779,7 +820,7 @@ static void init_class(
     if (acnt == 0u && form != CXINIT_DEFAULT && !has_own_default_ctor(ci)) {
         append_init(p, out, obj, empty_list(p, ty, sp), sp);
     }
-    if (acnt > 0u && !ci->has_user_ctor && !from_same && listed) {
+    if (acnt > 0u && cx_is_aggregate_ty(uty) && !from_same && listed) {
         size_t next = 0u;
         init_from_values(p, out, obj, args, acnt, &next, sp);
         if (next < acnt) cx_error_at(p, args[next]->span, "too many initializers", NULL);
@@ -812,7 +853,7 @@ void cx_init_object(
     if (ty == NULL) return;
     if (acnt == 1u && args[0]->kind == WASMICC_CXEXPR_BRACED_INIT &&
         (form == CXINIT_COPY || (form == CXINIT_DIRECT && !(is_class_type(ty) && ty->cls->has_user_ctor)) ||
-         !is_aggregate(ty)) &&
+         !cx_is_aggregate_ty(ty)) &&
         !wasmicc_cx_type_is_ref(ty) && !(is_class_type(ty) && form != CXINIT_COPY && ty->cls->has_user_ctor)) {
         const wasmicc_cx_expr *b = args[0];
         args = b->as.braced_init.elems;
@@ -824,8 +865,8 @@ void cx_init_object(
         append_init(p, out, obj, cx_build_initializer_list_expr(p, ty, elem, args, acnt, sp), sp);
         return;
     }
-    if (is_aggregate(ty) && cx_type_is_plain(ty) &&
-        (form == CXINIT_LIST || form == CXINIT_COPY_LIST || (form == CXINIT_DIRECT && acnt == 0u)) &&
+    if (cx_is_aggregate_ty(ty) && cx_type_is_plain(ty) &&
+        (form == CXINIT_LIST || form == CXINIT_COPY_LIST || (form == CXINIT_DIRECT && acnt == 0u && !cx_lacks_default_ctor(ty))) &&
         !(acnt == 1u && (is_same_array(ty, args[0]->type) || is_string_for(args[0], ty) ||
                          (cx_type_is_record(ty) && cx_type_is_record(args[0]->type) && cx_can_convert(p, args[0], ty))))) {
         append_init(p, out, obj, plain_list(p, ty, args, acnt, sp), sp);
@@ -1200,7 +1241,9 @@ void cx_define_global(
     wasmicc_cx_stmt *blk = cx_alloc_stmt(p, WASMICC_CXSTMT_BLOCK, sp);
     size_t cap = 0u, mark = p->full_temp_count;
     cx_stmt_list out;
-    wasmicc_cx_decl *d = add_global_decl(p, sym, NULL, sp);
+    wasmicc_cx_decl *d;
+    if (!cx_require_class(p, sym->type, sp)) return;
+    d = add_global_decl(p, sym, NULL, sp);
     out.stmts = &blk->as.block.stmts;
     out.cnt = &blk->as.block.count;
     out.cap = &cap;

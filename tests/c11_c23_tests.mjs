@@ -133,6 +133,25 @@ int entry(void) {
 `,
         },
         {
+            name: "call_through_function_pointer_pointer",
+            stdFlag: "-std=c17",
+            code: `#include <wasmicc.h>
+typedef int (*Fn)(int, int);
+static int add(int a, int b) { return a + b; }
+static int sub(int a, int b) { return a - b; }
+static int once(Fn *f) { return (*f)(50, 7); }
+static int twice(Fn **f) { return (**f)(9, 4); }
+static int plain(Fn f) { return (*f)(1, 2) + f(5, 6); }
+
+WASMICC_EXPORT("entry")
+int entry(void) {
+    Fn table[2] = { add, sub };
+    Fn *p = &table[1];
+    return once(table) * 10000 + once(p) * 1000 + twice(&p) * 100 + (*(table + 1))(8, 2) + plain(add);
+}
+`,
+        },
+        {
             name: "std_c99_ident_compat",
             stdFlag: "-std=c99",
             code: `#include <wasmicc.h>

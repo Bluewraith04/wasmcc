@@ -26,14 +26,6 @@ static int is_punct_tok(const cx_parser *p, size_t pos, wasmicc_cpp_punct_id pu)
     return pos < p->count && p->toks[pos].kind == WASMICC_TOK_PUNCT && p->toks[pos].subkind == (int)pu;
 }
 
-static int same_type(const wasmicc_cx_type *a, const wasmicc_cx_type *b)
-{
-    if (a == b) return 1;
-    if (a == NULL || b == NULL) return 0;
-    return a->is_const == b->is_const && a->is_volatile == b->is_volatile &&
-           wasmicc_cx_type_equal_unqual(a, b);
-}
-
 int cx_targs_equal(
     const wasmicc_cx_targ_desc *a, size_t acnt, const wasmicc_cx_targ_desc *b, size_t bcnt)
 {
@@ -48,7 +40,7 @@ int cx_targs_equal(
 int cx_targ_equal(const wasmicc_cx_targ_desc *a, const wasmicc_cx_targ_desc *b)
 {
     if (a->kind != b->kind) return 0;
-    if (a->kind == 0) return same_type(a->type, b->type);
+    if (a->kind == 0) return cx_type_strict_equal(a->type, b->type);
     if (a->kind == 1) {
         return a->val == b->val && a->tparam_idx == b->tparam_idx && a->dependent == b->dependent;
     }
@@ -467,20 +459,35 @@ static int unify_func_type(cx_unify *u, const wasmicc_cx_type *pat, const wasmic
     wasmicc_cx_targ_desc *pa, *ca;
     size_t i;
     if (conc->kind != WASMICC_CX_FUNC || pat->is_variadic != conc->is_variadic) return 0;
+    if (pat->is_const != conc->is_const) return 0;
     if (!unify_type(u, pat->ret, conc->ret, CXMATCH_EXACT)) return 0;
     pa = (wasmicc_cx_targ_desc *)wasmicc_arena_calloc(arena, pat->param_count + 1u, sizeof(wasmicc_cx_targ_desc));
     ca = (wasmicc_cx_targ_desc *)wasmicc_arena_calloc(arena, conc->param_count + 1u, sizeof(wasmicc_cx_targ_desc));
     for (i = 0u; i < pat->param_count; ++i) {
-        pa[i].type = pat->params[i];
+        pa[i].type = wasmicc_cx_type_unqual(arena, pat->params[i]); /* f(const int) is f(int) */
         pa[i].tparam_idx = -1;
         if (i + 1u == pat->param_count) pa[i].is_pack_exp = mark_type_packs(pat->params[i], u, NULL);
     }
     for (i = 0u; i < conc->param_count; ++i) {
-        ca[i].type = conc->params[i];
+        ca[i].type = wasmicc_cx_type_unqual(arena, conc->params[i]);
         ca[i].tparam_idx = -1;
     }
     u->score += 4;
     return unify_targs(u, pa, pat->param_count, ca, conc->param_count);
+}
+
+/* Gives ty with exactly this const and volatile; those of an array are on its elements. */
+static const wasmicc_cx_type *with_cv(cx_unify *u, const wasmicc_cx_type *ty, int is_const, int is_volatile)
+{
+    wasmicc_arena *arena = u->p->arena;
+    if (ty->kind == WASMICC_CX_ARRAY) {
+        wasmicc_cx_type *copy = (wasmicc_cx_type *)wasmicc_arena_alloc(arena, sizeof(wasmicc_cx_type));
+        *copy = *ty;
+        copy->elem = with_cv(u, ty->elem, is_const, is_volatile);
+        return copy;
+    }
+    ty = wasmicc_cx_type_unqual(arena, ty);
+    return is_const || is_volatile ? wasmicc_cx_type_qual(arena, ty, is_const, is_volatile) : ty;
 }
 
 static int unify_type(cx_unify *u, const wasmicc_cx_type *pat, const wasmicc_cx_type *conc, cx_match_mode mode)
@@ -489,20 +496,22 @@ static int unify_type(cx_unify *u, const wasmicc_cx_type *pat, const wasmicc_cx_
     if (!cx_type_is_dependent(pat)) {
         if (mode == CXMATCH_CALL) return 1;
         u->score += 4;
-        return same_type(pat, conc);
+        return cx_type_strict_equal(pat, conc);
     }
     if (pat->kind == WASMICC_CX_TPARAM && pat->tmpl_def == NULL) {
-        const wasmicc_cx_type *cand = conc;
+        const wasmicc_cx_type *cand = conc, *inner = conc;
         if (!is_deducible_idx(u, pat->tparam_idx)) return 1;
+        while (inner->kind == WASMICC_CX_ARRAY) inner = inner->elem;
+        if (inner->kind == WASMICC_CX_FUNC) { /* its const belongs to the function type */
+            if (mode == CXMATCH_EXACT && (pat->is_const || pat->is_volatile)) return 0;
+            return bind_deduced_type(u, pat->tparam_idx, conc);
+        }
         if (mode == CXMATCH_EXACT &&
-            ((pat->is_const && !conc->is_const) || (pat->is_volatile && !conc->is_volatile))) {
+            ((pat->is_const && !inner->is_const) || (pat->is_volatile && !inner->is_volatile))) {
             return 0;
         }
-        if ((pat->is_const && conc->is_const) || (pat->is_volatile && conc->is_volatile)) {
-            int keep_c = conc->is_const && !pat->is_const;
-            int keep_v = conc->is_volatile && !pat->is_volatile;
-            cand = wasmicc_cx_type_unqual(u->p->arena, conc);
-            if (keep_c || keep_v) cand = wasmicc_cx_type_qual(u->p->arena, cand, keep_c, keep_v);
+        if ((pat->is_const && inner->is_const) || (pat->is_volatile && inner->is_volatile)) {
+            cand = with_cv(u, conc, inner->is_const && !pat->is_const, inner->is_volatile && !pat->is_volatile);
         }
         u->score += pat->is_const + pat->is_volatile;
         return bind_deduced_type(u, pat->tparam_idx, cand);
@@ -753,7 +762,9 @@ static int unify_call_arg(cx_unify *u, const wasmicc_cx_type *pat, const wasmicc
     }
     if (arg->kind == WASMICC_CXEXPR_OVERLOAD_SET) {
         if (arg->as.overload_set.count != 1u || arg->as.overload_set.tmpl_cands != NULL) return 1;
-        if (arg->as.overload_set.is_addr_of_member) return unify_param(u, pat, arg->type, 0);
+        if (arg->as.overload_set.is_addr_of_member || arg->type->kind == WASMICC_CX_PTR) {
+            return unify_param(u, pat, arg->type, 0);
+        }
         return unify_param(u, pat, arg->as.overload_set.syms[0]->type, 1);
     }
     return unify_param(u, pat, arg->type, cx_is_lvalue_expr(arg));
@@ -810,6 +821,7 @@ int cx_deduce_func_template(
             lvals[k] = cx_is_lvalue_expr(a);
             if (a->kind == WASMICC_CXEXPR_OVERLOAD_SET && !a->as.overload_set.is_addr_of_member) {
                 if (a->as.overload_set.count != 1u) return 0;
+                if (a->type->kind == WASMICC_CX_PTR) continue; /* written as &f */
                 conc[k].type = a->as.overload_set.syms[0]->type;
             }
         }

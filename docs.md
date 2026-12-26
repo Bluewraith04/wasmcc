@@ -418,7 +418,12 @@ all the C wrapper headers
 `std::map` and `<numeric>`.
 
 - `long double`, `wchar_t`, `char16_t` and `char32_t` are types of their own, as C++ requires.
-  `long double` still has the size and precision of `double`.
+  `long double` still has the size and precision of `double`, and `std::numeric_limits` reports that.
+- `<type_traits>` has every C++17 trait except the `is_nothrow_*` family.
+- `std::numeric_limits<float>::signaling_NaN()` gives a quiet NaN.
+- Classes have the same size and layout as with Clang, including empty bases and reused padding.
+- A class template is read only when a complete class is needed, so naming `C<int>` as a template
+  argument is not an error by itself.
 - When there is no memory left, `new` prints `operator new: out of memory` and stops the program, unless a
   new-handler is set or the `std::nothrow` form is used.
 - A local variable cannot be aligned to more than 16 bytes; globals and `new` objects can.
@@ -739,7 +744,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 61.7 KB (170,212 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 199.3 KB (626,782 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 206.4 KB (642,965 bytes raw) |
 | `libc` pack | 45.1 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |

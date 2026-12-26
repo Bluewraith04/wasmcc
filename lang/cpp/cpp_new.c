@@ -467,6 +467,7 @@ static void parse_new(cx_parser *p, new_expr *n)
     if (ds.is_auto || ds.ctad_td != NULL) {
         n->elem = cx_complete_decl_type(p, &ds, n->elem, &n->args, &n->arg_cnt, &n->form, n->span);
     }
+    (void)cx_require_class(p, n->elem, n->span);
     if (!n->is_array && n->elem->kind == WASMICC_CX_ARRAY) {
         const wasmicc_cx_type *arr = cx_complete_array(p, n->elem, n->args, n->arg_cnt);
         n->is_array = 1;

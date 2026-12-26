@@ -426,7 +426,7 @@ static void mangle_type(mangle_buf *b, const wasmicc_cx_type *ty, int top_level)
     case WASMICC_CX_MEMPTR:
         mb_ch(b, 'M');
         mangle_type(b, ty->owner_class, 1);
-        mangle_type(b, ty->pointee, 1);
+        mangle_type(b, ty->pointee, 0); /* its const tells member pointers apart */
         break;
     case WASMICC_CX_TPARAM:
         mb_source_name(b, ty->tag != NULL ? ty->tag : "T");

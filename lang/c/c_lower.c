@@ -1131,7 +1131,9 @@ static void lower_expr(wasmicc_c_lower_ctx *ctx, const wasmicc_c_expr *e)
             size_t pcount = 0u;
             wasmicc_ir_vtype rtype = WASMICC_IR_VOID;
             uint32_t sig_idx;
-            if (callee->kind == WASMICC_CEXPR_UNARY && callee->as.unary.op == WASMICC_CUNOP_DEREF) {
+            /* *f is f when f points to a function, but must be read when f points to a function pointer */
+            if (callee->kind == WASMICC_CEXPR_UNARY && callee->as.unary.op == WASMICC_CUNOP_DEREF &&
+                (callee->type == NULL || callee->type->kind != WASMICC_CTYPE_PTR)) {
                 callee = callee->as.unary.operand;
             }
             lower_expr(ctx, callee);

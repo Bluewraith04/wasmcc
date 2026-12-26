@@ -109,6 +109,7 @@ struct cx_template_def {
     int is_generic_lambda;
     int lambda_is_const;
     int is_ctor; /* a constructor template */
+    int is_constexpr; /* recorded for constructors only */
     int is_outside; /* the definition of a member template, written outside the class */
     cx_template_def *outside; /* such definitions, kept by the first member of that name */
     cx_template_def *guides; /* the deduction guides of a class template */
@@ -278,6 +279,7 @@ typedef struct cx_parser {
     uint32_t temp_counter;
     int pending_gt;
     wasmicc_span pending_gt_span;
+    int only_names_type; /* the next type is only named, so its class can stay incomplete */
     int in_tmpl_args;
     int in_unevaluated;
     int deduce_ret_auto;
@@ -596,6 +598,7 @@ const char *cx_binop_to_opname(wasmicc_c_binop op);
 
 /* cpp_template.c */
 int cx_skip_tmpl_angle_pos(const cx_parser *p, size_t start_lt, size_t *out_after);
+int cx_skip_tmpl_angles(const cx_parser *p, size_t start_lt, size_t *out_after, int *half);
 int cx_parse_tmpl_arg_list(
     cx_parser *p, const cx_template_def *td,
     wasmicc_cx_targ_desc **out_args, size_t *out_cnt, wasmicc_span sp);
@@ -615,6 +618,9 @@ int cx_parse_tmpl_default(
 void cx_parse_tmpl_signature(
     cx_parser *p, const cx_template_def *td, const wasmicc_cx_targ_desc *args,
     cx_decl_specs *ds, cx_declarator *decl, int *out_const, int *out_rq);
+void cx_init_class_info(cx_parser *p, wasmicc_cx_type *ty, int is_class);
+void cx_complete_class(cx_parser *p, const wasmicc_cx_type *ty, wasmicc_span sp);
+int cx_require_class(cx_parser *p, const wasmicc_cx_type *ty, wasmicc_span sp);
 wasmicc_cx_type *cx_instantiate_class_template(
     cx_parser *p, cx_template_def *td, const wasmicc_cx_targ_desc *args, size_t acnt, wasmicc_span sp);
 wasmicc_cx_sym *cx_declare_func_template(
@@ -689,6 +695,15 @@ int cx_lacks_default_ctor(const wasmicc_cx_type *t);
 int cx_parts_lack_default_ctor(const wasmicc_cx_type *t);
 void cx_ensure_implicit_ctor(cx_parser *p, wasmicc_cx_type *rec, wasmicc_span sp);
 int cx_type_needs_copy_move_ctor(const wasmicc_cx_type *ty, int is_move);
+
+uint32_t cx_data_size(const wasmicc_cx_type *t);
+void cx_layout_class(
+    cx_parser *p, wasmicc_cx_type *ty, wasmicc_c_field *fields, const wasmicc_cx_type **types, size_t count);
+
+/* What a copy or move of one part of an object uses. */
+typedef enum cx_special_op { CXOP_COPY_INIT, CXOP_MOVE_INIT, CXOP_COPY_ASSIGN, CXOP_MOVE_ASSIGN } cx_special_op;
+
+const wasmicc_cx_member *cx_find_special(const wasmicc_cx_type *rec, cx_special_op op, int by_rref);
 int cx_type_is_nontrivial(const wasmicc_cx_type *ty);
 wasmicc_cx_expr *cx_make_xvalue_wrap(cx_parser *p, wasmicc_cx_expr *lval, wasmicc_span sp);
 void cx_ensure_implicit_special_members(cx_parser *p, wasmicc_cx_type *rec, wasmicc_span sp);
@@ -753,6 +768,11 @@ wasmicc_cx_sym *cx_make_deleting_dtor(cx_parser *p, const wasmicc_cx_type *rec, 
 
 /* cpp_traits.c */
 int cx_is_destructible_ty(const wasmicc_cx_type *t);
+int cx_is_aggregate_ty(const wasmicc_cx_type *t);
+int cx_is_empty_ty(const wasmicc_cx_type *t);
+int cx_is_pod_ty(const wasmicc_cx_type *t);
+int cx_shares_first(const wasmicc_cx_type *t, const wasmicc_cx_type *base);
+int cx_needs_value(const wasmicc_cx_type *t);
 wasmicc_cx_expr *cx_parse_type_trait(cx_parser *p);
 
 /* cpp_init.c */
@@ -778,6 +798,7 @@ wasmicc_cx_expr *cx_element_of(cx_parser *p, wasmicc_cx_expr *arr, wasmicc_cx_ex
 void cx_append_loop(
     cx_parser *p, const cx_stmt_list *out, wasmicc_cx_sym *at, uint64_t first, wasmicc_cx_expr *limit,
     cx_stmt_list *body, size_t *body_cap, wasmicc_span sp);
+wasmicc_cx_expr *cx_assign_data(cx_parser *p, wasmicc_cx_expr *lhs, wasmicc_cx_expr *rhs, wasmicc_span sp);
 void cx_copy_block(
     cx_parser *p, const cx_stmt_list *out, wasmicc_cx_expr *dst, wasmicc_cx_expr *src, wasmicc_span sp);
 void cx_init_elements(

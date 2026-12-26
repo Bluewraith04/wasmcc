@@ -158,6 +158,22 @@ static const char wasmicc_hdr_float[] =
     "#define LDBL_MIN 2.2250738585072014e-308L\n"
     "#define LDBL_MAX 1.7976931348623157e+308L\n"
     "#define LDBL_EPSILON 2.2204460492503131e-16L\n"
+    "#define FLT_MIN_10_EXP (-37)\n"
+    "#define FLT_MAX_10_EXP 38\n"
+    "#define DBL_MIN_10_EXP (-307)\n"
+    "#define DBL_MAX_10_EXP 308\n"
+    "#define LDBL_MIN_10_EXP DBL_MIN_10_EXP\n"
+    "#define LDBL_MAX_10_EXP DBL_MAX_10_EXP\n"
+    "#define DECIMAL_DIG 17\n"
+    "#define FLT_DECIMAL_DIG 9\n"
+    "#define DBL_DECIMAL_DIG 17\n"
+    "#define LDBL_DECIMAL_DIG 17\n"
+    "#define FLT_HAS_SUBNORM 1\n"
+    "#define DBL_HAS_SUBNORM 1\n"
+    "#define LDBL_HAS_SUBNORM 1\n"
+    "#define FLT_TRUE_MIN 0x1p-149F\n"
+    "#define DBL_TRUE_MIN 0x1p-1074\n"
+    "#define LDBL_TRUE_MIN 0x1p-1074L\n"
     "#endif\n";
 
 static const char wasmicc_hdr_iso646[] =

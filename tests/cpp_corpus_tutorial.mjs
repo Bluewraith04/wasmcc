@@ -3678,4 +3678,417 @@ int main() {
 }
 `,
     }),
+    tut({
+        id: "t_type_traits_objects", stage: 11, status: "supported", title: "T105: Type traits for objects, layout and triviality",
+        code: c`#include <cstdio>
+#include <type_traits>
+struct Plain { int a; };
+struct Init { int a = 1; };
+struct Empty {};
+struct UserDefault { UserDefault() {} int a; };
+struct DefaultedAll { DefaultedAll() = default; DefaultedAll(const DefaultedAll &) = default; DefaultedAll &operator=(const DefaultedAll &) = default; ~DefaultedAll() = default; int a; };
+struct DefaultedLater { DefaultedLater(); int a; };
+DefaultedLater::DefaultedLater() = default;
+struct UserCopy { UserCopy() = default; UserCopy(const UserCopy &) {} int a; };
+struct UserMove { UserMove() = default; UserMove(UserMove &&) {} UserMove &operator=(UserMove &&) { return *this; } };
+struct UserAssign { UserAssign &operator=(const UserAssign &) { return *this; } int a; };
+struct UserDtor { ~UserDtor() {} };
+struct Virtual { virtual void f() {} int a; };
+struct VirtualDtor { virtual ~VirtualDtor() {} };
+struct DerivedVD : VirtualDtor { int b; };
+struct HoldsCopy { UserCopy c; };
+struct HoldsAssign { UserAssign c; int z; };
+struct HoldsInit { Init i; };
+struct HoldsArray { UserDtor d[2]; };
+struct NoCopy { NoCopy() = default; NoCopy(const NoCopy &) = delete; NoCopy &operator=(const NoCopy &) = delete; };
+struct NoDefault { NoDefault() = delete; int a; };
+struct Conv { operator int() const { return 1; } operator Plain() const { return Plain(); } };
+struct FromInt { FromInt(int) {} };
+struct ConstMember { const int a; };
+struct RefMember { int &r; };
+struct Base { int a; };
+struct DerivedEmpty : Base {};
+struct DerivedMore : Base { int b; };
+struct EmptyBase : Empty { int a; };
+struct SameFirst : Empty { Empty e; };
+class Private { int a; };
+class Mixed { public: int a; private: int b; };
+class PrivateBase : Base {};
+struct WithStatic { static int s; int a; };
+struct Bits { int a : 4; int b : 28; };
+struct LooseBits { int a : 4; };
+struct Padded { char c; int i; };
+struct Packed2 { short a; short b; int c; };
+struct HasFloat { float f; };
+struct Pointers { void *p; int (*f)(int); };
+struct Unnamed { union { int a; unsigned b; }; int c; };
+struct UnnamedLoose { union { int a; char b; }; };
+struct ConstexprCtor { constexpr ConstexprCtor(int x) : v(x) {} private: int v; };
+struct PlainCtor { PlainCtor(int x) : v(x) {} int v; };
+struct ExplicitDef { explicit ExplicitDef() = default; int a; };
+union U { int a; char b; };
+union UBad { int a; UserDtor d; };
+enum Color { RED };
+enum class Mode : short { ON };
+#define END std::printf("\n")
+template <typename T> static void kinds(const char *n) {
+    std::printf("%s %d%d%d%d%d%d%d%d%d%d\n", n, std::is_trivially_default_constructible_v<T>, std::is_trivially_copy_constructible_v<T>,
+        std::is_trivially_move_constructible_v<T>, std::is_trivially_copy_assignable_v<T>, std::is_trivially_move_assignable_v<T>,
+        std::is_trivially_destructible_v<T>, std::is_trivially_copyable_v<T>, std::is_trivial_v<T>, std::is_standard_layout_v<T>, std::is_pod_v<T>);
+}
+template <typename T> static void shapes(const char *n) {
+    std::printf("%s %d%d%d%d%d%d\n", n, std::is_aggregate_v<T>, std::is_literal_type_v<T>, std::has_virtual_destructor_v<T>,
+        std::has_unique_object_representations_v<T>, std::is_empty_v<T>, std::is_polymorphic_v<T>);
+}
+#define K(...) kinds<__VA_ARGS__>(#__VA_ARGS__), shapes<__VA_ARGS__>(#__VA_ARGS__)
+#define C(...) std::printf("%d", std::is_trivially_constructible<__VA_ARGS__>::value)
+#define A(...) std::printf("%d", std::is_trivially_assignable<__VA_ARGS__>::value)
+int main() {
+    K(int); K(const int); K(volatile int); K(int *); K(int &); K(int[3]); K(const int[2]); K(Color); K(Mode); K(std::nullptr_t); K(int Plain::*); K(float); K(bool); K(long long); K(double);
+    K(Plain); K(Init); K(Empty); K(UserDefault); K(DefaultedAll); K(DefaultedLater); K(UserCopy); K(UserMove); K(UserAssign); K(UserDtor);
+    K(Virtual); K(VirtualDtor); K(DerivedVD); K(HoldsCopy); K(HoldsAssign); K(HoldsInit); K(HoldsArray); K(NoCopy); K(NoDefault);
+    K(ConstMember); K(RefMember); K(Base); K(DerivedEmpty); K(DerivedMore); K(EmptyBase); K(SameFirst); K(Private); K(Mixed); K(PrivateBase); K(WithStatic);
+    K(Bits); K(LooseBits); K(Padded); K(Packed2); K(HasFloat); K(Pointers); K(Unnamed); K(UnnamedLoose); K(ConstexprCtor); K(PlainCtor); K(ExplicitDef); K(U); K(UBad); K(const Plain); K(Plain[4]); K(FromInt); K(Conv);
+    C(int, double); C(int, int *); C(Plain, const Plain &); C(Plain, Plain); C(Plain, Plain &); C(UserCopy, UserCopy); C(UserCopy); C(FromInt, int); C(Base, DerivedMore); C(Base, DerivedMore &); C(int, Conv); C(Plain, Conv); C(int &, int &); C(NoCopy, NoCopy &); C(UserMove, UserMove); C(UserDtor); C(Color, Color); END;
+    A(int &, int); A(int &, double); A(int, int); A(Plain &, Plain); A(Plain &, const Plain &); A(UserAssign &, UserAssign &); A(UserMove &, UserMove); A(Base &, DerivedMore &); A(int &, Conv); A(Plain &, Conv); A(HoldsAssign &, HoldsAssign); A(HoldsCopy &, HoldsCopy); A(ConstMember &, ConstMember); END;
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_type_traits_types", stage: 11, status: "supported", title: "T106: Type categories, type changes, common_type and invoke_result",
+        code: c`#include <cstdio>
+#include <cstddef>
+#include <new>
+#include <type_traits>
+struct S { int f(int) { return 1; } int g() const { return 2; } int d; static int h(double); void operator()(int) {} char operator()(const char *) const { return 'c'; } };
+struct D : S {};
+union U { int a; };
+enum E { E0 };
+enum class Small : unsigned char { A };
+enum class Big : long long { A };
+struct Meters { double v; };
+struct Feet { double v; operator Meters() const { return Meters{v * 0.3}; } };
+struct Explicit { explicit Explicit(int) {} };
+struct Incomplete;
+int freefn(int, char);
+namespace std { template <> struct common_type<Meters, Feet> { using type = Meters; }; }
+#define P(...) std::printf("%d", (int)(__VA_ARGS__))
+#define SAME(...) std::printf("%d", (int)std::is_same<__VA_ARGS__>::value)
+#define END std::printf("\n")
+template <typename T> static void cat(const char *n) {
+    std::printf("%s ", n);
+    P(std::is_void_v<T>); P(std::is_null_pointer_v<T>); P(std::is_integral_v<T>); P(std::is_floating_point_v<T>); P(std::is_array_v<T>); P(std::is_enum_v<T>); P(std::is_union_v<T>); P(std::is_class_v<T>);
+    P(std::is_function_v<T>); P(std::is_pointer_v<T>); P(std::is_lvalue_reference_v<T>); P(std::is_rvalue_reference_v<T>); P(std::is_member_object_pointer_v<T>); P(std::is_member_function_pointer_v<T>);
+    std::printf(" ");
+    P(std::is_fundamental_v<T>); P(std::is_arithmetic_v<T>); P(std::is_scalar_v<T>); P(std::is_object_v<T>); P(std::is_compound_v<T>); P(std::is_reference_v<T>); P(std::is_member_pointer_v<T>);
+    std::printf(" ");
+    P(std::is_const_v<T>); P(std::is_volatile_v<T>); P(std::is_signed_v<T>); P(std::is_unsigned_v<T>); P(std::rank_v<T>); P(std::extent_v<T>); P(std::extent_v<T, 1>);
+    END;
+}
+#define CAT(...) cat<__VA_ARGS__>(#__VA_ARGS__)
+template <typename T, typename = void> struct has_common : std::false_type {};
+template <typename T> struct has_common<T, std::void_t<typename std::common_type<T, int>::type>> : std::true_type {};
+template <typename F, typename = void> struct has_result : std::false_type {};
+template <typename F> struct has_result<F, std::void_t<std::invoke_result_t<F, int>>> : std::true_type {};
+template <typename... B> static int all() { return std::conjunction_v<B...> * 10 + std::disjunction_v<B...>; }
+struct Never { template <typename T> struct Fail { static_assert(sizeof(T) == 0, "must not be used"); }; };
+int main() {
+    CAT(void); CAT(const void); CAT(std::nullptr_t); CAT(bool); CAT(char); CAT(wchar_t); CAT(char16_t); CAT(const unsigned); CAT(volatile long long); CAT(float); CAT(const long double);
+    CAT(int[3]); CAT(int[]); CAT(int[2][5]); CAT(const int[4]); CAT(E); CAT(Small); CAT(U); CAT(S); CAT(const S); CAT(int(int)); CAT(void(...)); CAT(int *); CAT(int *const); CAT(int &); CAT(int &&); CAT(S *); CAT(int(*)(int)); CAT(int(&)(int));
+    CAT(int S::*); CAT(int (S::*)(int)); CAT(int (S::*)() const); CAT(int (S::*const)(int)); CAT(int *S::*);
+    SAME(std::make_signed_t<unsigned>, int); SAME(std::make_signed_t<const unsigned char>, const signed char); SAME(std::make_unsigned_t<char>, unsigned char); SAME(std::make_unsigned_t<volatile long>, volatile unsigned long);
+    SAME(std::make_unsigned_t<Small>, unsigned char); SAME(std::make_signed_t<Small>, signed char); SAME(std::make_signed_t<Big>, long long) ; SAME(std::make_unsigned_t<char16_t>, unsigned short); SAME(std::make_signed_t<wchar_t>, int); SAME(std::make_signed_t<unsigned long>, long); END;
+    SAME(std::decay_t<int[3]>, int *); SAME(std::decay_t<const int &>, int); SAME(std::decay_t<int(char)>, int (*)(char)); SAME(std::decay_t<const int[2][3]>, const int (*)[3]); SAME(std::decay_t<const char (&)[4]>, const char *); END;
+    SAME(std::add_pointer_t<int &>, int *); SAME(std::add_pointer_t<void>, void *); SAME(std::add_lvalue_reference_t<int &&>, int &); SAME(std::add_rvalue_reference_t<int &>, int &); SAME(std::add_lvalue_reference_t<const void>, const void); SAME(std::add_rvalue_reference_t<volatile void>, volatile void); SAME(std::add_cv_t<int>, const volatile int); SAME(std::add_const_t<int &>, int &); END;
+    SAME(std::remove_extent_t<int[2][3]>, int[3]); SAME(std::remove_all_extents_t<const int[2][3]>, const int); SAME(std::remove_pointer_t<int *const>, int); SAME(std::remove_cv_t<const volatile int>, int); SAME(std::remove_cv_t<const int *>, const int *); SAME(std::remove_reference_t<int &&>, int); SAME(std::underlying_type_t<Small>, unsigned char); END;
+    SAME(std::common_type_t<int>, int); SAME(std::common_type_t<const int &>, int); SAME(std::common_type_t<int, double>, double); SAME(std::common_type_t<char, short, long long>, long long); SAME(std::common_type_t<int, unsigned>, unsigned); SAME(std::common_type_t<S *, const S *>, const S *); SAME(std::common_type_t<D *, S *>, S *); SAME(std::common_type_t<int *, std::nullptr_t>, int *); SAME(std::common_type_t<Meters, Feet>, Meters); SAME(std::common_type_t<void, void>, void); SAME(std::common_type_t<int[3], int *>, int *); P(has_common<double>::value); P(has_common<S>::value); P(has_common<int *>::value); END;
+    P(std::is_invocable_v<int(int, char), int, char>); P(std::is_invocable_v<decltype(freefn), int>); P(std::is_invocable_v<int (*)(int), double>); P(std::is_invocable_v<S, const char *>); P(std::is_invocable_v<S &, int>); P(std::is_invocable_v<const S &, int *>); P(std::is_invocable_v<int, int>);
+    P(std::is_invocable_v<int (S::*)(int), S &, int>); P(std::is_invocable_v<int (S::*)(int), S *, int>); P(std::is_invocable_v<int (S::*)(int), D &, int>); P(std::is_invocable_v<int (S::*)(int), const S &, int>); P(std::is_invocable_v<int (S::*)() const, const S *>); P(std::is_invocable_v<int S::*, S>); P(std::is_invocable_v<int S::*, int>); P(std::is_invocable_v<int S::*, S *, int>); END;
+    P(std::is_invocable_r_v<long, int (*)()>); P(std::is_invocable_r_v<void, int (*)()>); P(std::is_invocable_r_v<int, void (*)()>); P(std::is_invocable_r_v<int *, int (*)()>); P(std::is_invocable_r_v<Explicit, int (*)()>); P(std::is_invocable_r_v<Meters, Feet (*)()>); END;
+    SAME(std::invoke_result_t<S &, int>, void); SAME(std::invoke_result_t<const S &, const char *>, char); SAME(std::invoke_result_t<int S::*, S &>, int &); SAME(std::invoke_result_t<int S::*, const S *>, const int &); SAME(std::invoke_result_t<int S::*, S>, int &&); SAME(std::invoke_result_t<int (S::*)(int), S *, int>, int); SAME(std::result_of_t<S(const char *)>, void); SAME(std::result_of_t<decltype (&freefn)(int, char)>, int); P(has_result<S>::value); P(has_result<int>::value); END;
+    auto add = [](int a, double b) { return a + b; };
+    SAME(std::invoke_result_t<decltype(add), int, int>, double); SAME(std::result_of_t<decltype(add) & (int, int)>, double); P(std::is_invocable_v<decltype(add), S, int>); P(std::is_invocable_r_v<int, decltype(add) &, int, int>); END;
+    P(all<>()); std::printf(" "); P(all<std::true_type>()); std::printf(" "); P(all<std::false_type, std::true_type>()); std::printf(" "); P(all<std::true_type, std::is_same<int, int>>()); std::printf(" "); P(all<std::false_type>());
+    P(std::negation_v<std::true_type>); P(std::negation_v<std::is_same<int, char>>); P(std::is_base_of_v<std::true_type, std::conjunction<std::true_type, std::is_same<int, int>>>); P(std::is_base_of_v<std::is_same<int, int>, std::disjunction<std::false_type, std::is_same<int, int>>>);
+    P(std::conjunction_v<std::false_type, Never::Fail<int>>); P(std::disjunction_v<std::true_type, Never::Fail<int>>); END;
+    std::printf("%d ", std::conjunction<std::integral_constant<int, 2>, std::integral_constant<int, 4>>::value); std::printf("%d\n", std::disjunction<std::integral_constant<int, 0>, std::integral_constant<int, 4>>::value);
+    P(std::alignment_of_v<double>); P(std::alignment_of_v<char>); P(std::rank_v<int[1][2][3]>); P(std::extent_v<int[1][2][3], 2>); P(std::extent_v<int[], 0>); P(std::extent_v<int[][4], 1>); END;
+    using St = std::aligned_storage_t<sizeof(double), alignof(double)>;
+    using St2 = std::aligned_storage_t<3>;
+    using Un = std::aligned_union_t<10, char, int, S>;
+    alignas(16) static std::aligned_storage_t<20, 16> big;
+    P(sizeof(St)); P(alignof(St)); P(sizeof(St2)); P(alignof(St2)); P(sizeof(Un)); P(alignof(Un)); P(std::aligned_union<1, char, double>::alignment_value); P(sizeof(big)); P((unsigned long)&big % 16); P(std::is_pod_v<St>); END;
+    St st; new (&st) double(2.5); std::printf("%.1f\n", *reinterpret_cast<double *>(&st));
+    P(std::bool_constant<true>{}()); P(std::integral_constant<int, 7>{} + 1); SAME(std::true_type::value_type, bool); SAME(std::true_type::type, std::integral_constant<bool, true>); P(std::is_convertible_v<int(&)(int), int (*)(int)>); END;
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_numeric_limits_all", stage: 11, status: "supported", title: "T107: numeric_limits of every arithmetic type",
+        code: c`#include <cstdio>
+#include <cstdint>
+#include <limits>
+template <typename T> static void flags(const char *n) {
+    using L = std::numeric_limits<T>;
+    std::printf("%s %d%d%d%d %d%d%d %d%d %d%d%d%d%d %d %d %d %d | %d %d %d %d\n", n, L::is_specialized, L::is_signed, L::is_integer, L::is_exact,
+        L::has_infinity, L::has_quiet_NaN, L::has_signaling_NaN, (int)L::has_denorm, L::has_denorm_loss, L::is_iec559, L::is_bounded, L::is_modulo, L::traps, L::tinyness_before,
+        (int)L::round_style, L::digits, L::digits10, L::max_digits10, L::radix, L::min_exponent, L::max_exponent, L::min_exponent10 + L::max_exponent10);
+}
+template <typename T> static void ints(const char *n) {
+    using L = std::numeric_limits<T>;
+    flags<T>(n);
+    std::printf("  %lld %llu %lld %d\n", (long long)L::min(), (unsigned long long)L::max(), (long long)L::lowest(),
+        (int)(L::epsilon() + L::round_error() + L::infinity() + L::quiet_NaN() + L::signaling_NaN() + L::denorm_min()));
+}
+template <typename T> static void floats(const char *n) {
+    using L = std::numeric_limits<T>;
+    flags<T>(n);
+    std::printf("  %a %a %a %a %a %a\n", (double)L::min(), (double)L::max(), (double)L::lowest(), (double)L::epsilon(), (double)L::round_error(), (double)L::denorm_min() * 0x1p60); // scaled into the normal range
+    T inf = L::infinity(), nan = L::quiet_NaN(), sn = L::signaling_NaN();
+    std::printf("  %f %f %d %d %d\n", (double)inf, (double)-inf, nan != nan, sn != sn, inf > L::max());
+}
+struct Money { long c; Money() : c(5) {} };
+struct Fixed { int raw; };
+namespace std { template <> class numeric_limits<Fixed> { public: static constexpr bool is_specialized = true; static constexpr Fixed max() { return Fixed{99}; } }; }
+constexpr double huge = std::numeric_limits<double>::infinity();
+constexpr float hugef = -std::numeric_limits<float>::infinity();
+constexpr double nothing = std::numeric_limits<double>::quiet_NaN();
+constexpr long double hugel = std::numeric_limits<long double>::infinity();
+constexpr int64_t biggest = std::numeric_limits<int64_t>::max();
+static_assert(huge > 1e300 && hugef < 0 && nothing != nothing && hugel > 1e300L, "constants");
+static_assert(std::numeric_limits<int>::min() + 1 == -std::numeric_limits<int>::max(), "ints");
+int table[std::numeric_limits<unsigned char>::max() + 1];
+const bool &bound = std::numeric_limits<int>::is_signed;
+#define I(T) ints<T>(#T)
+int main() {
+    I(bool); I(char); I(signed char); I(unsigned char); I(wchar_t); I(char16_t); I(char32_t); I(short); I(unsigned short); I(int); I(unsigned); I(long); I(unsigned long); I(long long); I(unsigned long long);
+    I(const int); I(volatile unsigned); I(const volatile short);
+    floats<float>("float"); floats<double>("double"); floats<const double>("const double");
+    std::printf("%d %d %ld\n", std::numeric_limits<Money>::is_specialized, std::numeric_limits<Money>::digits, std::numeric_limits<Money>::max().c);
+    std::printf("%d %d %d\n", std::numeric_limits<Fixed>::max().raw, std::numeric_limits<const Fixed>::max().raw, std::numeric_limits<int *>::is_specialized);
+    std::printf("%d %d %d %d\n", (int)std::round_toward_zero, (int)std::round_to_nearest, (int)std::denorm_present, (int)std::denorm_indeterminate);
+    std::printf("%d %lld %d\n", (int)(sizeof(table) / sizeof(table[0])), (long long)biggest, bound);
+    std::printf("%d %d\n", std::numeric_limits<long double>::is_iec559, std::numeric_limits<long double>::is_specialized);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_class_sizes", stage: 11, status: "supported", title: "T108: Sizes of classes with bases, empty members and padding",
+        code: c`#include <cstdio>
+#include <cstddef>
+struct Empty {};
+struct EmptyBase : Empty { int a; };
+struct EmptyChain : EmptyBase { char c; };
+struct SameFirst : Empty { Empty e; int z; };
+struct TwoEmpty { Empty a; Empty b; };
+struct Deep : Empty {}; struct Deeper : Deep { short s; };
+struct Vempty : Empty { virtual void f() {} int a; };
+struct Pad { int a; char b; };
+struct PadMore : Pad { char c; };
+class Hid { int a; char b; };
+class HidMore : Hid { char c; };
+struct NonPod { NonPod() {} int a; char b; };
+struct NonPodMore : NonPod { char c; };
+struct NonPodMore2 : NonPodMore { char d; short e; };
+struct HoldsNonPod { NonPod n; char c; };
+struct VPad { virtual ~VPad() {} char b; };
+struct VPadMore : VPad { char c; int d; };
+struct Mem { Empty e; int a; };
+#define S(T) std::printf("%s %d %d\n", #T, (int)sizeof(T), (int)alignof(T))
+int main() {
+    S(Empty); S(EmptyBase); S(EmptyChain); S(SameFirst); S(TwoEmpty); S(Deep); S(Deeper); S(Vempty); S(Pad); S(PadMore); S(HidMore); S(NonPodMore); S(NonPodMore2); S(HoldsNonPod); S(VPad); S(VPadMore); S(Mem);
+    NonPodMore m; m.a = 1; m.b = 2; m.c = 3; NonPod n; n.a = 7; n.b = 8;
+    static_cast<NonPod &>(m) = n; std::printf("%d %d %d\n", m.a, m.b, m.c);
+    EmptyBase e; e.a = 5; Empty &r = e; r = Empty(); std::printf("%d\n", e.a);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_member_templates_named", stage: 11, status: "supported", title: "T109: Conversion functions and templates named through a class",
+        code: c`#include <cstdio>
+template <typename T, T v> struct IC { static constexpr T value = v; constexpr operator T() const { return value; } constexpr T operator()() const { return value; } };
+struct Never { template <typename T> struct Fail { static constexpr int n = sizeof(T); }; template <typename T> using Ptr = T *; };
+namespace deep { struct Outer { struct In { template <typename T, int N> struct Arr { T v[N]; }; }; }; }
+template <typename T> struct Size { static constexpr int n = sizeof(T); };
+int main() {
+    int a = IC<int, 7>{} + 1;
+    int b = (int)(IC<int, 7>{} + 1);
+    int c = IC<int, 7>()() + 1, d = 1 + IC<int, 7>{};
+    std::printf("%d %d %d %d\n", a, b, c, d);
+    std::printf("%d\n", Never::Fail<int>::n);
+    std::printf("%d\n", Size<Never::Fail<int>>::n);
+    Never::Fail<char> f; (void)f; Never::Ptr<int> p = &a; deep::Outer::In::Arr<short, 3> arr = {{1, 2, 3}};
+    std::printf("%d %d %d\n", *p, arr.v[2], Size<deep::Outer::In::Arr<short, 3>>::n);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_const_arrays_member_pointers", stage: 11, status: "supported", title: "T110: Const arrays, conditional results and member pointers",
+        code: c`#include <cstdio>
+#include <type_traits>
+struct S { int d; int f(int) { return 1; } int g() const { return 2; } };
+template <typename T> struct RE { static constexpr int n = 0; using type = T; };
+template <typename T, unsigned long N> struct RE<T[N]> { static constexpr int n = N; using type = T; };
+template <typename T> struct IC { static constexpr int n = 0; };
+template <typename T> struct IC<const T> { static constexpr int n = 1 + (int)sizeof(T); };
+template <typename T> T dv();
+template <typename A, typename B, typename = void> struct Tern { static constexpr int n = 0; };
+template <typename A, typename B> struct Tern<A, B, std::void_t<decltype(false ? dv<A>() : dv<B>())>> { static constexpr int n = 1; };
+template <typename V, typename F, typename... A> struct Call { static constexpr int n = 0; };
+template <typename F, typename... A> struct Call<std::void_t<decltype(dv<F>()(dv<A>()...))>, F, A...> { static constexpr int n = 1; };
+template <typename V, typename O, typename M, typename... A> struct Mem { static constexpr int n = 0; };
+template <typename O, typename M, typename... A> struct Mem<std::void_t<decltype((dv<O>().*dv<M>())(dv<A>()...))>, O, M, A...> { static constexpr int n = 1; };
+int two(int, char) { return 5; }
+#define P(...) std::printf("%d ", (int)(__VA_ARGS__))
+int main() {
+    P(RE<int[2][3]>::n); P(sizeof(RE<int[2][3]>::type)); P(std::is_same_v<RE<int[2][3]>::type, int[3]>); P(std::is_same_v<int[3], int[3]>); P(std::is_same_v<int[3], int[4]>); std::printf("\n");
+    P(IC<const int[4]>::n); P(IC<int[4]>::n); P(IC<const int[2][3]>::n); P(std::is_same_v<std::remove_const_t<const int[4]>, int[4]>); P(std::is_same_v<std::add_const_t<int[4]>, const int[4]>); std::printf("\n");
+    P(Tern<S, int>::n); P(Tern<int *, int>::n); P(Tern<int, double>::n); P(Tern<S, S>::n); P(Tern<int *, char *>::n); P(Tern<void, int>::n); P(Tern<void, void>::n); std::printf("\n");
+    P(Call<void, int, int>::n); P(Call<void, int (*)(int, char), int>::n); P(Call<void, int (&)(int, char), int, char>::n); P(Call<void, int (&&)(int, char), int, char>::n); P(Call<void, int (&&)(int, char), int>::n); P(Call<void, int (*)(int *), int>::n); P(Call<void, int (*)(int, ...), int, S *>::n); P(Call<void, S, int>::n); std::printf("\n");
+    P(Mem<void, S &, int (S::*)(int), int>::n); P(Mem<void, const S &, int (S::*)(int), int>::n); P(Mem<void, const S &, int (S::*)() const>::n); P(Mem<void, S &, int (S::*)(int)>::n); P(Mem<void, S &, int (S::*)(int), S *>::n); std::printf("\n");
+    P(std::is_same_v<decltype((dv<S &>().*dv<int S::*>())), int &>); P(std::is_same_v<decltype((dv<S &&>().*dv<int S::*>())), int &&>); P(std::is_same_v<decltype((dv<S>().*dv<int S::*>())), int &&>); P(std::is_same_v<decltype((dv<const S &>().*dv<int S::*>())), const int &>); std::printf("\n");
+    int (&&r)(int, char) = two; int (&l)(int, char) = two; P(r(1, 'a')); P(l(1, 'a')); P(std::is_same_v<decltype(two), int(int, char)>); P(std::is_same_v<decltype(&two), int (*)(int, char)>); std::printf("\n");
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_const_member_functions", stage: 11, status: "supported", title: "T111: Function types with const, and perfect forwarding of functions",
+        code: c`#include <cstdio>
+#include <type_traits>
+template <typename F, typename... A> constexpr auto inv(F &&f, A &&...args) -> decltype(static_cast<F &&>(f)(static_cast<A &&>(args)...)) { return static_cast<F &&>(f)(static_cast<A &&>(args)...); }
+template <typename F> constexpr int kind(F &&) { return std::is_lvalue_reference_v<F> * 2 + std::is_function_v<std::remove_reference_t<F>>; }
+int two(int, char c) { return 5 + c; }
+int one(int a) { return a; }
+enum E1 { A1 }; enum E2 { A2 };
+struct S { int g() const { return 3; } int f(const int) { return 4; } const int k = 6; int arr[2] = {7, 8}; };
+#define P(...) std::printf("%d ", (int)(__VA_ARGS__))
+int main() {
+    using Fn = int(int, char);
+    P(std::is_same_v<decltype(std::declval<Fn>()), Fn &>); P(std::is_same_v<decltype(std::declval<Fn>()), Fn &&>); P(kind(two)); P(kind(&two)); std::printf("\n");
+    P(inv(two, 1, 'a')); P(inv(&two, 1, 'a')); P(inv(one, 4)); std::printf("\n");
+    P(std::is_same_v<decltype(inv(std::declval<int (&)(int, char)>(), 1, 'a')), int>); std::printf("\n");
+    P(std::is_same_v<decltype(inv(std::declval<Fn>(), 1, 'a')), int>); std::printf("\n");
+    P(std::is_invocable_v<Fn, int, char>); P(std::is_invocable_v<int(int), int>); P(std::is_invocable_v<int(), int>); P(std::is_invocable_v<int()>); std::printf("\n");
+    P(std::is_same_v<E1, E2>); P(std::is_same_v<const E1, E1>); P(std::is_same_v<void(const int), void(int)>); P(std::is_same_v<int (S::*)() const, int (S::*)()>); P(std::is_same_v<decltype(&S::g), int (S::*)() const>); P(std::is_same_v<decltype(&S::f), int (S::*)(int)>); std::printf("\n");
+    const S cs; const S *ps = &cs; int (S::*mg)() const = &S::g; const int S::*mk = &S::k; int (S::*ma)[2] = &S::arr;
+    P((cs.*mg)()); P((ps->*mg)()); P(cs.*mk); P((cs.*ma)[1]); P((S().*mg)()); P(S().*mk); std::printf("\n");
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_trailing_return_packs", stage: 11, status: "supported", title: "T112: Trailing return types that use parameter packs",
+        code: c`#include <cstdio>
+template <typename F> int a1(F &&f) { return f(1, 'a'); }
+template <typename F> int a2(F &&f) { return static_cast<F &&>(f)(1, 'a'); }
+template <typename F> auto a3(F &&f) -> decltype(f(1, 'a')) { return f(1, 'a'); }
+template <typename F> auto a4(F &&f) -> decltype(static_cast<F &&>(f)(1, 'a')) { return 9; }
+template <typename F, typename... A> auto a5(F &&f, A &&...args) -> decltype(f(args...)) { return f(args...); }
+template <typename F, typename... A> auto a6(F &&f, A &&...args) -> decltype(f(static_cast<A &&>(args)...)) { return f(static_cast<A &&>(args)...); }
+int two(int, char c) { return 5 + c; }
+int main() {
+    std::printf("%d\n", a1(two));
+    std::printf("%d\n", a2(two));
+    std::printf("%d\n", a3(two));
+    std::printf("%d\n", a4(two));
+    std::printf("%d\n", a5(two, 1, 'a'));
+    std::printf("%d\n", a6(two, 1, 'a'));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_function_pointer_refs", stage: 11, status: "supported", title: "T113: Calls through references to function pointers",
+        code: c`#include <cstdio>
+int two(int, char c) { return 5 + c; }
+typedef int (*Fp)(int, char);
+int viaL(Fp &f) { return f(1, 'a'); }
+int viaC(const Fp &f) { return f(1, 'a'); }
+int viaR(Fp &&f) { return f(1, 'a'); }
+int main() {
+    Fp fp = two;
+    std::printf("%d\n", viaL(fp)); std::fflush(stdout);
+    std::printf("%d\n", viaC(fp)); std::fflush(stdout);
+    std::printf("%d\n", viaC(two)); std::fflush(stdout);
+    std::printf("%d\n", viaC(&two)); std::fflush(stdout);
+    std::printf("%d\n", viaR(two)); std::fflush(stdout);
+    std::printf("%d\n", viaR(&two)); std::fflush(stdout);
+    Fp &&r = &two; std::printf("%d\n", r(1, 'a')); std::fflush(stdout);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_const_member_function_patterns", stage: 11, status: "supported", title: "T114: Partial specialisations for const member functions",
+        code: c`#include <cstdio>
+struct S { int g() const { return 3; } int h() { return 4; } };
+typedef int (S::*MC)() const;
+typedef int (S::*MN)();
+template <typename A, typename B> struct same { static const int v = 0; };
+template <typename A> struct same<A, A> { static const int v = 1; };
+template <typename T> struct isc { static const int v = 0; };
+template <typename C, typename R> struct isc<R (C::*)() const> { static const int v = 1; };
+template <typename C, typename R> struct isc<R (C::*)()> { static const int v = 2; };
+int main() {
+    std::printf("%d\n", (int)__is_same(MC, MN));
+    std::printf("%d\n", (int)__is_same(int (S::*)() const, int (S::*)()));
+    std::printf("%d\n", same<MC, MN>::v);
+    std::printf("%d\n", same<int (S::*)() const, int (S::*)()>::v);
+    std::printf("%d\n", same<decltype(&S::g), decltype(&S::h)>::v);
+    std::printf("%d %d\n", isc<MC>::v, isc<MN>::v);
+    std::printf("%d %d\n", isc<decltype(&S::g)>::v, isc<decltype(&S::h)>::v);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_empty_base_values", stage: 11, status: "supported", title: "T115: Values and constants of classes with empty bases",
+        code: c`#include <cstdio>
+#include <type_traits>
+struct Empty {};
+struct Tag {};
+struct WithBase : Empty { int x; };
+struct TwoLevel : WithBase { char c; };
+struct Padded { int a; char b; };
+struct FromPadded : Padded { char c; };
+constexpr int assigned() {
+    WithBase a{}; WithBase b{};
+    a.x = 5;
+    b = a;
+    TwoLevel t{}; TwoLevel u{};
+    t.x = 7; t.c = 'q';
+    u = t;
+    Padded p{1, 2}; Padded q{};
+    q = p;
+    return b.x * 10000 + u.x * 1000 + u.c + q.a + q.b;
+}
+constexpr int copied() {
+    TwoLevel t{};
+    t.x = 3; t.c = 4;
+    TwoLevel u = t;
+    return u.x * 10 + u.c;
+}
+static_assert(assigned() == 57000 + 'q' + 3, "assignment");
+static_assert(copied() == 34, "copy");
+int main() {
+    WithBase w{Empty(), 5};
+    WithBase v{{}, 6};
+    TwoLevel t{{{}, 8}, 'z'};
+    FromPadded f{{1, 2}, 3};
+    std::printf("%d %d %d %c\n", w.x, v.x, t.x, t.c);
+    std::printf("%d %d %d\n", f.a, f.b, f.c);
+    std::printf("%d %d\n", assigned(), copied());
+    FromPadded g{{9, 8}, 7};
+    static_cast<Padded &>(g) = Padded{4, 5};
+    std::printf("%d %d %d\n", g.a, g.b, g.c);
+    return 0;
+}
+`,
+    }),
 ];

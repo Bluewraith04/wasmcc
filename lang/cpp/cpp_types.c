@@ -76,10 +76,22 @@ wasmicc_cx_type *wasmicc_cx_type_qual(
     copy = (wasmicc_cx_type *)wasmicc_arena_alloc(arena, sizeof(wasmicc_cx_type));
     if (copy == NULL) return NULL;
     *copy = *ty;
+    if (ty->kind == WASMICC_CX_ARRAY) { /* a const array is an array of const elements */
+        copy->elem = wasmicc_cx_type_qual(arena, ty->elem, is_const, is_volatile);
+        return copy;
+    }
     copy->unqual_self = ty->unqual_self != NULL ? ty->unqual_self : ty;
     if (ty->kind == WASMICC_CX_FUNC || wasmicc_cx_type_is_ref(ty)) return copy; /* these are never const */
     if (is_const) copy->is_const = 1;
     if (is_volatile) copy->is_volatile = 1;
+    return copy;
+}
+
+/* The type of a const member function; only a member pointer or a declaration has it. */
+wasmicc_cx_type *wasmicc_cx_type_const_fn(wasmicc_arena *arena, const wasmicc_cx_type *fty)
+{
+    wasmicc_cx_type *copy = wasmicc_cx_type_qual(arena, fty, 0, 0);
+    if (copy != NULL) copy->is_const = 1;
     return copy;
 }
 
@@ -384,6 +396,14 @@ int wasmicc_cx_type_is_ptr(const wasmicc_cx_type *ty)
     return ty != NULL && ty->kind == WASMICC_CX_PTR;
 }
 
+/* Compares const and volatile, which an array has on its elements. */
+static int same_cv(const wasmicc_cx_type *a, const wasmicc_cx_type *b)
+{
+    while (a->kind == WASMICC_CX_ARRAY) a = a->elem;
+    while (b->kind == WASMICC_CX_ARRAY) b = b->elem;
+    return a->is_const == b->is_const && a->is_volatile == b->is_volatile;
+}
+
 int wasmicc_cx_type_equal_unqual(const wasmicc_cx_type *a, const wasmicc_cx_type *b)
 {
     size_t i;
@@ -394,9 +414,7 @@ int wasmicc_cx_type_equal_unqual(const wasmicc_cx_type *a, const wasmicc_cx_type
     case WASMICC_CX_PTR:
     case WASMICC_CX_LREF:
     case WASMICC_CX_RREF:
-        return (a->pointee->is_const == b->pointee->is_const) &&
-               (a->pointee->is_volatile == b->pointee->is_volatile) &&
-               wasmicc_cx_type_equal_unqual(a->pointee, b->pointee);
+        return same_cv(a->pointee, b->pointee) && wasmicc_cx_type_equal_unqual(a->pointee, b->pointee);
     case WASMICC_CX_ARRAY:
         return a->array_len == b->array_len &&
                a->array_len_tparam_idx == b->array_len_tparam_idx &&
@@ -431,7 +449,7 @@ int wasmicc_cx_type_equal_unqual(const wasmicc_cx_type *a, const wasmicc_cx_type
         return 1;
     case WASMICC_CX_MEMPTR:
         return wasmicc_cx_type_equal_unqual(a->owner_class, b->owner_class) &&
-               wasmicc_cx_type_equal_unqual(a->pointee, b->pointee);
+               same_cv(a->pointee, b->pointee) && wasmicc_cx_type_equal_unqual(a->pointee, b->pointee);
     default:
         return 1;
     }

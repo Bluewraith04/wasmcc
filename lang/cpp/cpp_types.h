@@ -65,6 +65,7 @@ typedef struct wasmicc_cx_member {
 
 struct wasmicc_cx_class_info {
     int is_class;
+    int is_pending; /* made from a template whose body was not read for it yet */
     const char **ns_parts;
     size_t ns_count;
     wasmicc_cx_member *members;
@@ -95,6 +96,7 @@ struct wasmicc_cx_class_info {
     uint32_t base_offset;
     int is_final;
     int is_abstract;
+    int is_lambda;
     int is_captureless_lambda;
     int has_vtable;
     size_t vtable_size;
@@ -191,6 +193,7 @@ struct wasmicc_cx_type {
 const wasmicc_cx_type *wasmicc_cx_type_prim(wasmicc_cx_type_kind kind);
 wasmicc_cx_type *wasmicc_cx_type_qual(
     wasmicc_arena *arena, const wasmicc_cx_type *ty, int is_const, int is_volatile);
+wasmicc_cx_type *wasmicc_cx_type_const_fn(wasmicc_arena *arena, const wasmicc_cx_type *fty);
 wasmicc_cx_type *wasmicc_cx_type_unqual(wasmicc_arena *arena, const wasmicc_cx_type *ty);
 wasmicc_cx_type *wasmicc_cx_type_ptr(wasmicc_arena *arena, const wasmicc_cx_type *pointee);
 wasmicc_cx_type *wasmicc_cx_type_lref(wasmicc_arena *arena, const wasmicc_cx_type *pointee);

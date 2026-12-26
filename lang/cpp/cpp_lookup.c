@@ -384,7 +384,7 @@ static const wasmicc_cx_sym *find_class_enumerator(const wasmicc_cx_type *rec, c
 
 /* Resolves the rest of a qualified name inside rec, without making anything from templates. */
 static int resolve_in_class_at(
-    const cx_parser *p, const wasmicc_cx_type *rec, size_t pos, size_t *out_end_pos,
+    const cx_parser *p, const wasmicc_cx_type *rec, size_t start_pos, size_t pos, size_t *out_end_pos,
     wasmicc_cx_sym **out_sym, const wasmicc_cx_type **out_enum_ty,
     int64_t *out_enum_val, int *out_is_enum_val)
 {
@@ -402,6 +402,12 @@ static int resolve_in_class_at(
             return 1;
         }
         if (!cx_type_is_record(rec) || rec->cls == NULL) return 0;
+        cx_complete_class((cx_parser *)p, rec, p->toks[pos].span);
+        if (pos + 1u < p->count && p->toks[pos + 1u].kind == WASMICC_TOK_PUNCT &&
+            p->toks[pos + 1u].subkind == WASMICC_CPPPUNCT_LT) { /* a member template */
+            return cx_resolve_qualified_mut((cx_parser *)p, start_pos, out_end_pos, NULL, out_sym,
+                                            out_enum_ty, out_enum_val, out_is_enum_val);
+        }
         es = find_class_enumerator(rec, name);
         if (es != NULL) {
             *out_is_enum_val = 1;
@@ -465,7 +471,7 @@ int cx_resolve_qualified_at(
             {
                 wasmicc_cx_sym *es = cur == NULL ? cx_lookup_sym(p, seg) : lookup_sym_in_scope_rec(cur->scope, seg, 0);
                 if (es != NULL && es->kind == WASMICC_CXSYM_TYPEDEF && es->type != NULL) {
-                    return resolve_in_class_at(p, es->type, pos + 2u, out_end_pos, out_sym,
+                    return resolve_in_class_at(p, es->type, start_pos, pos + 2u, out_end_pos, out_sym,
                                                out_enum_ty, out_enum_val, out_is_enum_val);
                 }
             }
@@ -730,6 +736,10 @@ cx_template_def *cx_find_class_member_template(const wasmicc_cx_type *rec, const
                 return (cx_template_def *)m->tmpl_def;
             }
         }
+        if (cur->cls->scope != NULL) { /* class, alias and variable templates */
+            cx_template_def *td = cx_lookup_template_in_scope_rec((const cx_scope *)cur->cls->scope, name, 0);
+            if (td != NULL && td->kind != CXTMPL_FUNC) return td;
+        }
         cur = cur->cls->base_class;
     }
     return NULL;
@@ -830,6 +840,11 @@ void cx_check_member_access_combined(
     cx_check_member_access(p, owner, m, sp);
 }
 
+static int is_punct_at(const cx_parser *p, size_t pos, wasmicc_cpp_punct_id pu)
+{
+    return pos < p->count && p->toks[pos].kind == WASMICC_TOK_PUNCT && p->toks[pos].subkind == (int)pu;
+}
+
 int cx_resolve_qualified_mut_ex(
     cx_parser *p, size_t start_pos, size_t *out_end_pos, int *out_end_gt,
     wasmicc_cx_sym **out_sym, const wasmicc_cx_type **out_enum_ty,
@@ -860,6 +875,76 @@ int cx_resolve_qualified_mut_ex(
     }
 
     for (;;) {
+        if (cur_rec != NULL && pos < p->count) {
+            wasmicc_span at = p->toks[pos].span;
+            cx_complete_class(p, cur_rec, at);
+            if (cur_rec->cls != NULL && cur_rec->cls->is_pending) (void)cx_require_class(p, cur_rec, at);
+        }
+        if (cur_rec != NULL && pos < p->count && p->toks[pos].kind == WASMICC_TOK_KEYWORD &&
+            p->toks[pos].subkind == WASMICC_CPPKW_TEMPLATE) {
+            pos++; /* it only says that the next name is a template */
+        }
+        if (pos + 1u < p->count && p->toks[pos].kind == WASMICC_TOK_IDENT && is_punct_at(p, pos + 1u, WASMICC_CPPPUNCT_LT) &&
+            (cur_rec == NULL || cx_type_is_record(cur_rec))) {
+            const char *tname = p->toks[pos].text;
+            cx_template_def *td = cur_rec != NULL ? cx_find_class_member_template(cur_rec, tname) : cur == NULL
+                ? cx_lookup_template(p, tname)
+                : cx_lookup_template_in_scope_rec(cur->scope, tname, 0);
+            if (td != NULL && td->kind == CXTMPL_VAR) {
+                size_t saved_pos = p->pos;
+                int saved_pg = p->pending_gt;
+                wasmicc_cx_targ_desc *vargs = NULL;
+                size_t vacnt = 0u;
+                wasmicc_cx_sym *vsym = NULL;
+                p->pos = pos + 1u;
+                p->pending_gt = 0;
+                if (cx_parse_tmpl_arg_list(p, td, &vargs, &vacnt, p->toks[pos].span)) {
+                    vsym = cx_instantiate_var_template(p, td, vargs, vacnt, p->toks[pos].span);
+                }
+                pos = p->pos;
+                end_gt = p->pending_gt;
+                p->pos = saved_pos;
+                p->pending_gt = saved_pg;
+                if (vsym == NULL) return 0;
+                *out_sym = vsym;
+                *out_end_pos = pos;
+                if (out_end_gt != NULL) *out_end_gt = end_gt;
+                return 1;
+            }
+            if (td != NULL && (td->kind == CXTMPL_CLASS || td->kind == CXTMPL_ALIAS)) {
+                size_t saved_pos = p->pos;
+                int saved_pg = p->pending_gt;
+                wasmicc_cx_type *ity;
+                p->pos = pos + 1u;
+                p->pending_gt = 0;
+                ity = cx_parse_and_instantiate_tmpl_type(p, td, p->toks[pos].span);
+                pos = p->pos;
+                end_gt = p->pending_gt;
+                p->pos = saved_pos;
+                p->pending_gt = saved_pg;
+                if (ity == NULL) return 0;
+                if (!end_gt && pos < p->count && p->toks[pos].kind == WASMICC_TOK_PUNCT &&
+                    p->toks[pos].subkind == WASMICC_CPPPUNCT_COLONCOLON) {
+                    cur_rec = ity;
+                    pos++;
+                    continue;
+                }
+                {
+                    wasmicc_cx_sym *tsym = (wasmicc_cx_sym *)wasmicc_arena_calloc(
+                        p->arena, 1u, sizeof(wasmicc_cx_sym));
+                    if (tsym != NULL) {
+                        tsym->name = tname;
+                        tsym->type = ity;
+                        tsym->kind = WASMICC_CXSYM_TYPEDEF;
+                        tsym->span = p->toks[pos > 0u ? pos - 1u : pos].span;
+                    }
+                    *out_sym = tsym;
+                    *out_end_pos = pos;
+                    if (out_end_gt != NULL) *out_end_gt = end_gt;
+                    return 1;
+                }
+            }
+        }
         if (cur_rec != NULL && (cur_rec->kind == WASMICC_CX_STRUCT || cur_rec->kind == WASMICC_CX_UNION) &&
             cur_rec->cls != NULL && pos < p->count && p->toks[pos].kind == WASMICC_TOK_IDENT) {
             const char *mname = p->toks[pos].text;
@@ -921,10 +1006,11 @@ int cx_resolve_qualified_mut_ex(
         if (cur_rec != NULL && cur_rec->kind == WASMICC_CX_TPARAM &&
             pos < p->count && p->toks[pos].kind == WASMICC_TOK_IDENT) {
             wasmicc_cx_type *dep = wasmicc_cx_type_tparam(p->arena, -1, p->toks[pos].text);
-            if (pos + 1u < p->count && p->toks[pos + 1u].kind == WASMICC_TOK_PUNCT &&
-                p->toks[pos + 1u].subkind == WASMICC_CPPPUNCT_COLONCOLON) {
+            size_t next = pos + 1u;
+            if (is_punct_at(p, next, WASMICC_CPPPUNCT_LT)) (void)cx_skip_tmpl_angles(p, next, &next, &end_gt);
+            if (is_punct_at(p, next, WASMICC_CPPPUNCT_COLONCOLON)) {
                 cur_rec = dep;
-                pos += 2u;
+                pos = next + 1u;
                 continue;
             }
             {
@@ -937,7 +1023,7 @@ int cx_resolve_qualified_mut_ex(
                     tsym->span = p->toks[pos].span;
                 }
                 *out_sym = tsym;
-                *out_end_pos = pos + 1u;
+                *out_end_pos = next;
                 if (out_end_gt != NULL) *out_end_gt = end_gt;
                 return 1;
             }
@@ -945,68 +1031,7 @@ int cx_resolve_qualified_mut_ex(
 
         if (pos + 1u >= p->count || p->toks[pos].kind != WASMICC_TOK_IDENT) break;
 
-        if (p->toks[pos + 1u].kind == WASMICC_TOK_PUNCT &&
-            p->toks[pos + 1u].subkind == WASMICC_CPPPUNCT_LT) {
-            const char *tname = p->toks[pos].text;
-            cx_template_def *td = (cur == NULL)
-                ? cx_lookup_template(p, tname)
-                : cx_lookup_template_in_scope_rec(cur->scope, tname, 0);
-            if (td != NULL && td->kind == CXTMPL_VAR) {
-                size_t saved_pos = p->pos;
-                int saved_pg = p->pending_gt;
-                wasmicc_cx_targ_desc *vargs = NULL;
-                size_t vacnt = 0u;
-                wasmicc_cx_sym *vsym = NULL;
-                p->pos = pos + 1u;
-                p->pending_gt = 0;
-                if (cx_parse_tmpl_arg_list(p, td, &vargs, &vacnt, p->toks[pos].span)) {
-                    vsym = cx_instantiate_var_template(p, td, vargs, vacnt, p->toks[pos].span);
-                }
-                pos = p->pos;
-                end_gt = p->pending_gt;
-                p->pos = saved_pos;
-                p->pending_gt = saved_pg;
-                if (vsym == NULL) return 0;
-                *out_sym = vsym;
-                *out_end_pos = pos;
-                if (out_end_gt != NULL) *out_end_gt = end_gt;
-                return 1;
-            }
-            if (td != NULL && (td->kind == CXTMPL_CLASS || td->kind == CXTMPL_ALIAS)) {
-                size_t saved_pos = p->pos;
-                int saved_pg = p->pending_gt;
-                wasmicc_cx_type *ity;
-                p->pos = pos + 1u;
-                p->pending_gt = 0;
-                ity = cx_parse_and_instantiate_tmpl_type(p, td, p->toks[pos].span);
-                pos = p->pos;
-                end_gt = p->pending_gt;
-                p->pos = saved_pos;
-                p->pending_gt = saved_pg;
-                if (ity == NULL) return 0;
-                if (!end_gt && pos < p->count && p->toks[pos].kind == WASMICC_TOK_PUNCT &&
-                    p->toks[pos].subkind == WASMICC_CPPPUNCT_COLONCOLON) {
-                    cur_rec = ity;
-                    pos++;
-                    continue;
-                }
-                {
-                    wasmicc_cx_sym *tsym = (wasmicc_cx_sym *)wasmicc_arena_calloc(
-                        p->arena, 1u, sizeof(wasmicc_cx_sym));
-                    if (tsym != NULL) {
-                        tsym->name = tname;
-                        tsym->type = ity;
-                        tsym->kind = WASMICC_CXSYM_TYPEDEF;
-                        tsym->span = p->toks[pos > 0u ? pos - 1u : pos].span;
-                    }
-                    *out_sym = tsym;
-                    *out_end_pos = pos;
-                    if (out_end_gt != NULL) *out_end_gt = end_gt;
-                    return 1;
-                }
-            }
-            break;
-        }
+        if (is_punct_at(p, pos + 1u, WASMICC_CPPPUNCT_LT)) break;
 
         if (p->toks[pos + 1u].kind != WASMICC_TOK_PUNCT ||
             p->toks[pos + 1u].subkind != WASMICC_CPPPUNCT_COLONCOLON) {
@@ -1075,11 +1100,6 @@ int cx_resolve_qualified_mut(
         NULL, NULL, NULL, NULL);
 }
 
-static int is_punct_at(const cx_parser *p, size_t pos, wasmicc_cpp_punct_id pu)
-{
-    return pos < p->count && p->toks[pos].kind == WASMICC_TOK_PUNCT && p->toks[pos].subkind == (int)pu;
-}
-
 /* Says whether the name at pos ends in "operator", as in std::operator<; op gets the place of that keyword. */
 int cx_operator_name_at(const cx_parser *p, size_t pos, size_t *op)
 {
@@ -1139,6 +1159,7 @@ int cx_resolve_operator_scope(cx_parser *p, size_t op, cx_namespace **out_ns, co
         }
         if (!cx_type_is_record(rec)) return 0;
         if (rec->unqual_self != NULL) rec = rec->unqual_self;
+        cx_complete_class(p, rec, p->toks[op].span);
         if (rec->cls == NULL) return 0;
     }
     *out_ns = ns;

@@ -856,7 +856,7 @@ wasmicc_cx_expr *cx_finish_call(cx_parser *p, wasmicc_cx_expr *call)
     d->as.unary.op = WASMICC_CUNOP_DEREF;
     d->as.unary.operand = call;
     d->type = call->type->pointee;
-    d->is_xvalue = call->type->kind == WASMICC_CX_RREF;
+    d->is_xvalue = call->type->kind == WASMICC_CX_RREF && call->type->pointee->kind != WASMICC_CX_FUNC;
     return d;
 }
 

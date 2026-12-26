@@ -4,7 +4,8 @@
 
 #include <string.h>
 
-int cx_skip_tmpl_angle_pos(const cx_parser *p, size_t start_lt, size_t *out_after)
+/* Gives the position after the template arguments at start_lt; half says that ">>" also closes an outer list. */
+int cx_skip_tmpl_angles(const cx_parser *p, size_t start_lt, size_t *out_after, int *half)
 {
     size_t pos = start_lt;
     int adepth = 0;
@@ -36,6 +37,7 @@ int cx_skip_tmpl_angle_pos(const cx_parser *p, size_t start_lt, size_t *out_afte
                 } else if (t->subkind == WASMICC_CPPPUNCT_RSHIFT) {
                     adepth -= 2;
                     if (adepth <= 0) {
+                        *half = adepth < 0;
                         *out_after = pos + 1u;
                         return 1;
                     }
@@ -45,6 +47,12 @@ int cx_skip_tmpl_angle_pos(const cx_parser *p, size_t start_lt, size_t *out_afte
         pos++;
     }
     return 0;
+}
+
+int cx_skip_tmpl_angle_pos(const cx_parser *p, size_t start_lt, size_t *out_after)
+{
+    int half = 0;
+    return cx_skip_tmpl_angles(p, start_lt, out_after, &half);
 }
 
 static const char *cx_type_to_short_str(wasmicc_arena *arena, const wasmicc_cx_type *ty)
@@ -485,6 +493,7 @@ static void parse_targ(cx_parser *p, const cx_tparam *tp, size_t end, wasmicc_cx
         parse_nontype_targ(p, tp, end, out);
     } else {
         p->in_tmpl_args++;
+        p->only_names_type = 1;
         out->type = cx_parse_typename(p);
         p->in_tmpl_args--;
     }
@@ -685,6 +694,7 @@ static void instantiate_oom(cx_parser *p, cx_template_def *td, const cx_tmpl_oom
     pat.param_count = oom->param_count;
     pat.pat_start = oom->pat_start;
     pat.pat_end = oom->pat_end;
+    if (inst.cls_type != NULL && inst.cls_type->cls->is_pending) return; /* read when the class is */
     if (!cx_match_spec_pattern(p, td, &pat, inst.args, inst.arg_count, &ded, &score, sp)) return;
     if (inst.from_spec && !is_explicit && score != inst.spec_score) return; /* belongs to the primary template */
     cx_inst_enter(p, &ctx, td->def_ns, td->enclosing_class, CXSOFT_NONE);
@@ -710,24 +720,43 @@ static void instantiate_ooms(cx_parser *p, cx_template_def *td, size_t idx, wasm
     }
 }
 
-wasmicc_cx_type *cx_instantiate_class_template(
-    cx_parser *p, cx_template_def *td, const wasmicc_cx_targ_desc *args, size_t acnt, wasmicc_span sp)
+/* Gives the class that C<args> names, without reading its body. */
+static wasmicc_cx_type *name_class(
+    cx_parser *p, cx_template_def *td, const wasmicc_cx_targ_desc *args, size_t acnt)
 {
-    size_t i, fm_cnt = 0u;
-    const cx_tmpl_spec *best = NULL;
-    const cx_tmpl_inst *known;
-    int best_score = -1;
-    wasmicc_cx_targ_desc *best_ded = NULL;
+    size_t fm_cnt = 0u;
+    const cx_tmpl_inst *known = find_inst(td, args, acnt);
     wasmicc_cx_type *rec;
     wasmicc_cx_mangle_targ *margs;
     cx_tmpl_inst *slot;
-    size_t slot_idx;
     cx_inst_ctx ctx;
-
-    td = cx_tmpl_canon(td);
-    if (td == NULL) return NULL;
-    known = find_inst(td, args, acnt);
     if (known != NULL) return known->cls_type;
+    flatten_mangle_targs(p->arena, args, acnt, &margs, &fm_cnt);
+    rec = wasmicc_cx_type_record(p->arena, format_tmpl_display_tag(p->arena, td->name, args, acnt), td->is_union);
+    rec->mangled_tag = wasmicc_cx_mangle_tmpl_name(p->arena, td->name, margs, fm_cnt);
+    rec->tmpl_def = td;
+    slot = add_inst(p, td, args, acnt);
+    slot->cls_type = rec;
+    rec->tmpl_args = slot->args;
+    rec->tmpl_arg_count = acnt;
+    cx_inst_enter(p, &ctx, td->def_ns, td->enclosing_class, CXSOFT_NONE);
+    cx_init_class_info(p, rec, !td->is_struct);
+    (void)cx_inst_leave(p, &ctx);
+    rec->cls->is_pending = 1;
+    return rec;
+}
+
+/* Reads the body of a class made from a template; it stays pending while the template has none. */
+static void instantiate_body(cx_parser *p, wasmicc_cx_type *rec, wasmicc_span sp)
+{
+    size_t i, slot_idx = 0u;
+    cx_template_def *td = (cx_template_def *)rec->tmpl_def;
+    const wasmicc_cx_targ_desc *args = rec->tmpl_args;
+    size_t acnt = rec->tmpl_arg_count;
+    const cx_tmpl_spec *best = NULL;
+    int best_score = -1;
+    wasmicc_cx_targ_desc *best_ded = NULL;
+    cx_inst_ctx ctx;
 
     for (i = 0u; i < td->spec_count; ++i) {
         wasmicc_cx_targ_desc *ded = NULL;
@@ -740,19 +769,13 @@ wasmicc_cx_type *cx_instantiate_class_template(
             best_ded = ded;
         }
     }
-    if (best == NULL && !td->has_body && td->spec_end <= td->spec_start) return NULL;
+    if (best == NULL && !td->has_body && td->spec_end <= td->spec_start) return;
+    if (!rec->cls->is_pending) return; /* matching the specialisations needed it */
 
-    flatten_mangle_targs(p->arena, args, acnt, &margs, &fm_cnt);
-    rec = wasmicc_cx_type_record(p->arena, format_tmpl_display_tag(p->arena, td->name, args, acnt), td->is_union);
-    rec->mangled_tag = wasmicc_cx_mangle_tmpl_name(p->arena, td->name, margs, fm_cnt);
-    rec->tmpl_def = td;
-    slot = add_inst(p, td, args, acnt);
-    slot->cls_type = rec;
-    slot->from_spec = best != NULL;
-    slot->spec_score = best_score;
-    slot_idx = (size_t)(slot - td->insts);
-    rec->tmpl_args = slot->args;
-    rec->tmpl_arg_count = acnt;
+    rec->cls->is_pending = 0;
+    while (td->insts[slot_idx].cls_type != rec) slot_idx++;
+    td->insts[slot_idx].from_spec = best != NULL;
+    td->insts[slot_idx].spec_score = best_score;
 
     cx_inst_enter(p, &ctx, td->def_ns, td->enclosing_class, CXSOFT_NONE);
     if (push_inst_frame(p, rec->tag, sp)) {
@@ -767,7 +790,42 @@ wasmicc_cx_type *cx_instantiate_class_template(
         instantiate_ooms(p, td, slot_idx, sp);
     }
     (void)cx_inst_leave(p, &ctx);
-    return rec;
+}
+
+/* Reads the body of a class that was only named so far. */
+void cx_complete_class(cx_parser *p, const wasmicc_cx_type *ty, wasmicc_span sp)
+{
+    wasmicc_cx_type *self, *copy = (wasmicc_cx_type *)ty;
+    if (!cx_type_is_record(ty) || ty->cls == NULL) return;
+    self = ty->unqual_self != NULL ? (wasmicc_cx_type *)ty->unqual_self : copy;
+    if (self->cls->is_pending) instantiate_body(p, self, sp);
+    if (copy == self || copy->is_complete || !self->is_complete) return;
+    copy->field_types = self->field_types;
+    copy->field_count = self->field_count;
+    copy->is_complete = 1;
+}
+
+/* Completes the class that ty needs here, and reports one that has no definition. */
+int cx_require_class(cx_parser *p, const wasmicc_cx_type *ty, wasmicc_span sp)
+{
+    while (ty != NULL && ty->kind == WASMICC_CX_ARRAY) ty = ty->elem;
+    if (!cx_type_is_record(ty)) return 1;
+    cx_complete_class(p, ty, sp);
+    if (ty->is_complete || (ty->unqual_self != NULL && ty->unqual_self->is_complete)) return 1;
+    cx_error_always(p, sp, ty->cls != NULL && ty->cls->is_pending
+        ? "implicit instantiation of an undefined template" : "this class is declared but not defined here", NULL);
+    return 0;
+}
+
+wasmicc_cx_type *cx_instantiate_class_template(
+    cx_parser *p, cx_template_def *td, const wasmicc_cx_targ_desc *args, size_t acnt, wasmicc_span sp)
+{
+    wasmicc_cx_type *rec;
+    td = cx_tmpl_canon(td);
+    if (td == NULL) return NULL;
+    rec = name_class(p, td, args, acnt);
+    cx_complete_class(p, rec, sp);
+    return rec->cls->is_pending ? NULL : rec;
 }
 
 /* The type that C<args> stands for while args still use template parameters. */
@@ -806,6 +864,7 @@ wasmicc_cx_type *cx_parse_and_instantiate_tmpl_type(
         cx_inst_enter(p, &ctx, td->def_ns, td->enclosing_class, dep ? CXSOFT_PLACEHOLDER : p->soft_mode);
         (void)cx_push_tmpl_scope(p, td, td->params, td->param_count, args, acnt, sp);
         p->pos = td->spec_start;
+        p->only_names_type = 1;
         res = (wasmicc_cx_type *)cx_parse_typename(p);
         failed = cx_inst_leave(p, &ctx);
         if (failed) p->soft_failed = 1;
@@ -813,9 +872,7 @@ wasmicc_cx_type *cx_parse_and_instantiate_tmpl_type(
     }
     if (td->kind != CXTMPL_CLASS) return NULL;
     if (dep) return dependent_template_id(p, td, args, acnt);
-    res = cx_instantiate_class_template(p, td, args, acnt, sp);
-    if (res == NULL) cx_error_always(p, sp, "implicit instantiation of an undefined template", NULL);
-    return res;
+    return name_class(p, td, args, acnt);
 }
 
 /* ---------- Function templates ---------- */
@@ -1970,6 +2027,11 @@ static void parse_template_decl_in(
                             p->toks[stop_pos].subkind == WASMICC_CPPPUNCT_LBRACE);
             td->span = sp;
             td->is_ctor = is_ctor;
+            for (scan = sig_start; is_ctor && scan < sig_start + 2u; ++scan) { /* it may follow "explicit" */
+                if (p->toks[scan].kind == WASMICC_TOK_KEYWORD && p->toks[scan].subkind == WASMICC_CPPKW_CONSTEXPR) {
+                    td->is_constexpr = 1;
+                }
+            }
             if (outer_rec != NULL) {
                 define_member_template(p, td, sp);
                 return;
