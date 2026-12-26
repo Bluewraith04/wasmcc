@@ -822,8 +822,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "lib_vector_basic", stage: 11, area: LIB, title: "std::vector basics (push_back, size, [], range-for)", status: "limitation",
-        note: "compiles to invalid WebAssembly (a function leaves an extra value on the stack)",
+        id: "lib_vector_basic", stage: 11, area: LIB, title: "std::vector basics (push_back, size, [], range-for)", status: "supported",
         code: c`#include "tout.h"
 #include <vector>
 int main() { std::vector<int> v; for (int i = 1; i <= 4; i++) v.push_back(i * i); int s = 0; for (int x : v) s += x; out << (unsigned long)v.size() << " " << v[3] << " " << s << "\n"; return 0; }
@@ -965,8 +964,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "lib_memory", stage: 11, area: LIB, title: "<memory>: unique_ptr, shared_ptr, weak_ptr", status: "limitation",
-        note: "does not compile yet (call to deleted constructor)",
+        id: "lib_memory", stage: 11, area: LIB, title: "<memory>: unique_ptr, shared_ptr, weak_ptr", status: "supported",
         code: c`#include "tout.h"
 #include <memory>
 struct N { int v; N(int x) : v(x) {} ~N() { out << "~N" << v << " "; } };
@@ -1098,8 +1096,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "lib_map_basic", stage: 12, area: LIB, title: "std::map basics (operator[], find, count, erase, iteration)", status: "limitation",
-        note: "compiles to invalid WebAssembly (a function leaves an extra value on the stack)",
+        id: "lib_map_basic", stage: 12, area: LIB, title: "std::map basics (operator[], find, count, erase, iteration)", status: "supported",
         code: c`#include "tout.h"
 #include <map>
 int main() {
@@ -1116,7 +1113,7 @@ int main() {
     }),
     cpp({
         id: "lib_set", stage: 12, area: LIB, title: "std::set", status: "limitation",
-        note: "compiles to invalid WebAssembly (a function leaves an extra value on the stack)",
+        note: "does not compile yet (the header has no initializer_list constructor)",
         code: c`#include "tout.h"
 #include <set>
 int main() {
@@ -1147,7 +1144,7 @@ int main() {
     }),
     cpp({
         id: "lib_unordered", stage: 12, area: LIB, title: "std::unordered_map and std::unordered_set", status: "limitation",
-        note: "compiles to invalid WebAssembly (a function leaves an extra value on the stack)",
+        note: "does not compile yet (the header has no initializer_list constructor)",
         code: c`#include "tout.h"
 #include <unordered_map>
 #include <unordered_set>
@@ -1330,8 +1327,7 @@ int main() { auto minus10 = std::bind(sub, std::placeholders::_1, 10); out << mi
 `,
     }),
     cpp({
-        id: "lib_numeric", stage: 11, area: LIB, title: "<numeric>: iota, accumulate, inner_product, partial_sum, gcd, lcm", status: "limitation",
-        note: "compiles to invalid WebAssembly (a function leaves an extra value on the stack)",
+        id: "lib_numeric", stage: 11, area: LIB, title: "<numeric>: iota, accumulate, inner_product, partial_sum, gcd, lcm", status: "supported",
         code: c`#include "tout.h"
 #include <numeric>
 #include <vector>

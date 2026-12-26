@@ -109,6 +109,15 @@ public:
     bool operator!=(const char *s) const {
         return !(*this == s);
     }
+    int compare(const string &o) const {
+        int r = ::memcmp(c_str(), o.c_str(), size_ < o.size_ ? size_ : o.size_);
+        if (r != 0) return r;
+        return size_ < o.size_ ? -1 : size_ > o.size_ ? 1 : 0;
+    }
+    bool operator<(const string &o) const { return compare(o) < 0; }
+    bool operator>(const string &o) const { return compare(o) > 0; }
+    bool operator<=(const string &o) const { return compare(o) <= 0; }
+    bool operator>=(const string &o) const { return compare(o) >= 0; }
     char &operator[](size_t i) {
 #ifdef __WASMICC_DEBUG__
         if (i >= size_) __builtin_trap();
@@ -125,6 +134,8 @@ public:
         if (i >= size_) __builtin_trap();
         return data_[i];
     }
+    char *begin() { return const_cast<char *>(c_str()); }
+    char *end() { return begin() + size_; }
     const char *begin() const { return c_str(); }
     const char *end() const { return c_str() + size_; }
 };

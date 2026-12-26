@@ -21,6 +21,23 @@ typedef enum wasmicc_cx_sym_kind {
     WASMICC_CXSYM_ENUM_CONST
 } wasmicc_cx_sym_kind;
 
+/* A pointer inside constant data: the address of sym or lit plus addend. */
+typedef struct wasmicc_cx_const_ref {
+    uint32_t offset;
+    const struct wasmicc_cx_sym *sym;
+    const struct wasmicc_cx_expr *lit;
+    uint32_t addend;
+} wasmicc_cx_const_ref;
+
+/* The bytes of a constexpr object, for constant expressions that use it. */
+typedef struct wasmicc_cx_const_data {
+    uint8_t *bytes;
+    uint8_t *state; /* what is known about each byte */
+    uint32_t size;
+    wasmicc_cx_const_ref *refs;
+    size_t ref_count;
+} wasmicc_cx_const_data;
+
 typedef struct wasmicc_cx_sym {
     const char *name;
     const char *mangled_name;
@@ -44,9 +61,7 @@ typedef struct wasmicc_cx_sym {
     const wasmicc_cx_type *owner_class;
     int has_const_int;
     int64_t const_int_val;
-    int has_const_struct;
-    int64_t *const_struct_fields;
-    size_t const_struct_field_count;
+    const wasmicc_cx_const_data *const_data; /* the value of a constexpr object, when it is known */
     const struct wasmicc_cx_decl *constexpr_decl;
     int64_t enum_val;
     uint32_t explicit_align; /* from alignas, else 0 */
@@ -158,6 +173,7 @@ struct wasmicc_cx_expr {
             const wasmicc_c_field *field;
             wasmicc_cx_sym *method_sym;
             int is_arrow;
+            const struct wasmicc_cx_type *decl_type; /* the type the member was declared with */
         } member;
         struct {
             wasmicc_cx_expr *ap;

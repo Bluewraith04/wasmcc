@@ -1,75 +1,153 @@
 #ifndef WASMICC_CPP_UTILITY
 #define WASMICC_CPP_UTILITY
+#include <cstddef>
+#include <initializer_list>
 #include <type_traits>
+
+/* ---------- Moving, swapping, exchanging ---------- */
+
 namespace std {
 template <typename T>
-constexpr typename remove_reference<T>::type &&move(T &&t) noexcept {
-    return static_cast<typename remove_reference<T>::type &&>(t);
+[[nodiscard]] constexpr remove_reference_t<T> &&move(T &&t) noexcept {
+    return static_cast<remove_reference_t<T> &&>(t);
 }
 
 template <typename T>
-constexpr T &&forward(typename remove_reference<T>::type &t) noexcept {
+[[nodiscard]] constexpr T &&forward(remove_reference_t<T> &t) noexcept {
     return static_cast<T &&>(t);
 }
 
 template <typename T>
-constexpr T &&forward(typename remove_reference<T>::type &&t) noexcept {
+[[nodiscard]] constexpr T &&forward(remove_reference_t<T> &&t) noexcept {
+    static_assert(!is_lvalue_reference<T>::value, "forward cannot turn an rvalue into an lvalue");
     return static_cast<T &&>(t);
 }
 
 template <typename T>
-inline void swap(T &a, T &b) noexcept {
-    T tmp(static_cast<T &&>(a));
-    a = static_cast<T &&>(b);
-    b = static_cast<T &&>(tmp);
-}
-
-template <typename T, size_t N>
-inline void swap(T (&a)[N], T (&b)[N]) noexcept {
-    for (size_t i = 0; i < N; ++i) {
-        swap(a[i], b[i]);
-    }
-}
+[[nodiscard]] constexpr add_const_t<T> &as_const(T &t) noexcept { return t; }
+template <typename T>
+void as_const(const T &&) = delete;
 
 template <typename T, typename U = T>
-inline T exchange(T &obj, U &&new_value) {
-    T old_value = static_cast<T &&>(obj);
-    obj = static_cast<U &&>(new_value);
-    return old_value;
+inline T exchange(T &obj, U &&value) {
+    T old = std::move(obj);
+    obj = std::forward<U>(value);
+    return old;
 }
 
-template <typename T, T... Ints>
+/* ---------- Integer sequences ---------- */
+
+template <typename T, T... I>
 struct integer_sequence {
     using value_type = T;
-    static constexpr size_t size() noexcept { return sizeof...(Ints); }
+    static constexpr size_t size() noexcept { return sizeof...(I); }
 };
 
-template <size_t... Ints>
-using index_sequence = integer_sequence<size_t, Ints...>;
-
-namespace __detail {
-template <typename T, T N, typename Seq>
-struct make_int_seq_impl;
-
-template <typename T, T N, T... Ints>
-struct make_int_seq_helper {
-    using type = typename make_int_seq_helper<T, N - 1, N - 1, Ints...>::type;
-};
-
-template <typename T, T... Ints>
-struct make_int_seq_helper<T, 0, Ints...> {
-    using type = integer_sequence<T, Ints...>;
-};
+template <size_t... I>
+using index_sequence = integer_sequence<size_t, I...>;
 }
 
+namespace __wasmicc {
+template <typename A, typename B>
+struct join_sequences;
+template <typename T, T... I, T... J>
+struct join_sequences<std::integer_sequence<T, I...>, std::integer_sequence<T, J...>> {
+    using type = std::integer_sequence<T, I..., static_cast<T>(sizeof...(I) + J)...>;
+};
+
+/* Counts from 0 to N - 1 by joining two halves. */
+template <typename T, std::size_t N>
+struct count_up {
+    using type = typename join_sequences<typename count_up<T, N / 2>::type, typename count_up<T, N - N / 2>::type>::type;
+};
+template <typename T>
+struct count_up<T, 0> { using type = std::integer_sequence<T>; };
+template <typename T>
+struct count_up<T, 1> { using type = std::integer_sequence<T, 0>; };
+}
+
+namespace std {
 template <typename T, T N>
-using make_integer_sequence = typename __detail::make_int_seq_helper<T, N>::type;
+using make_integer_sequence = typename __wasmicc::count_up<T, static_cast<size_t>(N)>::type;
 
 template <size_t N>
 using make_index_sequence = make_integer_sequence<size_t, N>;
 
-template <typename... Ts>
-using index_sequence_for = make_index_sequence<sizeof...(Ts)>;
+template <typename... T>
+using index_sequence_for = make_index_sequence<sizeof...(T)>;
+
+/* ---------- Tags ---------- */
+
+struct in_place_t { explicit in_place_t() = default; };
+inline constexpr in_place_t in_place{};
+template <typename T>
+struct in_place_type_t { explicit in_place_type_t() = default; };
+template <typename T>
+inline constexpr in_place_type_t<T> in_place_type{};
+template <size_t I>
+struct in_place_index_t { explicit in_place_index_t() = default; };
+template <size_t I>
+inline constexpr in_place_index_t<I> in_place_index{};
+
+struct piecewise_construct_t { explicit piecewise_construct_t() = default; };
+inline constexpr piecewise_construct_t piecewise_construct{};
+
+template <typename T>
+class reference_wrapper;
+template <typename... T>
+class tuple;
+template <typename T>
+struct tuple_size;
+template <size_t I, typename T>
+struct tuple_element;
+template <size_t I, typename T>
+using tuple_element_t = typename tuple_element<I, T>::type;
+}
+
+namespace __wasmicc {
+template <typename T, typename = void>
+struct size_of_const {};
+template <typename T>
+struct size_of_const<T, std::void_t<decltype(std::tuple_size<T>::value)>>
+    : std::integral_constant<std::size_t, std::tuple_size<T>::value> {};
+
+/* What make_pair and make_tuple store for an argument of type T. */
+template <typename T>
+struct unwrap { using type = T; };
+template <typename T>
+struct unwrap<std::reference_wrapper<T>> { using type = T &; };
+template <typename T>
+using stored_t = typename unwrap<std::decay_t<T>>::type;
+
+/* Says whether T x = {} is valid. */
+template <typename T>
+void take(const T &);
+template <typename T, typename = void>
+struct has_plain_default : std::false_type {};
+template <typename T>
+struct has_plain_default<T, decltype(__wasmicc::take<T>({}))> : std::is_default_constructible<T> {};
+
+struct unusable;
+}
+
+namespace std {
+template <typename T>
+struct tuple_size<const T> : __wasmicc::size_of_const<T> {};
+template <typename T>
+struct tuple_size<volatile T> : __wasmicc::size_of_const<T> {};
+template <typename T>
+struct tuple_size<const volatile T> : __wasmicc::size_of_const<T> {};
+template <typename T>
+inline constexpr size_t tuple_size_v = tuple_size<T>::value;
+
+template <size_t I, typename T>
+struct tuple_element<I, const T> { using type = add_const_t<tuple_element_t<I, T>>; };
+template <size_t I, typename T>
+struct tuple_element<I, volatile T> { using type = add_volatile_t<tuple_element_t<I, T>>; };
+template <size_t I, typename T>
+struct tuple_element<I, const volatile T> { using type = add_cv_t<tuple_element_t<I, T>>; };
+
+/* ---------- pair ---------- */
 
 template <typename T1, typename T2>
 struct pair {
@@ -78,76 +156,185 @@ struct pair {
     T1 first;
     T2 second;
 
-    constexpr pair() : first(), second() {}
-    constexpr pair(const T1 &a, const T2 &b) : first(a), second(b) {}
-    template <typename U1, typename U2>
-    constexpr pair(U1 &&a, U2 &&b)
-        : first(static_cast<U1 &&>(a)), second(static_cast<U2 &&>(b)) {}
-    template <typename U1, typename U2>
-    constexpr pair(const pair<U1, U2> &p) : first(p.first), second(p.second) {}
-    template <typename U1, typename U2>
-    constexpr pair(pair<U1, U2> &&p)
-        : first(static_cast<U1 &&>(p.first)), second(static_cast<U2 &&>(p.second)) {}
-
     pair(const pair &) = default;
     pair(pair &&) = default;
 
-    pair &operator=(const pair &other) {
-        first = other.first;
-        second = other.second;
+    template <typename A = T1, typename B = T2,
+              enable_if_t<__wasmicc::has_plain_default<A>::value && __wasmicc::has_plain_default<B>::value, int> = 0>
+    constexpr pair() : first(), second() {}
+    template <typename A = T1, typename B = T2,
+              enable_if_t<is_default_constructible<A>::value && is_default_constructible<B>::value &&
+                          !(__wasmicc::has_plain_default<A>::value && __wasmicc::has_plain_default<B>::value), int> = 0>
+    explicit constexpr pair() : first(), second() {}
+
+    template <typename A = T1, typename B = T2,
+              enable_if_t<is_copy_constructible<A>::value && is_copy_constructible<B>::value &&
+                          is_convertible<const A &, A>::value && is_convertible<const B &, B>::value, int> = 0>
+    constexpr pair(const T1 &a, const T2 &b) : first(a), second(b) {}
+    template <typename A = T1, typename B = T2,
+              enable_if_t<is_copy_constructible<A>::value && is_copy_constructible<B>::value &&
+                          !(is_convertible<const A &, A>::value && is_convertible<const B &, B>::value), int> = 0>
+    explicit constexpr pair(const T1 &a, const T2 &b) : first(a), second(b) {}
+
+    template <typename U1, typename U2,
+              enable_if_t<is_constructible<T1, U1>::value && is_constructible<T2, U2>::value &&
+                          is_convertible<U1, T1>::value && is_convertible<U2, T2>::value, int> = 0>
+    constexpr pair(U1 &&a, U2 &&b) : first(std::forward<U1>(a)), second(std::forward<U2>(b)) {}
+    template <typename U1, typename U2,
+              enable_if_t<is_constructible<T1, U1>::value && is_constructible<T2, U2>::value &&
+                          !(is_convertible<U1, T1>::value && is_convertible<U2, T2>::value), int> = 0>
+    explicit constexpr pair(U1 &&a, U2 &&b) : first(std::forward<U1>(a)), second(std::forward<U2>(b)) {}
+
+    template <typename U1, typename U2,
+              enable_if_t<is_constructible<T1, const U1 &>::value && is_constructible<T2, const U2 &>::value &&
+                          is_convertible<const U1 &, T1>::value && is_convertible<const U2 &, T2>::value, int> = 0>
+    constexpr pair(const pair<U1, U2> &p) : first(p.first), second(p.second) {}
+    template <typename U1, typename U2,
+              enable_if_t<is_constructible<T1, const U1 &>::value && is_constructible<T2, const U2 &>::value &&
+                          !(is_convertible<const U1 &, T1>::value && is_convertible<const U2 &, T2>::value), int> = 0>
+    explicit constexpr pair(const pair<U1, U2> &p) : first(p.first), second(p.second) {}
+
+    template <typename U1, typename U2,
+              enable_if_t<is_constructible<T1, U1>::value && is_constructible<T2, U2>::value &&
+                          is_convertible<U1, T1>::value && is_convertible<U2, T2>::value, int> = 0>
+    constexpr pair(pair<U1, U2> &&p) : first(std::forward<U1>(p.first)), second(std::forward<U2>(p.second)) {}
+    template <typename U1, typename U2,
+              enable_if_t<is_constructible<T1, U1>::value && is_constructible<T2, U2>::value &&
+                          !(is_convertible<U1, T1>::value && is_convertible<U2, T2>::value), int> = 0>
+    explicit constexpr pair(pair<U1, U2> &&p) : first(std::forward<U1>(p.first)), second(std::forward<U2>(p.second)) {}
+
+    template <typename... A, typename... B>
+    pair(piecewise_construct_t, tuple<A...> a, tuple<B...> b)
+        : pair(a, b, index_sequence_for<A...>(), index_sequence_for<B...>()) {}
+
+    pair &operator=(conditional_t<is_copy_assignable<T1>::value && is_copy_assignable<T2>::value,
+                                  pair, __wasmicc::unusable> const &p) {
+        first = p.first;
+        second = p.second;
         return *this;
     }
-    pair &operator=(pair &&other) noexcept {
-        first = static_cast<T1 &&>(other.first);
-        second = static_cast<T2 &&>(other.second);
+    pair &operator=(conditional_t<is_move_assignable<T1>::value && is_move_assignable<T2>::value,
+                                  pair, __wasmicc::unusable> &&p) {
+        first = std::forward<T1>(p.first);
+        second = std::forward<T2>(p.second);
+        return *this;
+    }
+    template <typename U1, typename U2,
+              enable_if_t<is_assignable<T1 &, const U1 &>::value && is_assignable<T2 &, const U2 &>::value, int> = 0>
+    pair &operator=(const pair<U1, U2> &p) {
+        first = p.first;
+        second = p.second;
+        return *this;
+    }
+    template <typename U1, typename U2,
+              enable_if_t<is_assignable<T1 &, U1>::value && is_assignable<T2 &, U2>::value, int> = 0>
+    pair &operator=(pair<U1, U2> &&p) {
+        first = std::forward<U1>(p.first);
+        second = std::forward<U2>(p.second);
         return *this;
     }
 
-    void swap(pair &other) noexcept {
-        std::swap(first, other.first);
-        std::swap(second, other.second);
+    void swap(pair &p) {
+        using std::swap;
+        swap(first, p.first);
+        swap(second, p.second);
     }
+
+private:
+    template <typename A, typename B, size_t... I, size_t... J>
+    pair(A &a, B &b, index_sequence<I...>, index_sequence<J...>)
+        : first(std::forward<tuple_element_t<I, A>>(get<I>(a))...),
+          second(std::forward<tuple_element_t<J, B>>(get<J>(b))...) {}
 };
 
 template <typename T1, typename T2>
-inline pair<typename decay<T1>::type, typename decay<T2>::type> make_pair(T1 &&a, T2 &&b) {
-    return pair<typename decay<T1>::type, typename decay<T2>::type>(
-        static_cast<T1 &&>(a), static_cast<T2 &&>(b));
+pair(T1, T2) -> pair<T1, T2>;
+
+template <typename T1, typename T2>
+constexpr pair<__wasmicc::stored_t<T1>, __wasmicc::stored_t<T2>> make_pair(T1 &&a, T2 &&b) {
+    return pair<__wasmicc::stored_t<T1>, __wasmicc::stored_t<T2>>(std::forward<T1>(a), std::forward<T2>(b));
 }
 
 template <typename T1, typename T2>
-inline bool operator==(const pair<T1, T2> &lhs, const pair<T1, T2> &rhs) {
-    return lhs.first == rhs.first && lhs.second == rhs.second;
+constexpr bool operator==(const pair<T1, T2> &a, const pair<T1, T2> &b) {
+    return a.first == b.first && a.second == b.second;
 }
+template <typename T1, typename T2>
+constexpr bool operator!=(const pair<T1, T2> &a, const pair<T1, T2> &b) { return !(a == b); }
+template <typename T1, typename T2>
+constexpr bool operator<(const pair<T1, T2> &a, const pair<T1, T2> &b) {
+    return a.first < b.first || (!(b.first < a.first) && a.second < b.second);
+}
+template <typename T1, typename T2>
+constexpr bool operator>(const pair<T1, T2> &a, const pair<T1, T2> &b) { return b < a; }
+template <typename T1, typename T2>
+constexpr bool operator<=(const pair<T1, T2> &a, const pair<T1, T2> &b) { return !(b < a); }
+template <typename T1, typename T2>
+constexpr bool operator>=(const pair<T1, T2> &a, const pair<T1, T2> &b) { return !(a < b); }
 
 template <typename T1, typename T2>
-inline bool operator!=(const pair<T1, T2> &lhs, const pair<T1, T2> &rhs) {
-    return !(lhs == rhs);
+inline enable_if_t<is_swappable<T1>::value && is_swappable<T2>::value> swap(pair<T1, T2> &a, pair<T1, T2> &b) {
+    a.swap(b);
 }
 
-template <typename T1, typename T2>
-inline bool operator<(const pair<T1, T2> &lhs, const pair<T1, T2> &rhs) {
-    return lhs.first < rhs.first || (!(rhs.first < lhs.first) && lhs.second < rhs.second);
-}
+/* ---------- pair as a tuple ---------- */
 
 template <typename T1, typename T2>
-inline bool operator<=(const pair<T1, T2> &lhs, const pair<T1, T2> &rhs) {
-    return !(rhs < lhs);
+struct tuple_size<pair<T1, T2>> : integral_constant<size_t, 2> {};
+template <typename T1, typename T2>
+struct tuple_element<0, pair<T1, T2>> { using type = T1; };
+template <typename T1, typename T2>
+struct tuple_element<1, pair<T1, T2>> { using type = T2; };
+
+template <size_t I, typename T1, typename T2>
+constexpr tuple_element_t<I, pair<T1, T2>> &get(pair<T1, T2> &p) noexcept {
+    if constexpr (I == 0) return p.first;
+    else return p.second;
+}
+template <size_t I, typename T1, typename T2>
+constexpr const tuple_element_t<I, pair<T1, T2>> &get(const pair<T1, T2> &p) noexcept {
+    if constexpr (I == 0) return p.first;
+    else return p.second;
+}
+template <size_t I, typename T1, typename T2>
+constexpr tuple_element_t<I, pair<T1, T2>> &&get(pair<T1, T2> &&p) noexcept {
+    if constexpr (I == 0) return static_cast<T1 &&>(p.first);
+    else return static_cast<T2 &&>(p.second);
+}
+template <size_t I, typename T1, typename T2>
+constexpr const tuple_element_t<I, pair<T1, T2>> &&get(const pair<T1, T2> &&p) noexcept {
+    if constexpr (I == 0) return static_cast<const T1 &&>(p.first);
+    else return static_cast<const T2 &&>(p.second);
 }
 
-template <typename T1, typename T2>
-inline bool operator>(const pair<T1, T2> &lhs, const pair<T1, T2> &rhs) {
-    return rhs < lhs;
-}
+template <typename T, typename U>
+constexpr T &get(pair<T, U> &p) noexcept { return p.first; }
+template <typename T, typename U>
+constexpr const T &get(const pair<T, U> &p) noexcept { return p.first; }
+template <typename T, typename U>
+constexpr T &&get(pair<T, U> &&p) noexcept { return static_cast<T &&>(p.first); }
+template <typename T, typename U>
+constexpr const T &&get(const pair<T, U> &&p) noexcept { return static_cast<const T &&>(p.first); }
+template <typename T, typename U>
+constexpr T &get(pair<U, T> &p) noexcept { return p.second; }
+template <typename T, typename U>
+constexpr const T &get(const pair<U, T> &p) noexcept { return p.second; }
+template <typename T, typename U>
+constexpr T &&get(pair<U, T> &&p) noexcept { return static_cast<T &&>(p.second); }
+template <typename T, typename U>
+constexpr const T &&get(const pair<U, T> &&p) noexcept { return static_cast<const T &&>(p.second); }
 
-template <typename T1, typename T2>
-inline bool operator>=(const pair<T1, T2> &lhs, const pair<T1, T2> &rhs) {
-    return !(lhs < rhs);
-}
+/* ---------- Comparison operators made from == and < ---------- */
 
-template <typename T1, typename T2>
-inline void swap(pair<T1, T2> &lhs, pair<T1, T2> &rhs) noexcept {
-    lhs.swap(rhs);
+namespace rel_ops {
+template <typename T>
+inline bool operator!=(const T &a, const T &b) { return !(a == b); }
+template <typename T>
+inline bool operator>(const T &a, const T &b) { return b < a; }
+template <typename T>
+inline bool operator<=(const T &a, const T &b) { return !(b < a); }
+template <typename T>
+inline bool operator>=(const T &a, const T &b) { return !(a < b); }
 }
 }
 #endif

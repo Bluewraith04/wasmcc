@@ -376,6 +376,7 @@ static void mangle_type(mangle_buf *b, const wasmicc_cx_type *ty, int top_level)
     case WASMICC_CX_FLOAT:  mb_ch(b, 'f'); break;
     case WASMICC_CX_DOUBLE: mb_ch(b, 'd'); break;
     case WASMICC_CX_LDOUBLE: mb_ch(b, 'e'); break;
+    case WASMICC_CX_NULLPTR: mb_ch(b, 'D'); mb_ch(b, 'n'); break;
     case WASMICC_CX_PTR:
         mb_ch(b, 'P');
         mangle_type(b, ty->pointee, 0);

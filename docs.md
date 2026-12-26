@@ -399,8 +399,10 @@ C files. The language checks pass; most standard library checks do not.
 - namespaces, references, `enum class`, casts, `auto`, `decltype`, `static_assert`, raw strings;
 - classes: constructors, destructors, copy and move, `friend`, static members, operator overloading;
 - single inheritance, virtual functions, abstract classes, pointers to members;
-- function and class templates, specialisation, variadic templates, fold expressions;
-- lambdas, range-based `for`, structured bindings, `constexpr` functions, `if constexpr`;
+- function and class templates, specialisation, variadic templates, fold expressions, deduction guides;
+- lambdas, range-based `for`, structured bindings, `if constexpr`;
+- `constexpr` functions and variables of any literal type, with loops, objects, arrays, pointers and
+  references; overflow, a wrong index or division by zero in a constant is an error;
 - temporaries, returned objects and aggregate members are made and destroyed when C++17 says;
 - every form of `new` and `delete`: arrays, placement, `std::nothrow`, aligned, class-specific and replaced
   global functions; `alignas` and `alignof`;
@@ -409,10 +411,11 @@ C files. The language checks pass; most standard library checks do not.
   classes and class templates; a definition that matches no declaration is an error;
 - global objects, C headers and `extern "C"`.
 
-**Working library parts:** `<type_traits>`, `<limits>`, `<complex>`, all the C wrapper headers
-(`<cstdio>`, `<cmath>`, `<cwchar>` and the rest), basic `std::string`, `std::cout`, `<utility>` and
-`std::function` programs, `std::unique_ptr` with a custom deleter, and `std::shared_ptr` with
-`std::weak_ptr`.
+**Working library parts:** `<utility>`, `<initializer_list>`, `<new>`, `<type_traits>`, `<limits>`, `<complex>`,
+all the C wrapper headers
+(`<cstdio>`, `<cmath>`, `<cwchar>` and the rest), basic `std::string`, `std::cout`,
+`std::function`, `std::unique_ptr`, `std::shared_ptr`, `std::weak_ptr`, and the basic uses of `std::vector`,
+`std::map` and `<numeric>`.
 
 - `long double`, `wchar_t`, `char16_t` and `char32_t` are types of their own, as C++ requires.
   `long double` still has the size and precision of `double`.
@@ -427,7 +430,7 @@ C files. The language checks pass; most standard library checks do not.
 - `printf` and `strftime` come from the C library, with the limits listed in
   [section 5](#5-c-library).
 
-**Not working yet:** the containers (`vector`, `map`, `set` and the rest), `<algorithm>`,
+**Not working yet:** the containers beyond basic `vector` and `map`, `<algorithm>`,
 string streams, `<memory>` as a whole, `<chrono>`, `<random>` and the other library headers. The headers are built into `wasmicc++`, but programs that use them fail
 to compile, crash or print wrong results.
 
@@ -736,7 +739,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 61.7 KB (170,212 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 191.1 KB (600,725 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 199.3 KB (626,782 bytes raw) |
 | `libc` pack | 45.1 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |

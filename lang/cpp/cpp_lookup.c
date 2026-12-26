@@ -137,11 +137,49 @@ int cx_find_pack_len(const cx_parser *p, const char *name, size_t *out_len)
     return 0;
 }
 
+/* Says whether the pack named at k is already expanded before end, as in f(x...) or sizeof...(x). */
+static int is_expanded_inside(const cx_parser *p, size_t k, size_t end)
+{
+    int depth = 0, level = 0, past_comma = 0;
+    if (k >= 3u && p->toks[k - 2u].kind == WASMICC_TOK_PUNCT && p->toks[k - 2u].subkind == WASMICC_CPPPUNCT_ELLIPSIS &&
+        p->toks[k - 3u].kind == WASMICC_TOK_KEYWORD && p->toks[k - 3u].subkind == WASMICC_CPPKW_SIZEOF) {
+        return 1;
+    }
+    for (++k; k < end && k < p->count; ++k) {
+        if (p->toks[k].kind != WASMICC_TOK_PUNCT) continue;
+        switch ((wasmicc_cpp_punct_id)p->toks[k].subkind) {
+        case WASMICC_CPPPUNCT_LPAREN:
+        case WASMICC_CPPPUNCT_LBRACKET:
+        case WASMICC_CPPPUNCT_LBRACE:
+            depth++;
+            break;
+        case WASMICC_CPPPUNCT_RPAREN:
+        case WASMICC_CPPPUNCT_RBRACKET:
+        case WASMICC_CPPPUNCT_RBRACE:
+            if (--depth < level) {
+                level = depth;
+                past_comma = 0;
+            }
+            break;
+        case WASMICC_CPPPUNCT_COMMA:
+            if (depth == level) past_comma = 1;
+            break;
+        case WASMICC_CPPPUNCT_ELLIPSIS:
+            if (depth == level && !past_comma) return 1;
+            break;
+        default:
+            break;
+        }
+    }
+    return 0;
+}
+
+/* Gives the length of the first pack that the pattern from start to end leaves to be expanded. */
 int cx_find_pack_len_in_range(const cx_parser *p, size_t start, size_t end, size_t *out_len)
 {
     size_t k;
     for (k = start; k < end && k < p->count; ++k) {
-        if (p->toks[k].kind == WASMICC_TOK_IDENT) {
+        if (p->toks[k].kind == WASMICC_TOK_IDENT && !is_expanded_inside(p, k, end)) {
             if (cx_find_pack_len(p, p->toks[k].text, out_len)) return 1;
         }
     }
@@ -173,6 +211,10 @@ wasmicc_cx_sym *cx_lookup_sym(const cx_parser *p, const char *name)
                     tmp->const_int_val = el->val;
                     tmp->enum_val = el->val;
                     tmp->is_constexpr = 1;
+                    if (el->tparam_idx >= 0 || el->dependent) {
+                        tmp->is_tparam_nontype = 1;
+                        tmp->tparam_idx = el->tparam_idx;
+                    }
                 }
                 return tmp;
             }
@@ -1232,29 +1274,57 @@ void cx_collect_adl_cands_for_type(
     collect_adl(p, ty, name, cands, cnt, cap, tmpls, 0, 0);
 }
 
-/* Finds the conversion function to dst of a class or its bases; one to another number type is second choice. */
+/* Finds the conversion function to dst of a class or its bases; next best is a reference to dst, then another number type. */
 wasmicc_cx_sym *cx_find_conv_op_sym(
     const wasmicc_cx_type *src_cls, const wasmicc_cx_type *dst, int allow_explicit)
 {
-    wasmicc_cx_sym *second = NULL;
+    wasmicc_cx_sym *exact = NULL, *near = NULL, *second = NULL;
+    const int from_const = src_cls != NULL && src_cls->is_const;
     size_t i;
-    while (src_cls != NULL) {
+    while (src_cls != NULL && exact == NULL) {
         if (src_cls->unqual_self != NULL) src_cls = src_cls->unqual_self;
         if (src_cls->cls == NULL) break;
         for (i = 0u; i < src_cls->cls->member_count; ++i) {
             const wasmicc_cx_member *m = &src_cls->cls->members[i];
+            const wasmicc_cx_type *ret;
             if (m->kind != WASMICC_CXMEM_METHOD || !m->is_conversion || m->sym == NULL || m->type == NULL ||
-                m->type->ret == NULL || (m->is_explicit && !allow_explicit)) {
+                m->type->ret == NULL || (m->is_explicit && !allow_explicit) ||
+                (from_const && !m->is_const_method)) {
                 continue;
             }
-            if (wasmicc_cx_type_equal_unqual(m->type->ret, dst)) return m->sym;
-            if (second == NULL && wasmicc_cx_type_is_arith(m->type->ret) && wasmicc_cx_type_is_arith(dst)) {
-                second = m->sym;
+            if (wasmicc_cx_type_equal_unqual(m->type->ret, dst)) {
+                if (m->is_const_method == from_const) return m->sym;
+                if (exact == NULL) exact = m->sym;
+                continue;
             }
+            ret = wasmicc_cx_type_strip_ref(m->type->ret);
+            if (near == NULL && wasmicc_cx_type_equal_unqual(ret, wasmicc_cx_type_strip_ref(dst))) near = m->sym;
+            if (second == NULL && wasmicc_cx_type_is_arith(ret) && wasmicc_cx_type_is_arith(dst)) second = m->sym;
         }
         src_cls = src_cls->cls->base_class;
     }
-    return second;
+    return exact != NULL ? exact : near != NULL ? near : second;
+}
+
+/* Gives the type of member name of owner, declared as ty, when it is reached through an object of type obj. */
+const wasmicc_cx_type *cx_member_type(
+    cx_parser *p, const wasmicc_cx_type *obj, const wasmicc_cx_type *owner, const char *name, const wasmicc_cx_type *ty)
+{
+    const wasmicc_cx_member *m;
+    if (obj == NULL || !obj->is_const || ty == NULL) return ty;
+    m = owner->cls != NULL ? cx_find_class_member(owner, name, WASMICC_CXMEM_FIELD) : NULL;
+    return m != NULL && m->is_mutable ? ty : cx_const_object(p, ty);
+}
+
+/* Says whether a block of the current function has a template called name, which then hides class members. */
+int cx_has_local_template(const cx_parser *p, const char *name)
+{
+    const cx_scope *s;
+    for (s = p->scope; s != NULL && s->class_scope == NULL && s->parent != NULL; s = s->parent) {
+        if (lookup_template_in(s, name) != NULL) return 1;
+        if (s->kind == CXSCOPE_FUNC) break;
+    }
+    return 0;
 }
 
 wasmicc_cx_sym *cx_lookup_local_above_class(const cx_parser *p, const char *name)

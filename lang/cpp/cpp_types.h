@@ -60,6 +60,7 @@ typedef struct wasmicc_cx_member {
     void *tmpl_def;
     const void *fn_decl; /* its declarator when a parameter pack needs naming */
     int is_defined;      /* a static data member whose definition was seen */
+    int is_mutable;
 } wasmicc_cx_member;
 
 struct wasmicc_cx_class_info {
@@ -124,6 +125,7 @@ typedef enum wasmicc_cx_type_kind {
     WASMICC_CX_FLOAT,
     WASMICC_CX_DOUBLE,
     WASMICC_CX_LDOUBLE, /* 64 bits wide, but a type of its own */
+    WASMICC_CX_NULLPTR,
     WASMICC_CX_PTR,
     WASMICC_CX_LREF,
     WASMICC_CX_RREF,
@@ -162,6 +164,7 @@ struct wasmicc_cx_type {
     const char *mangled_tag;
     const wasmicc_cx_type *enum_underlying;
     int is_scoped_enum;
+    int is_fixed_enum; /* the underlying type is written down, or the enum is scoped */
     const char **enum_names;
     int64_t *enum_vals;
     size_t enum_count;

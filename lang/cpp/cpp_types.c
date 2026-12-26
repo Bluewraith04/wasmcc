@@ -2,7 +2,8 @@
 
 #include <string.h>
 
-static wasmicc_cx_type g_cx_prims[WASMICC_CX_LDOUBLE + 1];
+static wasmicc_cx_type g_cx_prims[WASMICC_CX_NULLPTR + 1];
+static wasmicc_c_type g_nullptr_c_type;
 static int g_cx_prims_init = 0;
 
 static wasmicc_c_type_kind cx_kind_to_c_prim(wasmicc_cx_type_kind k)
@@ -35,11 +36,19 @@ static void init_cx_prims(void)
 {
     int i;
     if (g_cx_prims_init) return;
-    for (i = 0; i <= (int)WASMICC_CX_LDOUBLE; ++i) {
+    memset(&g_nullptr_c_type, 0, sizeof(g_nullptr_c_type));
+    g_nullptr_c_type.kind = WASMICC_CTYPE_PTR;
+    g_nullptr_c_type.size = 4u;
+    g_nullptr_c_type.align = 4u;
+    g_nullptr_c_type.pointee = wasmicc_c_type_prim(WASMICC_CTYPE_VOID);
+    g_nullptr_c_type.is_complete = 1;
+    for (i = 0; i <= (int)WASMICC_CX_NULLPTR; ++i) {
         memset(&g_cx_prims[i], 0, sizeof(g_cx_prims[i]));
         g_cx_prims[i].kind = (wasmicc_cx_type_kind)i;
         if (i == (int)WASMICC_CX_SCHAR) {
             g_cx_prims[i].c_type = wasmicc_c_type_schar();
+        } else if (i == (int)WASMICC_CX_NULLPTR) {
+            g_cx_prims[i].c_type = &g_nullptr_c_type;
         } else {
             g_cx_prims[i].c_type = wasmicc_c_type_prim(cx_kind_to_c_prim((wasmicc_cx_type_kind)i));
         }
@@ -53,7 +62,7 @@ static void init_cx_prims(void)
 const wasmicc_cx_type *wasmicc_cx_type_prim(wasmicc_cx_type_kind kind)
 {
     init_cx_prims();
-    if ((int)kind >= 0 && (int)kind <= (int)WASMICC_CX_LDOUBLE) {
+    if ((int)kind >= 0 && (int)kind <= (int)WASMICC_CX_NULLPTR) {
         return &g_cx_prims[(int)kind];
     }
     return &g_cx_prims[WASMICC_CX_INT];
@@ -346,7 +355,7 @@ int wasmicc_cx_type_is_scalar(const wasmicc_cx_type *ty)
 {
     if (ty == NULL) return 0;
     return wasmicc_cx_type_is_arith(ty) || ty->kind == WASMICC_CX_PTR ||
-           ty->kind == WASMICC_CX_ENUM || ty->kind == WASMICC_CX_MEMPTR;
+           ty->kind == WASMICC_CX_ENUM || ty->kind == WASMICC_CX_MEMPTR || ty->kind == WASMICC_CX_NULLPTR;
 }
 
 int wasmicc_cx_type_is_signed(const wasmicc_cx_type *ty)

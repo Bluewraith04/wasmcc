@@ -1012,8 +1012,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_pair_swap_exchange", stage: 11, title: "T48: std::pair, make_pair, swap and exchange",
-        note: "does not compile yet (call to overloaded function is ambiguous)",
+        id: "t_pair_swap_exchange", stage: 11, status: "supported", title: "T48: std::pair, make_pair, swap and exchange",
         code: c`#include <cstdio>
 #include <utility>
 static std::pair<int, int> div_mod(int a, int b) { return { a / b, a % b }; }
@@ -1038,8 +1037,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_std_move_forward", stage: 11, title: "T49: std::move and std::forward",
-        note: "does not compile yet (use of undeclared identifier)",
+        id: "t_std_move_forward", stage: 11, status: "supported", title: "T49: std::move and std::forward",
         code: c`#include <cstdio>
 #include <utility>
 struct Buf {
@@ -3071,6 +3069,611 @@ int main() {
     std::printf("%d %d %d\n", Outer::twice(4), Outer::twice<int>(5), (int)Outer::twice(1.5));
     std::printf("%d %d\n", Gen<int>::over(1), Gen<int>::over(1.5));
     std::printf("%d %d\n", (int)Outer::Mode::On, (int)Outer::B);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_pair_in_depth", stage: 11, status: "supported", title: "T98: std::pair in depth",
+        code: c`#include <cstdio>
+#include <functional>
+#include <type_traits>
+#include <utility>
+struct Loud {
+    int v;
+    Loud(int n = 0) : v(n) { std::printf("make%d ", v); }
+    Loud(const Loud &o) : v(o.v) { std::printf("copy%d ", v); }
+    Loud(Loud &&o) : v(o.v) { o.v = -1; std::printf("move%d ", v); }
+    Loud &operator=(const Loud &o) { v = o.v; std::printf("copy=%d ", v); return *this; }
+    Loud &operator=(Loud &&o) { v = o.v; o.v = -1; std::printf("move=%d ", v); return *this; }
+    ~Loud() { std::printf("~%d ", v); }
+};
+struct MoveOnly {
+    int v;
+    explicit MoveOnly(int n) : v(n) {}
+    MoveOnly(MoveOnly &&o) : v(o.v) { o.v = 0; }
+    MoveOnly &operator=(MoveOnly &&o) { v = o.v; o.v = 0; return *this; }
+};
+struct Meters { double d; explicit Meters(double x) : d(x) {} };
+struct Base { int b = 1; };
+struct Derived : Base { int c = 2; };
+static std::pair<int, const char *> named(int i) {
+    if (i == 0) return { 0, "zero" };
+    if (i == 1) return std::make_pair(1, "one");
+    return std::pair<int, const char *>(i, "many");
+}
+static int total(const std::pair<int, int> &p) { return p.first + p.second; }
+int main() {
+    {
+        std::pair<Loud, Loud> a(1, 2);
+        std::printf("| ");
+        std::pair<Loud, Loud> b = a;
+        std::printf("| ");
+        std::pair<Loud, Loud> d = std::move(a);
+        std::printf("| ");
+        b = d;
+        std::printf("| ");
+        b = std::move(d);
+        std::printf("| ");
+        Loud x(7);
+        auto e = std::make_pair(x, Loud(8));
+        std::printf("| %d %d %d\n", e.first.v, e.second.v, a.first.v);
+    }
+    std::printf("\n");
+    std::pair<int, MoveOnly> m(3, MoveOnly(4));
+    std::pair<int, MoveOnly> n = std::move(m);
+    std::printf("%d %d %d\n", n.first, n.second.v, m.second.v);
+    m = std::move(n);
+    std::pair<int, MoveOnly> k(5, 6);
+    k.swap(m);
+    std::printf("%d %d %d %d\n", m.first, m.second.v, k.first, k.second.v);
+    std::pair<int, int> z;
+    std::pair<short, float> s(short(1), 2.5f);
+    std::pair<int, double> w = s;
+    w = std::pair<short, float>(short(9), 0.5f);
+    std::pair<Base, long> up = std::pair<Derived, int>();
+    std::printf("%d %d %d %.2f %d %ld\n", z.first, z.second, w.first, w.second, up.first.b, up.second);
+    std::pair<Meters, int> dist(2.5, 1);
+    std::printf("%.1f %d %s %s %s\n", dist.first.d, total({ 4, 5 }), named(0).second, named(1).second, named(5).second);
+    int i = 1, j = 2;
+    std::pair<int &, int> r(i, j);
+    r.first = 10;
+    r = std::make_pair(20, 30);
+    std::pair<int &, int &> both(i, j);
+    both = std::make_pair(j, i);
+    std::printf("%d %d %d\n", i, j, r.second);
+    auto wrapped = std::make_pair(std::ref(i), std::cref(j));
+    wrapped.first = 77;
+    std::printf("%d %d %d\n", i, std::is_same_v<decltype(wrapped), std::pair<int &, const int &>>, std::is_same_v<decltype(std::make_pair("ab", 1)), std::pair<const char *, int>>);
+    using P = std::pair<int, char>;
+    P p1(1, 'b'), p2(1, 'c'), p3(2, 'a');
+    std::printf("%d %d %d %d %d %d %d\n", p1 < p2, p2 < p3, p3 < p1, p1 <= p1, p3 > p2, p1 >= p2, p1 != p2);
+    std::swap(p1, p3);
+    std::printf("%d%c %d%c\n", p1.first, p1.second, p3.first, p3.second);
+    std::get<0>(p1) = 40;
+    std::get<char>(p1) = 'z';
+    const P cp = p1;
+    std::printf("%d %c %d %c %d\n", std::get<0>(cp), std::get<1>(cp), std::get<int>(cp), std::get<char>(std::move(p1)), (int)std::tuple_size<P>::value);
+    std::pair ded(1, 2.5);
+    std::pair text("hi", 'c');
+    std::printf("%d %d %d %d\n", std::is_same_v<decltype(ded), std::pair<int, double>>, std::is_same_v<decltype(text), std::pair<const char *, char>>,
+        std::is_same_v<std::tuple_element_t<1, const P>, const char>, std::is_same_v<std::tuple_element<0, P>::type, int>);
+    auto &[f, g] = p3;
+    f += 5;
+    g = 'q';
+    std::printf("%d %c\n", p3.first, p3.second);
+    static_assert(std::pair<int, int>(1, 2).second == 2);
+    static_assert(std::pair<int, int>(1, 2) < std::make_pair(1, 3));
+    static_assert(std::get<1>(std::pair<int, long>(1, 9)) == 9);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_type_traits_builtin", stage: 11, status: "supported", title: "T99: Type traits for classes, constructors and assignments",
+        code: c`#include <cstdio>
+#include <type_traits>
+#include <utility>
+struct Plain { int a; };
+struct NoDefault { NoDefault(int) {} };
+struct Explicit { explicit Explicit(int) {} };
+struct FromInt { FromInt(int) {} };
+struct NoCopy { NoCopy() {} NoCopy(const NoCopy &) = delete; NoCopy &operator=(const NoCopy &) = delete; };
+struct MoveOnly { MoveOnly() {} MoveOnly(MoveOnly &&) {} MoveOnly &operator=(MoveOnly &&) { return *this; } };
+struct ConstMember { const int c = 1; };
+struct Two { Two(int, const char *) {} };
+class Hidden { Hidden(int) {} ~Hidden() {} friend void make_hidden(); public: Hidden() {} };
+struct NoDtor { ~NoDtor() = delete; };
+struct Shape { virtual int area() = 0; };
+struct AssignInt { AssignInt &operator=(int) { return *this; } };
+struct RefAssign { RefAssign &operator=(const RefAssign &) & { return *this; } };
+struct Conv { operator int() const { return 1; } explicit operator bool() const { return true; } };
+struct Base {};
+struct Derived : Base {};
+enum Color { RED };
+enum class Mode { ON };
+#define C(...) std::printf("%d", std::is_constructible<__VA_ARGS__>::value)
+#define A(...) std::printf("%d", std::is_assignable<__VA_ARGS__>::value)
+#define V(...) std::printf("%d", std::is_convertible<__VA_ARGS__>::value)
+#define END std::printf("\n")
+template <typename T> static void basics() {
+    std::printf("%d%d%d%d%d%d%d ", std::is_default_constructible_v<T>, std::is_copy_constructible_v<T>, std::is_move_constructible_v<T>,
+        std::is_copy_assignable_v<T>, std::is_move_assignable_v<T>, std::is_destructible_v<T>, std::is_swappable_v<T>);
+}
+int main() {
+    basics<int>(); basics<const int>(); basics<int &>(); basics<const int &>(); basics<int &&>(); basics<int *>(); basics<int[3]>(); basics<void>(); basics<int()>(); END;
+    basics<Plain>(); basics<NoDefault>(); basics<Explicit>(); basics<NoCopy>(); basics<MoveOnly>(); basics<ConstMember>(); basics<Hidden>(); basics<NoDtor>(); basics<Shape>(); END;
+    basics<RefAssign>(); basics<Color>(); basics<Mode>(); basics<std::nullptr_t>(); basics<Plain[2]>(); basics<const Plain>(); basics<NoCopy[2]>(); END;
+    basics<std::pair<int, int>>(); basics<std::pair<int, NoCopy>>(); basics<std::pair<MoveOnly, int>>(); basics<std::pair<NoDefault, int>>(); basics<std::pair<int &, int>>(); basics<std::pair<const int, int>>(); END;
+    C(int, double); C(int, int *); C(int *, int); C(int *, std::nullptr_t); C(void *, int *); C(int *, void *); C(int &, int); C(int &, int &); C(const int &, int); C(int &&, int); C(int &&, int &); C(int &, long &); C(const int &, long); END;
+    C(Two, int, const char *); C(Two, int); C(Two); C(Explicit, int); C(FromInt, char); C(Hidden, int); C(Hidden); C(NoDtor); C(Shape); C(void); C(Base, Derived); C(Derived, Base); C(Base &, Derived &); C(Derived &, Base &); C(int, Conv); C(bool, Conv); C(double, Conv); C(char *, Conv); END;
+    C(Mode, int); C(int, Mode); C(int, Color); C(Color, int); C(int[2]); C(int (&)[2], int (&)[2]); C(void (*)(), void()); C(void()); END;
+    A(int, int); A(int &, int); A(int &, double); A(const int &, int); A(int &, int *); A(AssignInt, int); A(AssignInt &, int); A(AssignInt &, const char *); A(RefAssign, RefAssign); A(RefAssign &, RefAssign); A(Plain, Plain); A(NoCopy &, NoCopy &); A(void, int); A(Base &, Derived); A(int *&, std::nullptr_t); A(Mode &, int); END;
+    V(int, double); V(int, Explicit); V(int, FromInt); V(Conv, int); V(Conv, bool); V(Derived *, Base *); V(Base *, Derived *); V(void, void); V(int, void); V(int[3], int *); V(int, int[3]); V(int, int &); V(int &, int &); V(NoCopy, NoCopy); V(MoveOnly, MoveOnly); V(MoveOnly &, MoveOnly); V(Color, int); V(Mode, int); V(Hidden, int); END;
+    V(std::pair<int, int>, std::pair<long, double>); V(std::pair<int, int>, std::pair<Explicit, int>); C(std::pair<Explicit, int>, std::pair<int, int>); C(std::pair<int, int>, int, NoCopy); C(std::pair<NoDefault, int>, int, int); C(std::pair<int, MoveOnly>, int, MoveOnly &); C(std::pair<int, MoveOnly>, int, MoveOnly); END;
+    std::printf("%d%d%d\n", std::is_swappable_with_v<int &, int &>, std::is_swappable_with_v<int &, long &>, std::is_swappable_v<std::pair<int, NoCopy>>);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_utility_sequences_new", stage: 11, status: "supported", title: "T100: Integer sequences, swap, initializer_list and placement new",
+        code: c`#include <cstdio>
+#include <initializer_list>
+#include <new>
+#include <type_traits>
+#include <utility>
+namespace shop {
+struct Item { int id; Item(int n) : id(n) {} Item(Item &&o) : id(o.id) { std::printf("m "); } Item &operator=(Item &&o) { id = o.id; std::printf("a "); return *this; } };
+struct Box { int id; };
+static void swap(Box &a, Box &b) { int t = a.id; a.id = b.id; b.id = t; std::printf("own swap "); }
+}
+struct Ver { int n; };
+static bool operator==(const Ver &a, const Ver &b) { return a.n == b.n; }
+static bool operator<(const Ver &a, const Ver &b) { return a.n < b.n; }
+struct Text { const char *which(int) const { return "const"; } const char *which(int) { return "plain"; } };
+template <typename T, T... I> static void show(std::integer_sequence<T, I...> s) {
+    std::printf("%d:", (int)s.size());
+    ((std::printf(" %d", (int)I)), ...);
+    std::printf("\n");
+}
+static int area(int w, int h) { return w * h; }
+template <typename F, typename T, std::size_t... I> static int call(F f, const T (&v)[sizeof...(I)], std::index_sequence<I...>) { return f(v[I]...); }
+template <typename... A> static int count_of(std::index_sequence_for<A...>) { return (int)sizeof...(A); }
+template <typename T> static const char *kind(T &) { return "lvalue"; }
+template <typename T> static const char *kind(const T &) { return "const"; }
+template <typename T> static const char *kind(T &&) { return "rvalue"; }
+template <typename T> static const char *pass(T &&t) { return kind(std::forward<T>(t)); }
+struct Bag {
+    int n = 0, sum = 0;
+    Bag(std::initializer_list<int> v) : n((int)v.size()) { for (int x : v) sum += x; }
+    Bag(std::in_place_t, int a) : n(-1), sum(a) {}
+};
+static int longest(std::initializer_list<std::pair<const char *, int>> v) {
+    int best = 0;
+    for (const auto &[name, len] : v) if (len > best) best = len;
+    return best;
+}
+int main() {
+    shop::Item a(1), b(2);
+    std::swap(a, b);
+    std::printf("%d %d\n", a.id, b.id);
+    shop::Item xs[2] = { 5, 6 }, ys[2] = { 7, 8 };
+    std::swap(xs, ys);
+    std::printf("%d %d %d %d\n", xs[0].id, xs[1].id, ys[0].id, ys[1].id);
+    shop::Box p{ 1 }, q{ 2 };
+    using std::swap;
+    swap(p, q);
+    std::pair<shop::Box, int> pa(p, 1), pb(q, 2);
+    swap(pa, pb);
+    shop::Box grid[2][2] = { { { 1 }, { 2 } }, { { 3 }, { 4 } } };
+    swap(grid[0], grid[1]);
+    std::printf("%d %d %d %d\n", p.id, pa.first.id, pa.second, grid[0][1].id);
+    int *ip = new int(4);
+    int *old = std::exchange(ip, nullptr);
+    std::printf("%d %d ", *old, ip == nullptr);
+    delete old;
+    shop::Item e(9);
+    shop::Item was = std::exchange(e, shop::Item(10));
+    std::printf("%d %d\n", was.id, e.id);
+    show(std::make_index_sequence<0>());
+    show(std::make_index_sequence<1>());
+    show(std::make_integer_sequence<int, 9>());
+    show(std::integer_sequence<char, 3, 1, 4>());
+    int dims[2] = { 6, 7 };
+    std::printf("%d %d %d\n", call(area, dims, std::make_index_sequence<2>()), count_of<int, char, long>({}), (int)std::make_index_sequence<300>::size());
+    Text t;
+    std::printf("%s %s\n", t.which(0), std::as_const(t).which(0));
+    const int c = 1;
+    int v = 2;
+    std::printf("%s %s %s %s\n", pass(v), pass(c), pass(3), pass(std::move(v)));
+    std::printf("%d %d\n", std::is_same_v<decltype(std::move(c)), const int &&>, std::is_same_v<decltype(std::forward<int &>(v)), int &>);
+    {
+        using namespace std::rel_ops;
+        Ver x{ 1 }, y{ 2 };
+        std::printf("%d %d %d %d\n", x != y, x > y, x <= y, x >= y);
+    }
+    Bag bag = { 1, 2, 3 }, none({}), one(std::in_place, 5);
+    std::initializer_list<int> list = { 4, 5, 6 }, empty;
+    std::printf("%d %d %d %d %d\n", bag.n, bag.sum, none.n, one.n, one.sum);
+    std::printf("%d %d %d %d\n", (int)list.size(), *(list.begin() + 1), (int)(std::end(list) - std::begin(list)), (int)empty.size());
+    std::printf("%d\n", longest({ { "ab", 2 }, { "abcd", 4 }, { "a", 1 } }));
+    alignas(shop::Item) unsigned char raw[sizeof(shop::Item)];
+    shop::Item *made = new (raw) shop::Item(12);
+    std::printf("%d %d\n", made->id, std::launder(reinterpret_cast<shop::Item *>(raw))->id);
+    static_assert(std::is_same_v<std::in_place_type_t<int>, std::decay_t<decltype(std::in_place_type<int>)>>);
+    static_assert(std::is_same_v<std::in_place_index_t<2>, std::decay_t<decltype(std::in_place_index<2>)>>);
+    static_assert(!std::is_convertible_v<int, std::align_val_t>);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_constant_evaluation", stage: 11, status: "supported", title: "T101: Constant evaluation with objects, arrays, pointers and references",
+        code: c`#include <cstdio>
+#include <utility>
+struct P { int x; int y; constexpr P(int a, int b) : x(a), y(b) {} constexpr int sum() const { return x + y; } };
+struct Rect { P a; P b; constexpr int area() const { return (b.x - a.x) * (b.y - a.y); } };
+struct Bits { unsigned a : 3; int b : 5; };
+template <typename T, int N> struct Arr {
+    T v[N];
+    constexpr T &operator[](int i) { return v[i]; }
+    constexpr const T &operator[](int i) const { return v[i]; }
+    constexpr const T *begin() const { return v; }
+    constexpr const T *end() const { return v + N; }
+};
+constexpr Arr<int, 8> primes() {
+    Arr<int, 8> r{};
+    int n = 0;
+    for (int c = 2; n < 8; ++c) {
+        bool prime = true;
+        for (int d = 2; d * d <= c; ++d) if (c % d == 0) { prime = false; break; }
+        if (prime) r[n++] = c;
+    }
+    return r;
+}
+constexpr int len(const char *s) { const char *e = s; while (*e) ++e; return (int)(e - s); }
+constexpr void bump(int &x) { x += 5; }
+constexpr int bumped(int v) { bump(v); bump(v); return v; }
+constexpr int day(int d) {
+    switch (d) {
+    case 0: return 10;
+    case 1:
+    case 2: d += 5; break;
+    default: d = -1;
+    }
+    return d;
+}
+constexpr double half(double x) { return x / 2; }
+constexpr unsigned hash(const char *s) { unsigned h = 2166136261u; for (; *s; ++s) h = (h ^ (unsigned char)*s) * 16777619u; return h; }
+constexpr auto table = primes();
+constexpr Rect box{ { 1, 2 }, { 5, 8 } };
+constexpr Rect both[2] = { { { 0, 0 }, { 2, 2 } }, { { 0, 0 }, { 3, 3 } } };
+constexpr const char *name = "wasm";
+constexpr int nums[] = { 3, 1, 4, 1, 5 };
+constexpr const int *third = &nums[2];
+constexpr Bits bits{ 5, -3 };
+constexpr int total() { int s = 0; for (int x : table) s += x; return s; }
+constexpr unsigned char wrap = (unsigned char)300;
+template <typename T> constexpr T pi = T(3.14159);
+template <typename T> T counter;
+static_assert(table[7] == 19);
+static_assert(total() == 77);
+static_assert(box.area() == 24 && box.a.sum() == 3);
+static_assert(both[1].area() == 9);
+static_assert(len(name) == 4 && name[1] == 'a');
+static_assert(*third == 4 && third[1] == 1 && third - nums == 2);
+static_assert(bits.a == 5 && bits.b == -3);
+static_assert(bumped(1) == 11);
+static_assert(day(0) == 10 && day(1) == 6 && day(2) == 7 && day(9) == -1);
+static_assert(half(5) == 2.5 && (int)(half(7) * 10) == 35);
+static_assert(hash("hello") == 1335831723u);
+static_assert(wrap == 44);
+static_assert(0xffffffffu + 1u == 0u);
+static_assert(-7 / 2 == -3 && -7 % 2 == -1 && (-8 >> 1) == -4);
+static_assert(std::pair<int, int>(1, 2).second == 2);
+static_assert(pi<int> == 3 && pi<double> > 3.1);
+int main() {
+    int arr[table[2]] = {};
+    char buf[len("abc") + 1] = "abc";
+    counter<int> = 4;
+    counter<char> = 'x';
+    counter<int> += 3;
+    const int local = bumped(3);
+    static_assert(local == 13);
+    constexpr P p(3, 4);
+    static_assert(p.sum() == 7);
+    int sw = 6;
+    switch (sw) { case day(1): std::printf("six\n"); break; case day(0): std::printf("ten\n"); }
+    std::printf("%d %s %d %c %d\n", (int)(sizeof(arr) / sizeof(int)), buf, counter<int>, counter<char>, p.sum());
+    for (int x : table) std::printf("%d ", x);
+    std::printf("%d %s %d %u %d\n", box.area(), name, *third, hash("abc"), bits.b);
+    std::printf("%.5f %d %u\n", pi<double>, both[0].area(), wrap);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_conversions_enums_packs", stage: 11, status: "supported", title: "T102: Conversion functions, enums and packs inside packs",
+        code: c`#include <cstdio>
+#include <cstddef>
+#include <utility>
+enum Color { Red, Green };
+enum Small : unsigned char { S0, S1 };
+enum class Mode { Off, On };
+struct Celsius { double d; operator double() const { return d; } };
+struct Holder { int v; operator int &() { return v; } operator const char *() const { return "holder"; } };
+struct Num { int n; operator int() const { return n; } };
+static void set(int &x) { x = 99; }
+static int read(const int &x) { return x; }
+static long wide(long x) { return x * 2; }
+struct Box {
+    int a, b;
+    Box(int x, int y) : a(x), b(y) {}
+    Box(Box &&) = default;
+    Box &operator=(Box &&) = default;
+    void swap(Box &o) { using std::swap; swap(a, o.a); swap(b, o.b); }
+};
+static Color pick(bool g) { return g ? Green : Red; }
+template <int... I> struct ints {};
+template <int... I> using alias = ints<I...>;
+template <int... I> static int sum(int start, alias<I...>) { return (start + ... + I); }
+template <int... I> static int bounded(int (&v)[sizeof...(I)], alias<I...>) { return (v[I] + ...); }
+template <typename... A> static int total(A... a) { return (0 + ... + a); }
+template <typename... A> static int nested(A... a) { return total((total(a...) * a)...); }
+template <typename... A> static int sized(A... a) { return total((int)(sizeof...(A) + a)...); }
+template <int... I, int... J> static int joined(ints<I...>, ints<J...>) { return total((int)(sizeof...(I) * 10 + J)...); }
+int main() {
+    std::printf("%d %d %d %d\n", nested(1, 2, 3), sized(1, 2), joined(ints<1>(), ints<2, 3, 4>()), joined(ints<1, 2, 3>(), ints<4>()));
+    Small s{ 1 };
+    Mode m{ 1 };
+    std::byte b{ 0x0f };
+    Color c = pick(true);
+    int k = Green;
+    std::printf("%d %d %d %d %d\n", s, (int)m, std::to_integer<int>(b), c, k);
+    Holder h{ 5 };
+    set(h);
+    int &r = h;
+    r += 1;
+    const char *t = h;
+    std::printf("%d %d %s\n", h.v, read(h), t);
+    Num n{ 21 };
+    double d = Celsius{ 1.5 };
+    std::printf("%ld %.1f %d\n", wide(n), d, n + 1);
+    Box x(1, 2), y(3, 4);
+    x.swap(y);
+    std::printf("%d %d %d %d\n", x.a, x.b, y.a, y.b);
+    int v[3] = { 10, 20, 30 };
+    std::printf("%d %d\n", sum(100, ints<1, 2, 3>()), bounded(v, alias<2, 0, 1>()));
+    char *text = (char *)"cast";
+    void *p = text;
+    bool has = p;
+    std::printf("%d %s\n", has, static_cast<char *>(p));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_generated_copies_and_const", stage: 11, status: "supported", title: "T103: Generated copies of every kind of member, and const members",
+        code: c`#include <cstdio>
+
+// What generated copy and move functions do with every kind of member.
+struct Tracked {
+    int id;
+    Tracked(int i = 0) : id(i) {}
+    Tracked(const Tracked &o) : id(o.id + 100) {}
+    Tracked(Tracked &&o) : id(o.id + 1000) { o.id = -1; }
+    Tracked &operator=(const Tracked &o) { id = o.id + 200; return *this; }
+    Tracked &operator=(Tracked &&o) { id = o.id + 2000; o.id = -2; return *this; }
+};
+
+struct Mixed {
+    Tracked t;
+    int row[3];
+    int grid[2][3];
+    char name[8];
+    union { int whole; char bytes[4]; };
+    struct Point { int x, y; } pts[2];
+    Tracked pair[2];
+    Tracked deep[2][2];
+    double d;
+    unsigned lo : 3, hi : 5;
+};
+
+static void fill(Mixed &m, int base) {
+    m.t.id = base;
+    for (int i = 0; i < 3; ++i) m.row[i] = base + i;
+    for (int i = 0; i < 6; ++i) m.grid[i / 3][i % 3] = base * 2 + i;
+    for (int i = 0; i < 8; ++i) m.name[i] = "abcdefg"[i];
+    m.whole = base * 7;
+    m.pts[0] = { base, base + 1 };
+    m.pts[1] = { base + 2, base + 3 };
+    m.pair[0].id = 1;
+    m.pair[1].id = 2;
+    for (int i = 0; i < 4; ++i) m.deep[i / 2][i % 2].id = 3 + i;
+    m.d = base + 0.5;
+    m.lo = 5;
+    m.hi = 21;
+}
+
+static void show(const char *what, const Mixed &m) {
+    printf("%s: %d | %d %d %d | %d %d %d %d | %s | %d | %d %d %d %d | %d %d | %d %d %d %d | %.1f %u %u\n", what, m.t.id,
+           m.row[0], m.row[1], m.row[2], m.grid[0][0], m.grid[0][2], m.grid[1][0], m.grid[1][2], m.name, m.whole,
+           m.pts[0].x, m.pts[0].y, m.pts[1].x, m.pts[1].y, m.pair[0].id, m.pair[1].id, m.deep[0][0].id, m.deep[0][1].id,
+           m.deep[1][0].id, m.deep[1][1].id, m.d, (unsigned)m.lo, (unsigned)m.hi);
+}
+
+// A constructor that takes anything must not win over the copy constructor of a const member.
+struct Greedy {
+    int how;
+    Greedy() : how(0) {}
+    Greedy(const Greedy &) : how(1) {}
+    template <typename T> Greedy(T &&) : how(2) {}
+    Greedy &operator=(const Greedy &) { how = 3; return *this; }
+    template <typename T> Greedy &operator=(T &&) { how = 4; return *this; }
+};
+struct HoldsGreedy { Greedy g; Greedy arr[2]; };
+struct FromGreedy : Greedy { int more = 5; };
+
+// const reaches members, elements and pointers through the object; mutable and references stop it.
+struct Counter {
+    mutable int reads = 0;
+    int value = 7;
+    int cells[2] = { 1, 2 };
+    int &link;
+    int *where;
+    explicit Counter(int &r) : link(r), where(&r) {}
+    int get() const { ++reads; link += 1; *where += 10; return value; }
+};
+static const char *kind(int &) { return "int&"; }
+static const char *kind(const int &) { return "const int&"; }
+
+struct Inner { int v = 1; int &get() { return v; } const int &get() const { return v; } const char *who() { return "plain"; } const char *who() const { return "const"; } };
+struct Outer {
+    Inner in;
+    mutable Inner cache;
+    const char *a() { return in.who(); }
+    const char *b() const { return in.who(); }
+    const char *c() const { return cache.who(); }
+};
+
+// Members with const parts and tags with a defaulted constructor as constants.
+struct Tag { explicit Tag() = default; };
+constexpr Tag tag{};
+struct Base { int b = 4; constexpr Base() = default; };
+struct Derived : Base { int d = 5; Tag t{}; };
+constexpr Derived dv{};
+static_assert(dv.b + dv.d == 9);
+constexpr Derived copy_of(Derived x) { x.d += 1; return x; }
+static_assert(copy_of(dv).d == 6);
+
+// Class operands of built-in operators go through their conversion functions.
+struct Num { int v; operator int() const { return v; } };
+struct Ptr { int *p; operator int *() const { return p; } };
+struct Flag { bool on; explicit operator bool() const { return on; } };
+enum Color { Red, Green, Blue };
+struct Shade { Color c; operator Color() const { return c; } };
+
+int main() {
+    Mixed a;
+    fill(a, 10);
+    Mixed b = a;
+    show("copy", b);
+    Mixed c = static_cast<Mixed &&>(a);
+    show("move", c);
+    show("from", a);
+    Mixed d;
+    fill(d, 0);
+    d = b;
+    show("assign", d);
+    fill(b, 30);
+    d = static_cast<Mixed &&>(b);
+    show("moveassign", d);
+
+    HoldsGreedy g;
+    HoldsGreedy h = g;
+    printf("%d %d ", h.g.how, h.arr[1].how);
+    h = static_cast<const HoldsGreedy &>(g);
+    printf("%d %d ", h.g.how, h.arr[1].how);
+    FromGreedy f1;
+    FromGreedy f2 = f1;
+    printf("%d %d\n", f2.how, f2.more);
+
+    int target = 0;
+    const Counter ct(target);
+    int got = ct.get() + ct.get();
+    printf("%d %d %d ", got, ct.reads, target);
+    printf("%s %s %s %s %s\n", kind(ct.value), kind(ct.reads), kind(ct.cells[1]), kind(ct.link), kind(*ct.where));
+    Outer o;
+    const Outer &co = o;
+    o.in.get() = 9;
+    printf("%s %s %s %d\n", o.a(), o.b(), o.c(), co.in.get());
+
+    Num n{ 21 };
+    int cells[5] = { 5, 6, 7, 8, 9 };
+    Ptr p{ cells };
+    printf("%d %d %d %d %d %d ", n + 1, 2 * n, n % 5, -n, ~n, n << 1);
+    printf("%d %d %d ", n > 20, n == 21, n && true);
+    printf("%d %d %d %d ", *p, p[2], *(p + 1), (int)(p - cells));
+    int total = 1;
+    total += n;
+    total <<= Num{ 1 };
+    printf("%d %d %d ", total, cells[Num{ 3 }], Num{ 4 }[cells]);
+    double half = 0.5;
+    half += Num{ 2 };
+    printf("%.1f %.2f ", half, n / 2.0);
+    switch (Num{ 2 }) { case 2: printf("two "); break; default: printf("other "); }
+    switch (Shade{ Green }) { case Green: printf("green "); break; default: printf("other "); }
+    printf("%d %d %d\n", Flag{ true } && !Flag{ false }, Flag{ true } ? 1 : 2, Shade{ Blue } == Blue);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_values_or_declarations", stage: 11, status: "supported", title: "T104: Statements that begin with a type",
+        code: c`#include <cstdio>
+#include <utility>
+
+// Statements that begin with a type but are not declarations, and declarations that look like calls.
+struct Log {
+    int n;
+    Log(int a = 0, int b = 0) : n(a + b) { printf("(%d", n); }
+    ~Log() { printf(")"); }
+    Log &say(const char *s) { printf(" %s", s); return *this; }
+    int operator()(int k) const { return n * k; }
+    explicit operator bool() const { return n != 0; }
+    static int made() { return 7; }
+};
+template <typename T> struct Box { T v; Box(T x) : v(x) {} T get() const { return v; } void show() const { printf("<%d>", (int)v); } };
+namespace deep { struct Inner { int v; int twice() const { return v * 2; } }; template <typename T> struct Wrap { T w; T get() const { return w; } }; }
+struct Agg { int a, b; int sum() const { return a + b; } };
+static int twice(int x) { return x * 2; }
+
+template <typename T> void in_template(T x) {
+    T{ x };
+    T(x).say("dependent");
+    typename std::pair<T, int>::first_type{ x }.say("nested");
+}
+
+int main() {
+    Log(1).say("one");
+    Log(1, 2).say("two");
+    Log{ 4 }.say("brace");
+    Log{};
+    Log();
+    printf("\n");
+    Box<int>(5).show();
+    Box<int>{ 6 }.show();
+    deep::Inner{ 3 }.twice();
+    printf("%d %d ", Agg{ 1, 2 }.sum(), deep::Wrap<int>{ 8 }.get());
+    int(3.7);
+    int{ 3 };
+    void(twice(2));
+    Log::made();
+    printf("\n");
+
+    int(a) = 4;
+    int(b)(5);
+    int(c){ 6 };
+    int(*pa) = &a;
+    int(&rb) = b;
+    int(arr)[3] = { 1, 2, 3 };
+    int (*fn)(int) = twice;
+    int (*fns[2])(int) = { twice, &twice };
+    int (Agg::*pm) = &Agg::b;
+    Agg ag{ 10, 20 };
+    printf("%d %d %d %d %d %d %d %d %d\n", a, b, c, *pa, rb, arr[2], fn(3), fns[1](4), ag.*pm);
+
+    if (Log{ 2 }) printf(" yes ");
+    if (Log(0, 0)) printf(" yes "); else printf(" no ");
+    if (Log l{ 3 }) printf(" named %d ", l.n);
+    while (Log{ 0 }) {}
+    for (Log(9).say("init"); a < 6; ++a) printf(" loop");
+    switch (Agg{ 1, 1 }.sum()) { case 2: printf(" two"); }
+    switch (int k = Agg{ 1, 2 }.sum()) { case 3: printf(" three %d", k); }
+    printf("\n%d %d %d\n", (int)sizeof(Agg{ 1, 2 }), (int)sizeof(int(*)(int)), Log(3)(5));
+    in_template(Log(1));
+    printf("\n");
     return 0;
 }
 `,

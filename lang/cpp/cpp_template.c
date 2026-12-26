@@ -71,6 +71,7 @@ static const char *cx_type_to_short_str(wasmicc_arena *arena, const wasmicc_cx_t
     case WASMICC_CX_FLOAT:  return "float";
     case WASMICC_CX_DOUBLE: return "double";
     case WASMICC_CX_LDOUBLE: return "long double";
+    case WASMICC_CX_NULLPTR: return "nullptr_t";
     case WASMICC_CX_PTR: {
         const char *sub = cx_type_to_short_str(arena, ty->pointee);
         size_t n = strlen(sub);
@@ -1565,6 +1566,44 @@ static int parse_friend_class_template(
     return 1;
 }
 
+/* Parses a deduction guide such as "pair(T1, T2) -> pair<T1, T2>;"; returns 0 when none is here. */
+int cx_parse_guide(cx_parser *p, cx_tparam *params, size_t pcnt)
+{
+    size_t name = p->pos, end;
+    cx_template_def *cls, *td;
+    if (p->toks[name].kind == WASMICC_TOK_KEYWORD && p->toks[name].subkind == WASMICC_CPPKW_EXPLICIT) name++;
+    if (p->toks[name].kind != WASMICC_TOK_IDENT || p->toks[name + 1u].kind != WASMICC_TOK_PUNCT ||
+        p->toks[name + 1u].subkind != WASMICC_CPPPUNCT_LPAREN) {
+        return 0;
+    }
+    cls = cx_tmpl_canon(cx_lookup_template(p, p->toks[name].text));
+    if (cls == NULL || cls->kind != CXTMPL_CLASS) return 0;
+    end = p->pos;
+    p->pos = name + 1u;
+    cx_skip_balanced_parens(p);
+    if (!cx_at_punct(p, WASMICC_CPPPUNCT_ARROW)) {
+        p->pos = end;
+        return 0;
+    }
+    td = (cx_template_def *)wasmicc_arena_calloc(p->arena, 1u, sizeof(cx_template_def));
+    td->kind = CXTMPL_FUNC;
+    td->name = cls->name;
+    td->params = params;
+    td->param_count = pcnt;
+    td->def_ns = p->cur_ns;
+    td->def_scope = p->scope;
+    td->decl_start = end;
+    td->span = p->toks[name].span;
+    td->is_ctor = 1; /* it has no result type before its name */
+    cx_collect_ns_parts(p->cur_ns, td->ns_parts, &td->ns_count);
+    while (!cx_at_eof(p) && !cx_at_punct(p, WASMICC_CPPPUNCT_SEMI)) cx_advance(p);
+    td->decl_end = p->pos;
+    cx_expect_punct(p, WASMICC_CPPPUNCT_SEMI, "expected ';' after deduction guide", "insert ';'");
+    td->next_overload = cls->guides;
+    cls->guides = td;
+    return 1;
+}
+
 /* Keeps a definition of a class template's member for every class made from that template. */
 static void add_oom(cx_parser *p, cx_template_def *td, const cx_tmpl_oom *oom, wasmicc_span sp)
 {
@@ -1765,6 +1804,8 @@ static void parse_template_decl_in(
         return;
     }
 
+    if (enclosing_rec == NULL && friend_of == NULL && cx_parse_guide(p, params, pcnt)) return;
+
     /* Function template OR out-of-class member / static var template definition */
     {
         size_t sig_start = p->pos;
@@ -1802,6 +1843,11 @@ static void parse_template_decl_in(
                     is_static_oom = 1;
                 }
                 if (tk->kind == WASMICC_TOK_PUNCT && tk->subkind == WASMICC_CPPPUNCT_LBRACE) {
+                    if (fn_name == NULL && first_eq_pos == 0u && scan > sig_start &&
+                        p->toks[scan - 1u].kind == WASMICC_TOK_IDENT) {
+                        first_eq_pos = scan; /* a variable, as in T x{}; */
+                        is_static_oom = 1;
+                    }
                     break;
                 }
                 if (tk->kind == WASMICC_TOK_PUNCT && tk->subkind == WASMICC_CPPPUNCT_LPAREN && fn_name == NULL &&
@@ -1867,9 +1913,9 @@ static void parse_template_decl_in(
                 fn_name = NULL;
             }
         }
-        if (fn_name == NULL && first_eq_pos == 0u && enclosing_rec != NULL && stop_pos > sig_start &&
+        if (fn_name == NULL && first_eq_pos == 0u && stop_pos > sig_start &&
             p->toks[stop_pos].kind == WASMICC_TOK_PUNCT && p->toks[stop_pos].subkind == WASMICC_CPPPUNCT_SEMI) {
-            first_eq_pos = stop_pos; /* a variable template that is defined outside the class */
+            first_eq_pos = stop_pos; /* a variable without an initialiser */
         }
 
         if (fn_name == NULL && first_eq_pos > sig_start &&

@@ -681,8 +681,7 @@ int main() {
 `,
     }),
     ex({
-        id: "e_roman_numerals", stage: 11, title: "E27: Roman numerals",
-        note: "does not compile yet (use of undeclared identifier)",
+        id: "e_roman_numerals", stage: 11, status: "supported", title: "E27: Roman numerals",
         code: c`#include <array>
 #include <cstdio>
 #include <string>
@@ -704,8 +703,7 @@ int main() {
 `,
     }),
     ex({
-        id: "e_pascal_triangle", stage: 11, title: "E28: Pascal's triangle",
-        note: "compiles to invalid WebAssembly",
+        id: "e_pascal_triangle", stage: 11, status: "supported", title: "E28: Pascal's triangle",
         code: c`#include <cstdio>
 #include <vector>
 int main() {

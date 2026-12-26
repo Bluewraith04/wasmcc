@@ -8,7 +8,11 @@ enum class align_val_t : size_t {};
 using new_handler = void (*)();
 new_handler set_new_handler(new_handler handler) noexcept;
 new_handler get_new_handler() noexcept;
-template <typename T> [[nodiscard]] constexpr T *launder(T *p) noexcept { return p; }
+template <typename T>
+[[nodiscard]] constexpr T *launder(T *p) noexcept {
+    static_assert(!__is_same(T, void) && !__is_same(T, const void), "launder needs a pointer to an object");
+    return p;
+}
 }
 void *operator new(std::size_t size);
 void *operator new(std::size_t size, std::align_val_t align);

@@ -85,7 +85,7 @@ int cx_type_is_dependent(const wasmicc_cx_type *t)
     case WASMICC_CX_MEMPTR:
         return cx_type_is_dependent(t->owner_class) || cx_type_is_dependent(t->pointee);
     case WASMICC_CX_ARRAY:
-        return t->array_len_tparam_idx >= 0 || cx_type_is_dependent(t->elem);
+        return t->array_len_tparam_idx >= 0 || t->array_len == CX_DEPENDENT_LEN || cx_type_is_dependent(t->elem);
     case WASMICC_CX_FUNC:
         if (cx_type_is_dependent(t->ret)) return 1;
         for (i = 0u; i < t->param_count; ++i) {
@@ -537,7 +537,8 @@ static int unify_type(cx_unify *u, const wasmicc_cx_type *pat, const wasmicc_cx_
                 ? tp->nontype_ty : wasmicc_cx_type_prim(WASMICC_CX_ULONG);
             arg.tparam_idx = -1;
             if (!bind_deduced(u, pat->array_len_tparam_idx, &arg)) return 0;
-        } else if (pat->array_len_tparam_idx < 0 && pat->array_len != conc->array_len) {
+        } else if (pat->array_len_tparam_idx < 0 && pat->array_len != CX_DEPENDENT_LEN &&
+                   pat->array_len != conc->array_len) {
             return 0;
         }
         u->score += 2;
@@ -968,6 +969,10 @@ wasmicc_cx_type *cx_deduce_ctad_class(
     int bd = 0;
     td = cx_tmpl_canon(td);
     if (td == NULL) return NULL;
+    if (td->guides != NULL) {
+        const wasmicc_cx_type *guided = cx_pick_guide(p, td->guides, cargs, cacnt, sp);
+        if (guided != NULL) return (wasmicc_cx_type *)guided;
+    }
     for (scan = td->spec_start; scan < td->spec_end && scan < p->count; ++scan) {
         cx_soft_ctx soft;
         cx_declarator cdecl;

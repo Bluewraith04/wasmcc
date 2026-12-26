@@ -178,6 +178,21 @@ static const call_cand *pick_cand(cx_parser *p, const call_set *set, size_t acnt
     return best;
 }
 
+/* Picks the class that the deduction guides of a class template give; NULL when none fits. */
+const wasmicc_cx_type *cx_pick_guide(
+    cx_parser *p, cx_template_def *guides, wasmicc_cx_expr *const *args, size_t acnt, wasmicc_span sp)
+{
+    call_set set = { NULL, 0u, 0u };
+    const call_cand *best;
+    int ambiguous = 0;
+    size_t i;
+    add_tmpl_cands(p, &set, guides, NULL, 0u, args, acnt, 0u, sp);
+    for (i = 0u; i < set.cnt; ++i) rate_cand(p, &set.v[i], NULL, 0, args, acnt, 0);
+    best = pick_cand(p, &set, acnt, &ambiguous);
+    if (ambiguous) cx_error_always(p, sp, "more than one deduction guide fits", NULL);
+    return best != NULL ? best->fty->ret : NULL;
+}
+
 /* ---------- Constructors ---------- */
 
 /* Picks the constructor of rec for these arguments; the result has no member for a plain copy. */
@@ -426,7 +441,7 @@ int cx_is_lvalue_expr(const wasmicc_cx_expr *e)
                e->as.unary.op == WASMICC_CUNOP_PRE_DEC;
     case WASMICC_CXEXPR_BINARY:
         return e->as.binary.op == WASMICC_CBIN_ASSIGN ||
-               (e->as.binary.op >= WASMICC_CBIN_ADD_ASSIGN && e->as.binary.op <= WASMICC_CBIN_SHR_ASSIGN);
+               (e->as.binary.op >= WASMICC_CBIN_ADD_ASSIGN && e->as.binary.op <= WASMICC_CBIN_OR_ASSIGN);
     default:
         return 0;
     }
@@ -519,6 +534,7 @@ static void eval_std_ics(
     out->user_fn = NULL;
     out->user_is_ctor = 0;
     if (st == NULL || dt == NULL) return;
+    if (st->kind == WASMICC_CX_NULLPTR) st_is_null = 1;
 
     if (st->kind == WASMICC_CX_FUNC && dst != dt) {
         if (dt->kind == WASMICC_CX_FUNC) {
@@ -653,7 +669,7 @@ static void eval_std_ics(
     }
 
     /* Standard arithmetic & pointer->bool conversions */
-    if (wasmicc_cx_type_is_arith(st) && wasmicc_cx_type_is_arith(dt)) {
+    if (wasmicc_cx_type_is_arith(st) && wasmicc_cx_type_is_arith(dt) && dt->kind != WASMICC_CX_ENUM) {
         out->rank = ICS_CONV;
         out->sub = (dt->kind == WASMICC_CX_BOOL) ? 1 : 0;
         return;
@@ -663,28 +679,6 @@ static void eval_std_ics(
     }
 }
 
-int cx_is_convertible_ty(cx_parser *p, const wasmicc_cx_type *from, const wasmicc_cx_type *to)
-{
-    const wasmicc_cx_type *uf, *ut;
-    cx_ics ics;
-    if (from == NULL || to == NULL) return 0;
-    uf = wasmicc_cx_type_strip_ref(from);
-    ut = wasmicc_cx_type_strip_ref(to);
-    if (uf->kind == WASMICC_CX_VOID && ut->kind == WASMICC_CX_VOID) return 1;
-    if (uf->kind == WASMICC_CX_VOID || ut->kind == WASMICC_CX_VOID) return 0;
-    if (to->kind == WASMICC_CX_LREF) {
-        int is_lv = (from->kind == WASMICC_CX_LREF);
-        eval_std_ics(p, uf, is_lv, uf->is_const, 0, to, &ics);
-        return ics.rank != ICS_BAD;
-    }
-    if (to->kind == WASMICC_CX_RREF) {
-        int is_lv = (from->kind == WASMICC_CX_LREF);
-        eval_std_ics(p, uf, is_lv, uf->is_const, 0, to, &ics);
-        return ics.rank != ICS_BAD;
-    }
-    eval_std_ics(p, wasmicc_cx_type_decay(p->arena, uf), 0, 0, 0, to, &ics);
-    return ics.rank != ICS_BAD;
-}
 
 static void eval_expr_ics(cx_parser *p, wasmicc_cx_expr *arg, const wasmicc_cx_type *dst, cx_ics *out);
 
@@ -730,6 +724,15 @@ static int list_fits(cx_parser *p, const wasmicc_cx_type *ty, wasmicc_cx_expr **
         if (k == cnt) return 1;
     }
     return pick_ctor(p, ty, v, cnt, 1, 0, &ambiguous, sp) != NULL;
+}
+
+/* Says whether dst can take the result of a conversion function that returns ret. */
+static int conv_binds(const wasmicc_cx_type *ret, const wasmicc_cx_type *dst)
+{
+    if (!wasmicc_cx_type_is_ref(dst) || (dst->kind == WASMICC_CX_LREF && dst->pointee->is_const)) return 1;
+    if (!wasmicc_cx_type_equal_unqual(wasmicc_cx_type_strip_ref(ret), dst->pointee)) return dst->kind == WASMICC_CX_RREF;
+    if (dst->kind == WASMICC_CX_RREF) return ret->kind != WASMICC_CX_LREF;
+    return ret->kind == WASMICC_CX_LREF && !ret->pointee->is_const;
 }
 
 static void eval_expr_ics(cx_parser *p, wasmicc_cx_expr *arg, const wasmicc_cx_type *dst, cx_ics *out)
@@ -790,10 +793,9 @@ static void eval_expr_ics(cx_parser *p, wasmicc_cx_expr *arg, const wasmicc_cx_t
     /* User-defined conversion operator on arg->type */
     if (arg->type != NULL && (arg->type->kind == WASMICC_CX_STRUCT || arg->type->kind == WASMICC_CX_UNION)) {
         wasmicc_cx_sym *cs = cx_find_conv_op_sym(arg->type, dt, 0);
-        if (cs != NULL) {
+        if (cs != NULL && conv_binds(cs->type->ret, dst)) {
             out->rank = ICS_USER;
-            out->sub = (cs->type != NULL && cs->type->ret != NULL &&
-                        wasmicc_cx_type_equal_unqual(cs->type->ret, dt)) ? 0 : 1;
+            out->sub = wasmicc_cx_type_equal_unqual(wasmicc_cx_type_strip_ref(cs->type->ret), dt) ? 0 : 1;
             out->user_fn = cs;
             out->user_is_ctor = 0;
             return;
@@ -1076,6 +1078,112 @@ wasmicc_cx_expr *cx_try_overloaded_op(
     return resolve_set(p, &set, obj_ptr, obj_ty, obj_lval, 0, builtin_op_possible(opname, args, acnt), args, acnt, sp);
 }
 
+/* ---------- Operands of built-in operators ---------- */
+
+/* Converts a class value to the number or pointer that a built-in operator works on; other is the type beside it. */
+wasmicc_cx_expr *cx_scalar_operand(
+    cx_parser *p, wasmicc_cx_expr *e, const wasmicc_cx_type *other, wasmicc_span sp)
+{
+    const wasmicc_cx_type *t = e->type, *found = NULL;
+    size_t i;
+    int several = 0;
+    if (!cx_type_is_record(t)) return e;
+    for (t = t->unqual_self != NULL ? t->unqual_self : t; t != NULL && t->cls != NULL; t = t->cls->base_class) {
+        for (i = 0u; i < t->cls->member_count; ++i) {
+            const wasmicc_cx_member *m = &t->cls->members[i];
+            const wasmicc_cx_type *ret = m->is_conversion && m->type != NULL ? wasmicc_cx_type_strip_ref(m->type->ret) : NULL;
+            if (ret == NULL || m->is_explicit || !wasmicc_cx_type_is_scalar(ret)) continue;
+            if (found != NULL && wasmicc_cx_type_equal_unqual(ret, found)) continue;
+            if (found != NULL) several = 1;
+            if (found == NULL || (other != NULL && wasmicc_cx_type_equal_unqual(ret, other))) found = ret;
+        }
+    }
+    if (found == NULL) return e;
+    if (several && (other == NULL || !wasmicc_cx_type_equal_unqual(found, other))) {
+        cx_error_always(p, sp, "more than one conversion fits this operand", NULL);
+    }
+    return cx_apply_conv_op(p, cx_find_conv_op_sym(e->type, found, 0), e, sp);
+}
+
+static int is_null_value(const wasmicc_cx_expr *e)
+{
+    return e->is_null_const || e->type->kind == WASMICC_CX_NULLPTR ||
+           (e->kind == WASMICC_CXEXPR_INT_LIT && e->as.int_lit.val == 0 && wasmicc_cx_type_is_int(e->type));
+}
+
+/* Says whether the built-in operator op takes these operands. */
+static int operands_fit(cx_parser *p, wasmicc_c_binop op, wasmicc_cx_expr *l, wasmicc_cx_expr *r)
+{
+    const wasmicc_cx_type *lt = l->type, *rt = r->type;
+    int la = wasmicc_cx_type_is_arith(lt), ra = wasmicc_cx_type_is_arith(rt);
+    int lp = lt->kind == WASMICC_CX_PTR, rp = rt->kind == WASMICC_CX_PTR;
+    int is_equality = op == WASMICC_CBIN_EQ || op == WASMICC_CBIN_NE;
+    switch (op) {
+    case WASMICC_CBIN_LOGAND:
+    case WASMICC_CBIN_LOGOR:
+        return (la || lp || lt->kind == WASMICC_CX_MEMPTR) && (ra || rp || rt->kind == WASMICC_CX_MEMPTR);
+    case WASMICC_CBIN_ADD:
+        return (la && ra) || (lp && wasmicc_cx_type_is_int(rt)) || (rp && wasmicc_cx_type_is_int(lt));
+    case WASMICC_CBIN_SUB:
+        return (la && ra) || (lp && wasmicc_cx_type_is_int(rt)) ||
+               (lp && rp && wasmicc_cx_type_equal_unqual(lt->pointee, rt->pointee));
+    case WASMICC_CBIN_MUL:
+    case WASMICC_CBIN_DIV:
+        return la && ra;
+    case WASMICC_CBIN_LT:
+    case WASMICC_CBIN_LE:
+    case WASMICC_CBIN_GT:
+    case WASMICC_CBIN_GE:
+    case WASMICC_CBIN_EQ:
+    case WASMICC_CBIN_NE:
+        if (la && ra) return 1;
+        if (lt->kind == WASMICC_CX_ENUM) return wasmicc_cx_type_equal_unqual(lt, rt);
+        if (is_equality && (is_null_value(l) || is_null_value(r))) return !(la && !is_null_value(l)) && !(ra && !is_null_value(r));
+        return ((lp && rp) || (is_equality && lt->kind == WASMICC_CX_MEMPTR && rt->kind == WASMICC_CX_MEMPTR)) &&
+               (cx_can_convert(p, l, rt) || cx_can_convert(p, r, lt) ||
+                (lp && wasmicc_cx_type_equal_unqual(lt->pointee, rt->pointee)));
+    case WASMICC_CBIN_COMMA:
+        return 1;
+    default:
+        return wasmicc_cx_type_is_int(lt) && wasmicc_cx_type_is_int(rt);
+    }
+}
+
+/* Converts both operands of a built-in operator to values and reports the ones it does not take. */
+void cx_fit_operands(cx_parser *p, wasmicc_c_binop op, wasmicc_cx_expr **io_l, wasmicc_cx_expr **io_r, wasmicc_span sp)
+{
+    const wasmicc_cx_type *lt = (*io_l)->type;
+    if (op != WASMICC_CBIN_COMMA) {
+        *io_l = cx_scalar_operand(p, *io_l, (*io_r)->type, sp);
+        *io_r = cx_scalar_operand(p, *io_r, lt, sp);
+    }
+    *io_l = cx_decay(p, *io_l);
+    *io_r = cx_decay(p, *io_r);
+    if ((*io_l)->type == NULL || (*io_r)->type == NULL || cx_type_is_dependent((*io_l)->type) ||
+        cx_type_is_dependent((*io_r)->type) || operands_fit(p, op, *io_l, *io_r)) {
+        return;
+    }
+    cx_error_always(p, sp, "this operator does not take operands of these types", NULL);
+}
+
+/* Converts the operand of a built-in unary operator to a value and reports one it does not take. */
+wasmicc_cx_expr *cx_fit_operand(cx_parser *p, wasmicc_c_unop op, wasmicc_cx_expr *e, wasmicc_span sp)
+{
+    const wasmicc_cx_type *t;
+    int ok;
+    e = cx_decay(p, cx_scalar_operand(p, e, NULL, sp));
+    t = e->type;
+    if (t == NULL || cx_type_is_dependent(t)) return e;
+    switch (op) {
+    case WASMICC_CUNOP_DEREF:  ok = t->kind == WASMICC_CX_PTR; break;
+    case WASMICC_CUNOP_BITNOT: ok = wasmicc_cx_type_is_int(t); break;
+    case WASMICC_CUNOP_POS:    ok = wasmicc_cx_type_is_arith(t) || t->kind == WASMICC_CX_PTR; break;
+    default:                   ok = wasmicc_cx_type_is_arith(t); break;
+    }
+    if (!ok) cx_error_always(p, sp, "this operator does not take an operand of this type", NULL);
+    return e;
+}
+
 wasmicc_cx_expr *cx_coerce_for_target(
     cx_parser *p, const wasmicc_cx_type *dst_ty, wasmicc_cx_expr *e, wasmicc_span sp)
 {
@@ -1088,7 +1196,8 @@ wasmicc_cx_expr *cx_coerce_for_target(
         return cx_materialize_braced_arg(p, e, dst_ty);
     }
     if (dst_ty->kind == WASMICC_CX_MEMPTR) {
-        if (e->is_null_const || (e->kind == WASMICC_CXEXPR_INT_LIT && e->as.int_lit.val == 0)) {
+        if (e->is_null_const || e->type->kind == WASMICC_CX_NULLPTR ||
+            (e->kind == WASMICC_CXEXPR_INT_LIT && e->as.int_lit.val == 0)) {
             return cx_make_cast(p, dst_ty, e, sp);
         }
         if (e->type != NULL && e->type->kind == WASMICC_CX_MEMPTR) {
