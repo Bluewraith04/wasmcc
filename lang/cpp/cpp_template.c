@@ -534,7 +534,7 @@ int cx_parse_tmpl_default(
     int half = 0, failed;
     if (!tp->has_default) return 0;
     cx_inst_enter(p, &ctx, td->def_ns, td->enclosing_class, p->soft_mode);
-    (void)cx_push_tmpl_scope(p, td, td->params, td->param_count, args, idx, sp);
+    (void)cx_push_tmpl_scope(p, td, tp->def_params != NULL ? tp->def_params : td->params, td->param_count, args, idx, sp);
     p->pos = tp->def_start;
     parse_targ(p, tp, cx_skip_tmpl_arg(p, tp->def_start, &half), out);
     failed = cx_inst_leave(p, &ctx);

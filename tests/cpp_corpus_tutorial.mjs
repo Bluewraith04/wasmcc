@@ -4091,4 +4091,704 @@ int main() {
 }
 `,
     }),
+    tut({
+        id: "t_unique_ptr_all", stage: 11, status: "supported", title: "T116: unique_ptr with deleters, arrays, conversions and comparisons",
+        code: c`#include <cstdio>
+#include <memory>
+#include <utility>
+struct Log {
+    int id;
+    explicit Log(int i) : id(i) { std::printf("+%d ", id); }
+    Log(const Log &o) : id(o.id + 100) { std::printf("c%d ", id); }
+    virtual ~Log() { std::printf("-%d ", id); }
+    virtual const char *name() const { return "log"; }
+};
+struct Sub : Log {
+    explicit Sub(int i) : Log(i) {}
+    ~Sub() override { std::printf("sub "); }
+    const char *name() const override { return "sub"; }
+};
+struct Counting {
+    int calls;
+    Counting() : calls(0) {}
+    void operator()(Log *p) { ++calls; std::printf("del%d ", calls); delete p; }
+};
+struct Big { char room[12]; void operator()(int *p) const { delete p; } };
+struct NullFd {
+    int fd;
+    NullFd(int f = -1) : fd(f) {}
+    NullFd(std::nullptr_t) : fd(-1) {}
+    explicit operator bool() const { return fd != -1; }
+    friend bool operator==(NullFd a, NullFd b) { return a.fd == b.fd; }
+    friend bool operator!=(NullFd a, NullFd b) { return a.fd != b.fd; }
+};
+struct CloseFd { using pointer = NullFd; void operator()(NullFd f) const { std::printf("close%d ", f.fd); } };
+void release_int(int *p) { std::printf("fn%d ", *p); delete p; }
+
+class Widget {
+    struct Impl;
+    std::unique_ptr<Impl> impl;
+public:
+    explicit Widget(int v);
+    ~Widget();
+    Widget(Widget &&) noexcept;
+    Widget &operator=(Widget &&) noexcept;
+    int value() const;
+};
+
+std::unique_ptr<Log> make(bool sub) {
+    if (sub) return std::make_unique<Sub>(7);
+    return std::unique_ptr<Log>(new Log(8));
+}
+void sink(std::unique_ptr<Log> p) { std::printf("sink:%s ", p->name()); }
+
+int main() {
+    {
+        std::unique_ptr<Log> a(new Log(1)), b = make(true), c;
+        std::printf("%s %s %d\n", a->name(), b->name(), (bool)c);
+        c = std::move(a);
+        std::printf("%d %d %d\n", a == nullptr, c != nullptr, (*c).id);
+        a = std::move(b);
+        swap(a, c);
+        std::printf("%d %d\n", a->id, c->id);
+        c = nullptr;
+        a.reset(new Sub(2));
+        Log *raw = a.release();
+        std::printf("%d ", raw->id);
+        delete raw;
+        a.reset();
+        sink(make(false));
+        sink(std::make_unique<Sub>(3));
+        std::printf("\n");
+    }
+    {
+        Counting shared;
+        std::unique_ptr<Log, Counting> own(new Log(10));
+        std::unique_ptr<Log, Counting &> ref(new Log(11), shared);
+        own.reset(new Log(12));
+        ref.reset();
+        ref.reset(new Log(13));
+        std::unique_ptr<Log, Counting &> other(std::move(ref));
+        std::printf("%d %d %d\n", own.get_deleter().calls, shared.calls, &other.get_deleter() == &shared);
+        const auto &cown = own;
+        std::printf("%d %d\n", cown.get_deleter().calls, cown->id);
+    }
+    std::printf("\n");
+    {
+        std::unique_ptr<int, void (*)(int *)> f(new int(5), release_int);
+        std::unique_ptr<int, void (*)(int *)> g(nullptr, &release_int);
+        auto lam = [](int *p) { std::printf("lam%d ", *p); delete p; };
+        std::unique_ptr<int, decltype(lam)> h(new int(6), lam);
+        g = std::move(f);
+        std::unique_ptr<void, CloseFd> fd(NullFd(4));
+        fd.reset(NullFd(5));
+        std::printf("%d %d %d\n", *g, *h, fd.get().fd);
+    }
+    std::printf("\n");
+    {
+        std::unique_ptr<int[]> v(new int[4]{1, 2, 3, 4});
+        auto z = std::make_unique<int[]>(3);
+        auto logs = std::make_unique<std::unique_ptr<Log>[]>(2);
+        logs[0] = std::make_unique<Log>(20);
+        logs[1] = std::make_unique<Sub>(21);
+        v[2] += 10;
+        std::printf("%d %d %d %s\n", v[2], z[0] + z[1] + z[2], v != nullptr, logs[1]->name());
+        std::unique_ptr<const int[]> cv(std::move(v));
+        std::printf("%d %d\n", cv[2], v.get() == nullptr);
+        v.reset(new int[2]{8, 9});
+        v.reset(nullptr);
+        z = nullptr;
+        std::printf("%d %d\n", !v, !z);
+    }
+    std::printf("\n");
+    {
+        Widget w(42), x(1);
+        x = std::move(w);
+        Widget y(std::move(x));
+        std::printf("%d\n", y.value());
+    }
+    std::printf("%d %d %d %d\n", (int)sizeof(std::unique_ptr<int>), (int)sizeof(std::unique_ptr<int, Counting>),
+                (int)sizeof(std::unique_ptr<int, void (*)(int *)>), (int)sizeof(std::unique_ptr<int, Big>));
+    int arr[2] = {1, 2};
+    struct Keep { void operator()(int *) const {} };
+    std::unique_ptr<int, Keep> lo(&arr[0]), hi(&arr[1]);
+    std::printf("%d %d %d %d %d %d\n", lo < hi, lo > hi, lo <= hi, lo >= hi, lo == hi, lo != hi);
+    std::printf("%d %d %d\n", lo > nullptr, nullptr < hi, nullptr >= lo);
+    std::printf("%d\n", std::hash<std::unique_ptr<int, Keep>>()(lo) == std::hash<int *>()(&arr[0]));
+    return 0;
+}
+struct Widget::Impl { int v; ~Impl() { std::printf("~impl%d ", v); } };
+Widget::Widget(int v) : impl(new Impl{v}) {}
+Widget::~Widget() = default;
+Widget::Widget(Widget &&) noexcept = default;
+Widget &Widget::operator=(Widget &&) noexcept = default;
+int Widget::value() const { return impl->v; }
+`,
+    }),
+    tut({
+        id: "t_shared_ptr_all", stage: 11, status: "supported", title: "T117: shared_ptr, weak_ptr and enable_shared_from_this",
+        code: c`#include <cstdio>
+#include <memory>
+#include <utility>
+struct Base {
+    int b;
+    explicit Base(int v) : b(v) { std::printf("+B%d ", b); }
+    virtual ~Base() { std::printf("-B%d ", b); }
+    virtual int kind() const { return 1; }
+};
+struct Derived : Base {
+    int d;
+    Derived(int v, int w) : Base(v), d(w) {}
+    ~Derived() override { std::printf("-D%d ", d); }
+    int kind() const override { return 2; }
+};
+struct Plain { int x, y; ~Plain() { std::printf("-P%d ", x); } };
+static bool watching = false;
+struct Del {
+    int tag;
+    explicit Del(int t) : tag(t) {}
+    Del(const Del &o) : tag(o.tag) {}
+    ~Del() { if (watching) std::printf("~del "); }
+    template <typename T> void operator()(T *p) const { std::printf("del%d ", tag); delete p; }
+};
+struct Node {
+    int v;
+    std::shared_ptr<Node> next;
+    std::weak_ptr<Node> prev;
+    explicit Node(int n) : v(n) {}
+    ~Node() { std::printf("-N%d ", v); }
+};
+struct Self : std::enable_shared_from_this<Self> {
+    int v;
+    explicit Self(int n) : v(n) {}
+    std::shared_ptr<Self> me() { return shared_from_this(); }
+    std::shared_ptr<const Self> me() const { return shared_from_this(); }
+};
+struct MoreSelf : Self { MoreSelf() : Self(77) {} };
+
+int main() {
+    {
+        std::shared_ptr<Base> a = std::make_shared<Derived>(1, 2);
+        std::shared_ptr<Base> b(new Derived(3, 4)), c = a, e;
+        std::printf("%ld %ld %ld %d %d\n", a.use_count(), b.use_count(), e.use_count(), c->kind(), a == c);
+        a = b;
+        std::printf("%ld %ld %d\n", a.use_count(), c.use_count(), a.unique());
+        c.reset();
+        std::printf("| ");
+        std::shared_ptr<Derived> d = std::static_pointer_cast<Derived>(b);
+        std::printf("%d %ld\n", d->d, d.use_count());
+        std::shared_ptr<const Base> k = b;
+        std::shared_ptr<Base> m = std::const_pointer_cast<Base>(k);
+        std::shared_ptr<int> part(d, &d->d);
+        a.reset(); b.reset(); d.reset(); k.reset(); m = nullptr;
+        std::printf("%d %ld\n", *part, part.use_count());
+        swap(a, b);
+        e = std::move(c);
+    }
+    std::printf("\n");
+    {
+        std::shared_ptr<int> p(new int(5), Del(1));
+        std::shared_ptr<int> q(new int(6), Del(2), std::allocator<int>());
+        std::shared_ptr<int> n(nullptr, [](int *x) { std::printf("null%d ", x == nullptr); });
+        std::printf("%d %d %ld\n", *p, *q, n.use_count());
+        p = q;
+        std::printf("%d %ld\n", *p, q.use_count());
+        p.reset(new int(8));
+        p.reset(new int(9), Del(3));
+        std::weak_ptr<int> w;
+        {
+            std::shared_ptr<int> t(new int(1), Del(9));
+            std::printf("[ ");
+            watching = true;
+            w = t;
+            t.reset();
+            watching = false;
+            std::printf("] ");
+        }
+        std::printf("%d\n", w.expired());
+    }
+    std::printf("\n");
+    {
+        std::unique_ptr<Base> u(new Derived(5, 6));
+        std::shared_ptr<Base> s(std::move(u));
+        std::printf("%d %d %ld\n", u == nullptr, s->kind(), s.use_count());
+        s = std::make_unique<Derived>(7, 8);
+        std::unique_ptr<int, Del> ud(new int(3), Del(4));
+        std::shared_ptr<int> sd = std::move(ud);
+        std::printf("%d\n", *sd);
+        std::unique_ptr<Base> none;
+        std::shared_ptr<Base> sn(std::move(none));
+        std::printf("%ld\n", sn.use_count());
+    }
+    std::printf("\n");
+    {
+        auto head = std::make_shared<Node>(1);
+        head->next = std::make_shared<Node>(2);
+        head->next->prev = head;
+        head->next->next = std::make_shared<Node>(3);
+        head->next->next->prev = head->next;
+        std::printf("%ld %ld %d\n", head.use_count(), head->next.use_count(), head->next->next->prev.lock()->prev.lock()->v);
+        std::weak_ptr<Node> w = head->next, w2(w), w3;
+        w3 = std::move(w2);
+        std::printf("%ld %d %d\n", w3.use_count(), w2.expired(), w3.lock()->v);
+        head = head->next;
+        std::printf("| %ld %d\n", w3.use_count(), head->prev.expired());
+        head.reset();
+        std::printf("| %d %d\n", w3.expired(), w3.lock() == nullptr);
+        w3.reset();
+    }
+    {
+        auto s = std::make_shared<Self>(4);
+        auto t = s->me();
+        std::shared_ptr<const Self> cs = s;
+        auto u = cs->me();
+        std::printf("%ld %d %d\n", s.use_count(), t->v, u == s);
+        std::weak_ptr<Self> ws = s->weak_from_this();
+        Self copy = *s;
+        std::printf("%d %d\n", ws.expired(), copy.weak_from_this().expired());
+        std::shared_ptr<MoreSelf> ms(new MoreSelf);
+        std::printf("%d %ld\n", ms->me()->v, ms.use_count());
+        std::unique_ptr<Self> us(new Self(12));
+        std::shared_ptr<Self> su = std::move(us);
+        std::printf("%d %ld\n", su->me()->v, su.use_count());
+    }
+    {
+        std::shared_ptr<int[]> arr(new int[3]{1, 2, 3});
+        std::shared_ptr<Plain[]> ps(new Plain[2]{{1, 2}, {3, 4}});
+        std::shared_ptr<int[3]> fixed(new int[3]{4, 5, 6});
+        std::shared_ptr<int[]> open = fixed;
+        std::printf("%d %d %d %d\n", arr[1], ps[1].y, fixed[2], open[0]);
+        std::shared_ptr<int[]> fromu = std::make_unique<int[]>(2);
+        std::printf("%d\n", fromu[1]);
+    }
+    std::printf("\n");
+    {
+        std::shared_ptr<void> v = std::make_shared<Plain>(Plain{5, 6});
+        std::printf("%d ", std::static_pointer_cast<Plain>(v)->y);
+        std::shared_ptr<int> a = std::make_shared<int>(1), b = a, c = std::make_shared<int>(2);
+        std::printf("%d %d %d\n", a.owner_before(b), b.owner_before(a), a.owner_before(c) != c.owner_before(a));
+        std::weak_ptr<int> w = a;
+        std::owner_less<std::shared_ptr<int>> less;
+        std::owner_less<> any;
+        std::printf("%d %d %d\n", less(a, b), less(a, w), any(w, a));
+        std::shared_ptr dg(w);
+        std::weak_ptr wg(a);
+        std::printf("%ld %ld\n", dg.use_count(), wg.use_count());
+        std::printf("%d %d %d\n", a != c, a > nullptr, nullptr == a);
+        std::printf("%d\n", std::hash<std::shared_ptr<int>>()(a) == std::hash<int *>()(a.get()));
+        std::printf("%d %d\n", (int)sizeof(a), (int)sizeof(w));
+    }
+    std::printf("\n");
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_allocators_raw_memory", stage: 11, status: "supported", title: "T118: Allocators, their traits, raw memory and std::hash",
+        code: c`#include <cstdio>
+#include <cstdint>
+#include <memory>
+#include <type_traits>
+static int live = 0;
+struct Track {
+    int v;
+    Track() : v(-1) { ++live; }
+    Track(int n) : v(n) { ++live; }
+    Track(const Track &o) : v(o.v) { ++live; std::printf("c%d ", v); }
+    Track(Track &&o) : v(o.v) { o.v = 0; ++live; std::printf("m%d ", v); }
+    ~Track() { --live; std::printf("~%d ", v); }
+};
+struct Tricky { int v; Tricky *operator&() { return nullptr; } };
+
+template <typename T>
+struct Arena {
+    using value_type = T;
+    int id;
+    explicit Arena(int i) : id(i) {}
+    template <typename U> Arena(const Arena<U> &o) : id(o.id) {}
+    T *allocate(std::size_t n) { std::printf("a%d:%d ", id, (int)n); return static_cast<T *>(::operator new(n * sizeof(T))); }
+    void deallocate(T *p, std::size_t n) { std::printf("d%d:%d ", id, (int)n); ::operator delete(p); }
+    template <typename U> bool operator==(const Arena<U> &o) const { return id == o.id; }
+    template <typename U> bool operator!=(const Arena<U> &o) const { return id != o.id; }
+};
+struct Fancy {
+    using value_type = int;
+    using size_type = unsigned char;
+    using propagate_on_container_swap = std::true_type;
+    int *allocate(size_type n) { return new int[n]; }
+    void deallocate(int *p, size_type) { delete[] p; }
+    template <typename... A> void construct(int *p, A... a) { *p = (0 + ... + a) * 2; std::printf("make "); }
+    void destroy(int *) { std::printf("drop "); }
+    size_type max_size() const { return 100; }
+    Fancy select_on_container_copy_construction() const { std::printf("select "); return *this; }
+    template <typename U> struct rebind { using other = std::allocator<U>; };
+};
+template <typename T, typename X> struct Smart {
+    T *p;
+    static Smart pointer_to(T &r) { return Smart{&r}; }
+};
+struct alignas(64) Wide { int v; };
+struct UsesA { using allocator_type = std::allocator<int>; };
+
+int main() {
+    {
+        std::allocator<Track> a, b;
+        Track *p = a.allocate(3);
+        a.construct(p, 5);
+        std::allocator_traits<std::allocator<Track>>::construct(a, p + 1);
+        std::uninitialized_copy(p, p + 1, p + 2);
+        std::printf("%d %d %d %d %d\n", p[0].v, p[1].v, p[2].v, live, a == b);
+        a.destroy(p);
+        std::destroy(p + 1, p + 3);
+        a.deallocate(p, 3);
+        std::printf("%d\n", live);
+        std::allocator<char> c(a);
+        std::printf("%d %lu %lu\n", (int)std::is_same_v<std::allocator<Track>::rebind<int>::other, std::allocator<int>>,
+                    (unsigned long)c.max_size(), (unsigned long)std::allocator<int>().max_size());
+        std::allocator<Wide> wa;
+        Wide *w = wa.allocate(2);
+        std::printf("%d\n", (int)(reinterpret_cast<std::uintptr_t>(w) % 64));
+        wa.deallocate(w, 2);
+    }
+    {
+        using AT = std::allocator_traits<Arena<Track>>;
+        using FT = std::allocator_traits<Fancy>;
+        Arena<Track> ar(3);
+        Track *p = AT::allocate(ar, 2);
+        AT::construct(ar, p, 1);
+        AT::destroy(ar, p);
+        AT::deallocate(ar, p, 2);
+        std::printf("\n%d %d %d %d\n", (int)std::is_same_v<AT::pointer, Track *>, (int)std::is_same_v<AT::rebind_alloc<int>, Arena<int>>,
+                    (int)AT::is_always_equal::value, (int)AT::propagate_on_container_swap::value);
+        Fancy f;
+        int *q = FT::allocate(f, 2);
+        FT::construct(f, q, 1, 2, 3);
+        int got = *q;
+        FT::destroy(f, q);
+        FT::deallocate(f, q, 2);
+        Fancy g = FT::select_on_container_copy_construction(f);
+        std::printf("%d %d %d %d %d\n", got, (int)FT::max_size(g), (int)sizeof(FT::size_type), (int)FT::is_always_equal::value,
+                    (int)FT::propagate_on_container_swap::value);
+        std::printf("%d %d\n", (int)std::is_same_v<FT::rebind_alloc<char>, std::allocator<char>>, (int)std::is_same_v<FT::const_pointer, const int *>);
+        auto s = std::allocate_shared<Track>(Arena<int>(4), 6);
+        std::printf("%d ", s->v);
+        std::shared_ptr<Track> t(new Track(7), std::default_delete<Track>(), Arena<char>(5));
+        s = t;
+        std::printf("| ");
+    }
+    std::printf("\n");
+    {
+        alignas(Track) unsigned char room[4 * sizeof(Track)];
+        Track *p = reinterpret_cast<Track *>(room);
+        Track src[2] = {1, 2};
+        Track *e = std::uninitialized_copy_n(src, 2, p);
+        e = std::uninitialized_move(src, src + 1, e);
+        auto pr = std::uninitialized_move_n(src + 1, 1, e);
+        std::printf("%d %d %d %d\n", (int)(pr.first - src), (int)(pr.second - p), p[2].v, p[3].v);
+        std::destroy_n(p, 3);
+        std::destroy_at(p + 3);
+        std::uninitialized_fill(p, p + 2, Track(9));
+        std::uninitialized_fill_n(p + 2, 1, Track(8));
+        std::uninitialized_default_construct(p + 3, p + 4);
+        std::printf("%d %d\n", p[2].v, p[3].v);
+        std::destroy_n(p, 4);
+        int raw[4] = {1, 1, 1, 1};
+        std::uninitialized_value_construct_n(raw, 2);
+        std::uninitialized_value_construct(raw + 3, raw + 4);
+        std::uninitialized_default_construct_n(raw + 2, 1);
+        std::printf("\n%d %d %d %d\n", raw[0], raw[1], raw[2], raw[3]);
+    }
+    std::printf("\n%d\n", live);
+    {
+        Tricky t{3};
+        std::printf("%d %d\n", std::addressof(t)->v, &t == nullptr);
+        static int global;
+        constexpr int *cp = std::addressof(global);
+        std::printf("%d\n", cp == &global);
+        using P1 = std::pointer_traits<int *>;
+        using P2 = std::pointer_traits<Smart<int, char>>;
+        int n = 5;
+        std::printf("%d %d %d %d\n", *P1::pointer_to(n), *P2::pointer_to(n).p, (int)std::is_same_v<P1::rebind<char>, char *>,
+                    (int)std::is_same_v<P2::rebind<long>, Smart<long, char>>);
+        std::printf("%d %d\n", (int)std::is_same_v<P2::element_type, int>, (int)std::is_same_v<P2::difference_type, std::ptrdiff_t>);
+        alignas(16) char buf[64];
+        void *at = buf + 1;
+        std::size_t space = 63;
+        void *r = std::align(16, 32, at, space);
+        std::printf("%d %d %d\n", (int)(static_cast<char *>(r) - buf), (int)space, at == r);
+        std::printf("%d\n", std::align(32, 100, at, space) == nullptr);
+        std::printf("%d %d\n", (int)std::uses_allocator_v<UsesA, std::allocator<int>>, (int)std::uses_allocator<int, std::allocator<int>>::value);
+        std::allocator_arg_t tag = std::allocator_arg;
+        (void)tag;
+    }
+    {
+        std::hash<int> hi; std::hash<bool> hb; std::hash<long long> hl; std::hash<double> hd; std::hash<float> hf;
+        enum class E { A = 4 };
+        std::printf("%lu %lu %lu %lu %lu %lu\n", (unsigned long)hi(-7), (unsigned long)hb(true), (unsigned long)hl(1234567890123LL),
+                    (unsigned long)hd(2.5), (unsigned long)hf(1.5f), (unsigned long)hd(-0.0));
+        std::printf("%lu %lu %lu\n", (unsigned long)std::hash<E>()(E::A), (unsigned long)std::hash<char>()('x'), (unsigned long)std::hash<int *>()(nullptr));
+        std::printf("%lu\n", (unsigned long)std::hash<std::nullptr_t>()(nullptr));
+        std::printf("%d\n", (int)std::is_default_constructible_v<std::hash<Tricky>>);
+    }
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_template_default_merge", stage: 11, status: "supported", title: "T119: Default template arguments given on an earlier declaration",
+        code: c`#include <cstdio>
+template <typename T> struct del { static const int v = sizeof(T); };
+template <typename T, typename D = del<T>, int N = D::v + 1> class uptr;
+template <typename A, typename B, int M> class uptr { public: static int size() { return M * 10 + B::v; } };
+template <typename T> class uptr<T[], del<T[]>, 3> { public: static int size() { return -1; } };
+template <typename T> struct del<T[]> { static const int v = 2; };
+uptr<char> make();
+template <typename T = int, int K = 4> int fn(int x);
+template <typename U, int L> int fn(int x) { return x + L * (int)sizeof(U); }
+template <typename T, typename U = T> int gn(T t);
+template <typename X, typename Y> int gn(X x) { return x + (int)sizeof(Y); }
+template <typename T, typename U = int> struct two;
+template <typename T = char, typename U> struct two;
+template <typename T, typename U> struct two { static const int v = sizeof(T) * 10 + sizeof(U); };
+int main() {
+    std::printf("%d %d %d\n", uptr<char>::size(), uptr<double>::size(), uptr<int[]>::size());
+    std::printf("%d %d\n", fn(1), fn<double>(1));
+    std::printf("%d\n", gn(2.0));
+    std::printf("%d %d %d\n", two<>::v, two<double>::v, two<short, short>::v);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_if_constexpr_namespace", stage: 11, status: "supported", title: "T120: if constexpr on a trait from another namespace",
+        code: c`#include <cstdio>
+#include <type_traits>
+struct Has { using value_type = int; int max_size() const { return 7; } };
+struct Not { using value_type = int; };
+namespace help {
+template <typename A, typename = void>
+struct has_max : std::false_type {};
+template <typename A>
+struct has_max<A, std::void_t<decltype(std::declval<const A &>().max_size())>> : std::true_type {};
+}
+namespace lib {
+template <typename A>
+struct traits {
+    static int max_size(const A &a) {
+        if constexpr (help::has_max<A>::value) return a.max_size();
+        else return 1;
+    }
+};
+template <typename A>
+struct other {
+    static int size(const A &a) {
+        if constexpr (help::has_max<A>::value) return a.max_size();
+        else return 1;
+    }
+};
+}
+int main() {
+    Has h; Not n;
+    std::printf("%d %d\n", lib::other<Has>::size(h), lib::other<Not>::size(n));
+    std::printf("%d %d\n", lib::traits<Has>::max_size(h), lib::traits<Not>::max_size(n));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_if_constexpr_names", stage: 11, status: "supported", title: "T121: if constexpr on every spelling of a constant",
+        code: c`#include <cstdio>
+namespace help {
+template <typename A> struct own { static constexpr bool value = sizeof(A) > 1; };
+struct plain { static constexpr bool value = true; };
+constexpr bool flag = true;
+}
+template <typename A> struct near { static constexpr bool value = sizeof(A) > 1; };
+int main() {
+    if constexpr (help::flag) std::printf("1\n");
+    if constexpr (help::plain::value) std::printf("2\n");
+    if constexpr (near<int>::value) std::printf("3\n");
+    if constexpr (::near<int>::value) std::printf("4\n");
+    if constexpr (!help::own<int>::value) std::printf("no\n");
+    if constexpr ((help::own<int>::value)) std::printf("5\n");
+    if constexpr (help::own<int>::value) std::printf("6\n");
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_owner_and_observer", stage: 11, status: "supported", title: "T122: Two class templates that are friends and convert to each other",
+        code: c`#include <cstdio>
+template <typename T> class weak;
+template <typename T> class strong {
+    template <typename U> friend class weak;
+    int *p_;
+public:
+    strong() : p_(nullptr) {}
+    explicit strong(int *p) : p_(p) {}
+    template <typename U> explicit strong(const weak<U> &o) : p_(o.p_) { if (o.gone()) std::printf("gone "); }
+    int *get() const { return p_; }
+};
+template <typename T> class weak {
+    template <typename U> friend class strong;
+    int *p_;
+public:
+    weak() : p_(nullptr) {}
+    template <typename U> weak(const strong<U> &o) : p_(o.p_) {}
+    bool gone() const { return p_ == nullptr; }
+    strong<T> lock() const { return gone() ? strong<T>() : strong<T>(*this); }
+};
+template <typename T> class from_this {
+public:
+    weak<T> owner_;
+    strong<T> self() { return strong<T>(owner_); }
+    strong<const T> self() const { return strong<const T>(owner_); }
+};
+struct Self : from_this<Self> { int v = 5; strong<Self> me() { return self(); } };
+struct Node { strong<Node> next; weak<Node> prev; int v = 1; };
+int main() {
+    int x = 7;
+    strong<int> s(&x);
+    weak<int> w = s;
+    std::printf("%d %d\n", *w.lock().get(), w.gone());
+    Self me; me.owner_ = strong<Self>(&x);
+    std::printf("%d\n", *me.me().get());
+    Node n; n.prev = strong<Node>(&x);
+    std::printf("%d\n", *n.prev.lock().get());
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_own_class_name", stage: 11, status: "supported", title: "T123: The class name inside a class template with guides and constructor templates",
+        code: c`#include <cstdio>
+#include <utility>
+/* The class's own name inside it means the class, not deduction. */
+template <typename T> class other { public: T v; };
+template <typename T> class own {
+    T v_;
+public:
+    struct tag {};
+    explicit own(T v) : v_(v) {}
+    own(const own &o) : v_(o.v_) {}
+    own(tag, T a, int b) : v_(a + b) {}
+    own(const other<T> &o) : v_(o.v) {}
+    template <typename U> own(const own<U> &o) : v_((T)o.get()) {}
+    template <typename U> own &operator=(const own<U> &o) { own(o).swap(*this); return *this; }
+    own &operator=(const own &o) { own(o).swap(*this); return *this; }
+    void swap(own &o) { T t = v_; v_ = o.v_; o.v_ = t; }
+    T get() const { return v_; }
+    void say(...) { std::printf("any "); }
+    template <typename U> void say(U *p) { std::printf("ptr%d ", (int)*p); }
+};
+template <typename T> own(other<T>) -> own<T>;
+struct plain { struct tag {}; int v; plain(tag, int a) : v(a) {} };
+template <typename T> own<T> build(T a, int b) {
+    own<T> made(typename own<T>::tag(), a, b);
+    made.say(&a);
+    made.say(a);
+    return made;
+}
+int main() {
+    own<int> a(1), b(2);
+    own<double> d(3.5);
+    a = b;
+    std::printf("%d\n", a.get());
+    a = d;
+    std::printf("%d\n", a.get());
+    std::printf("%d\n", build(4, 5).get());
+    int n = 6;
+    plain q(plain::tag(), n);
+    own r(other<int>{7});
+    std::printf("%d %d\n", q.v, r.get());
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_overload_new_values", stage: 11, status: "supported", title: "T124: Overloads that take a converted value by reference",
+        code: c`#include <cstdio>
+/* Which overload takes a value that must be converted first. */
+struct from { int v; from(int a) : v(a) {} };
+struct pair2 { int a, b; };
+struct num { operator int() const { return 9; } };
+void a(const long &x) { std::printf("const& %ld\n", x); }
+void a(long &&x) { x++; std::printf("&& %ld\n", x); }
+void b(const from &x) { std::printf("const& %d\n", x.v); }
+void b(from &&x) { std::printf("&& %d\n", x.v); }
+void c(const pair2 &x) { std::printf("const& %d\n", x.a); }
+void c(pair2 &&x) { std::printf("&& %d\n", x.b); }
+void d(double &&x) { std::printf("%.1f\n", x); }
+void e(int x) { std::printf("int %d\n", x); }
+void e(from x) { std::printf("from %d\n", x.v); }
+void f(const void *&&p) { std::printf("%d\n", p != nullptr); }
+template <typename T> struct cell {
+    T v;
+    cell(T a) : v(a) {}
+    cell &operator=(const cell &o) { v = o.v; std::printf("copy\n"); return *this; }
+    cell &operator=(cell &&o) { v = o.v; std::printf("move\n"); return *this; }
+    cell(const cell &) = default;
+};
+int main() {
+    int i = 1; long l = 2; from g(3); num n; const int ci = 7;
+    a(i); a(l); a(5L); a('c'); a(ci);
+    b(i); b(g); b({4}); b(from(5));
+    pair2 p{1, 2};
+    c({3, 4}); c(p); c(pair2{5, 6});
+    d(i); d(1.5f); d(n);
+    e(i); e(g); e(n);
+    f(&i);
+    cell<int> z(1);
+    z = 5; z = {6}; z = z;
+    std::printf("%d %d\n", z.v, i);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_base_names_derived", stage: 11, status: "supported", title: "T125: A base class template that returns types made from the derived class",
+        code: c`#include <cstdio>
+template <typename T> struct strong { int v; strong(int a) : v(a) {} strong(const strong &o) : v(o.v) {} };
+template <typename T> struct from_this {
+    strong<T> self() { return strong<T>(1); }
+    strong<const T> self() const { return strong<const T>(2); }
+};
+struct A : from_this<A> { strong<A> me() { return self(); } };
+struct B : from_this<B> { strong<B> me() { return this->self(); } };
+struct C { strong<C> self() { return strong<C>(3); } strong<const C> self() const { return strong<const C>(4); }
+           strong<C> me() { return self(); } strong<const C> me() const { return self(); } };
+int main() {
+    A a; B b; C c; const C k{};
+    std::printf("%d %d %d %d\n", a.me().v, b.me().v, c.me().v, k.me().v);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_address_operator", stage: 11, status: "supported", title: "T126: Overloaded address operator",
+        code: c`#include <cstdio>
+/* Overloaded unary &, next to the binary one and the built-in one. */
+struct handle { int raw; int *operator&() { return &raw; } int operator&(int m) const { return raw & m; } };
+struct plain { int v; int operator&(plain o) const { return v & o.v; } };
+struct outer { int v; };
+const char *operator&(const outer &) { return "free"; }
+enum color { red = 5 };
+template <typename T> struct tmpl { T v; T *operator&() { return nullptr; } };
+int main() {
+    handle h{6};
+    *&h = 7;
+    std::printf("%d %d\n", h.raw, h & 3);
+    plain a{12}, b{10};
+    plain *p = &a;
+    std::printf("%d %d\n", p->v, a & b);
+    outer o{1};
+    std::printf("%s\n", &o);
+    color c = red, *cp = &c;
+    std::printf("%d\n", *cp);
+    tmpl<int> t{3};
+    std::printf("%d %d\n", &t == nullptr, __builtin_addressof(t)->v);
+    return 0;
+}
+`,
+    }),
 ];

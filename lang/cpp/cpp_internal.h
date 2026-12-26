@@ -32,6 +32,7 @@ typedef struct cx_tparam {
     const wasmicc_cx_type *nontype_ty;
     size_t def_start;
     size_t def_end;
+    const struct cx_tparam *def_params; /* the parameters the default names, when another declaration gave it */
     int has_default;
     int is_pack;
     size_t tmpl_param_count;
@@ -302,6 +303,7 @@ typedef struct cx_parser {
 typedef struct cx_decl_specs {
     const wasmicc_cx_type *type;
     cx_template_def *ctad_td;
+    int has_no_type;     /* nothing in the specifiers names a type */
     int is_static;
     int is_extern;
     int is_inline;

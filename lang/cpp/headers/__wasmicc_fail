@@ -1,0 +1,17 @@
+#ifndef WASMICC_CPP_FAIL
+#define WASMICC_CPP_FAIL
+#include <cstddef>
+
+extern "C" int wasmicc_write_fd(int fd, const void *buf, std::size_t len);
+
+namespace __wasmicc {
+/* Prints a message and stops the program, where the standard library would throw. */
+[[noreturn]] inline void fail(const char *message) {
+    std::size_t n = 0;
+    while (message[n] != '\0') ++n;
+    wasmicc_write_fd(2, message, n);
+    wasmicc_write_fd(2, "\n", 1);
+    __builtin_trap();
+}
+}
+#endif

@@ -411,15 +411,16 @@ C files. The language checks pass; most standard library checks do not.
   classes and class templates; a definition that matches no declaration is an error;
 - global objects, C headers and `extern "C"`.
 
-**Working library parts:** `<utility>`, `<initializer_list>`, `<new>`, `<type_traits>`, `<limits>`, `<complex>`,
-all the C wrapper headers
-(`<cstdio>`, `<cmath>`, `<cwchar>` and the rest), basic `std::string`, `std::cout`,
-`std::function`, `std::unique_ptr`, `std::shared_ptr`, `std::weak_ptr`, and the basic uses of `std::vector`,
-`std::map` and `<numeric>`.
+**Working library parts:** `<utility>`, `<initializer_list>`, `<new>`, `<type_traits>`, `<limits>`, `<memory>`,
+`<complex>`, all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest), basic `std::string`,
+`std::cout`, `std::function`, and the basic uses of `std::vector`, `std::map` and `<numeric>`.
 
 - `long double`, `wchar_t`, `char16_t` and `char32_t` are types of their own, as C++ requires.
   `long double` still has the size and precision of `double`, and `std::numeric_limits` reports that.
 - `<type_traits>` has every C++17 trait except the `is_nothrow_*` family.
+- `<memory>` leaves out `bad_weak_ptr` (exceptions), `get_deleter` and `dynamic_pointer_cast` (RTTI), the
+  atomic functions for `shared_ptr` (threads), and, for now, `<<` for smart pointers. Making a `shared_ptr`
+  from an expired `weak_ptr` prints `shared_ptr: the weak_ptr has expired` and stops the program.
 - `std::numeric_limits<float>::signaling_NaN()` gives a quiet NaN.
 - Classes have the same size and layout as with Clang, including empty bases and reused padding.
 - A class template is read only when a complete class is needed, so naming `C<int>` as a template
@@ -436,8 +437,8 @@ all the C wrapper headers
   [section 5](#5-c-library).
 
 **Not working yet:** the containers beyond basic `vector` and `map`, `<algorithm>`,
-string streams, `<memory>` as a whole, `<chrono>`, `<random>` and the other library headers. The headers are built into `wasmicc++`, but programs that use them fail
-to compile, crash or print wrong results.
+string streams, `<chrono>`, `<random>` and the other library headers. The headers are built into
+`wasmicc++`, but programs that use them fail to compile, crash or print wrong results.
 
 `node scripts/gen_cpp_limitations.mjs` writes a table of every C++ check, with the cause of each
 failure, to `build/dist/cpp_limitations.md`.
@@ -744,7 +745,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 61.7 KB (170,212 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 206.4 KB (642,965 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 214.5 KB (689,672 bytes raw) |
 | `libc` pack | 45.1 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |

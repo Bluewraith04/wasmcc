@@ -6,6 +6,7 @@
 typedef struct cx_ics {
     cx_ics_rank_fwd rank;
     int sub;
+    int by_const_ref;        /* a new value would bind to const T &, which T && beats */
     wasmicc_cx_sym *user_fn;
     int user_is_ctor;
 } cx_ics;
@@ -92,8 +93,12 @@ static const wasmicc_cx_type *cand_param(const call_cand *c, size_t k)
 static int cmp_ics(const cx_ics *a, const wasmicc_cx_type *da, const cx_ics *b, const wasmicc_cx_type *db)
 {
     if (a->rank != b->rank) return a->rank < b->rank ? -1 : 1;
-    if (da != NULL && db != NULL && wasmicc_cx_type_is_ref(da) != wasmicc_cx_type_is_ref(db)) return 0;
-    return a->sub < b->sub ? -1 : a->sub > b->sub;
+    if (a->rank == ICS_USER && a->user_fn != b->user_fn) return 0;
+    if (a->sub != b->sub && (da == NULL || db == NULL || wasmicc_cx_type_is_ref(da) == wasmicc_cx_type_is_ref(db))) {
+        return a->sub < b->sub ? -1 : 1;
+    }
+    if (da == NULL || db == NULL || !wasmicc_cx_type_is_ref(da) || !wasmicc_cx_type_is_ref(db)) return 0;
+    return a->by_const_ref - b->by_const_ref;
 }
 
 /* Fills in the conversions of one candidate and says whether it can be called. */
@@ -205,6 +210,7 @@ static const call_cand *pick_ctor(
     call_set set = { NULL, 0u, 0u };
     size_t i;
     int copy_deleted = 0;
+    cx_complete_class(p, rec, sp);
     for (i = 0u; i < ci->member_count; ++i) {
         wasmicc_cx_member *m = &ci->members[i];
         call_cand *c;
@@ -457,6 +463,11 @@ wasmicc_cx_expr *cx_bind_ref_arg(
         rhs = cx_decay(p, rhs);
         if (pt->kind == WASMICC_CX_FUNC) return rhs;
     }
+    if ((ref_ty->kind == WASMICC_CX_RREF || pt->is_const) && wasmicc_cx_type_is_scalar(pt) && rhs->type != NULL &&
+        (wasmicc_cx_type_is_scalar(rhs->type) || rhs->type->kind == WASMICC_CX_ARRAY) &&
+        !wasmicc_cx_type_equal_unqual(rhs->type, pt)) { /* binds to a new value of the other type */
+        rhs = cx_make_cast(p, wasmicc_cx_type_unqual(p->arena, pt), cx_decay(p, rhs), sp);
+    }
     if (ref_ty->kind == WASMICC_CX_RREF || (rhs->is_xvalue && pt->is_const)) {
         if (rhs->is_xvalue && rhs->kind == WASMICC_CXEXPR_UNARY && rhs->as.unary.op == WASMICC_CUNOP_DEREF) {
             wasmicc_cx_expr *addr = rhs->as.unary.operand;
@@ -531,6 +542,7 @@ static void eval_std_ics(
     const wasmicc_cx_type *dt = wasmicc_cx_type_strip_ref(dst);
     out->rank = ICS_BAD;
     out->sub = 0;
+    out->by_const_ref = 0;
     out->user_fn = NULL;
     out->user_is_ctor = 0;
     if (st == NULL || dt == NULL) return;
@@ -545,7 +557,10 @@ static void eval_std_ics(
         st_lval = 0;
         st_const = 0;
     }
-    if (dst->kind == WASMICC_CX_RREF) {
+    if (dst->kind == WASMICC_CX_RREF && !wasmicc_cx_type_equal_unqual(st, dt) &&
+        !(cx_type_is_record(st) && cx_type_is_record(dt))) {
+        /* a new value of another type binds to it below */
+    } else if (dst->kind == WASMICC_CX_RREF) {
         if (st_lval) return;
         if (dst->pointee != NULL && st_const && !dst->pointee->is_const) return;
         if (wasmicc_cx_type_equal_unqual(st, dt)) {
@@ -589,6 +604,7 @@ static void eval_std_ics(
             out->sub = st_lval ? 0 : 1;
             return;
         }
+        out->by_const_ref = 1;
     }
 
     st = wasmicc_cx_type_decay(p->arena, st);
@@ -740,9 +756,11 @@ static void eval_expr_ics(cx_parser *p, wasmicc_cx_expr *arg, const wasmicc_cx_t
     const wasmicc_cx_type *dt = wasmicc_cx_type_strip_ref(dst);
     out->rank = ICS_BAD;
     out->sub = 0;
+    out->by_const_ref = dst != NULL && dst->kind == WASMICC_CX_LREF;
     out->user_fn = NULL;
     out->user_is_ctor = 0;
     if (arg == NULL || dst == NULL) return;
+    cx_complete_class(p, arg->type, arg->span);
 
     if (arg->kind == WASMICC_CXEXPR_BRACED_INIT) {
         const wasmicc_cx_type *il_elem = NULL;
@@ -796,6 +814,7 @@ static void eval_expr_ics(cx_parser *p, wasmicc_cx_expr *arg, const wasmicc_cx_t
         if (cs != NULL && conv_binds(cs->type->ret, dst)) {
             out->rank = ICS_USER;
             out->sub = wasmicc_cx_type_equal_unqual(wasmicc_cx_type_strip_ref(cs->type->ret), dt) ? 0 : 1;
+            out->by_const_ref = dst->kind == WASMICC_CX_LREF && cs->type->ret->kind != WASMICC_CX_LREF;
             out->user_fn = cs;
             out->user_is_ctor = 0;
             return;
@@ -810,7 +829,7 @@ static void eval_expr_ics(cx_parser *p, wasmicc_cx_expr *arg, const wasmicc_cx_t
         const call_cand *c = pick_ctor(p, dt, &arg, 1u, 0, 1, &ambiguous, arg->span);
         if (c != NULL && c->sym != NULL) {
             out->rank = ICS_USER;
-            out->sub = (int)c->ics[0].rank;
+            out->by_const_ref = dst->kind == WASMICC_CX_LREF;
             out->user_fn = c->sym;
             out->user_is_ctor = 1;
         }
@@ -851,6 +870,7 @@ wasmicc_cx_expr *cx_materialize_braced_arg(
 wasmicc_cx_expr *cx_finish_call(cx_parser *p, wasmicc_cx_expr *call)
 {
     wasmicc_cx_expr *d;
+    cx_complete_class(p, call->type, call->span);
     if (call->type == NULL || !wasmicc_cx_type_is_ref(call->type)) return cx_own_result(p, call);
     d = cx_alloc_expr(p, WASMICC_CXEXPR_UNARY, call->span);
     d->as.unary.op = WASMICC_CUNOP_DEREF;
@@ -1015,6 +1035,7 @@ static int builtin_op_possible(const char *opname, wasmicc_cx_expr *const *args,
     int has_class = 0;
     size_t i, k;
     if (strcmp(opname, "operator=") == 0 || strcmp(opname, "operator,") == 0) return 1;
+    if (acnt == 1u && strcmp(opname, "operator&") == 0) return 1;
     for (i = 0u; i < acnt; ++i) {
         const wasmicc_cx_type *t = class_of_expr(args[i]);
         if (t == NULL || t->cls == NULL) continue;
@@ -1041,7 +1062,10 @@ wasmicc_cx_expr *cx_try_overloaded_op(
     int obj_lval = 0, overloadable = 0, free_ok = 1;
 
     for (i = 0u; i < acnt; ++i) {
-        if (class_of_expr(args[i]) != NULL) overloadable = 1;
+        if (class_of_expr(args[i]) != NULL) {
+            cx_complete_class(p, args[i]->type, sp);
+            overloadable = 1;
+        }
         if (args[i] != NULL && args[i]->type != NULL && args[i]->type->kind == WASMICC_CX_ENUM) overloadable = 1;
     }
     if (!overloadable) return NULL;

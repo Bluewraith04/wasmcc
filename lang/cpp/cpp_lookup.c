@@ -569,6 +569,21 @@ void cx_insert_tag(cx_parser *p, const char *name, wasmicc_cx_type *ty, wasmicc_
     }
 }
 
+/* Gives the parameters of one declaration the defaults that only the other declaration has. */
+static void merge_tmpl_defaults(cx_template_def *to, const cx_template_def *from)
+{
+    size_t i;
+    for (i = 0u; i < to->param_count && i < from->param_count; ++i) {
+        const cx_tparam *src = &from->params[i];
+        cx_tparam *dst = &to->params[i];
+        if (dst->has_default || !src->has_default) continue;
+        dst->has_default = 1;
+        dst->def_start = src->def_start;
+        dst->def_end = src->def_end;
+        dst->def_params = src->def_params != NULL ? src->def_params : from->params;
+    }
+}
+
 static void insert_template_in(cx_parser *p, cx_scope *s, cx_template_def *td)
 {
     size_t i;
@@ -581,7 +596,12 @@ static void insert_template_in(cx_parser *p, cx_scope *s, cx_template_def *td)
                 s->templates[i - 1u] = td;
                 return;
             }
-            if (td->kind == CXTMPL_CLASS && cur->kind == CXTMPL_CLASS && !cur->has_body && td->has_body) {
+            if (td->kind == CXTMPL_CLASS && cur->kind == CXTMPL_CLASS && !td->has_body) {
+                merge_tmpl_defaults(cur, td);
+                return;
+            }
+            if (td->kind == CXTMPL_CLASS && cur->kind == CXTMPL_CLASS && !cur->has_body) {
+                merge_tmpl_defaults(td, cur);
                 cur->params = td->params;
                 cur->param_count = td->param_count;
                 cur->is_struct = td->is_struct;
@@ -732,7 +752,8 @@ cx_template_def *cx_find_class_member_template(const wasmicc_cx_type *rec, const
         for (i = cur->cls->member_count; i > 0u; --i) { /* the newest starts the list of overloads */
             const wasmicc_cx_member *m = &cur->cls->members[i - 1u];
             if (m->kind == WASMICC_CXMEM_TEMPLATE && m->name != NULL &&
-                strcmp(m->name, name) == 0 && m->tmpl_def != NULL) {
+                strcmp(m->name, name) == 0 && m->tmpl_def != NULL &&
+                !((const cx_template_def *)m->tmpl_def)->is_ctor) { /* constructors have no name */
                 return (cx_template_def *)m->tmpl_def;
             }
         }

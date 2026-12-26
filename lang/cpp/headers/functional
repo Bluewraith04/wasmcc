@@ -1,5 +1,6 @@
 #ifndef WASMICC_CPP_FUNCTIONAL
 #define WASMICC_CPP_FUNCTIONAL
+#include <__wasmicc_hash>
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
@@ -135,19 +136,6 @@ template <>
 struct greater_equal<void> {
     template <typename A, typename B>
     bool operator()(A &&a, B &&b) const { return static_cast<A &&>(a) >= static_cast<B &&>(b); }
-};
-
-template <typename T>
-struct hash {
-    size_t operator()(const T &v) const {
-        return static_cast<size_t>(v) * 2654435761u;
-    }
-};
-template <typename T>
-struct hash<T *> {
-    size_t operator()(T *p) const noexcept {
-        return reinterpret_cast<size_t>(p) * 2654435761u;
-    }
 };
 
 template <typename T>

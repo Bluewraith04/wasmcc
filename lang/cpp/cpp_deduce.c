@@ -447,6 +447,7 @@ static int unify_template_id(
         }
         u->score = score;
         if (mode != CXMATCH_CALL || cur->cls == NULL) return 0;
+        cx_complete_class(u->p, cur, (wasmicc_span){0});
         cur = cur->cls->base_class;
         if (cur != NULL && cur->unqual_self != NULL) cur = cur->unqual_self;
     }
