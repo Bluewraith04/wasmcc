@@ -46,6 +46,7 @@ static int wasmicc_cpp_compile_to_ir(const wasmicc_compile_req *req, wasmicc_ir_
             else if (strcmp(v, "23") == 0 || strcmp(v, "2b") == 0) cxx = "202302L";
         }
         wasmicc_pp_define(&pp, "__cplusplus", cxx);
+        wasmicc_pp_define(&pp, "__STDCPP_DEFAULT_NEW_ALIGNMENT__", "16UL");
     }
     if (req->simd128) {
         wasmicc_pp_define(&pp, "__wasm_simd128__", "1");

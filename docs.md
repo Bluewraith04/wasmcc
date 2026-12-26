@@ -402,7 +402,10 @@ C files. The language checks pass; most standard library checks do not.
 - function and class templates, specialisation, variadic templates, fold expressions;
 - lambdas, range-based `for`, structured bindings, `constexpr` functions, `if constexpr`;
 - temporaries, returned objects and aggregate members are made and destroyed when C++17 says;
-- `new` and `delete`, global objects, C headers and `extern "C"`.
+- every form of `new` and `delete`: arrays, placement, `std::nothrow`, aligned, class-specific and replaced
+  global functions; `alignas` and `alignof`;
+- operator and conversion functions called by name;
+- global objects, C headers and `extern "C"`.
 
 **Working library parts:** `<type_traits>`, `<limits>`, `<complex>`, all the C wrapper headers
 (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest), basic `std::string`, `std::cout`, `<utility>` and
@@ -411,6 +414,9 @@ C files. The language checks pass; most standard library checks do not.
 
 - `long double`, `wchar_t`, `char16_t` and `char32_t` are types of their own, as C++ requires.
   `long double` still has the size and precision of `double`.
+- When there is no memory left, `new` prints `operator new: out of memory` and stops the program, unless a
+  new-handler is set or the `std::nothrow` form is used.
+- A local variable cannot be aligned to more than 16 bytes; globals and `new` objects can.
 - `<csetjmp>` can be included, but `setjmp` and `longjmp` are not supported.
 - The C wrappers have every C++17 name. Some functions exist only in C++, because the C library lacks
   them: `tmpfile`, `tmpnam` (both report failure), `mblen`, `quick_exit`, `at_quick_exit`, `strcoll`,
@@ -419,7 +425,8 @@ C files. The language checks pass; most standard library checks do not.
 - `printf` and `strftime` come from the C library, with the limits listed in
   [section 5](#5-c-library).
 
-**Not working yet:** the containers (`vector`, `map`, `set` and the rest), `<algorithm>`,
+**Not working yet:** members defined outside their class when the result is a pointer or reference or the
+class is nested, functions defined as `ns::f`, the containers (`vector`, `map`, `set` and the rest), `<algorithm>`,
 string streams, `<memory>` as a whole, `<chrono>`, `<random>` and the other library headers. The headers are built into `wasmicc++`, but programs that use them fail
 to compile, crash or print wrong results.
 
@@ -492,7 +499,7 @@ WASMICC_EXPORT("add") int add(int a, int b) { return a + b; }
 ```
 
 They expand to Clang's `import_module`, `import_name` and `export_name` attributes, so the same
-file builds with `clang --target=wasm32`.
+file builds with `clang --target=wasm32`. `__attribute__((weak))` also works on functions and global variables.
 
 ---
 
@@ -728,7 +735,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 61.7 KB (170,212 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 182.4 KB (581,234 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 188.4 KB (594,867 bytes raw) |
 | `libc` pack | 45.1 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |

@@ -864,6 +864,9 @@ wasmicc_cx_expr *cx_apply_conv_op(
     wasmicc_cx_expr **aa = (wasmicc_cx_expr **)wasmicc_arena_alloc(p->arena, sizeof(wasmicc_cx_expr *));
     aa[0] = cx_is_lvalue_expr(obj) ? cx_make_addr_of(p, obj, sp)
         : cx_bind_ref_arg(p, wasmicc_cx_type_lref(p->arena, wasmicc_cx_type_qual(p->arena, obj->type, 1, 0)), obj, sp);
+    if (!wasmicc_cx_type_equal_unqual(conv_sym->type->params[0]->pointee, obj->type)) {
+        aa[0] = cx_make_cast(p, conv_sym->type->params[0], aa[0], sp); /* a function of a base class */
+    }
     return cx_finish_call(p, cx_make_call_expr(p, conv_sym, aa, 1u, sp));
 }
 
@@ -1014,8 +1017,10 @@ static int builtin_op_possible(const char *opname, wasmicc_cx_expr *const *args,
         const wasmicc_cx_type *t = class_of_expr(args[i]);
         if (t == NULL || t->cls == NULL) continue;
         has_class = 1;
-        for (k = 0u; k < t->cls->member_count; ++k) {
-            if (t->cls->members[k].is_conversion) return 1;
+        for (; t != NULL && t->cls != NULL; t = t->cls->base_class) {
+            for (k = 0u; k < t->cls->member_count; ++k) {
+                if (t->cls->members[k].is_conversion) return 1;
+            }
         }
     }
     return !has_class;

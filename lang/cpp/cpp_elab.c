@@ -54,6 +54,7 @@ static wasmicc_c_sym *elab_sym(wasmicc_arena *arena, wasmicc_cx_sym *sym)
     cs->has_const_int = sym->has_const_int;
     cs->const_int_val = sym->const_int_val;
     cs->enum_val = sym->enum_val;
+    cs->explicit_align = sym->explicit_align;
     sym->c_sym = cs;
     return cs;
 }
@@ -372,6 +373,13 @@ static wasmicc_c_expr *elab_expr(elab_ctx *ec, const wasmicc_cx_expr *e)
         res->as.init_list.item_count = cnt;
         return res;
     }
+    case WASMICC_CXEXPR_BUILTIN_MEM_FILL:
+        res = wasmicc_c_new_expr(arena, WASMICC_CEXPR_BUILTIN_MEM_FILL, e->span);
+        res->type = cty;
+        res->as.mem_op.dst = elab_expr(ec, e->as.mem_op.dst);
+        res->as.mem_op.src = elab_expr(ec, e->as.mem_op.src);
+        res->as.mem_op.len = elab_expr(ec, e->as.mem_op.len);
+        return res;
     case WASMICC_CXEXPR_BUILTIN_TRAP:
         res = wasmicc_c_new_expr(arena, WASMICC_CEXPR_BUILTIN_TRAP, e->span);
         res->type = cty;
@@ -638,20 +646,6 @@ static wasmicc_cx_sym *ensure_rt_func(
     }
     *slot = sym;
     return sym;
-}
-
-wasmicc_cx_sym *cx_get_rt_alloc(cx_parser *p, int is_arr)
-{
-    const wasmicc_cx_type *pt = wasmicc_cx_type_prim(WASMICC_CX_ULONG);
-    const wasmicc_cx_type *vp = wasmicc_cx_type_ptr(p->arena, wasmicc_cx_type_prim(WASMICC_CX_VOID));
-    return ensure_rt_func(p, is_arr ? &p->sym_znam : &p->sym_znwm, is_arr ? "_Znam" : "_Znwm", vp, &pt, 1u);
-}
-
-wasmicc_cx_sym *cx_get_rt_free(cx_parser *p, int is_arr)
-{
-    const wasmicc_cx_type *vp = wasmicc_cx_type_ptr(p->arena, wasmicc_cx_type_prim(WASMICC_CX_VOID));
-    return ensure_rt_func(p, is_arr ? &p->sym_zda : &p->sym_zdl, is_arr ? "_ZdaPv" : "_ZdlPv",
-                          wasmicc_cx_type_prim(WASMICC_CX_VOID), &vp, 1u);
 }
 
 wasmicc_cx_sym *cx_get_rt_atexit(cx_parser *p)

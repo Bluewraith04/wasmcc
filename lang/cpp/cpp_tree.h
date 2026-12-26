@@ -49,6 +49,7 @@ typedef struct wasmicc_cx_sym {
     size_t const_struct_field_count;
     const struct wasmicc_cx_decl *constexpr_decl;
     int64_t enum_val;
+    uint32_t explicit_align; /* from alignas, else 0 */
     wasmicc_span span;
     wasmicc_cx_expr **default_args;
     size_t default_arg_count;

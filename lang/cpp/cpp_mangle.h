@@ -33,7 +33,7 @@ const char *wasmicc_cx_mangle_method(
 );
 
 typedef struct wasmicc_cx_mangle_targ {
-    int kind; /* 0=type, 1=nontype, 2=tmpl */
+    int kind; /* 0=type, 1=nontype, 2=tmpl, 3=start of a pack, 4=end of a pack */
     const wasmicc_cx_type *type;
     int64_t val;
     const wasmicc_cx_type *val_ty;

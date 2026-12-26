@@ -586,7 +586,8 @@ cx_scope *cx_push_placeholder_scope(
     if (td != NULL && td->def_scope != NULL) p->scope = td->def_scope;
     cx_push_scope(p);
     for (i = 0u; i < pcnt; ++i) {
-        if (exp_args != NULL && i < exp_cnt && !(params[i].is_pack && exp_args[i].kind != 3)) {
+        if (exp_args != NULL && params[i].is_pack && i < exp_cnt) exp_cnt = i + (exp_args[i].kind == 3); /* a pack takes the rest */
+        if (exp_args != NULL && i < exp_cnt) {
             cx_bind_tparam(p, &params[i], &exp_args[i], sp);
         } else {
             cx_bind_placeholder(p, &params[i], i, sp);

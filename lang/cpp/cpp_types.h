@@ -220,6 +220,9 @@ void wasmicc_cx_type_layout_record(
     size_t count
 );
 
+/* Raises the alignment of a class that has a layout, and rounds its size up to match. */
+void wasmicc_cx_type_raise_align(wasmicc_cx_type *ty, uint32_t align);
+
 int wasmicc_cx_type_is_int(const wasmicc_cx_type *ty);
 int wasmicc_cx_type_is_float(const wasmicc_cx_type *ty);
 int wasmicc_cx_type_is_arith(const wasmicc_cx_type *ty);

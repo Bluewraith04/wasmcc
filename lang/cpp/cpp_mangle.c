@@ -1,3 +1,4 @@
+/* Linked names of the Itanium C++ ABI. Names are first written in full, then shortened (see shorten). */
 #include "cpp_mangle.h"
 
 #include <string.h>
@@ -44,9 +45,9 @@ static void mb_str(mangle_buf *b, const char *s, size_t n)
     }
 }
 
-static void mb_u32(mangle_buf *b, uint32_t v)
+static void mb_u64(mangle_buf *b, uint64_t v)
 {
-    char tmp[16];
+    char tmp[24];
     size_t n = 0u;
     if (v == 0u) {
         mb_ch(b, '0');
@@ -74,9 +75,223 @@ static void mb_source_name(mangle_buf *b, const char *name)
         mb_str(b, name, n);
         return;
     }
-    mb_u32(b, (uint32_t)n);
+    mb_u64(b, n);
     mb_str(b, name, n);
 }
+
+/* Writes the namespaces and classes around a name. */
+static void mb_scope(mangle_buf *b, const char *const *parts, size_t count)
+{
+    size_t i;
+    for (i = 0u; i < count; ++i) {
+        if (i == 0u && strcmp(parts[i], "std") == 0) mb_str(b, "St", 2u);
+        else mb_source_name(b, parts[i]);
+    }
+}
+
+/* Says whether a name with this scope is written between N and E. */
+static int is_nested(const char *const *parts, size_t count)
+{
+    return count > 1u || (count == 1u && strcmp(parts[0], "std") != 0);
+}
+
+/* ---------- Shortening ---------- */
+
+/* A piece of the full name; a repeated piece is written as a reference to the first one. */
+typedef struct name_piece {
+    const char *s;
+    size_t n;
+} name_piece;
+
+typedef struct shortener {
+    mangle_buf out;
+    const char *s;
+    size_t pos;
+    name_piece *seen;
+    size_t cnt;
+    size_t cap;
+} shortener;
+
+/* The names in std that have an abbreviation of their own. */
+static const char *const std_names[][2] = {
+    { "St9allocator", "Sa" },
+    { "St12basic_string", "Sb" },
+    { "St12basic_stringIcSt11char_traitsIcESt9allocatorIcEE", "Ss" },
+    { "St13basic_istreamIcSt11char_traitsIcEE", "Si" },
+    { "St13basic_ostreamIcSt11char_traitsIcEE", "So" },
+    { "St14basic_iostreamIcSt11char_traitsIcEE", "Sd" }
+};
+
+/* Replaces what was written since mark by the reference to an earlier s; returns 0 when s is new. */
+static int refer(shortener *z, const char *s, size_t n, size_t mark)
+{
+    static const char digits[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    size_t i;
+    for (i = 0u; i < sizeof(std_names) / sizeof(std_names[0]); ++i) {
+        if (strlen(std_names[i][0]) == n && memcmp(std_names[i][0], s, n) == 0) {
+            z->out.len = mark;
+            mb_str(&z->out, std_names[i][1], 2u);
+            return 1;
+        }
+    }
+    for (i = 0u; i < z->cnt; ++i) {
+        if (z->seen[i].n != n || memcmp(z->seen[i].s, s, n) != 0) continue;
+        z->out.len = mark;
+        mb_ch(&z->out, 'S');
+        if (i > 36u) mb_ch(&z->out, digits[(i - 1u) / 36u]);
+        if (i > 0u) mb_ch(&z->out, digits[(i - 1u) % 36u]);
+        mb_ch(&z->out, '_');
+        return 1;
+    }
+    return 0;
+}
+
+static void refer_or_keep(shortener *z, const char *s, size_t n, size_t mark)
+{
+    if (refer(z, s, n, mark)) return;
+    if (z->cnt == z->cap) {
+        size_t nc = z->cap == 0u ? 16u : z->cap * 2u;
+        name_piece *ns = (name_piece *)wasmicc_arena_alloc(z->out.arena, nc * sizeof(name_piece));
+        if (z->cnt > 0u) memcpy(ns, z->seen, z->cnt * sizeof(name_piece));
+        z->seen = ns;
+        z->cap = nc;
+    }
+    z->seen[z->cnt].s = s;
+    z->seen[z->cnt].n = n;
+    z->cnt++;
+}
+
+static void copy(shortener *z, size_t n)
+{
+    mb_str(&z->out, z->s + z->pos, n);
+    z->pos += n;
+}
+
+static void shorten_type(shortener *z);
+
+static void shorten_targs(shortener *z)
+{
+    copy(z, 1u); /* I or J */
+    while (z->s[z->pos] != 'E') {
+        if (z->s[z->pos] == 'J') {
+            shorten_targs(z);
+        } else if (z->s[z->pos] == 'L') {
+            copy(z, 1u);
+            shorten_type(z);
+            while (z->s[z->pos] != 'E') copy(z, 1u);
+            copy(z, 1u);
+        } else {
+            shorten_type(z);
+        }
+    }
+    copy(z, 1u);
+}
+
+/* Shortens one name without its scope. */
+static void shorten_part(shortener *z)
+{
+    const char *s = z->s + z->pos;
+    size_t n = 0u, digits = 0u;
+    while (s[digits] >= '0' && s[digits] <= '9') n = n * 10u + (size_t)(s[digits++] - '0');
+    if (digits > 0u) {
+        copy(z, digits + n);
+        return;
+    }
+    copy(z, 2u);
+    if (s[0] == 'c' && s[1] == 'v') shorten_type(z);
+}
+
+/* Shortens a name with its scope; the last part of a type can be referred to later, that of a function cannot. */
+static void shorten_name(shortener *z, int is_type)
+{
+    size_t outer = z->out.len, mark, start;
+    int nested = z->s[z->pos] == 'N', last;
+    if (nested) copy(z, 1u);
+    while (nested && strchr("KVRO", z->s[z->pos]) != NULL) copy(z, 1u);
+    mark = z->out.len;
+    start = z->pos;
+    if (z->s[z->pos] == 'S') copy(z, 2u);
+    do {
+        shorten_part(z);
+        last = !nested || z->s[z->pos] == 'E';
+        if (z->s[z->pos] == 'I') {
+            refer_or_keep(z, z->s + start, z->pos - start, mark);
+            shorten_targs(z);
+            last = !nested || z->s[z->pos] == 'E';
+        }
+        if (last && !is_type) break;
+        if (last) mark = outer;
+        refer_or_keep(z, z->s + start, z->pos - start, mark);
+    } while (!last);
+    if (!nested) return;
+    /* a type that was seen before is only its reference */
+    if (is_type && z->out.len > outer && z->out.data[outer] != 'N') z->pos++;
+    else copy(z, 1u);
+}
+
+static void shorten_type(shortener *z)
+{
+    size_t start = z->pos, mark = z->out.len;
+    char c = z->s[z->pos];
+    if (c == 'N' || c == 'S' || (c >= '0' && c <= '9')) {
+        shorten_name(z, 1);
+        return;
+    }
+    switch (c) {
+    case 'P':
+    case 'R':
+    case 'O':
+        copy(z, 1u);
+        shorten_type(z);
+        break;
+    case 'V':
+    case 'K':
+        while (z->s[z->pos] == 'V' || z->s[z->pos] == 'K') copy(z, 1u);
+        if (z->s[z->pos] != 'F') {
+            shorten_type(z);
+            break;
+        }
+        /* fall through */
+    case 'F':
+        copy(z, 1u);
+        while (z->s[z->pos] != 'E') shorten_type(z);
+        copy(z, 1u);
+        break;
+    case 'A':
+        while (z->s[z->pos] != '_') copy(z, 1u);
+        copy(z, 1u);
+        shorten_type(z);
+        break;
+    case 'M':
+        copy(z, 1u);
+        shorten_type(z);
+        shorten_type(z);
+        break;
+    case 'D':
+        copy(z, 2u);
+        return;
+    default: /* a built-in type */
+        copy(z, 1u);
+        return;
+    }
+    refer_or_keep(z, z->s + start, z->pos - start, mark);
+}
+
+/* Writes repeated parts of a full name as references, as the ABI asks. */
+static const char *shorten(const mangle_buf *full)
+{
+    shortener z;
+    if (full->data == NULL) return NULL;
+    memset(&z, 0, sizeof(z));
+    z.out.arena = full->arena;
+    z.s = full->data;
+    copy(&z, 2u); /* _Z */
+    shorten_name(&z, 0);
+    while (z.s[z.pos] != '\0') shorten_type(&z);
+    return z.out.data;
+}
+
+/* ---------- Full names ---------- */
 
 static void mb_op_or_name(mangle_buf *b, const char *name, const wasmicc_cx_type *func_type, int arity_offset)
 {
@@ -179,7 +394,7 @@ static void mangle_type(mangle_buf *b, const wasmicc_cx_type *ty, int top_level)
             mangle_type(b, ty->elem, 0);
         } else {
             mb_ch(b, 'A');
-            mb_u32(b, ty->array_len);
+            mb_u64(b, ty->array_len);
             mb_ch(b, '_');
             mangle_type(b, ty->elem, 0);
         }
@@ -187,11 +402,10 @@ static void mangle_type(mangle_buf *b, const wasmicc_cx_type *ty, int top_level)
     case WASMICC_CX_STRUCT:
     case WASMICC_CX_UNION:
     case WASMICC_CX_ENUM:
-        if (ty->mangled_tag != NULL) {
-            mb_str(b, ty->mangled_tag, strlen(ty->mangled_tag));
-        } else {
-            mb_source_name(b, ty->tag);
-        }
+        if (is_nested(ty->ns_parts, ty->ns_count)) mb_ch(b, 'N');
+        mb_scope(b, ty->ns_parts, ty->ns_count);
+        mb_source_name(b, ty->mangled_tag != NULL ? ty->mangled_tag : ty->tag);
+        if (is_nested(ty->ns_parts, ty->ns_count)) mb_ch(b, 'E');
         break;
     case WASMICC_CX_FUNC: {
         size_t i;
@@ -232,16 +446,10 @@ const char *wasmicc_cx_mangle_func(
     memset(&b, 0, sizeof(b));
     b.arena = arena;
     mb_str(&b, "_Z", 2u);
-    if (ns_count > 0u) {
-        mb_ch(&b, 'N');
-        for (i = 0u; i < ns_count; ++i) {
-            mb_source_name(&b, ns_parts[i]);
-        }
-        mb_op_or_name(&b, name, func_type, 1);
-        mb_ch(&b, 'E');
-    } else {
-        mb_op_or_name(&b, name, func_type, 1);
-    }
+    if (is_nested(ns_parts, ns_count)) mb_ch(&b, 'N');
+    mb_scope(&b, ns_parts, ns_count);
+    mb_op_or_name(&b, name, func_type, 1);
+    if (is_nested(ns_parts, ns_count)) mb_ch(&b, 'E');
     if (func_type == NULL || (func_type->param_count == 0u && !func_type->is_variadic)) {
         mb_ch(&b, 'v');
     } else {
@@ -252,7 +460,7 @@ const char *wasmicc_cx_mangle_func(
             mb_ch(&b, 'z');
         }
     }
-    return b.data != NULL ? b.data : "_Z1_v";
+    return shorten(&b);
 }
 
 const char *wasmicc_cx_mangle_var(
@@ -263,17 +471,15 @@ const char *wasmicc_cx_mangle_var(
 )
 {
     mangle_buf b;
-    size_t i;
     if (ns_count == 0u) return name;
     memset(&b, 0, sizeof(b));
     b.arena = arena;
-    mb_str(&b, "_ZN", 3u);
-    for (i = 0u; i < ns_count; ++i) {
-        mb_source_name(&b, ns_parts[i]);
-    }
+    mb_str(&b, "_Z", 2u);
+    if (is_nested(ns_parts, ns_count)) mb_ch(&b, 'N');
+    mb_scope(&b, ns_parts, ns_count);
     mb_source_name(&b, name);
-    mb_ch(&b, 'E');
-    return b.data != NULL ? b.data : name;
+    if (is_nested(ns_parts, ns_count)) mb_ch(&b, 'E');
+    return shorten(&b);
 }
 
 static void mb_tmpl_args(mangle_buf *b, const wasmicc_cx_mangle_targ *targs, size_t cnt)
@@ -290,10 +496,14 @@ static void mb_tmpl_args(mangle_buf *b, const wasmicc_cx_mangle_targ *targs, siz
             if (targs[i].val < 0) {
                 uint64_t uv = (uint64_t)(-(targs[i].val + 1)) + 1u;
                 mb_ch(b, 'n');
-                mb_u32(b, (uint32_t)uv);
+                mb_u64(b, uv);
             } else {
-                mb_u32(b, (uint32_t)targs[i].val);
+                mb_u64(b, (uint64_t)targs[i].val);
             }
+            mb_ch(b, 'E');
+        } else if (targs[i].kind == 3) {
+            mb_ch(b, 'J');
+        } else if (targs[i].kind == 4) {
             mb_ch(b, 'E');
         } else {
             mb_source_name(b, targs[i].tmpl_name != NULL ? targs[i].tmpl_name : "T");
@@ -332,22 +542,14 @@ const char *wasmicc_cx_mangle_func_tmpl(
     memset(&b, 0, sizeof(b));
     b.arena = arena;
     mb_str(&b, "_Z", 2u);
-    if (ns_count > 0u) {
-        mb_ch(&b, 'N');
-        for (i = 0u; i < ns_count; ++i) {
-            mb_source_name(&b, ns_parts[i]);
-        }
-        mb_op_or_name(&b, name, func_type, 1);
-        mb_tmpl_args(&b, targs, targ_count);
-        mb_ch(&b, 'E');
-    } else {
-        mb_op_or_name(&b, name, func_type, 1);
-        mb_tmpl_args(&b, targs, targ_count);
-    }
-    if (func_type != NULL && func_type->ret != NULL && targ_count > 0u) {
-        mangle_type(&b, func_type->ret, 1);
-    }
-    if (func_type == NULL || (func_type->param_count == 0u && !func_type->is_variadic)) {
+    if (is_nested(ns_parts, ns_count)) mb_ch(&b, 'N');
+    mb_scope(&b, ns_parts, ns_count);
+    mb_op_or_name(&b, name, func_type, 1);
+    mb_tmpl_args(&b, targs, targ_count);
+    if (is_nested(ns_parts, ns_count)) mb_ch(&b, 'E');
+    if (func_type == NULL) return shorten(&b); /* a variable */
+    if (func_type->ret != NULL && targ_count > 0u) mangle_type(&b, func_type->ret, 1);
+    if (func_type->param_count == 0u && !func_type->is_variadic) {
         mb_ch(&b, 'v');
     } else {
         for (i = 0u; i < func_type->param_count; ++i) {
@@ -355,7 +557,7 @@ const char *wasmicc_cx_mangle_func_tmpl(
         }
         if (func_type->is_variadic) mb_ch(&b, 'z');
     }
-    return b.data != NULL ? b.data : "_Z1_v";
+    return shorten(&b);
 }
 
 const char *wasmicc_cx_mangle_method_tmpl(
@@ -382,9 +584,7 @@ const char *wasmicc_cx_mangle_method_tmpl(
         if (rq == 1 && ctor_kind == 0) mb_ch(&b, 'R');
         else if (rq == 2 && ctor_kind == 0) mb_ch(&b, 'O');
     }
-    for (i = 0u; i < ns_count; ++i) {
-        mb_source_name(&b, ns_parts[i]);
-    }
+    mb_scope(&b, ns_parts, ns_count);
     if (ctor_kind == 1) mb_str(&b, "C1", 2u);
     else if (ctor_kind == 2) mb_str(&b, "D1", 2u);
     else mb_op_or_name(&b, name, func_type, 0);
@@ -401,7 +601,7 @@ const char *wasmicc_cx_mangle_method_tmpl(
         }
         if (func_type->is_variadic) mb_ch(&b, 'z');
     }
-    return b.data != NULL ? b.data : "_ZN1_1_Ev";
+    return shorten(&b);
 }
 
 const char *wasmicc_cx_mangle_method(
@@ -426,9 +626,7 @@ const char *wasmicc_cx_mangle_method(
         if (rq == 1 && ctor_kind == 0) mb_ch(&b, 'R');
         else if (rq == 2 && ctor_kind == 0) mb_ch(&b, 'O');
     }
-    for (i = 0u; i < ns_count; ++i) {
-        mb_source_name(&b, ns_parts[i]);
-    }
+    mb_scope(&b, ns_parts, ns_count);
     if (ctor_kind == 1) {
         mb_str(&b, "C1", 2u);
     } else if (ctor_kind == 2) {
@@ -445,5 +643,5 @@ const char *wasmicc_cx_mangle_method(
         }
         if (func_type->is_variadic) mb_ch(&b, 'z');
     }
-    return b.data != NULL ? b.data : "_ZN1_1_Ev";
+    return shorten(&b);
 }

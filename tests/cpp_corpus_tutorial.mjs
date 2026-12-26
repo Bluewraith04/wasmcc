@@ -2391,4 +2391,332 @@ int main() {
 }
 `,
     }),
+    tut({
+        id: "t_new_delete_forms", stage: 11, status: "supported", title: "T88: Every form of new and delete",
+        code: c`#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <new>
+struct T {
+    int v;
+    T() : v(-1) { std::printf("+d "); }
+    T(int x) : v(x) { std::printf("+%d ", v); }
+    ~T() { std::printf("-%d ", v); }
+};
+struct Plain { int a, b; int c = 9; };
+template <typename U> struct Box { U u; Box(U x) : u(x) {} };
+struct alignas(64) Wide { char c; Wide() : c('w') {} ~Wide() { std::printf("~Wide "); } };
+struct D8 { double d; ~D8() { std::printf("~D8 "); } };
+using Row = int[3];
+struct ToPtr { int *p; operator int *() const { return p; } };
+static int pick(int n) { std::printf("[%d]", n); return n; }
+static void nl(const char *s) { std::printf("| %s\n", s); }
+int main() {
+    int *a = new int, *b = new int(), *c = new int(5), *d = new int{ 6 };
+    *a = 4;
+    std::printf("%d%d%d%d ", *a, *b, *c, *d); nl("int");
+    delete a; delete b; delete c; delete d;
+    const int *ci = new const int(7);
+    int **pp = new int *(nullptr), *const *cp = new int *const(nullptr);
+    std::printf("%d %d %d ", *ci, *pp == nullptr, *cp == nullptr); nl("const and pointers");
+    delete ci; delete pp; delete cp;
+    auto *x = new auto(2.5);
+    Box<long> *bx = new Box(8L);
+    std::printf("%.1f %ld ", *x, bx->u); nl("deduced");
+    delete x; delete bx;
+    int n = pick(3);
+    int *arr = new int[n](), *lst = new int[5]{ 1, 2 }, *open = new int[]{ 7, 8, 9 };
+    char *str = new char[]{ "abc" }, *str2 = new char[6]{ "xy" };
+    std::printf("%d %d%d%d %d %s %s %d ", arr[2], lst[0], lst[1], lst[4], open[2], str, str2, str2[5]); nl("arrays");
+    delete[] arr; delete[] lst; delete[] open; delete[] str; delete[] str2;
+    int(*grid)[4] = new int[n][4]();
+    Row *row = new Row[2]{ { 1, 2, 3 }, { 4 } };
+    int *one = new Row{ 5, 6, 7 };
+    std::printf("%d %d %d %d ", grid[2][3], row[0][2], row[1][0], one[2]); nl("rows");
+    delete[] grid; delete[] row; delete[] one;
+    int **pa = new int *[2]{ nullptr, &n };
+    int (**fa)(int) = new (int (*[2])(int)){ pick, pick };
+    std::printf("%d ", *pa[1]); fa[1](4); nl("pointer arrays");
+    delete[] pa; delete[] fa;
+    T *t = new T[3]{ 1, 2 }; nl("objects"); delete[] t; nl("");
+    T(*tt)[2] = new T[n][2]; nl("object rows"); delete[] tt; nl("");
+    T *none = new T[0]; delete[] none; nl("empty");
+    D8 *d8 = new D8[2]; std::printf("%d ", (int)((std::uintptr_t)d8 % 8)); delete[] d8; nl("double array");
+    Wide *w = new Wide, *wa = new Wide[2];
+    std::printf("%d %d %c ", (int)((std::uintptr_t)w % 64), (int)((std::uintptr_t)wa % 64), wa[1].c);
+    delete w; delete[] wa; nl("aligned");
+    Plain *p = new Plain{ 1, 2 }, *pz = new Plain();
+    std::printf("%d%d%d %d%d%d ", p->a, p->b, p->c, pz->a, pz->b, pz->c); nl("aggregate");
+    delete p; delete pz;
+    alignas(T) unsigned char raw[3 * sizeof(T)];
+    T *q = new (raw) T(pick(10));
+    T *q2 = ::new (static_cast<void *>(raw + sizeof(T))) T{ 11 };
+    std::printf("%d %d ", (void *)q == (void *)raw, std::launder(q2)->v); nl("placement");
+    q->~T(); q2->~T(); nl("");
+    T *q3 = new (raw) T[3]; q3[2].~T(); q3[1].~T(); q3[0].~T(); nl("placement array");
+    T *nt = new (std::nothrow) T(12); delete nt;
+    volatile unsigned huge = 0x3fffff00u;
+    int *volatile big = new (std::nothrow) int[huge];
+    T *volatile bigt = new (std::nothrow) T[huge];
+    std::printf("%d %d ", big == nullptr, bigt == nullptr); nl("nothrow");
+    T *nul = nullptr; delete nul; delete[] nul; delete[] big; nl("null");
+    ToPtr conv{ new int(3) }; delete conv;
+    void *m = ::operator new(40), *ma = operator new[](24);
+    void *mn = ::operator new(8, std::nothrow), *mal = ::operator new(100, std::align_val_t(128));
+    std::printf("%d %d %d ", m != nullptr && ma != nullptr, mn != nullptr, (int)((std::uintptr_t)mal % 128)); nl("by name");
+    ::operator delete(m); operator delete[](ma); ::operator delete(mn, std::nothrow);
+    ::operator delete(mal, std::align_val_t(128));
+    T *chain = new T(*new T(20)); delete chain; nl("nested");
+    const T &r = *new T(T(30).v + 1); nl("temporary in init"); delete &r; nl("");
+    std::printf("%d %d", new int[2] != nullptr, sizeof(std::align_val_t) == sizeof(std::size_t)); nl("");
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_class_new_and_named_operators", stage: 11, status: "supported", title: "T89: Class-specific new and delete, and operator functions called by name",
+        code: c`#include <cstdio>
+#include <cstdlib>
+#include <new>
+static void nl(const char *s) { std::printf("| %s\n", s); }
+struct Pool {
+    static char mem[256];
+    static int used;
+    void *take(std::size_t n) { char *p = mem + used; used += (int)((n + 7) & ~(std::size_t)7); return p; }
+};
+char Pool::mem[256];
+int Pool::used = 0;
+struct C {
+    int v;
+    C(int x = 0) : v(x) {}
+    ~C() { std::printf("~%d ", v); }
+    static void *operator new(std::size_t n) { std::printf("new %d ", (int)n); return ::operator new(n); }
+    static void operator delete(void *p) { std::printf("del "); ::operator delete(p); }
+    void *operator new[](std::size_t n) { std::printf("new[] %d ", (int)n); return ::operator new[](n); }
+    void operator delete[](void *p, std::size_t n) { std::printf("del[] %d ", (int)n); ::operator delete[](p); }
+    void *operator new(std::size_t n, Pool &pool, const char *tag) { std::printf("pool %s ", tag); return pool.take(n); }
+    void *operator new(std::size_t, void *p) { std::printf("in place "); return p; }
+    void operator delete(void *, Pool &, const char *) {}
+};
+struct Sub : C { double d; Sub() : C(5), d(1) {} };
+struct Shape {
+    virtual ~Shape() { std::printf("~Shape "); }
+    virtual int area() const { return 0; }
+};
+struct Square : Shape {
+    int s;
+    char pad[20];
+    Square(int x) : s(x) {}
+    ~Square() override { std::printf("~Square "); }
+    int area() const override { return s * s; }
+    void *operator new(std::size_t n) { std::printf("square new %d ", (int)n); return std::malloc(n); }
+    void operator delete(void *p, std::size_t n) { std::printf("square del %d ", (int)n); std::free(p); }
+};
+struct Tiny : Square { Tiny() : Square(2) {} };
+struct Abstract { virtual ~Abstract() = 0; virtual void go() = 0; };
+Abstract::~Abstract() { std::printf("~Abstract "); }
+struct Real : Abstract { void go() override { std::printf("go "); } };
+template <typename T> struct Counted {
+    static int live;
+    void *operator new(std::size_t n) { ++live; return ::operator new(n); }
+    void operator delete(void *p) { --live; ::operator delete(p); }
+};
+template <typename T> int Counted<T>::live = 0;
+struct Node : Counted<Node> { int k; Node *next; Node(int a, Node *b) : k(a), next(b) {} };
+struct Fails {
+    int v = 1;
+    static void *operator new(std::size_t) noexcept { return nullptr; }
+    static void operator delete(void *) { std::printf("never "); }
+    Fails() { std::printf("never "); }
+};
+struct NoHeap { void *operator new(std::size_t) = delete; int v = 3; };
+struct Meter {
+    int n;
+    Meter operator+(int k) const { return Meter{ n + k }; }
+    Meter &operator+=(int k) { n = n + k; return *this; }
+    int operator()(int k) const { return n * k; }
+    int operator[](int k) const { return operator()(k) + this->operator()(1); }
+    bool operator==(const Meter &o) const { return n == o.n; }
+    Meter &twice() { return operator+=(n); }
+};
+namespace units {
+struct Kilo { int n; };
+Kilo operator-(Kilo a, Kilo b) { return { a.n - b.n }; }
+int operator*(Kilo a, int b) { return a.n * b; }
+template <typename T> int operator<<(Kilo a, T b) { return a.n + (int)b; }
+}
+struct Base { int b = 1; Base &operator=(const Base &o) { b = o.b + 100; return *this; } };
+struct Child : Base { int c = 2; Child &operator=(const Child &o) { Base::operator=(o); c = o.c; return *this; } };
+int main() {
+    C *c = new C(1); delete c; nl("class new");
+    C *a = new C[3]; a[1].v = 1; delete[] a; nl("class array");
+    Pool pool; C *q = new (pool, "tag") C(2); q->~C(); std::printf("%d ", Pool::used); nl("extra arguments");
+    alignas(C) char raw[sizeof(C)]; C *r = new (raw) C(3); r->~C(); nl("class placement");
+    C *g = ::new C(4); ::delete g; nl("global");
+    C *s = new Sub; delete static_cast<Sub *>(s); nl("inherited");
+    Shape *sh = new Square(3); std::printf("%d ", sh->area()); delete sh; nl("virtual");
+    sh = new Tiny; delete sh; nl("derived");
+    sh = new Shape; delete sh; nl("base");
+    Abstract *ab = new Real; ab->go(); delete ab; nl("abstract");
+    Node *n = nullptr;
+    for (int i = 0; i < 4; ++i) n = new Node(i, n);
+    std::printf("%d ", Node::live);
+    while (n != nullptr) { Node *next = n->next; std::printf("%d ", n->k); delete n; n = next; }
+    std::printf("%d ", Node::live); nl("template base");
+    Fails *f = new Fails; std::printf("%d ", f == nullptr); delete f; nl("null result");
+    NoHeap *nh = ::new NoHeap; std::printf("%d ", nh->v); ::delete nh; nl("deleted new");
+    void *m = C::operator new(4); C::operator delete(m); nl("member by name");
+    Meter m1{ 5 }, m2 = m1.operator+(3);
+    std::printf("%d %d %d %d ", m2.n, m1[4], m1.operator==(m2), m1.twice().n); nl("member operators");
+    units::Kilo k = units::operator-(units::Kilo{ 9 }, units::Kilo{ 2 });
+    std::printf("%d %d %d ", k.n, operator*(k, 3), units::operator<<(k, 1.5)); nl("free operators");
+    Child c1, c2; c1.b = 7; c1.c = 8; c2 = c1; std::printf("%d %d ", c2.b, c2.c); nl("base assignment");
+    int Meter::*pm = &Meter::n; int (Meter::*call)(int) const = &Meter::operator();
+    std::printf("%d %d ", m1.*pm, (m1.*call)(2)); nl("operator address");
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_replaced_new", stage: 11, status: "supported", title: "T90: Replacing the global new and delete, and the new-handler",
+        code: c`#include <cstdio>
+#include <cstdlib>
+#include <new>
+static bool talk = false;
+static int live = 0;
+static void *volatile sink;
+template <typename T> static T *keep(T *p) { sink = (void *)p; return static_cast<T *>(sink); }
+void *operator new(std::size_t n) {
+    void *p = std::malloc(n);
+    if (talk) std::printf("new %d ", (int)n);
+    ++live;
+    return p;
+}
+void operator delete(void *p) noexcept {
+    if (talk) std::printf("del ");
+    --live;
+    std::free(p);
+}
+struct D { int v = 1; ~D() {} };
+struct V { virtual ~V() {} int x = 0; };
+struct W : V { int y[5]; };
+int main() {
+    talk = true;
+    int *a = keep(new int); delete a; std::printf("| int\n");
+    double *b = keep(new double[4]); delete[] b; std::printf("| array\n");
+    D *d = keep(new D[3]); delete[] d; std::printf("| objects\n");
+    V *v = keep(new W); delete v; std::printf("| virtual\n");
+    void *p = keep(operator new[](10)); operator delete[](p); std::printf("| by name\n");
+    void *q = keep(operator new(6)); operator delete(q, 6u); std::printf("| sized\n");
+    talk = false;
+    std::printf("%d\n", live);
+    std::set_new_handler([] { std::printf("handler\n"); std::exit(0); });
+    std::printf("%d\n", std::get_new_handler() != nullptr);
+    void *r = keep(::operator new(100, std::align_val_t(256)));
+    std::printf("%d\n", (int)(reinterpret_cast<unsigned long>(r) % 256));
+    ::operator delete(r, std::align_val_t(256));
+    volatile unsigned huge = 0xffffff00u;
+    sink = ::operator new(huge, std::align_val_t(64));
+    return 1;
+}
+`,
+    }),
+    tut({
+        id: "t_sized_delete", stage: 11, status: "supported", title: "T91: Which delete function is called, and main without return",
+        code: c`#include <cstdio>
+#include <cstdlib>
+#include <new>
+void *operator new(std::size_t n) { std::printf("new %d ", (int)n); return std::malloc(n); }
+void operator delete(void *p) noexcept { std::printf("plain "); std::free(p); }
+void operator delete(void *p, std::size_t n) noexcept { std::printf("sized %d ", (int)n); std::free(p); }
+void operator delete[](void *p) noexcept { std::printf("plain[] "); std::free(p); }
+void operator delete[](void *p, std::size_t n) noexcept { std::printf("sized[] %d ", (int)n); std::free(p); }
+struct D { int a; ~D() {} };
+struct V { virtual ~V() {} };
+static void *volatile sink;
+template <typename T> static T *keep(T *p) { sink = p; return static_cast<T *>(sink); }
+int main() {
+    delete keep(new int); std::puts("");
+    delete[] keep(new int[3]); std::puts("");
+    delete[] keep(new D[3]); std::puts("");
+    delete keep(new V); std::puts("");
+    delete keep(new D); std::puts("");
+}
+`,
+    }),
+    tut({
+        id: "t_conversions_by_name", stage: 11, status: "supported", title: "T92: Conversion functions by name and same-named types in two namespaces",
+        code: c`#include <cstdio>
+#include <cstdlib>
+#include <new>
+#define SHOW2(x) #x
+#define SHOW(x) SHOW2(x)
+struct Temp { double d; operator double() const { return d; } operator int() const { return 100; } explicit operator bool() const { return d > 0; } };
+struct Warm : Temp { virtual ~Warm() {} int k = 1; };
+template <typename T> struct Heap {
+    static int used;
+    T t;
+    static void *operator new(std::size_t n) { used += (int)n; return std::malloc(n); }
+    static void operator delete(void *p, std::size_t n) { used -= (int)n; std::free(p); }
+};
+template <typename T> int Heap<T>::used = 0;
+namespace a { struct S { int v; }; enum E { X = 1 }; enum class C { X = 2 }; }
+namespace b { struct S { int v; }; enum E { X = 3 }; enum class C { X = 4 }; }
+static int f(a::S s) { return s.v; }
+static int f(b::S s) { return s.v * 10; }
+static int f(a::E e) { return e; }
+static int f(b::E e) { return e * 10; }
+static int f(a::C e) { return (int)e * 100; }
+static int f(b::C e) { return (int)e * 1000; }
+template <typename T> int id() { static int n = 0; return ++n; }
+template <typename... A, typename B> int count(B) { return (int)sizeof...(A); }
+int main() {
+    Temp t{ 2.5 };
+    std::printf("%d %.1f %d\n", t.operator int(), t.operator double(), (int)t.operator bool());
+    Warm w; w.d = 7.5; double wd = w; int wi = w; std::printf("%.1f %d %d %d\n", wd, wi, w.operator int(), w ? 1 : 0);
+    void *p = Heap<int>::operator new(12); std::printf("%d ", Heap<int>::used);
+    Heap<int>::operator delete(p, 12); std::printf("%d ", Heap<int>::used);
+    Heap<double> *h = new Heap<double>{ 1.5 }; std::printf("%d %.1f ", Heap<double>::used, h->t);
+    delete h; std::printf("%d\n", Heap<double>::used);
+    std::printf("%d %d %d %d %d %d\n", f(a::S{ 1 }), f(b::S{ 2 }), f(a::X), f(b::X), f(a::C::X), f(b::C::X));
+    id<a::S>(); id<a::S>();
+    std::printf("%d %d %d\n", id<a::S>(), id<b::S>(), count<int, char>(1));
+    std::printf("%s %d\n", SHOW(__STDCPP_DEFAULT_NEW_ALIGNMENT__), (int)alignof(std::max_align_t));
+}
+`,
+    }),
+    tut({
+        id: "t_alignas_alignof", stage: 11, status: "supported", title: "T93: alignas on classes, templates and variables, and alignof",
+        code: c`#include <cstdint>
+#include <cstdio>
+struct alignas(32) A { char c; };
+struct [[nodiscard]] alignas(8) alignas(16) B { int i; };
+struct Holder { char c; A a; };
+template <typename T> struct alignas(sizeof(T) * 4) Pad { T t; };
+template <> struct alignas(64) Pad<char> { char t; int u; };
+template <typename T, int N> struct alignas(N) Fixed { T t; };
+union alignas(16) U { int i; char c; };
+struct Derived : A { int more; };
+struct alignas(8) Fwd;
+struct alignas(8) Fwd { char c; };
+struct S { alignas(32) static int stat; alignas(8) char member; char next; };
+alignas(32) int S::stat = 5;
+alignas(64) char global[3];
+alignas(double) char dbl;
+template <typename T> alignas(32) T var = T(4);
+struct alignas(16) Final final { int i; };
+static int off(const volatile void *p, int n) { return (int)((std::uintptr_t)p % (unsigned)n); }
+int main() {
+    alignas(16) char local[5];
+    alignas(8) static char st;
+    A arr[3];
+    std::printf("%d %d %d %d %d %d\n", (int)sizeof(A), (int)alignof(A), (int)sizeof(B), (int)alignof(B), (int)sizeof(Holder), (int)alignof(Holder));
+    std::printf("%d %d %d %d %d %d\n", (int)sizeof(Pad<int>), (int)alignof(Pad<short>), (int)sizeof(Pad<char>), (int)alignof(Pad<char>), (int)sizeof(Fixed<char, 16>), (int)alignof(Fixed<int, 8>));
+    std::printf("%d %d %d %d %d %d\n", (int)sizeof(U), (int)alignof(U), (int)sizeof(Derived), (int)alignof(Derived), (int)sizeof(Fwd), (int)sizeof(Final));
+    std::printf("%d %d %d %d\n", (int)sizeof(S), off(&S::stat, 32), S::stat, (int)((char *)&arr[2] - (char *)&arr[0]));
+    std::printf("%d %d %d %d %d %d\n", off(global, 64), off(&dbl, 8), off(&var<char>, 32), var<char>, off(local, 16), off(&st, 8));
+    return 0;
+}
+`,
+    }),
 ];

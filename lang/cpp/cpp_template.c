@@ -366,12 +366,13 @@ static void flatten_mangle_targs(
     size_t i, k, flat = 0u, pos = 0u;
     wasmicc_cx_mangle_targ *margs;
     for (i = 0u; i < acnt; ++i) {
-        flat += (args[i].kind == 3) ? args[i].pack_count : 1u;
+        flat += (args[i].kind == 3) ? args[i].pack_count + 2u : 1u;
     }
     margs = flat > 0u ? (wasmicc_cx_mangle_targ *)wasmicc_arena_calloc(
         arena, flat, sizeof(wasmicc_cx_mangle_targ)) : NULL;
     for (i = 0u; i < acnt; ++i) {
         size_t n = args[i].kind == 3 ? args[i].pack_count : 1u;
+        if (args[i].kind == 3) margs[pos++].kind = 3;
         for (k = 0u; k < n; ++k) {
             const wasmicc_cx_targ_desc *el = args[i].kind == 3 ? &args[i].pack_elems[k] : &args[i];
             margs[pos].kind = el->kind;
@@ -381,6 +382,7 @@ static void flatten_mangle_targs(
             margs[pos].tmpl_name = el->tmpl_name;
             pos++;
         }
+        if (args[i].kind == 3) margs[pos++].kind = 4;
     }
     *out_margs = margs;
     *out_cnt = flat;
@@ -910,6 +912,7 @@ wasmicc_cx_sym *cx_declare_func_template(
     cx_inst_enter(p, &ctx, td->def_ns, rec, CXSOFT_SUBST);
     (void)cx_push_tmpl_scope(p, td, td->params, td->param_count, args, acnt, sp);
     cx_parse_tmpl_signature(p, td, args, &ds, &decl, &is_const_m, &rq);
+    if (rec != NULL && cx_is_alloc_name(td->name)) ds.is_static = 1;
     b->scope = p->scope;
     b->body_pos = td->is_generic_lambda ? td->spec_start : p->pos;
     b->has_body = td->is_generic_lambda || cx_at_punct(p, WASMICC_CPPPUNCT_LBRACE) ||
@@ -1275,6 +1278,7 @@ wasmicc_cx_sym *cx_instantiate_var_template(
         (void)cx_parse_init_clause(p, &init_args, &acnt_init, &form);
         decl.type = cx_complete_decl_type(p, &ds, decl.type, &init_args, &acnt_init, &form, sp);
         if (decl.type != NULL) sym->type = decl.type;
+        cx_set_align(p, sym, &ds);
         sym->is_constexpr = ds.is_constexpr;
         if (ds.is_constexpr && !wasmicc_cx_type_is_ref(sym->type) && !sym->type->is_const) {
             sym->type = wasmicc_cx_type_qual(p->arena, sym->type, 1, 0);
@@ -1498,8 +1502,10 @@ static void parse_template_decl_ex(
         int is_u = cx_at_kw(p, WASMICC_CPPKW_UNION);
         int is_s = cx_at_kw(p, WASMICC_CPPKW_STRUCT);
         const char *tag;
-        size_t spec_start, bs = 0u, be = 0u;
+        size_t spec_start, bs = 0u, be = 0u; /* spec_start: after "struct", where alignas may stand */
         cx_advance(p);
+        spec_start = p->pos;
+        cx_skip_class_head_attrs(p);
         if (cx_peek(p)->kind != WASMICC_TOK_IDENT) {
             cx_error_at(p, cx_peek(p)->span, "expected template tag name", NULL);
             cx_sync_stmt(p);
@@ -1522,7 +1528,7 @@ static void parse_template_decl_ex(
             spec.pat_start = pat_start;
             spec.pat_end = pat_end;
             spec.is_explicit_full = (pcnt == 0u);
-            spec.decl_start = p->pos;
+            spec.decl_start = spec_start;
             while (!cx_at_eof(p) && !cx_at_punct(p, WASMICC_CPPPUNCT_LBRACE) && !cx_at_punct(p, WASMICC_CPPPUNCT_SEMI)) {
                 cx_advance(p);
             }
@@ -1545,7 +1551,6 @@ static void parse_template_decl_ex(
             }
             return;
         }
-        spec_start = p->pos;
         while (!cx_at_eof(p) && !cx_at_punct(p, WASMICC_CPPPUNCT_LBRACE) && !cx_at_punct(p, WASMICC_CPPPUNCT_SEMI)) {
             cx_advance(p);
         }

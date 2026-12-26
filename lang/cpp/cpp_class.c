@@ -296,6 +296,10 @@ void cx_build_class_vtable(cx_parser *p, wasmicc_cx_type *rec, int has_vt, wasmi
             }
             entries[found_slot] = m->is_pure_virtual ? NULL : m->sym;
             vmembers[found_slot] = m;
+            if (m->kind == WASMICC_CXMEM_DTOR) {
+                entries[found_slot + 1] = m->is_pure_virtual ? NULL : cx_make_deleting_dtor(p, rec, sp);
+                vmembers[found_slot + 1] = m;
+            }
             has_vt = 1;
         } else {
             if (m->is_override) {
@@ -303,7 +307,7 @@ void cx_build_class_vtable(cx_parser *p, wasmicc_cx_type *rec, int has_vt, wasmi
                              "function marked 'override' does not override any base class member", NULL);
             }
             if (m->is_virtual) {
-                if (sz == cap) {
+                if (sz + 2u > cap) {
                     size_t nc = cap == 0u ? 8u : cap * 2u;
                     wasmicc_cx_sym **ne = (wasmicc_cx_sym **)wasmicc_arena_alloc(p->arena, nc * sizeof(wasmicc_cx_sym *));
                     wasmicc_cx_member **nm = (wasmicc_cx_member **)wasmicc_arena_alloc(p->arena, nc * sizeof(wasmicc_cx_member *));
@@ -321,6 +325,11 @@ void cx_build_class_vtable(cx_parser *p, wasmicc_cx_type *rec, int has_vt, wasmi
                 entries[sz] = m->is_pure_virtual ? NULL : m->sym;
                 vmembers[sz] = m;
                 sz++;
+                if (m->kind == WASMICC_CXMEM_DTOR) { /* the next slot destroys and frees */
+                    entries[sz] = m->is_pure_virtual ? NULL : cx_make_deleting_dtor(p, rec, sp);
+                    vmembers[sz] = m;
+                    sz++;
+                }
                 has_vt = 1;
             }
         }

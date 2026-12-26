@@ -989,6 +989,77 @@ int cx_resolve_qualified_mut(
         NULL, NULL, NULL, NULL);
 }
 
+static int is_punct_at(const cx_parser *p, size_t pos, wasmicc_cpp_punct_id pu)
+{
+    return pos < p->count && p->toks[pos].kind == WASMICC_TOK_PUNCT && p->toks[pos].subkind == (int)pu;
+}
+
+/* Says whether the name at pos ends in "operator", as in std::operator<; op gets the place of that keyword. */
+int cx_operator_name_at(const cx_parser *p, size_t pos, size_t *op)
+{
+    int first = !is_punct_at(p, pos, WASMICC_CPPPUNCT_COLONCOLON);
+    if (!first) pos++;
+    while (pos < p->count && p->toks[pos].kind == WASMICC_TOK_IDENT) {
+        size_t next = pos + 1u;
+        if (is_punct_at(p, next, WASMICC_CPPPUNCT_LT)) {
+            if (first && cx_lookup_template(p, p->toks[pos].text) == NULL) return 0;
+            if (!cx_skip_tmpl_angle_pos(p, next, &next)) return 0;
+        }
+        if (!is_punct_at(p, next, WASMICC_CPPPUNCT_COLONCOLON)) return 0;
+        pos = next + 1u;
+        first = 0;
+    }
+    if (pos >= p->count || p->toks[pos].kind != WASMICC_TOK_KEYWORD ||
+        p->toks[pos].subkind != WASMICC_CPPKW_OPERATOR) {
+        return 0;
+    }
+    *op = pos;
+    return 1;
+}
+
+/* Finds the namespace or class that the names before the keyword at op stand for. */
+int cx_resolve_operator_scope(cx_parser *p, size_t op, cx_namespace **out_ns, const wasmicc_cx_type **out_rec)
+{
+    cx_namespace *ns = NULL;
+    const wasmicc_cx_type *rec = NULL;
+    size_t pos = p->pos;
+    if (is_punct_at(p, pos, WASMICC_CPPPUNCT_COLONCOLON)) {
+        ns = p->global_ns;
+        pos++;
+    }
+    while (pos < op) {
+        const char *name = p->toks[pos].text;
+        if (is_punct_at(p, pos + 1u, WASMICC_CPPPUNCT_LT)) {
+            cx_template_def *td = rec != NULL ? cx_find_class_member_template(rec, name)
+                : ns != NULL ? cx_lookup_template_in_scope_rec(ns->scope, name, 0) : cx_lookup_template(p, name);
+            if (td == NULL || (td->kind != CXTMPL_CLASS && td->kind != CXTMPL_ALIAS)) return 0;
+            p->pos = pos + 1u;
+            rec = cx_parse_and_instantiate_tmpl_type(p, td, p->toks[pos].span);
+            pos = p->pos + 1u;
+        } else {
+            cx_namespace *next = rec != NULL ? NULL
+                : ns != NULL ? cx_find_child_ns(ns, name, 1, 0) : cx_lookup_ns_unqual(p, name);
+            if (next != NULL) {
+                ns = next;
+            } else if (rec != NULL) {
+                const wasmicc_cx_member *m = cx_find_member_in_hierarchy(rec, name, WASMICC_CXMEM_TYPEDEF, NULL, NULL);
+                rec = m != NULL ? m->type : NULL;
+            } else {
+                const wasmicc_cx_sym *s = ns != NULL ? lookup_sym_in_scope_rec(ns->scope, name, 0) : cx_lookup_sym(p, name);
+                rec = s != NULL && s->kind == WASMICC_CXSYM_TYPEDEF ? s->type : NULL;
+            }
+            pos += 2u;
+            if (next != NULL) continue;
+        }
+        if (!cx_type_is_record(rec)) return 0;
+        if (rec->unqual_self != NULL) rec = rec->unqual_self;
+        if (rec->cls == NULL) return 0;
+    }
+    *out_ns = ns;
+    *out_rec = rec;
+    return 1;
+}
+
 void cx_add_cand_sym(wasmicc_cx_sym ***cands, size_t *cnt, size_t *cap, wasmicc_arena *arena, wasmicc_cx_sym *sym)
 {
     size_t i;
@@ -1116,23 +1187,30 @@ void cx_collect_adl_cands_for_type(
 {
     collect_adl(p, ty, name, cands, cnt, cap, tmpls, 0, 0);
 }
+
+/* Finds the conversion function to dst of a class or its bases; one to another number type is second choice. */
 wasmicc_cx_sym *cx_find_conv_op_sym(
     const wasmicc_cx_type *src_cls, const wasmicc_cx_type *dst, int allow_explicit)
 {
+    wasmicc_cx_sym *second = NULL;
     size_t i;
-    if (src_cls == NULL) return NULL;
-    if (src_cls->unqual_self != NULL) src_cls = src_cls->unqual_self;
-    if (src_cls->cls == NULL) return NULL;
-    for (i = 0u; i < src_cls->cls->member_count; ++i) {
-        const wasmicc_cx_member *m = &src_cls->cls->members[i];
-        if (m->kind == WASMICC_CXMEM_METHOD && m->is_conversion && m->sym != NULL && m->type != NULL &&
-            m->type->ret != NULL) {
-            if (m->is_explicit && !allow_explicit) continue;
+    while (src_cls != NULL) {
+        if (src_cls->unqual_self != NULL) src_cls = src_cls->unqual_self;
+        if (src_cls->cls == NULL) break;
+        for (i = 0u; i < src_cls->cls->member_count; ++i) {
+            const wasmicc_cx_member *m = &src_cls->cls->members[i];
+            if (m->kind != WASMICC_CXMEM_METHOD || !m->is_conversion || m->sym == NULL || m->type == NULL ||
+                m->type->ret == NULL || (m->is_explicit && !allow_explicit)) {
+                continue;
+            }
             if (wasmicc_cx_type_equal_unqual(m->type->ret, dst)) return m->sym;
-            if (wasmicc_cx_type_is_arith(m->type->ret) && wasmicc_cx_type_is_arith(dst)) return m->sym;
+            if (second == NULL && wasmicc_cx_type_is_arith(m->type->ret) && wasmicc_cx_type_is_arith(dst)) {
+                second = m->sym;
+            }
         }
+        src_cls = src_cls->cls->base_class;
     }
-    return NULL;
+    return second;
 }
 
 wasmicc_cx_sym *cx_lookup_local_above_class(const cx_parser *p, const char *name)

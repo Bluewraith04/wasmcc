@@ -316,6 +316,14 @@ void wasmicc_cx_type_layout_record(
     ty->is_complete = 1;
 }
 
+void wasmicc_cx_type_raise_align(wasmicc_cx_type *ty, uint32_t align)
+{
+    wasmicc_c_type *cty = ty != NULL ? (wasmicc_c_type *)ty->c_type : NULL;
+    if (cty == NULL || align <= cty->align) return;
+    cty->align = align;
+    cty->size = (cty->size + align - 1u) & ~(align - 1u);
+}
+
 int wasmicc_cx_type_is_int(const wasmicc_cx_type *ty)
 {
     if (ty == NULL) return 0;
@@ -402,8 +410,9 @@ int wasmicc_cx_type_equal_unqual(const wasmicc_cx_type *a, const wasmicc_cx_type
         return 1;
     case WASMICC_CX_STRUCT:
     case WASMICC_CX_UNION:
-    case WASMICC_CX_ENUM:
         return a->c_type == b->c_type;
+    case WASMICC_CX_ENUM: /* every enum shares the C type of its integer type */
+        return (a->unqual_self != NULL ? a->unqual_self : a) == (b->unqual_self != NULL ? b->unqual_self : b);
     case WASMICC_CX_FUNC:
         if (a->is_variadic != b->is_variadic || a->param_count != b->param_count) return 0;
         if (!wasmicc_cx_type_equal_unqual(a->ret, b->ret)) return 0;
