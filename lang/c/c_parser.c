@@ -43,6 +43,7 @@ typedef struct wasmicc_c_parser {
     int c23_keywords;
     int cur_is_constexpr;
     int cur_is_noreturn;
+    int cur_is_weak;
     uint32_t cur_explicit_align;
     size_t last_error_pos;
     int has_last_error;
@@ -550,6 +551,10 @@ static void parse_attributes(wasmicc_c_parser *p, wasmicc_c_attrs *attrs)
             }
             while (!at_eof(p) && !at_punct(p, WASMICC_CPUNCT_RPAREN)) {
                 const wasmicc_tok *attr_name = advance(p);
+                if (attr_name->kind == WASMICC_TOK_IDENT &&
+                    (strcmp(attr_name->text, "weak") == 0 || strcmp(attr_name->text, "__weak__") == 0)) {
+                    p->cur_is_weak = 1;
+                }
                 if (match_punct(p, WASMICC_CPUNCT_LPAREN)) {
                     const wasmicc_tok *arg = peek(p);
                     if (attrs != NULL && attr_name->kind == WASMICC_TOK_IDENT && arg->kind == WASMICC_TOK_STR_LIT) {
@@ -3350,6 +3355,7 @@ int wasmicc_c_parse(
 
         memset(&attrs, 0, sizeof(attrs));
         p.cur_is_noreturn = 0;
+        p.cur_is_weak = 0;
         parse_attributes(&p, &attrs);
         base = parse_type_specifiers(&p, &is_static, &is_extern, &is_typedef);
         {
@@ -3398,6 +3404,7 @@ int wasmicc_c_parse(
                         : NULL;
                     if (gsym != NULL) {
                         gsym->is_constexpr = g_is_ce;
+                        gsym->is_weak = p.cur_is_weak;
                         gsym->explicit_align = g_exp_align;
                         if (g_is_ce && init_expr != NULL) {
                             int64_t cv = 0;
@@ -3468,6 +3475,7 @@ int wasmicc_c_parse(
             if (fsym == NULL && name != NULL) {
                 fsym = insert_sym(&p, name, ty, WASMICC_CSYM_FUNC, is_static, is_extern, dspan);
             }
+            if (fsym != NULL && p.cur_is_weak) fsym->is_weak = 1;
             if (at_punct(&p, WASMICC_CPUNCT_LBRACE)) {
                 wasmicc_c_decl *d = (wasmicc_c_decl *)wasmicc_arena_calloc(
                     p.arena, 1u, sizeof(wasmicc_c_decl));
