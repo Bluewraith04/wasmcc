@@ -64,7 +64,7 @@ wasmicc is two compilers built from one source tree:
 <!-- cards -->
 - `wasmicc` — Compiles C: C99, C11, C17 and the common C23 features.
 - `wasmicc++` (experimental) — Compiles C and C++17. The core language works, including classes,
-  templates and lambdas; most of the C++ standard library does not work yet
+  templates and lambdas; part of the C++ standard library does not work yet
   ([details](#c-experimental)). It says so in `--version` and `--help`.
 
 Both turn source code directly into WebAssembly. No LLVM, Clang, Emscripten or server is involved.
@@ -392,7 +392,7 @@ The full list, with notes, is in `tests/feature_corpus_c.mjs`, `tests/feature_co
 ### C++ (experimental)
 
 `wasmicc++` compiles C++17 (`-std=c++17` is the default) and gives the same output as `wasmicc` for
-C files. The language checks pass; most standard library checks do not.
+C files. The language checks pass; some standard library checks do not.
 
 **Working language features:**
 
@@ -400,7 +400,7 @@ C files. The language checks pass; most standard library checks do not.
 - classes: constructors, destructors, copy and move, `friend`, static members, operator overloading;
 - single inheritance, virtual functions, abstract classes, pointers to members;
 - function and class templates, specialisation, variadic templates, fold expressions, deduction guides;
-- lambdas, range-based `for`, `if constexpr`, and structured bindings of arrays, members and tuple-like classes;
+- lambdas, also in constant expressions and as function pointers, range-based `for`, `if constexpr`, and structured bindings of arrays, members and tuple-like classes;
 - class template arguments deduced from constructors and guides; `auto &`, `auto &&` and `decltype(auto)` results;
 - `constexpr` functions and variables of any literal type, with loops, objects, arrays, pointers and
   references; overflow, a wrong index or division by zero in a constant is an error;
@@ -414,7 +414,7 @@ C files. The language checks pass; most standard library checks do not.
 - global objects, C headers and `extern "C"`.
 
 **Working library parts:** `<utility>`, `<initializer_list>`, `<new>`, `<type_traits>`, `<limits>`, `<memory>`,
-`<string>`, `<string_view>`, `<vector>`, `<array>`, `<span>`, `<iterator>`, `<complex>`, all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest),
+`<string>`, `<string_view>`, `<vector>`, `<array>`, `<span>`, `<iterator>`, `<algorithm>`, `<complex>`, all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest),
 `std::cout`, `std::function`, and the basic uses of `std::map` and `<numeric>`.
 
 - `long double`, `wchar_t`, `char16_t` and `char32_t` are types of their own, as C++ requires.
@@ -430,6 +430,9 @@ C files. The language checks pass; most standard library checks do not.
 - `<vector>`, including `vector<bool>`, and `<array>` have every C++17 member. `capacity()` grows as in libc++.
   When a vector grows, it moves its elements if they can be moved. libc++ copies them when the move constructor is
   not `noexcept`. `at` with a bad index prints a message and stops the program.
+- `<algorithm>` has every C++17 algorithm except the forms that take an execution policy. `sort`, `nth_element`
+  and the heap functions leave equal elements in the same order as libc++, and `shuffle` and `sample` pick the
+  same elements.
 - `<iterator>` leaves out the stream iterators, such as `istream_iterator`, for now.
 - `<span>` is a C++20 header that `wasmicc++` also offers in C++17 mode.
 - `std::numeric_limits<float>::signaling_NaN()` gives a quiet NaN.
@@ -447,7 +450,7 @@ C files. The language checks pass; most standard library checks do not.
 - `printf` and `strftime` come from the C library, with the limits listed in
   [section 5](#5-c-library).
 
-**Not working yet:** the other containers beyond basic `map`, `<algorithm>`,
+**Not working yet:** the other containers beyond basic `map`,
 string streams, `<chrono>`, `<random>` and the other library headers. The headers are built into
 `wasmicc++`, but programs that use them fail to compile, crash or print wrong results.
 
@@ -756,7 +759,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 61.7 KB (170,212 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 235.7 KB (816,779 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 245.2 KB (868,933 bytes raw) |
 | `libc` pack | 45.1 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |

@@ -545,6 +545,38 @@ wasmicc_cx_expr *cx_bind_ref_arg(
     }
 }
 
+/* The call operator of a lambda without captures, when a pointer to a function of type fty can stand for it. */
+static wasmicc_cx_sym *lambda_call_as(
+    cx_parser *p, const wasmicc_cx_type *closure, const wasmicc_cx_type *fty, wasmicc_span sp)
+{
+    const wasmicc_cx_member *call = cx_find_class_member(closure, "operator()", WASMICC_CXMEM_METHOD);
+    wasmicc_cx_sym *sym = call != NULL ? call->sym : NULL;
+    size_t k;
+    if (call == NULL) {
+        wasmicc_cx_targ_desc *args = NULL;
+        size_t cnt = 0u;
+        cx_template_def *td;
+        call = cx_find_class_member(closure, "operator()", WASMICC_CXMEM_TEMPLATE);
+        td = call != NULL ? (cx_template_def *)call->tmpl_def : NULL;
+        if (!cx_deduce_from_func_type(p, td, NULL, 0u, fty, &args, &cnt, sp)) {
+            /* the result type is void until the body is read */
+            const wasmicc_cx_type *open = wasmicc_cx_type_func(
+                p->arena, wasmicc_cx_type_prim(WASMICC_CX_VOID), fty->params, fty->param_count, fty->is_variadic);
+            if (!cx_deduce_from_func_type(p, td, NULL, 0u, open, &args, &cnt, sp)) return NULL;
+        }
+        sym = cx_declare_func_template(p, td, args, cnt, sp);
+        cx_use_fn(p, sym);
+    }
+    if (sym == NULL || sym->type->param_count != fty->param_count + 1u || sym->type->is_variadic != fty->is_variadic ||
+        !wasmicc_cx_type_equal_unqual(sym->type->ret, fty->ret)) {
+        return NULL;
+    }
+    for (k = 0u; k < fty->param_count; ++k) {
+        if (!wasmicc_cx_type_equal_unqual(sym->type->params[k + 1u], fty->params[k])) return NULL;
+    }
+    return sym;
+}
+
 static void eval_std_ics(
     cx_parser *p, const wasmicc_cx_type *st, int st_lval, int st_const,
     int st_is_null, const wasmicc_cx_type *dst, cx_ics *out)
@@ -660,7 +692,8 @@ static void eval_std_ics(
     }
     if (dt->kind == WASMICC_CX_PTR && dt->pointee != NULL && dt->pointee->kind == WASMICC_CX_FUNC &&
         st->kind == WASMICC_CX_STRUCT && st->cls != NULL && st->cls->is_captureless_lambda) {
-        out->rank = ICS_CONV; out->sub = 0; return;
+        if (lambda_call_as(p, st, dt->pointee, cx_peek(p)->span) != NULL) out->rank = ICS_CONV;
+        return;
     }
     if (dt->kind == WASMICC_CX_PTR && st_is_null) {
         out->rank = ICS_CONV; out->sub = 1; return;
@@ -1203,11 +1236,23 @@ void cx_fit_operands(cx_parser *p, wasmicc_c_binop op, wasmicc_cx_expr **io_l, w
     cx_error_always(p, sp, "this operator does not take operands of these types", NULL);
 }
 
+/* The function pointer type that a lambda without captures converts to, else NULL. */
+static const wasmicc_cx_type *lambda_pointer_type(cx_parser *p, const wasmicc_cx_type *t)
+{
+    const wasmicc_cx_member *call;
+    if (t == NULL || t->kind != WASMICC_CX_STRUCT || t->cls == NULL || !t->cls->is_captureless_lambda) return NULL;
+    call = cx_find_class_member(t, "operator()", WASMICC_CXMEM_METHOD);
+    if (call == NULL || call->sym == NULL) return NULL;
+    return wasmicc_cx_type_ptr(p->arena, wasmicc_cx_type_func(
+        p->arena, call->sym->type->ret, call->type->params, call->type->param_count, call->type->is_variadic));
+}
+
 /* Converts the operand of a built-in unary operator to a value and reports one it does not take. */
 wasmicc_cx_expr *cx_fit_operand(cx_parser *p, wasmicc_c_unop op, wasmicc_cx_expr *e, wasmicc_span sp)
 {
-    const wasmicc_cx_type *t;
+    const wasmicc_cx_type *t = op == WASMICC_CUNOP_POS ? lambda_pointer_type(p, e->type) : NULL;
     int ok;
+    if (t != NULL) e = cx_coerce_for_target(p, t, e, sp);
     e = cx_decay(p, cx_scalar_operand(p, e, NULL, sp));
     t = e->type;
     if (t == NULL || cx_type_is_dependent(t)) return e;
@@ -1245,9 +1290,9 @@ wasmicc_cx_expr *cx_coerce_for_target(
         e->type != NULL) {
         const wasmicc_cx_type *ut = e->type->unqual_self != NULL ? e->type->unqual_self : e->type;
         if (ut->kind == WASMICC_CX_STRUCT && ut->cls != NULL && ut->cls->is_captureless_lambda) {
-            const wasmicc_cx_member *opm = cx_find_class_member(ut, "operator()", WASMICC_CXMEM_METHOD);
             const wasmicc_cx_type *fty = dst_ty->pointee;
-            if (opm != NULL && opm->sym != NULL && p->cur_tu != NULL && p->cur_tu_cap != NULL) {
+            wasmicc_cx_sym *call_sym = lambda_call_as(p, ut, fty, sp);
+            if (call_sym != NULL && p->cur_tu != NULL && p->cur_tu_cap != NULL) {
                 wasmicc_cx_sym *tsym = (wasmicc_cx_sym *)wasmicc_arena_calloc(p->arena, 1u, sizeof(wasmicc_cx_sym));
                 wasmicc_cx_decl *td = (wasmicc_cx_decl *)wasmicc_arena_calloc(p->arena, 1u, sizeof(wasmicc_cx_decl));
                 wasmicc_cx_sym **pms = fty->param_count > 0u ? (wasmicc_cx_sym **)wasmicc_arena_alloc(
@@ -1279,7 +1324,7 @@ wasmicc_cx_expr *cx_coerce_for_target(
                     pe->as.ident.sym = ps; pe->type = fty->params[k];
                     cargs[k + 1u] = pe;
                 }
-                call_e = cx_make_call_expr(p, opm->sym, cargs, fty->param_count + 1u, sp);
+                call_e = cx_make_call_expr(p, call_sym, cargs, fty->param_count + 1u, sp);
                 if (fty->ret != NULL && fty->ret->kind == WASMICC_CX_VOID) {
                     wasmicc_cx_stmt *es = cx_alloc_stmt(p, WASMICC_CXSTMT_EXPR, sp);
                     es->as.expr_stmt.expr = call_e;
@@ -1292,6 +1337,7 @@ wasmicc_cx_expr *cx_coerce_for_target(
                 blk->as.block.stmts = bstmts; blk->as.block.count = bcnt;
                 td->kind = WASMICC_CXDECL_FUNC; td->sym = tsym; td->span = sp;
                 td->params = pms; td->param_count = fty->param_count; td->body = blk;
+                tsym->constexpr_decl = td;
                 cx_append_tu_decl(p, p->cur_tu, td, p->cur_tu_cap);
                 fnid = cx_alloc_expr(p, WASMICC_CXEXPR_IDENT, sp);
                 fnid->as.ident.sym = tsym; fnid->type = fty;

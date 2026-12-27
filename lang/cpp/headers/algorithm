@@ -1,57 +1,1319 @@
 #ifndef WASMICC_CPP_ALGORITHM
 #define WASMICC_CPP_ALGORITHM
+#include <__wasmicc_random_int>
 #include <cstddef>
+#include <cstdint>
+#include <initializer_list>
+#include <iterator>
+#include <memory>
+#include <new>
+#include <type_traits>
 #include <utility>
+/* Where the standard leaves the order of the result open, the steps are those of libc++. */
+namespace __wasmicc {
+struct less {
+    template <typename A, typename B>
+    constexpr bool operator()(const A &a, const B &b) const { return a < b; }
+};
+struct equal_to {
+    template <typename A, typename B>
+    constexpr bool operator()(const A &a, const B &b) const { return a == b; }
+};
+template <typename It>
+using value_of = typename std::iterator_traits<It>::value_type;
+template <typename It>
+using diff_of = typename std::iterator_traits<It>::difference_type;
+template <typename It, typename Tag>
+inline constexpr bool has_tag = std::is_base_of<Tag, typename std::iterator_traits<It>::iterator_category>::value;
+
+/* Swaps the elements at a and b, with the swap of their own type if there is one. */
+template <typename A, typename B>
+void swap_at(A a, B b) {
+    using std::swap;
+    swap(*a, *b);
+}
+
+/* Room for n elements that are not built yet; it is empty when there is no memory left. */
+template <typename T>
+class scratch {
+    T *data_;
+    std::ptrdiff_t built_ = 0;
+public:
+    explicit scratch(std::ptrdiff_t n)
+        : data_(std::size_t(n) > std::size_t(PTRDIFF_MAX) / sizeof(T) ? nullptr : static_cast<T *>(
+              ::operator new(std::size_t(n) * sizeof(T), std::align_val_t(alignof(T)), std::nothrow))) {}
+    scratch(const scratch &) = delete;
+    scratch &operator=(const scratch &) = delete;
+    ~scratch() {
+        clear();
+        ::operator delete(data_, std::align_val_t(alignof(T)));
+    }
+    bool has_room() const { return data_ != nullptr; }
+    T *begin() const { return data_; }
+    T *end() const { return data_ + built_; }
+    template <typename V>
+    void add(V &&v) { ::new (static_cast<void *>(data_ + built_)) T(std::forward<V>(v)); ++built_; }
+    void clear() { std::destroy(data_, data_ + built_); built_ = 0; }
+};
+}
+
 namespace std {
-template <typename T>
-const T &min(const T &a, const T &b) { return (b < a) ? b : a; }
-template <typename T>
-const T &max(const T &a, const T &b) { return (a < b) ? b : a; }
+/* ---------- Looking at elements ---------- */
 
-template <typename It>
-void reverse(It first, It last) {
-    while (first < last) {
-        last--;
-        if (first < last) {
-            auto tmp = *first;
-            *first = *last;
-            *last = tmp;
-            first++;
-        }
-    }
+template <typename It, typename Pred>
+bool all_of(It first, It last, Pred pred) {
+    for (; first != last; ++first) if (!pred(*first)) return false;
+    return true;
+}
+template <typename It, typename Pred>
+bool any_of(It first, It last, Pred pred) {
+    for (; first != last; ++first) if (pred(*first)) return true;
+    return false;
+}
+template <typename It, typename Pred>
+bool none_of(It first, It last, Pred pred) {
+    for (; first != last; ++first) if (pred(*first)) return false;
+    return true;
+}
+template <typename It, typename Fn>
+Fn for_each(It first, It last, Fn fn) {
+    for (; first != last; ++first) fn(*first);
+    return fn;
+}
+template <typename It, typename Size, typename Fn>
+It for_each_n(It first, Size n, Fn fn) {
+    for (; n > 0; --n, (void)++first) fn(*first);
+    return first;
+}
+template <typename It, typename T>
+typename iterator_traits<It>::difference_type count(It first, It last, const T &value) {
+    typename iterator_traits<It>::difference_type n = 0;
+    for (; first != last; ++first) if (*first == value) ++n;
+    return n;
+}
+template <typename It, typename Pred>
+typename iterator_traits<It>::difference_type count_if(It first, It last, Pred pred) {
+    typename iterator_traits<It>::difference_type n = 0;
+    for (; first != last; ++first) if (pred(*first)) ++n;
+    return n;
 }
 
-template <typename It>
-void sort(It first, It last) {
-    if (first >= last) return;
-    for (It i = first + 1; i < last; ++i) {
-        auto key = *i;
-        It j = i;
-        while (j > first && key < *(j - 1)) {
-            *j = *(j - 1);
-            --j;
-        }
-        *j = key;
-    }
-}
+/* ---------- Finding ---------- */
 
 template <typename It, typename T>
-It find(It first, It last, const T &val) {
+It find(It first, It last, const T &value) {
+    while (first != last && !(*first == value)) ++first;
+    return first;
+}
+template <typename It, typename Pred>
+It find_if(It first, It last, Pred pred) {
+    while (first != last && !pred(*first)) ++first;
+    return first;
+}
+template <typename It, typename Pred>
+It find_if_not(It first, It last, Pred pred) {
+    while (first != last && pred(*first)) ++first;
+    return first;
+}
+template <typename It, typename Set, typename Pred>
+It find_first_of(It first, It last, Set set, Set set_end, Pred pred) {
     for (; first != last; ++first) {
-        if (*first == val) return first;
+        for (Set s = set; s != set_end; ++s) if (pred(*first, *s)) return first;
+    }
+    return first;
+}
+template <typename It, typename Set>
+It find_first_of(It first, It last, Set set, Set set_end) {
+    return std::find_first_of(first, last, set, set_end, __wasmicc::equal_to());
+}
+template <typename It, typename Pred>
+It adjacent_find(It first, It last, Pred pred) {
+    if (first == last) return last;
+    for (It next = first; ++next != last; first = next) if (pred(*first, *next)) return first;
+    return last;
+}
+template <typename It>
+It adjacent_find(It first, It last) { return std::adjacent_find(first, last, __wasmicc::equal_to()); }
+}
+
+namespace __wasmicc {
+/* Finds the first place where the elements from pat to pat_end follow one another; found_end gets the end of it. */
+template <typename It, typename Pat, typename Pred>
+It find_run(It first, It last, Pat pat, Pat pat_end, Pred &pred, It &found_end) {
+    for (;; ++first) {
+        It it = first;
+        for (Pat p = pat;; ++it, (void)++p) {
+            if (p == pat_end) {
+                found_end = it;
+                return first;
+            }
+            if (it == last) {
+                found_end = last;
+                return last;
+            }
+            if (!pred(*it, *p)) break;
+        }
+    }
+}
+}
+
+namespace std {
+template <typename It, typename Pat, typename Pred>
+It search(It first, It last, Pat pat, Pat pat_end, Pred pred) {
+    It end = last;
+    return __wasmicc::find_run(first, last, pat, pat_end, pred, end);
+}
+template <typename It, typename Pat>
+It search(It first, It last, Pat pat, Pat pat_end) { return std::search(first, last, pat, pat_end, __wasmicc::equal_to()); }
+template <typename It, typename Searcher>
+It search(It first, It last, const Searcher &searcher) { return searcher(first, last).first; }
+template <typename It, typename Pat, typename Pred>
+It find_end(It first, It last, Pat pat, Pat pat_end, Pred pred) {
+    It best = last, end = last;
+    if (pat == pat_end) return last;
+    while ((first = __wasmicc::find_run(first, last, pat, pat_end, pred, end)) != last) {
+        best = first;
+        ++first;
+    }
+    return best;
+}
+template <typename It, typename Pat>
+It find_end(It first, It last, Pat pat, Pat pat_end) {
+    return std::find_end(first, last, pat, pat_end, __wasmicc::equal_to());
+}
+template <typename It, typename Size, typename T, typename Pred>
+It search_n(It first, It last, Size n, const T &value, Pred pred) {
+    if (n <= 0) return first;
+    for (; first != last; ++first) {
+        It it = first;
+        Size left = n;
+        while (it != last && pred(*it, value)) {
+            if (--left == 0) return first;
+            ++it;
+        }
+        if (it == last) return last;
+        first = it;
     }
     return last;
 }
+template <typename It, typename Size, typename T>
+It search_n(It first, It last, Size n, const T &value) {
+    return std::search_n(first, last, n, value, __wasmicc::equal_to());
+}
 
+/* ---------- Comparing ranges ---------- */
+
+template <typename A, typename B, typename Pred>
+pair<A, B> mismatch(A a, A a_end, B b, Pred pred) {
+    while (a != a_end && pred(*a, *b)) { ++a; ++b; }
+    return pair<A, B>(a, b);
+}
+template <typename A, typename B>
+pair<A, B> mismatch(A a, A a_end, B b) { return std::mismatch(a, a_end, b, __wasmicc::equal_to()); }
+template <typename A, typename B, typename Pred>
+pair<A, B> mismatch(A a, A a_end, B b, B b_end, Pred pred) {
+    while (a != a_end && b != b_end && pred(*a, *b)) { ++a; ++b; }
+    return pair<A, B>(a, b);
+}
+template <typename A, typename B>
+pair<A, B> mismatch(A a, A a_end, B b, B b_end) { return std::mismatch(a, a_end, b, b_end, __wasmicc::equal_to()); }
+
+template <typename A, typename B, typename Pred>
+bool equal(A a, A a_end, B b, Pred pred) {
+    for (; a != a_end; ++a, (void)++b) if (!pred(*a, *b)) return false;
+    return true;
+}
+template <typename A, typename B>
+bool equal(A a, A a_end, B b) { return std::equal(a, a_end, b, __wasmicc::equal_to()); }
+template <typename A, typename B, typename Pred>
+bool equal(A a, A a_end, B b, B b_end, Pred pred) {
+    if constexpr (__wasmicc::has_tag<A, random_access_iterator_tag> && __wasmicc::has_tag<B, random_access_iterator_tag>) {
+        if (a_end - a != b_end - b) return false;
+    }
+    for (; a != a_end && b != b_end; ++a, (void)++b) if (!pred(*a, *b)) return false;
+    return a == a_end && b == b_end;
+}
+template <typename A, typename B>
+bool equal(A a, A a_end, B b, B b_end) { return std::equal(a, a_end, b, b_end, __wasmicc::equal_to()); }
+
+template <typename A, typename B, typename Pred>
+bool is_permutation(A a, A a_end, B b, B b_end, Pred pred) {
+    while (a != a_end && b != b_end && pred(*a, *b)) { ++a; ++b; }
+    if (std::distance(a, a_end) != std::distance(b, b_end)) return false;
+    for (A it = a; it != a_end; ++it) {
+        const auto same = [&pred, &it](const auto &v) -> bool { return pred(*it, v); };
+        if (std::find_if(a, it, same) != it) continue; /* counted before */
+        const auto n = std::count_if(b, b_end, same);
+        if (n == 0 || n != std::count_if(it, a_end, same)) return false;
+    }
+    return true;
+}
+template <typename A, typename B>
+bool is_permutation(A a, A a_end, B b, B b_end) {
+    return std::is_permutation(a, a_end, b, b_end, __wasmicc::equal_to());
+}
+template <typename A, typename B, typename Pred>
+bool is_permutation(A a, A a_end, B b, Pred pred) {
+    return std::is_permutation(a, a_end, b, std::next(b, std::distance(a, a_end)), pred);
+}
+template <typename A, typename B>
+bool is_permutation(A a, A a_end, B b) { return std::is_permutation(a, a_end, b, __wasmicc::equal_to()); }
+
+template <typename A, typename B, typename Compare>
+bool lexicographical_compare(A a, A a_end, B b, B b_end, Compare comp) {
+    for (; b != b_end; ++a, (void)++b) {
+        if (a == a_end || comp(*a, *b)) return true;
+        if (comp(*b, *a)) return false;
+    }
+    return false;
+}
+template <typename A, typename B>
+bool lexicographical_compare(A a, A a_end, B b, B b_end) {
+    return std::lexicographical_compare(a, a_end, b, b_end, __wasmicc::less());
+}
+
+/* ---------- Copying and moving ---------- */
+
+template <typename It, typename Out>
+Out copy(It first, It last, Out out) {
+    for (; first != last; ++first, (void)++out) *out = *first;
+    return out;
+}
+template <typename It, typename Size, typename Out>
+Out copy_n(It first, Size n, Out out) {
+    if (n > 0) {
+        *out = *first;
+        ++out;
+        for (--n; n > 0; --n, (void)++out) *out = *++first; /* takes nothing past the last element from an input iterator */
+    }
+    return out;
+}
+template <typename It, typename Out, typename Pred>
+Out copy_if(It first, It last, Out out, Pred pred) {
+    for (; first != last; ++first) {
+        if (pred(*first)) {
+            *out = *first;
+            ++out;
+        }
+    }
+    return out;
+}
+template <typename It, typename Out>
+Out copy_backward(It first, It last, Out out) {
+    while (last != first) *--out = *--last;
+    return out;
+}
+template <typename It, typename Out>
+Out move(It first, It last, Out out) {
+    for (; first != last; ++first, (void)++out) *out = std::move(*first);
+    return out;
+}
+template <typename It, typename Out>
+Out move_backward(It first, It last, Out out) {
+    while (last != first) *--out = std::move(*--last);
+    return out;
+}
+template <typename A, typename B>
+void iter_swap(A a, B b) { __wasmicc::swap_at(a, b); }
+template <typename A, typename B>
+B swap_ranges(A a, A a_end, B b) {
+    for (; a != a_end; ++a, (void)++b) __wasmicc::swap_at(a, b);
+    return b;
+}
+
+/* ---------- Changing values ---------- */
+
+template <typename It, typename Out, typename Fn>
+Out transform(It first, It last, Out out, Fn fn) {
+    for (; first != last; ++first, (void)++out) *out = fn(*first);
+    return out;
+}
+template <typename A, typename B, typename Out, typename Fn>
+Out transform(A a, A a_end, B b, Out out, Fn fn) {
+    for (; a != a_end; ++a, (void)++b, (void)++out) *out = fn(*a, *b);
+    return out;
+}
 template <typename It, typename T>
-void fill(It first, It last, const T &val) {
-    for (; first != last; ++first) *first = val;
+void replace(It first, It last, const T &old, const T &fresh) {
+    for (; first != last; ++first) if (*first == old) *first = fresh;
+}
+template <typename It, typename Pred, typename T>
+void replace_if(It first, It last, Pred pred, const T &fresh) {
+    for (; first != last; ++first) if (pred(*first)) *first = fresh;
+}
+template <typename It, typename Out, typename Pred, typename T>
+Out replace_copy_if(It first, It last, Out out, Pred pred, const T &fresh) {
+    for (; first != last; ++first, (void)++out) {
+        if (pred(*first)) *out = fresh;
+        else *out = *first;
+    }
+    return out;
+}
+template <typename It, typename Out, typename T>
+Out replace_copy(It first, It last, Out out, const T &old, const T &fresh) {
+    return std::replace_copy_if(first, last, out, [&old](const auto &v) -> bool { return v == old; }, fresh);
+}
+template <typename It, typename T>
+void fill(It first, It last, const T &value) {
+    for (; first != last; ++first) *first = value;
+}
+template <typename It, typename Size, typename T>
+It fill_n(It first, Size n, const T &value) {
+    for (; n > 0; --n, (void)++first) *first = value;
+    return first;
+}
+template <typename It, typename Make>
+void generate(It first, It last, Make make) {
+    for (; first != last; ++first) *first = make();
+}
+template <typename It, typename Size, typename Make>
+It generate_n(It first, Size n, Make make) {
+    for (; n > 0; --n, (void)++first) *first = make();
+    return first;
 }
 
-template <typename InIt, typename OutIt>
-OutIt copy(InIt first, InIt last, OutIt d_first) {
-    for (; first != last; ++first, ++d_first) *d_first = *first;
-    return d_first;
+/* ---------- Taking elements out ---------- */
+
+template <typename It, typename Pred>
+It remove_if(It first, It last, Pred pred) {
+    for (; first != last; ++first) {
+        if (!pred(*first)) continue;
+        It out = first;
+        while (++first != last) {
+            if (!pred(*first)) {
+                *out = std::move(*first);
+                ++out;
+            }
+        }
+        return out;
+    }
+    return first;
 }
+template <typename It, typename T>
+It remove(It first, It last, const T &value) {
+    return std::remove_if(first, last, [&value](const auto &v) -> bool { return v == value; });
+}
+template <typename It, typename Out, typename Pred>
+Out remove_copy_if(It first, It last, Out out, Pred pred) {
+    for (; first != last; ++first) {
+        if (!pred(*first)) {
+            *out = *first;
+            ++out;
+        }
+    }
+    return out;
+}
+template <typename It, typename Out, typename T>
+Out remove_copy(It first, It last, Out out, const T &value) {
+    return std::remove_copy_if(first, last, out, [&value](const auto &v) -> bool { return v == value; });
+}
+template <typename It, typename Pred>
+It unique(It first, It last, Pred pred) {
+    first = std::adjacent_find(first, last, pred);
+    if (first == last) return last;
+    It it = first;
+    for (++it; ++it != last;) if (!pred(*first, *it)) *++first = std::move(*it);
+    return ++first;
+}
+template <typename It>
+It unique(It first, It last) { return std::unique(first, last, __wasmicc::equal_to()); }
+template <typename It, typename Out, typename Pred>
+Out unique_copy(It first, It last, Out out, Pred pred) {
+    if (first == last) return out;
+    if constexpr (__wasmicc::has_tag<It, forward_iterator_tag>) {
+        It kept = first;
+        *out = *kept;
+        while (++first != last) {
+            if (!pred(*kept, *first)) {
+                *++out = *first;
+                kept = first;
+            }
+        }
+    } else {
+        __wasmicc::value_of<It> kept = *first;
+        *out = kept;
+        while (++first != last) {
+            if (!pred(kept, *first)) {
+                kept = *first;
+                *++out = kept;
+            }
+        }
+    }
+    return ++out;
+}
+template <typename It, typename Out>
+Out unique_copy(It first, It last, Out out) { return std::unique_copy(first, last, out, __wasmicc::equal_to()); }
+
+/* ---------- Changing the order ---------- */
+
+template <typename It>
+void reverse(It first, It last) {
+    while (first != last && first != --last) {
+        __wasmicc::swap_at(first, last);
+        ++first;
+    }
+}
+template <typename It, typename Out>
+Out reverse_copy(It first, It last, Out out) {
+    for (; last != first; ++out) *out = *--last;
+    return out;
+}
+template <typename It>
+It rotate(It first, It middle, It last) {
+    if (first == middle) return last;
+    if (middle == last) return first;
+    It it = middle, split = middle, result = last;
+    for (;;) { /* swaps [first, split) with what follows it, one element at a time */
+        __wasmicc::swap_at(first, it);
+        ++first;
+        if (++it == last) {
+            if (result == last) result = first; /* the element that was first has just arrived */
+            if (first == split) return result;
+            it = split;
+        } else if (first == split) {
+            split = it;
+        }
+    }
+}
+template <typename It, typename Out>
+Out rotate_copy(It first, It middle, It last, Out out) { return std::copy(first, middle, std::copy(middle, last, out)); }
+template <typename It, typename Engine>
+void shuffle(It first, It last, Engine &&engine) {
+    for (auto left = last - first; left > 1; ++first, (void)--left) {
+        const ptrdiff_t k = __wasmicc::random_between<ptrdiff_t>(engine, 0, left - 1);
+        if (k != 0) __wasmicc::swap_at(first, first + k);
+    }
+}
+template <typename It, typename Out, typename Count, typename Engine>
+Out sample(It first, It last, Out out, Count wanted, Engine &&engine) {
+    using Number = common_type_t<Count, typename iterator_traits<It>::difference_type>;
+    Number n = wanted;
+    if constexpr (__wasmicc::has_tag<It, forward_iterator_tag>) {
+        Number left = std::distance(first, last);
+        for (n = left < n ? left : n; n != 0; ++first) {
+            if (__wasmicc::random_between<Number>(engine, 0, --left) < n) {
+                *out = *first;
+                ++out;
+                --n;
+            }
+        }
+        return out;
+    } else {
+        Number seen = 0;
+        for (; first != last && seen < n; ++first, (void)++seen) out[seen] = *first;
+        const Number kept = seen;
+        for (; first != last; ++first, (void)++seen) {
+            const Number k = __wasmicc::random_between<Number>(engine, 0, seen);
+            if (k < kept) out[k] = *first;
+        }
+        return out + kept;
+    }
+}
+
+/* ---------- Splitting in two ---------- */
+
+template <typename It, typename Pred>
+bool is_partitioned(It first, It last, Pred pred) {
+    return std::none_of(std::find_if_not(first, last, pred), last, pred);
+}
+template <typename It, typename Pred>
+It partition(It first, It last, Pred pred) {
+    if constexpr (__wasmicc::has_tag<It, bidirectional_iterator_tag>) {
+        for (;; ++first) {
+            for (; first != last && pred(*first); ++first) {}
+            if (first == last) return first;
+            do if (first == --last) return first; while (!pred(*last));
+            __wasmicc::swap_at(first, last);
+        }
+    } else {
+        first = std::find_if_not(first, last, pred);
+        if (first == last) return first;
+        for (It it = first; ++it != last;) {
+            if (pred(*it)) {
+                __wasmicc::swap_at(first, it);
+                ++first;
+            }
+        }
+        return first;
+    }
+}
+template <typename It, typename Yes, typename No, typename Pred>
+pair<Yes, No> partition_copy(It first, It last, Yes yes, No no, Pred pred) {
+    for (; first != last; ++first) {
+        if (pred(*first)) {
+            *yes = *first;
+            ++yes;
+        } else {
+            *no = *first;
+            ++no;
+        }
+    }
+    return pair<Yes, No>(yes, no);
+}
+template <typename It, typename Pred>
+It partition_point(It first, It last, Pred pred) {
+    for (auto n = std::distance(first, last); n > 0;) {
+        const auto half = n / 2;
+        It middle = std::next(first, half);
+        if (pred(*middle)) {
+            first = ++middle;
+            n -= half + 1;
+        } else {
+            n = half;
+        }
+    }
+    return first;
+}
+}
+
+namespace __wasmicc {
+/* Splits n elements without extra memory: both halves first, then the parts in the middle change places. */
+template <typename It, typename Pred>
+It split_in_place(It first, It last, diff_of<It> n, Pred &pred) {
+    if (n == 0) return first;
+    if (n == 1) return pred(*first) ? last : first;
+    It middle = std::next(first, n / 2);
+    It left = split_in_place(first, middle, n / 2, pred);
+    It right = split_in_place(middle, last, n - n / 2, pred);
+    return std::rotate(left, middle, right);
+}
+}
+
+namespace std {
+template <typename It, typename Pred>
+It stable_partition(It first, It last, Pred pred) {
+    first = std::find_if_not(first, last, pred);
+    if (first == last) return first;
+    const auto n = std::distance(first, last);
+    __wasmicc::scratch<__wasmicc::value_of<It>> rest(n);
+    if (!rest.has_room()) return __wasmicc::split_in_place(first, last, n, pred);
+    rest.add(std::move(*first));
+    It out = first;
+    while (++first != last) {
+        if (pred(*first)) {
+            *out = std::move(*first);
+            ++out;
+        } else {
+            rest.add(std::move(*first));
+        }
+    }
+    std::move(rest.begin(), rest.end(), out);
+    return out;
+}
+
+/* ---------- Searching in sorted ranges ---------- */
+
+template <typename It, typename T, typename Compare>
+It lower_bound(It first, It last, const T &value, Compare comp) {
+    return std::partition_point(first, last, [&](const auto &v) -> bool { return comp(v, value); });
+}
+template <typename It, typename T>
+It lower_bound(It first, It last, const T &value) { return std::lower_bound(first, last, value, __wasmicc::less()); }
+template <typename It, typename T, typename Compare>
+It upper_bound(It first, It last, const T &value, Compare comp) {
+    return std::partition_point(first, last, [&](const auto &v) -> bool { return !comp(value, v); });
+}
+template <typename It, typename T>
+It upper_bound(It first, It last, const T &value) { return std::upper_bound(first, last, value, __wasmicc::less()); }
+template <typename It, typename T, typename Compare>
+pair<It, It> equal_range(It first, It last, const T &value, Compare comp) {
+    It low = std::lower_bound(first, last, value, comp);
+    return pair<It, It>(low, std::upper_bound(low, last, value, comp));
+}
+template <typename It, typename T>
+pair<It, It> equal_range(It first, It last, const T &value) {
+    return std::equal_range(first, last, value, __wasmicc::less());
+}
+template <typename It, typename T, typename Compare>
+bool binary_search(It first, It last, const T &value, Compare comp) {
+    first = std::lower_bound(first, last, value, comp);
+    return first != last && !comp(value, *first);
+}
+template <typename It, typename T>
+bool binary_search(It first, It last, const T &value) { return std::binary_search(first, last, value, __wasmicc::less()); }
+
+/* ---------- Smallest and largest ---------- */
+
+template <typename It, typename Compare>
+constexpr It min_element(It first, It last, Compare comp) {
+    It best = first;
+    if (first != last) while (++first != last) if (comp(*first, *best)) best = first;
+    return best;
+}
+template <typename It>
+constexpr It min_element(It first, It last) { return std::min_element(first, last, __wasmicc::less()); }
+template <typename It, typename Compare>
+constexpr It max_element(It first, It last, Compare comp) {
+    It best = first;
+    if (first != last) while (++first != last) if (comp(*best, *first)) best = first;
+    return best;
+}
+template <typename It>
+constexpr It max_element(It first, It last) { return std::max_element(first, last, __wasmicc::less()); }
+/* Gives the first of the smallest elements and the last of the largest ones. */
+template <typename It, typename Compare>
+constexpr pair<It, It> minmax_element(It first, It last, Compare comp) {
+    It low = first, high = first;
+    if (first != last) {
+        while (++first != last) {
+            if (comp(*first, *low)) low = first;
+            else if (!comp(*first, *high)) high = first;
+        }
+    }
+    return pair<It, It>(low, high);
+}
+template <typename It>
+constexpr pair<It, It> minmax_element(It first, It last) { return std::minmax_element(first, last, __wasmicc::less()); }
+
+template <typename T, typename Compare>
+constexpr const T &min(const T &a, const T &b, Compare comp) { return comp(b, a) ? b : a; }
+template <typename T>
+constexpr const T &min(const T &a, const T &b) { return b < a ? b : a; }
+template <typename T, typename Compare>
+constexpr T min(initializer_list<T> list, Compare comp) { return *std::min_element(list.begin(), list.end(), comp); }
+template <typename T>
+constexpr T min(initializer_list<T> list) { return *std::min_element(list.begin(), list.end(), __wasmicc::less()); }
+template <typename T, typename Compare>
+constexpr const T &max(const T &a, const T &b, Compare comp) { return comp(a, b) ? b : a; }
+template <typename T>
+constexpr const T &max(const T &a, const T &b) { return a < b ? b : a; }
+template <typename T, typename Compare>
+constexpr T max(initializer_list<T> list, Compare comp) { return *std::max_element(list.begin(), list.end(), comp); }
+template <typename T>
+constexpr T max(initializer_list<T> list) { return *std::max_element(list.begin(), list.end(), __wasmicc::less()); }
+template <typename T, typename Compare>
+constexpr pair<const T &, const T &> minmax(const T &a, const T &b, Compare comp) {
+    return comp(b, a) ? pair<const T &, const T &>(b, a) : pair<const T &, const T &>(a, b);
+}
+template <typename T>
+constexpr pair<const T &, const T &> minmax(const T &a, const T &b) { return std::minmax(a, b, __wasmicc::less()); }
+template <typename T, typename Compare>
+constexpr pair<T, T> minmax(initializer_list<T> list, Compare comp) {
+    const pair<const T *, const T *> ends = std::minmax_element(list.begin(), list.end(), comp);
+    return pair<T, T>(*ends.first, *ends.second);
+}
+template <typename T>
+constexpr pair<T, T> minmax(initializer_list<T> list) { return std::minmax(list, __wasmicc::less()); }
+template <typename T, typename Compare>
+constexpr const T &clamp(const T &value, const T &low, const T &high, Compare comp) {
+    return comp(value, low) ? low : comp(high, value) ? high : value;
+}
+template <typename T>
+constexpr const T &clamp(const T &value, const T &low, const T &high) {
+    return std::clamp(value, low, high, __wasmicc::less());
+}
+}
+
+/* ---------- Heaps ---------- */
+
+namespace __wasmicc {
+/* Moves the last of n elements up to its place in the heap. */
+template <typename It, typename Compare>
+void sift_up(It first, diff_of<It> n, Compare &comp) {
+    if (n < 2) return;
+    diff_of<It> hole = n - 1, parent = (hole - 1) / 2;
+    if (!comp(first[parent], first[hole])) return;
+    value_of<It> value(std::move(first[hole]));
+    do {
+        first[hole] = std::move(first[parent]);
+        hole = parent;
+        if (hole == 0) break;
+        parent = (hole - 1) / 2;
+    } while (comp(first[parent], value));
+    first[hole] = std::move(value);
+}
+
+/* The larger child of the element at k, which has at least one. */
+template <typename It, typename Compare>
+diff_of<It> larger_child(It first, diff_of<It> n, diff_of<It> k, Compare &comp) {
+    const diff_of<It> child = 2 * k + 1;
+    return child + 1 < n && comp(first[child], first[child + 1]) ? child + 1 : child;
+}
+
+/* Moves the element at k down to its place in a heap of n elements. */
+template <typename It, typename Compare>
+void sift_down(It first, diff_of<It> n, diff_of<It> k, Compare &comp) {
+    if (2 * k + 1 >= n) return;
+    diff_of<It> child = larger_child(first, n, k, comp);
+    if (comp(first[child], first[k])) return;
+    value_of<It> value(std::move(first[k]));
+    do {
+        first[k] = std::move(first[child]);
+        k = child;
+        if (2 * k + 1 >= n) break;
+        child = larger_child(first, n, k, comp);
+    } while (!comp(first[child], value));
+    first[k] = std::move(value);
+}
+
+template <typename It, typename Compare>
+void build_heap(It first, diff_of<It> n, Compare &comp) {
+    if (n < 2) return;
+    /* libc++ adds the last of an even count of numbers afterwards, which shows when equal numbers differ to comp */
+    const diff_of<It> full = std::is_arithmetic<value_of<It>>::value && n % 2 == 0 ? n - 1 : n;
+    for (diff_of<It> k = full / 2; k-- > 0;) sift_down(first, full, k, comp);
+    if (full != n) sift_up(first, n, comp);
+}
+
+/* Moves the largest of n elements to the end and makes a heap of the others. */
+template <typename It, typename Compare>
+void take_top(It first, diff_of<It> n, Compare &comp) {
+    if (n < 2) return;
+    value_of<It> top(std::move(*first));
+    diff_of<It> hole = 0;
+    while (2 * hole + 1 < n) {
+        const diff_of<It> child = larger_child(first, n, hole, comp);
+        first[hole] = std::move(first[child]);
+        hole = child;
+    }
+    if (hole == n - 1) {
+        first[hole] = std::move(top);
+    } else {
+        first[hole] = std::move(first[n - 1]);
+        first[n - 1] = std::move(top);
+        sift_up(first, hole + 1, comp);
+    }
+}
+template <typename It, typename Compare>
+void drain_heap(It first, diff_of<It> n, Compare &comp) {
+    for (; n > 1; --n) take_top(first, n, comp);
+}
+}
+
+namespace std {
+template <typename It, typename Compare>
+void push_heap(It first, It last, Compare comp) { __wasmicc::sift_up(first, last - first, comp); }
+template <typename It>
+void push_heap(It first, It last) { std::push_heap(first, last, __wasmicc::less()); }
+template <typename It, typename Compare>
+void pop_heap(It first, It last, Compare comp) { __wasmicc::take_top(first, last - first, comp); }
+template <typename It>
+void pop_heap(It first, It last) { std::pop_heap(first, last, __wasmicc::less()); }
+template <typename It, typename Compare>
+void make_heap(It first, It last, Compare comp) { __wasmicc::build_heap(first, last - first, comp); }
+template <typename It>
+void make_heap(It first, It last) { std::make_heap(first, last, __wasmicc::less()); }
+template <typename It, typename Compare>
+void sort_heap(It first, It last, Compare comp) { __wasmicc::drain_heap(first, last - first, comp); }
+template <typename It>
+void sort_heap(It first, It last) { std::sort_heap(first, last, __wasmicc::less()); }
+template <typename It, typename Compare>
+It is_heap_until(It first, It last, Compare comp) {
+    const auto n = last - first;
+    auto k = n;
+    for (k = 1; k < n; ++k) if (comp(first[(k - 1) / 2], first[k])) return first + k;
+    return last;
+}
+template <typename It>
+It is_heap_until(It first, It last) { return std::is_heap_until(first, last, __wasmicc::less()); }
+template <typename It, typename Compare>
+bool is_heap(It first, It last, Compare comp) { return std::is_heap_until(first, last, comp) == last; }
+template <typename It>
+bool is_heap(It first, It last) { return std::is_heap(first, last, __wasmicc::less()); }
+}
+
+/* ---------- Sorting ---------- */
+
+namespace __wasmicc {
+/* Sorts the elements at a, b and c; says whether anything moved. */
+template <typename It, typename Compare>
+bool sort_three(It a, It b, It c, Compare &comp) {
+    if (!comp(*b, *a)) {
+        if (!comp(*c, *b)) return false;
+        swap_at(b, c);
+        if (comp(*b, *a)) swap_at(a, b);
+        return true;
+    }
+    if (comp(*c, *b)) {
+        swap_at(a, c);
+        return true;
+    }
+    swap_at(a, b);
+    if (comp(*c, *b)) swap_at(b, c);
+    return true;
+}
+
+/* Sorts at most five elements. */
+template <typename It, typename Compare>
+void sort_few(It first, diff_of<It> n, Compare &comp) {
+    if (n < 2) return;
+    if (n == 2) {
+        if (comp(first[1], *first)) swap_at(first, first + 1);
+        return;
+    }
+    sort_three(first, first + 1, first + 2, comp);
+    for (diff_of<It> k = 3; k < n; ++k) {
+        for (diff_of<It> j = k; j > 0 && comp(first[j], first[j - 1]); --j) swap_at(first + (j - 1), first + j);
+    }
+}
+
+/* Puts the element at it, smaller than the one before it, in its place among the sorted ones that start at first. */
+template <typename It, typename Compare>
+void insert_back(It first, It it, Compare &comp) {
+    value_of<It> value(std::move(*it));
+    It before = it;
+    --before;
+    for (;;) {
+        *it = std::move(*before);
+        it = before;
+        if (it == first || !comp(value, *--before)) break;
+    }
+    *it = std::move(value);
+}
+template <typename It, typename Compare>
+void insertion_sort(It first, It last, Compare &comp) {
+    if (first == last) return;
+    for (It before = first, it = first; ++it != last; before = it) if (comp(*it, *before)) insert_back(first, it, comp);
+}
+
+/* Sorts what is nearly sorted; gives up after eight elements out of place and says whether it finished. */
+template <typename It, typename Compare>
+bool finish_sorting(It first, It last, Compare &comp) {
+    if (last - first <= 5) {
+        sort_few(first, last - first, comp);
+        return true;
+    }
+    int moved = 0;
+    sort_three(first, first + 1, first + 2, comp);
+    for (It it = first + 3; it != last; ++it) {
+        if (!comp(*it, *(it - 1))) continue;
+        insert_back(first, it, comp);
+        if (++moved == 8) return ++it == last;
+    }
+    return true;
+}
+
+/* Puts smaller elements before the one at first, and the others after it; gives its new place. */
+template <typename It, typename Compare>
+It split_smaller(It first, It last, bool &was_split, Compare &comp) {
+    const It begin = first;
+    value_of<It> pivot(std::move(*first));
+    while (comp(*++first, pivot)) {}
+    if (first - 1 == begin) {
+        while (first < last && !comp(*--last, pivot)) {}
+    } else {
+        while (!comp(*--last, pivot)) {}
+    }
+    was_split = first >= last;
+    while (first < last) {
+        swap_at(first, last);
+        while (comp(*++first, pivot)) {}
+        while (!comp(*--last, pivot)) {}
+    }
+    --first;
+    if (first != begin) *begin = std::move(*first);
+    *first = std::move(pivot);
+    return first;
+}
+
+/* Puts larger elements last, and gives the first of them; the one at first is the smallest of all. */
+template <typename It, typename Compare>
+It split_larger(It first, It last, Compare &comp) {
+    const It begin = first;
+    value_of<It> pivot(std::move(*first));
+    if (comp(pivot, *(last - 1))) {
+        while (!comp(pivot, *++first)) {}
+    } else {
+        while (++first < last && !comp(pivot, *first)) {}
+    }
+    if (first < last) while (comp(pivot, *--last)) {}
+    while (first < last) {
+        swap_at(first, last);
+        while (!comp(pivot, *++first)) {}
+        while (comp(pivot, *--last)) {}
+    }
+    It place = first - 1;
+    if (place != begin) *begin = std::move(*place);
+    *place = std::move(pivot);
+    return first;
+}
+
+/* Moves the n smallest elements to the front as a heap. */
+template <typename It, typename Compare>
+void gather_smallest(It first, It middle, It last, Compare &comp) {
+    build_heap(first, middle - first, comp);
+    for (It it = middle; it != last; ++it) {
+        if (comp(*it, *first)) {
+            swap_at(it, first);
+            sift_down(first, middle - first, 0, comp);
+        }
+    }
+}
+
+/* Quicksort that changes to insertion sort for short ranges and to a heap when it splits badly too often. */
+template <typename It, typename Compare>
+void quick_sort(It first, It last, Compare &comp, int splits_left, bool leftmost) {
+    for (;;) {
+        const diff_of<It> n = last - first;
+        if (n <= 5) return sort_few(first, n, comp);
+        if (n < 24) return insertion_sort(first, last, comp);
+        if (splits_left-- == 0) {
+            build_heap(first, n, comp);
+            return drain_heap(first, n, comp);
+        }
+        const It middle = first + n / 2;
+        if (n > 128) {
+            sort_three(first, middle, last - 1, comp);
+            sort_three(first + 1, middle - 1, last - 2, comp);
+            sort_three(first + 2, middle + 1, last - 3, comp);
+            sort_three(middle - 1, middle, middle + 1, comp);
+            swap_at(first, middle);
+        } else {
+            sort_three(middle, first, last - 1, comp);
+        }
+        if (!leftmost && !comp(*(first - 1), *first)) { /* everything equal to the first one is in its place */
+            first = split_larger(first, last, comp);
+            continue;
+        }
+        bool was_split = false;
+        const It pivot = split_smaller(first, last, was_split, comp);
+        if (was_split) {
+            const bool left_done = finish_sorting(first, pivot, comp);
+            if (finish_sorting(pivot + 1, last, comp)) {
+                if (left_done) return;
+                last = pivot;
+                continue;
+            }
+            if (left_done) {
+                first = pivot + 1;
+                continue; /* leftmost stays as it was, as in libc++ */
+            }
+        }
+        quick_sort(first, pivot, comp, splits_left, leftmost);
+        leftmost = false;
+        first = pivot + 1;
+    }
+}
+
+/* Merges the sorted halves around middle; the first of n elements goes to buffer and comes back in order. */
+template <typename It, typename T, typename Compare>
+void merge_halves(It first, It middle, It last, scratch<T> &buffer, Compare &comp) {
+    for (It it = first; it != middle; ++it) buffer.add(std::move(*it));
+    for (T *left = buffer.begin(); left != buffer.end(); ++first) {
+        if (middle != last && comp(*middle, *left)) {
+            *first = std::move(*middle);
+            ++middle;
+        } else {
+            *first = std::move(*left);
+            ++left;
+        }
+    }
+    buffer.clear();
+}
+
+/* Merges the a sorted elements before middle with the b after it, without extra memory. */
+template <typename It, typename Compare>
+void merge_in_place(It first, It middle, It last, diff_of<It> a, diff_of<It> b, Compare &comp) {
+    if (a == 0 || b == 0) return;
+    if (a + b == 2) {
+        if (comp(*middle, *first)) swap_at(first, middle);
+        return;
+    }
+    It left = first, right = middle;
+    if (a > b) {
+        std::advance(left, a / 2);
+        right = std::lower_bound(middle, last, *left, comp);
+    } else {
+        std::advance(right, b / 2);
+        left = std::upper_bound(first, middle, *right, comp);
+    }
+    const diff_of<It> a1 = std::distance(first, left), b1 = std::distance(middle, right);
+    It split = std::rotate(left, middle, right);
+    merge_in_place(first, left, split, a1, b1, comp);
+    merge_in_place(split, right, last, a - a1, b - b1, comp);
+}
+template <typename It, typename Compare>
+void merge_sort(It first, It last, scratch<value_of<It>> &buffer, Compare &comp) {
+    const diff_of<It> n = last - first;
+    if (n < 16) return insertion_sort(first, last, comp);
+    const It middle = first + n / 2;
+    merge_sort(first, middle, buffer, comp);
+    merge_sort(middle, last, buffer, comp);
+    if (!comp(*middle, *(middle - 1))) return;
+    if (buffer.has_room()) merge_halves(first, middle, last, buffer, comp);
+    else merge_in_place(first, middle, last, middle - first, last - middle, comp);
+}
+}
+
+namespace std {
+template <typename It, typename Compare>
+void sort(It first, It last, Compare comp) {
+    int splits = 0;
+    for (auto n = last - first; n > 1; n /= 2) splits += 2;
+    __wasmicc::quick_sort(first, last, comp, splits, true);
+}
+template <typename It>
+void sort(It first, It last) { std::sort(first, last, __wasmicc::less()); }
+template <typename It, typename Compare>
+void stable_sort(It first, It last, Compare comp) {
+    const auto n = last - first;
+    if (n < 16) return __wasmicc::insertion_sort(first, last, comp);
+    __wasmicc::scratch<__wasmicc::value_of<It>> buffer(n / 2);
+    __wasmicc::merge_sort(first, last, buffer, comp);
+}
+template <typename It>
+void stable_sort(It first, It last) { std::stable_sort(first, last, __wasmicc::less()); }
+template <typename It, typename Compare>
+void partial_sort(It first, It middle, It last, Compare comp) {
+    if (first == middle) return;
+    __wasmicc::gather_smallest(first, middle, last, comp);
+    __wasmicc::drain_heap(first, middle - first, comp);
+}
+template <typename It>
+void partial_sort(It first, It middle, It last) { std::partial_sort(first, middle, last, __wasmicc::less()); }
+template <typename It, typename Out, typename Compare>
+Out partial_sort_copy(It first, It last, Out out, Out out_end, Compare comp) {
+    Out end = out;
+    for (; first != last && end != out_end; ++first, (void)++end) *end = *first;
+    if (end == out) return end;
+    __wasmicc::build_heap(out, end - out, comp);
+    for (; first != last; ++first) {
+        if (comp(*first, *out)) {
+            *out = *first;
+            __wasmicc::sift_down(out, end - out, 0, comp);
+        }
+    }
+    __wasmicc::drain_heap(out, end - out, comp);
+    return end;
+}
+template <typename It, typename Out>
+Out partial_sort_copy(It first, It last, Out out, Out out_end) {
+    return std::partial_sort_copy(first, last, out, out_end, __wasmicc::less());
+}
+template <typename It, typename Compare>
+It is_sorted_until(It first, It last, Compare comp) {
+    if (first == last) return last;
+    for (It next = first; ++next != last; first = next) if (comp(*next, *first)) return next;
+    return last;
+}
+template <typename It>
+It is_sorted_until(It first, It last) { return std::is_sorted_until(first, last, __wasmicc::less()); }
+template <typename It, typename Compare>
+bool is_sorted(It first, It last, Compare comp) { return std::is_sorted_until(first, last, comp) == last; }
+template <typename It>
+bool is_sorted(It first, It last) { return std::is_sorted(first, last, __wasmicc::less()); }
+}
+
+namespace __wasmicc {
+/* Puts the elements equal to the first one, the smallest, before the others and gives the first of the others. */
+template <typename It, typename Compare>
+It gather_equal(It first, It last, Compare &comp) {
+    It it = first + 1, end = last - 1;
+    if (!comp(*first, *end)) {
+        for (;; ++it) {
+            if (it == end) return last;
+            if (comp(*first, *it)) break;
+        }
+        swap_at(it, end);
+        ++it;
+    }
+    if (it == end) return last; /* the only larger one is last */
+    for (;; ++it) {
+        while (!comp(*first, *it)) ++it;
+        do --end; while (comp(*first, *end));
+        if (it >= end) return it;
+        swap_at(it, end);
+    }
+}
+
+/* Puts the element that belongs at nth there, with none larger before it and none smaller after it. */
+template <typename It, typename Compare>
+void select_nth(It first, It nth, It last, Compare &comp) {
+    while (nth != last) {
+        const diff_of<It> n = last - first;
+        if (n <= 3) return sort_few(first, n, comp);
+        if (n <= 7) {
+            for (; first != last - 1; ++first) {
+                It least = std::min_element(first, last, [&comp](const auto &a, const auto &b) -> bool { return comp(a, b); });
+                if (least != first) swap_at(first, least);
+            }
+            return;
+        }
+        It pivot = first + n / 2, low = first, high = last - 1;
+        bool moved = sort_three(first, pivot, high, comp);
+        if (!comp(*low, *pivot)) { /* the first one is equal to the pivot: look for a smaller one */
+            do --high; while (low != high && !comp(*high, *pivot));
+            if (low == high) {
+                first = gather_equal(first, last, comp);
+                if (nth < first) return;
+                continue;
+            }
+            swap_at(low, high);
+            moved = true;
+        }
+        ++low;
+        if (low < high) {
+            for (;; ++low) {
+                while (comp(*low, *pivot)) ++low;
+                do --high; while (!comp(*high, *pivot));
+                if (low >= high) break;
+                swap_at(low, high);
+                moved = true;
+                if (pivot == low) pivot = high;
+            }
+        }
+        if (low != pivot && comp(*pivot, *low)) {
+            swap_at(low, pivot);
+            moved = true;
+        }
+        if (nth == low) return;
+        if (!moved && (nth < low ? std::is_sorted_until(first, low, comp) == low
+                                 : std::is_sorted_until(low, last, comp) == last)) {
+            return;
+        }
+        if (nth < low) last = low;
+        else first = low + 1;
+    }
+}
+}
+
+namespace std {
+template <typename It, typename Compare>
+void nth_element(It first, It nth, It last, Compare comp) { __wasmicc::select_nth(first, nth, last, comp); }
+template <typename It>
+void nth_element(It first, It nth, It last) { std::nth_element(first, nth, last, __wasmicc::less()); }
+
+/* ---------- Joining sorted ranges ---------- */
+
+template <typename A, typename B, typename Out, typename Compare>
+Out merge(A a, A a_end, B b, B b_end, Out out, Compare comp) {
+    for (; a != a_end && b != b_end; ++out) {
+        if (comp(*b, *a)) {
+            *out = *b;
+            ++b;
+        } else {
+            *out = *a;
+            ++a;
+        }
+    }
+    return std::copy(b, b_end, std::copy(a, a_end, out));
+}
+template <typename A, typename B, typename Out>
+Out merge(A a, A a_end, B b, B b_end, Out out) { return std::merge(a, a_end, b, b_end, out, __wasmicc::less()); }
+template <typename It, typename Compare>
+void inplace_merge(It first, It middle, It last, Compare comp) {
+    const auto a = std::distance(first, middle), b = std::distance(middle, last);
+    if (a == 0 || b == 0) return;
+    __wasmicc::scratch<__wasmicc::value_of<It>> buffer(a);
+    if (buffer.has_room()) __wasmicc::merge_halves(first, middle, last, buffer, comp);
+    else __wasmicc::merge_in_place(first, middle, last, a, b, comp);
+}
+template <typename It>
+void inplace_merge(It first, It middle, It last) { std::inplace_merge(first, middle, last, __wasmicc::less()); }
+
+template <typename A, typename B, typename Compare>
+bool includes(A a, A a_end, B b, B b_end, Compare comp) {
+    for (; b != b_end; ++a) {
+        if (a == a_end || comp(*b, *a)) return false;
+        if (!comp(*a, *b)) ++b;
+    }
+    return true;
+}
+template <typename A, typename B>
+bool includes(A a, A a_end, B b, B b_end) { return std::includes(a, a_end, b, b_end, __wasmicc::less()); }
+template <typename A, typename B, typename Out, typename Compare>
+Out set_union(A a, A a_end, B b, B b_end, Out out, Compare comp) {
+    for (; a != a_end && b != b_end; ++out) {
+        if (comp(*b, *a)) {
+            *out = *b;
+            ++b;
+        } else {
+            if (!comp(*a, *b)) ++b;
+            *out = *a;
+            ++a;
+        }
+    }
+    return std::copy(b, b_end, std::copy(a, a_end, out));
+}
+template <typename A, typename B, typename Out>
+Out set_union(A a, A a_end, B b, B b_end, Out out) { return std::set_union(a, a_end, b, b_end, out, __wasmicc::less()); }
+template <typename A, typename B, typename Out, typename Compare>
+Out set_intersection(A a, A a_end, B b, B b_end, Out out, Compare comp) {
+    while (a != a_end && b != b_end) {
+        if (comp(*a, *b)) {
+            ++a;
+        } else {
+            if (!comp(*b, *a)) {
+                *out = *a;
+                ++out;
+                ++a;
+            }
+            ++b;
+        }
+    }
+    return out;
+}
+template <typename A, typename B, typename Out>
+Out set_intersection(A a, A a_end, B b, B b_end, Out out) {
+    return std::set_intersection(a, a_end, b, b_end, out, __wasmicc::less());
+}
+template <typename A, typename B, typename Out, typename Compare>
+Out set_difference(A a, A a_end, B b, B b_end, Out out, Compare comp) {
+    while (a != a_end && b != b_end) {
+        if (comp(*a, *b)) {
+            *out = *a;
+            ++out;
+            ++a;
+        } else {
+            if (!comp(*b, *a)) ++a;
+            ++b;
+        }
+    }
+    return std::copy(a, a_end, out);
+}
+template <typename A, typename B, typename Out>
+Out set_difference(A a, A a_end, B b, B b_end, Out out) {
+    return std::set_difference(a, a_end, b, b_end, out, __wasmicc::less());
+}
+template <typename A, typename B, typename Out, typename Compare>
+Out set_symmetric_difference(A a, A a_end, B b, B b_end, Out out, Compare comp) {
+    while (a != a_end && b != b_end) {
+        if (comp(*a, *b)) {
+            *out = *a;
+            ++out;
+            ++a;
+        } else if (comp(*b, *a)) {
+            *out = *b;
+            ++out;
+            ++b;
+        } else {
+            ++a;
+            ++b;
+        }
+    }
+    return std::copy(b, b_end, std::copy(a, a_end, out));
+}
+template <typename A, typename B, typename Out>
+Out set_symmetric_difference(A a, A a_end, B b, B b_end, Out out) {
+    return std::set_symmetric_difference(a, a_end, b, b_end, out, __wasmicc::less());
+}
+
+/* ---------- Permutations ---------- */
+
+template <typename It, typename Compare>
+bool next_permutation(It first, It last, Compare comp) {
+    if (first == last) return false;
+    It it = last;
+    for (--it; it != first;) {
+        It after = it;
+        if (comp(*--it, *after)) {
+            It larger = last;
+            while (!comp(*it, *--larger)) {}
+            __wasmicc::swap_at(it, larger);
+            std::reverse(after, last);
+            return true;
+        }
+    }
+    std::reverse(first, last);
+    return false;
+}
+template <typename It>
+bool next_permutation(It first, It last) { return std::next_permutation(first, last, __wasmicc::less()); }
+template <typename It, typename Compare>
+bool prev_permutation(It first, It last, Compare comp) {
+    return std::next_permutation(first, last, [&comp](const auto &a, const auto &b) -> bool { return comp(b, a); });
+}
+template <typename It>
+bool prev_permutation(It first, It last) { return std::prev_permutation(first, last, __wasmicc::less()); }
 }
 #endif

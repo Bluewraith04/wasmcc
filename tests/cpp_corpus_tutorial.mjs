@@ -1494,8 +1494,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_algo_sort_search", stage: 11, title: "T65: sort, stable_sort, binary_search, lower_bound and min/max",
-        note: "does not compile yet (use of undeclared identifier)",
+        id: "t_algo_sort_search", stage: 11, status: "supported", title: "T65: sort, stable_sort, binary_search, lower_bound and min/max",
         code: c`#include <algorithm>
 #include <cstdio>
 #include <functional>
@@ -1522,8 +1521,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_algo_transform_remove", stage: 11, title: "T66: find, count, transform, copy_if, remove_if, unique, reverse, rotate",
-        note: "does not compile yet (use of undeclared identifier)",
+        id: "t_algo_transform_remove", stage: 11, status: "supported", title: "T66: find, count, transform, copy_if, remove_if, unique, reverse, rotate",
         code: c`#include <algorithm>
 #include <cstdio>
 #include <iterator>
@@ -1561,8 +1559,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_numeric_heap_permute", stage: 11, title: "T67: <numeric>, heap functions, merge and next_permutation",
-        note: "does not compile yet (use of undeclared identifier)",
+        id: "t_numeric_heap_permute", stage: 11, status: "supported", title: "T67: <numeric>, heap functions, merge and next_permutation",
         code: c`#include <algorithm>
 #include <cstdio>
 #include <functional>
@@ -6635,6 +6632,571 @@ int main() {
     Three<Two> t{{{&leaf}}};
     t->v = 9;
     std::printf("%d\n", t->get());
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_algo_search_all", stage: 11, status: "supported", title: "T157: Every searching, counting and comparing algorithm, and searches in sorted ranges",
+        code: c`#include <algorithm>
+#include <cstdio>
+#include <iterator>
+#include <string>
+#include <utility>
+#include <vector>
+/* A list of numbers whose iterator only goes forward. */
+struct Chain {
+    struct Node { int v; Node *next; };
+    struct iterator {
+        using iterator_category = std::forward_iterator_tag;
+        using value_type = int;
+        using difference_type = std::ptrdiff_t;
+        using pointer = int *;
+        using reference = int &;
+        Node *at = nullptr;
+        int &operator*() const { return at->v; }
+        iterator &operator++() { at = at->next; return *this; }
+        iterator operator++(int) { iterator old = *this; at = at->next; return old; }
+        bool operator==(iterator o) const { return at == o.at; }
+        bool operator!=(iterator o) const { return at != o.at; }
+    };
+    Node nodes[16];
+    int n = 0;
+    Chain(std::initializer_list<int> l) {
+        for (int v : l) { nodes[n].v = v; nodes[n].next = nullptr; if (n > 0) nodes[n - 1].next = &nodes[n]; ++n; }
+    }
+    Chain(const Chain &) = delete;
+    iterator begin() { return {n > 0 ? &nodes[0] : nullptr}; }
+    iterator end() { return {}; }
+    int at(iterator it) { int k = 0; for (iterator i = begin(); i != it; ++i) ++k; return k; }
+};
+struct Person { std::string name; int age; };
+
+int main() {
+    std::vector<int> v{4, 8, 15, 16, 23, 42, 8, 15};
+    Chain c{4, 8, 15, 16, 23, 42, 8, 15};
+    auto b = v.begin(), e = v.end();
+    auto even = [](int x) { return x % 2 == 0; };
+    auto big = [](int x) { return x > 100; };
+    std::printf("%d%d%d ", std::all_of(b, e, even), std::any_of(b, e, even), std::none_of(b, e, even));
+    std::printf("%d%d%d ", std::all_of(b, b, big), std::any_of(b, b, even), std::none_of(b, b, even));
+    std::printf("%d%d%d\n", std::all_of(c.begin(), c.end(), big), std::any_of(c.begin(), c.end(), big), std::none_of(c.begin(), c.end(), big));
+
+    int total = 0;
+    struct Sum { int n = 0; void operator()(int x) { n += x; } };
+    Sum s = std::for_each(b, e, Sum());
+    auto stop = std::for_each_n(b, 3, [&total](int &x) { total += x; x += 0; });
+    std::printf("%d %d %d\n", s.n, total, *stop);
+
+    std::printf("%d %d %d ", (int)(std::find(b, e, 15) - b), (int)(std::find(b, e, 99) - b), (int)(std::find_if(b, e, [](int x) { return x > 15; }) - b));
+    std::printf("%d %d\n", (int)(std::find_if_not(b, e, even) - b), c.at(std::find(c.begin(), c.end(), 23)));
+    int pat[] = {8, 15}, none[] = {15, 8}, some[] = {42, 16};
+    std::printf("%d %d %d ", (int)(std::search(b, e, pat, pat + 2) - b), (int)(std::search(b, e, none, none + 2) - b), (int)(std::search(b, e, pat, pat) - b));
+    std::printf("%d %d %d ", (int)(std::find_end(b, e, pat, pat + 2) - b), (int)(std::find_end(b, e, none, none + 2) - b), (int)(std::find_end(b, e, pat, pat) - b));
+    std::printf("%d %d ", c.at(std::find_end(c.begin(), c.end(), pat, pat + 2)), c.at(std::search(c.begin(), c.end(), pat, pat + 2)));
+    std::printf("%d %d\n", (int)(std::find_first_of(b, e, some, some + 2) - b), (int)(std::find_first_of(b, e, some, some + 2, [](int x, int y) { return x == y + 7; }) - b));
+    auto near = [](int x, int y) { return x - y < 3 && y - x < 3; };
+    std::printf("%d %d %d ", (int)(std::adjacent_find(b, e) - b), (int)(std::adjacent_find(b, e, near) - b), c.at(std::adjacent_find(c.begin(), c.end(), near)));
+    std::vector<int> runs{1, 2, 2, 3, 3, 3, 2, 2, 2};
+    std::printf("%d %d %d %d\n", (int)(std::search_n(runs.begin(), runs.end(), 3, 2) - runs.begin()), (int)(std::search_n(runs.begin(), runs.end(), 4, 2) - runs.begin()),
+                (int)(std::search_n(runs.begin(), runs.end(), 0, 2) - runs.begin()), (int)(std::search_n(runs.begin(), runs.end(), 4, 1, [](int x, int y) { return x > y; }) - runs.begin()));
+    std::printf("%d %d %d\n", (int)std::count(b, e, 8), (int)std::count_if(b, e, even), (int)std::count(c.begin(), c.end(), 15));
+
+    std::vector<int> w{4, 8, 15, 17};
+    auto m = std::mismatch(w.begin(), w.end(), b);
+    auto m2 = std::mismatch(b, e, w.begin(), w.end());
+    auto m3 = std::mismatch(w.begin(), w.end(), c.begin(), near);
+    std::printf("%d %d %d %d ", *m.first, *m.second, *m2.first, m3.first == w.end());
+    std::printf("%d %d %d %d ", std::equal(w.begin(), w.end(), b), std::equal(w.begin(), w.end(), b, near), std::equal(w.begin(), w.begin() + 3, b, b + 3), std::equal(b, e, w.begin(), w.end()));
+    std::printf("%d %d\n", std::equal(b, e, c.begin(), c.end()), std::equal(c.begin(), c.end(), w.begin(), w.end(), near));
+    int p1[] = {3, 1, 2, 3, 1}, p2[] = {1, 1, 2, 3, 3}, p3[] = {1, 1, 2, 2, 3};
+    std::printf("%d %d %d ", std::is_permutation(p1, p1 + 5, p2), std::is_permutation(p1, p1 + 5, p3), std::is_permutation(p1, p1 + 5, p2, p2 + 4));
+    std::printf("%d %d\n", std::is_permutation(p1, p1 + 5, p2, [](int x, int y) { return x % 2 == y % 2; }), std::is_permutation(p1, p1 + 5, p3, p3 + 5, [](int x, int y) { return x % 2 == y % 2; }));
+    std::string s1 = "apple", s2 = "apricot", s3 = "app";
+    std::printf("%d %d %d %d ", std::lexicographical_compare(s1.begin(), s1.end(), s2.begin(), s2.end()), std::lexicographical_compare(s2.begin(), s2.end(), s1.begin(), s1.end()),
+                std::lexicographical_compare(s3.begin(), s3.end(), s1.begin(), s1.end()), std::lexicographical_compare(s1.begin(), s1.end(), s1.begin(), s1.end()));
+    std::printf("%d\n", std::lexicographical_compare(s1.begin(), s1.end(), s2.begin(), s2.end(), [](char x, char y) { return x > y; }));
+
+    std::vector<Person> people{{"Ann", 20}, {"Bo", 25}, {"Cy", 25}, {"Di", 31}, {"Ed", 40}};
+    auto younger = [](const Person &p, int age) { return p.age < age; };
+    auto older = [](int age, const Person &p) { return age < p.age; };
+    auto lo = std::lower_bound(people.begin(), people.end(), 25, younger);
+    auto hi = std::upper_bound(people.begin(), people.end(), 25, older);
+    std::printf("%s %s ", lo->name.c_str(), hi->name.c_str());
+    struct Both { bool operator()(const Person &p, int a) const { return p.age < a; } bool operator()(int a, const Person &p) const { return a < p.age; } };
+    auto range = std::equal_range(people.begin(), people.end(), 25, Both());
+    std::printf("%d %d %d ", (int)(range.second - range.first), std::binary_search(people.begin(), people.end(), 31, Both()), std::binary_search(people.begin(), people.end(), 32, Both()));
+    Chain o{1, 3, 3, 5, 7, 7, 7, 9};
+    auto r2 = std::equal_range(o.begin(), o.end(), 7);
+    std::printf("%d %d %d %d %d\n", c.n, o.at(r2.first), o.at(r2.second), o.at(std::lower_bound(o.begin(), o.end(), 4)), o.at(std::upper_bound(o.begin(), o.end(), 9)));
+    for (int k = 0; k < 11; ++k) std::printf("%d%d ", o.at(std::lower_bound(o.begin(), o.end(), k)), o.at(std::upper_bound(o.begin(), o.end(), k)));
+    std::printf("\n%d %d %d\n", std::is_partitioned(b, e, big), std::is_partitioned(people.begin(), people.end(), [](const Person &p) { return p.age < 30; }), std::is_partitioned(b, e, even));
+    std::printf("%s\n", std::partition_point(people.begin(), people.end(), [](const Person &p) { return p.age < 30; })->name.c_str());
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_algo_change_all", stage: 11, status: "supported", title: "T158: Every algorithm that copies, moves, replaces, removes, rotates or splits elements",
+        code: c`#include <algorithm>
+#include <cstdio>
+#include <iterator>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+template <typename C>
+void show(const char *name, const C &c) {
+    std::printf("%s:", name);
+    for (const auto &x : c) std::printf(" %d", (int)x);
+    std::printf("\n");
+}
+void show(const char *name, const std::vector<std::string> &c) {
+    std::printf("%s:", name);
+    for (const auto &x : c) std::printf(" [%s]", x.c_str());
+    std::printf("\n");
+}
+/* Reads numbers once, counting how many are taken. */
+struct Source {
+    using iterator_category = std::input_iterator_tag;
+    using value_type = int;
+    using difference_type = std::ptrdiff_t;
+    using pointer = const int *;
+    using reference = int;
+    int *next;
+    int operator*() const { return *next / 2; }
+    Source &operator++() { ++*next; return *this; }
+    Source operator++(int) { Source old = *this; ++*next; return old; }
+    bool operator==(const Source &o) const { return (*next >= 14) == (o.next == nullptr); }
+    bool operator!=(const Source &o) const { return !(*this == o); }
+};
+struct Swapped { int v; };
+int swaps = 0;
+void swap(Swapped &a, Swapped &b) { ++swaps; int t = a.v; a.v = b.v; b.v = t; }
+
+int main() {
+    std::vector<int> v{1, 2, 3, 4, 5, 6, 7, 8, 9}, out(9), few;
+    auto odd = [](int x) { return x % 2 != 0; };
+    auto r = std::copy(v.begin(), v.begin() + 4, out.begin());
+    std::copy_backward(v.begin() + 4, v.begin() + 6, out.end());
+    show("copy", out); std::printf("%d\n", (int)(r - out.begin()));
+    std::copy_n(v.begin(), 3, out.begin() + 4);
+    std::copy_if(v.begin(), v.end(), std::back_inserter(few), odd);
+    show("copy_n", out); show("copy_if", few);
+    std::copy(v.begin() + 2, v.end(), v.begin()); show("overlap left", v);
+    std::copy_backward(v.begin(), v.end() - 2, v.end()); show("overlap right", v);
+    std::vector<std::string> words{"alpha", "beta", "a rather long word here", "delta"}, kept(4);
+    std::move(words.begin(), words.end(), kept.begin());
+    show("moved", kept); std::printf("%d\n", (int)words[2].size());
+    std::move_backward(kept.begin(), kept.begin() + 3, kept.end());
+    std::printf("%s %s %s\n", kept[1].c_str(), kept[2].c_str(), kept[3].c_str());
+
+    int count = 0;
+    std::vector<int> taken;
+    std::copy_n(Source{&count}, 3, std::back_inserter(taken));
+    std::printf("count %d ", count); show("input", taken);
+    count = 0; taken.clear();
+    std::unique_copy(Source{&count}, Source{nullptr}, std::back_inserter(taken)); show("unique input", taken);
+
+    std::vector<int> n{5, 5, 1, 2, 2, 2, 5, 3};
+    std::vector<int> u;
+    std::unique_copy(n.begin(), n.end(), std::back_inserter(u)); show("unique_copy", u);
+    std::vector<int> direct(8);
+    auto last = std::unique_copy(n.begin(), n.end(), direct.begin(), [](int x, int y) { return x % 2 == y % 2; });
+    direct.erase(last, direct.end()); show("unique_copy odd", direct);
+    n.erase(std::unique(n.begin(), n.end()), n.end()); show("unique", n);
+    std::vector<int> x{3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5};
+    auto cut = std::remove(x.begin(), x.end(), 5); std::printf("%d ", (int)(cut - x.begin())); x.erase(cut, x.end()); show("remove", x);
+    x.erase(std::remove_if(x.begin(), x.end(), odd), x.end()); show("remove_if", x);
+    std::vector<int> y;
+    std::remove_copy(v.begin(), v.end(), std::back_inserter(y), 5); show("remove_copy", y); y.clear();
+    std::remove_copy_if(v.begin(), v.end(), std::back_inserter(y), odd); show("remove_copy_if", y);
+    std::replace(v.begin(), v.end(), 5, 50); std::replace_if(v.begin(), v.end(), odd, -1); show("replace", v); y.clear();
+    std::replace_copy(v.begin(), v.end(), std::back_inserter(y), -1, 0); show("replace_copy", y); y.clear();
+    std::replace_copy_if(v.begin(), v.end(), std::back_inserter(y), [](int k) { return k > 5; }, 7); show("replace_copy_if", y);
+    std::vector<std::string> names{"b", "keep", "b"};
+    std::replace(names.begin(), names.end(), std::string("b"), std::string("new")); show("names", names);
+
+    std::vector<int> f(6);
+    std::fill(f.begin(), f.end(), 3); auto fe = std::fill_n(f.begin(), 2, 8); std::printf("%d ", (int)(fe - f.begin())); show("fill", f);
+    int next = 0;
+    std::generate(f.begin(), f.end(), [&next] { return next += 2; }); auto ge = std::generate_n(f.begin(), 2, [&next] { return --next; });
+    std::printf("%d ", (int)(ge - f.begin())); show("generate", f); std::fill_n(f.begin(), -1, 99);
+    std::transform(f.begin(), f.end(), f.begin(), [](int k) { return k * k; }); show("transform", f);
+    std::vector<int> g(6);
+    std::transform(f.begin(), f.end(), v.begin(), g.begin(), [](int a, int b) { return a - b; }); show("transform two", g);
+    std::string text = "Hello";
+    std::transform(text.begin(), text.end(), text.begin(), [](char c) { return (char)(c >= 'a' && c <= 'z' ? c - 32 : c); });
+    std::reverse(text.begin(), text.end()); std::printf("%s\n", text.c_str());
+
+    std::vector<int> t{1, 2, 3, 4, 5, 6, 7};
+    for (int k = 0; k <= 7; ++k) {
+        std::vector<int> c = t;
+        auto at = std::rotate(c.begin(), c.begin() + k, c.end());
+        std::printf("%d ", (int)(at - c.begin())); show("rotate", c);
+    }
+    std::vector<int> rc;
+    std::rotate_copy(t.begin(), t.begin() + 3, t.end(), std::back_inserter(rc)); show("rotate_copy", rc); rc.clear();
+    std::reverse_copy(t.begin(), t.end(), std::back_inserter(rc)); show("reverse_copy", rc);
+    auto sr = std::swap_ranges(t.begin(), t.begin() + 2, rc.begin() + 1); std::printf("%d ", (int)(sr - rc.begin())); show("swap_ranges", t);
+    std::iter_swap(t.begin(), rc.begin() + 6); show("iter_swap", t);
+    Swapped sw[4] = {{1}, {2}, {3}, {4}};
+    std::reverse(sw, sw + 4); std::iter_swap(sw, sw + 3); std::printf("%d %d%d%d%d\n", swaps, sw[0].v, sw[1].v, sw[2].v, sw[3].v);
+    std::vector<bool> bits{true, false, false, true, false};
+    std::reverse(bits.begin(), bits.end()); show("bits", bits); std::rotate(bits.begin(), bits.begin() + 1, bits.end()); show("bits", bits);
+    std::sort(bits.begin(), bits.end()); show("bits", bits); std::printf("%d\n", (int)std::count(bits.begin(), bits.end(), true));
+
+    std::vector<int> p{1, 2, 3, 4, 5, 6, 7, 8, 9}, yes, no;
+    auto mid = std::partition(p.begin(), p.end(), odd); std::printf("%d ", (int)(mid - p.begin())); show("partition", p);
+    std::partition_copy(p.begin(), p.end(), std::back_inserter(yes), std::back_inserter(no), [](int k) { return k < 5; }); show("yes", yes); show("no", no);
+    std::vector<int> q{1, 2, 3, 4, 5, 6, 7, 8, 9};
+    auto sm = std::stable_partition(q.begin(), q.end(), [](int k) { return k % 3 == 0; }); std::printf("%d ", (int)(sm - q.begin())); show("stable_partition", q);
+    std::vector<std::unique_ptr<int>> own;
+    for (int k = 0; k < 6; ++k) own.push_back(std::make_unique<int>(k * 7 % 6));
+    std::sort(own.begin(), own.end(), [](const std::unique_ptr<int> &a, const std::unique_ptr<int> &b) { return *a < *b; });
+    std::stable_partition(own.begin(), own.end(), [](const std::unique_ptr<int> &a) { return *a % 2 == 1; });
+    for (const auto &k : own) std::printf("%d ", *k);
+    std::rotate(own.begin(), own.begin() + 2, own.end());
+    for (const auto &k : own) std::printf("%d ", *k);
+    std::printf("\n");
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_algo_sort_order", stage: 11, status: "supported", title: "T159: The exact order left by sort, partial_sort, nth_element and the heap functions",
+        code: c`#include <algorithm>
+#include <cstdio>
+#include <functional>
+#include <string>
+#include <utility>
+#include <vector>
+/* Elements with equal keys can be told apart, so the exact order shows. */
+struct Item { int key, id; };
+bool operator<(const Item &a, const Item &b) { return a.key < b.key; }
+unsigned mix(unsigned h, unsigned v) { return (h ^ v) * 16777619u; }
+unsigned hash(const std::vector<Item> &v) { unsigned h = 2166136261u; for (const Item &i : v) h = mix(h, (unsigned)i.id); return h; }
+unsigned hash(const std::vector<int> &v) { unsigned h = 2166136261u; for (int i : v) h = mix(h, (unsigned)i); return h; }
+int make_key(int shape, int i, int n) {
+    switch (shape) {
+    case 0: return (i * 7919 + 13) % 101;
+    case 1: return i;
+    case 2: return n - i;
+    case 3: return 5;
+    case 4: return i % 4;
+    case 5: return i < n / 2 ? i : n - i;
+    case 6: return (int)((unsigned)i * 2654435761u >> 24);
+    default: return i % 17 == 3 ? 0 : i;
+    }
+}
+std::vector<Item> make(int shape, int n) {
+    std::vector<Item> v;
+    for (int i = 0; i < n; ++i) v.push_back({make_key(shape, i, n), i});
+    return v;
+}
+bool ordered(const std::vector<Item> &v) { return std::is_sorted(v.begin(), v.end()); }
+
+int main() {
+    const int sizes[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 23, 24, 25, 40, 127, 128, 129, 300, 1000};
+    for (int shape = 0; shape < 8; ++shape) {
+        unsigned all[9] = {0};
+        int good = 0, runs = 0;
+        for (int n : sizes) {
+            std::vector<Item> a = make(shape, n), s = a;
+            std::sort(s.begin(), s.end()); all[0] = mix(all[0], hash(s)); good += ordered(s);
+            s = a; std::sort(s.begin(), s.end(), [](const Item &x, const Item &y) { return x.key > y.key; }); all[1] = mix(all[1], hash(s));
+            s = a; std::stable_sort(s.begin(), s.end()); all[2] = mix(all[2], hash(s)); good += ordered(s);
+            s = a; std::partial_sort(s.begin(), s.begin() + n / 3, s.end()); all[3] = mix(all[3], hash(s));
+            s = a; std::nth_element(s.begin(), s.begin() + n / 2, s.end()); all[4] = mix(all[4], hash(s));
+            s = a; std::make_heap(s.begin(), s.end()); all[5] = mix(all[5], hash(s)); good += std::is_heap(s.begin(), s.end());
+            std::sort_heap(s.begin(), s.end()); all[5] = mix(all[5], hash(s)); good += ordered(s);
+            s.assign(n / 4, Item{0, 0}); std::partial_sort_copy(a.begin(), a.end(), s.begin(), s.end()); all[6] = mix(all[6], hash(s));
+            s = a; std::partition(s.begin(), s.end(), [](const Item &x) { return x.key % 3 == 0; }); all[7] = mix(all[7], hash(s));
+            std::vector<int> k;
+            for (const Item &i : a) k.push_back(i.key * 10 + i.id % 7);
+            std::sort(k.begin(), k.end(), [](int x, int y) { return x % 10 < y % 10; }); all[8] = mix(all[8], hash(k));
+            std::sort(k.begin(), k.end()); all[8] = mix(all[8], hash(k));
+            std::nth_element(k.begin(), k.begin() + n / 3, k.end(), std::greater<int>()); all[8] = mix(all[8], n > 0 ? (unsigned)(n > n / 3 ? k[n / 3] : 0) : 0u);
+            std::make_heap(k.begin(), k.end(), [](int x, int y) { return x / 10 < y / 10; }); all[8] = mix(all[8], hash(k));
+            ++runs;
+        }
+        std::printf("%d: %d/%d", shape, good, runs * 4);
+        for (unsigned h : all) std::printf(" %08x", h);
+        std::printf("\n");
+    }
+    std::vector<int> h;
+    for (int i = 0; i < 12; ++i) { h.push_back(i * 5 % 13); std::push_heap(h.begin(), h.end()); }
+    for (int x : h) std::printf("%d ", x);
+    std::printf("| %d %d | ", std::is_heap(h.begin(), h.end()), (int)(std::is_heap_until(h.begin(), h.end(), std::greater<>()) - h.begin()));
+    while (!h.empty()) { std::pop_heap(h.begin(), h.end()); std::printf("%d ", h.back()); h.pop_back(); }
+    std::printf("\n");
+    std::vector<std::string> words{"pear", "fig", "apple", "kiwi", "plum", "date", "lime", "a much longer fruit name", "fig"};
+    std::stable_sort(words.begin(), words.end(), [](const std::string &a, const std::string &b) { return a.size() < b.size(); });
+    for (const auto &w : words) std::printf("%s ", w.c_str());
+    std::sort(words.begin(), words.end()); std::printf("| ");
+    for (const auto &w : words) std::printf("%s ", w.c_str());
+    std::vector<std::pair<int, std::string>> pairs{{2, "b"}, {1, "z"}, {2, "a"}, {1, "c"}};
+    std::sort(pairs.begin(), pairs.end()); std::printf("| ");
+    for (const auto &p : pairs) std::printf("%d%s ", p.first, p.second.c_str());
+    std::sort(pairs.rbegin(), pairs.rend());
+    std::printf("%d%s\n", pairs[0].first, pairs[0].second.c_str());
+    int raw[] = {9, 2, 7}; double reals[] = {2.5, -1.0, 0.25};
+    std::sort(raw, raw + 3); std::sort(std::begin(reals), std::end(reals), std::greater<double>());
+    std::printf("%d%d%d %.2f %.2f %.2f %d\n", raw[0], raw[1], raw[2], reals[0], reals[1], reals[2], (int)(std::is_sorted_until(reals, reals + 3) - reals));
+    int buf[10] = {1, 4, 6, 9, 0, 2, 3, 6, 8, 11};
+    std::inplace_merge(buf, buf + 4, buf + 10);
+    for (int x : buf) std::printf("%d ", x);
+    std::vector<Item> im{{1, 0}, {2, 1}, {2, 2}, {1, 3}, {2, 4}, {3, 5}};
+    std::inplace_merge(im.begin(), im.begin() + 3, im.end());
+    for (const Item &i : im) std::printf("%d.%d ", i.key, i.id);
+    std::printf("\n");
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_algo_merge_permute", stage: 11, status: "supported", title: "T160: min and max in constants, set operations, permutations, sample and shuffle",
+        code: c`#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <iterator>
+#include <string>
+#include <type_traits>
+#include <vector>
+template <typename C>
+void show(const char *name, const C &c) {
+    std::printf("%s:", name);
+    for (const auto &x : c) std::printf(" %d", (int)x);
+    std::printf("\n");
+}
+constexpr int table[] = {4, 9, 2, 9, 2, 7};
+static_assert(std::min(3, 2) == 2 && std::max(3, 2) == 3 && std::min({5, 1, 4}) == 1 && std::max({5, 1, 4}) == 5, "constant");
+static_assert(std::max(3, 2, [](int a, int b) { return a > b; }) == 2 && std::min({3, 8, 2}, [](int a, int b) { return a > b; }) == 8, "constant");
+static_assert(std::minmax({4, 9, 2, 7}).first == 2 && std::minmax({4, 9, 2, 7}).second == 9 && std::clamp(12, 0, 10) == 10, "constant");
+static_assert(std::clamp(-3, 0, 10) == 0 && std::clamp(3, 0, 10) == 3 && std::clamp(3, 10, 0, [](int a, int b) { return a > b; }) == 3, "constant");
+static_assert(std::min_element(table, table + 6) == table + 2 && std::max_element(table, table + 6) == table + 1, "constant");
+static_assert(std::minmax_element(table, table + 6).first == table + 2 && std::minmax_element(table, table + 6).second == table + 3, "constant");
+
+/* Engines with different ranges, as shuffle and sample may be given. */
+struct Lehmer {
+    using result_type = std::uint32_t;
+    result_type s = 1;
+    static constexpr result_type min() { return 1; }
+    static constexpr result_type max() { return 2147483646u; }
+    result_type operator()() { s = (result_type)((std::uint64_t)s * 48271u % 2147483647u); return s; }
+};
+struct Bytes {
+    using result_type = unsigned char;
+    unsigned s = 7;
+    static constexpr result_type min() { return 0; }
+    static constexpr result_type max() { return 255; }
+    result_type operator()() { s = s * 1103515245u + 12345u; return (result_type)(s >> 16); }
+};
+struct Words {
+    using result_type = std::uint32_t;
+    result_type s = 2463534242u;
+    static constexpr result_type min() { return 0; }
+    static constexpr result_type max() { return 0xffffffffu; }
+    result_type operator()() { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s; }
+};
+struct Wide {
+    using result_type = std::uint64_t;
+    result_type s = 88172645463325252ull;
+    static constexpr result_type min() { return 0; }
+    static constexpr result_type max() { return ~result_type(0); }
+    result_type operator()() { s ^= s << 13; s ^= s >> 7; s ^= s << 17; return s; }
+};
+struct Dice {
+    using result_type = unsigned;
+    unsigned s = 3;
+    static constexpr unsigned min() { return 1; }
+    static constexpr unsigned max() { return 6; }
+    unsigned operator()() { s = s * 69069u + 1u; return (s >> 8) % 6u + 1u; }
+};
+struct Numbers {
+    using iterator_category = std::input_iterator_tag;
+    using value_type = int;
+    using difference_type = std::ptrdiff_t;
+    using pointer = const int *;
+    using reference = int;
+    int n;
+    int operator*() const { return n; }
+    Numbers &operator++() { ++n; return *this; }
+    Numbers operator++(int) { Numbers old = *this; ++n; return old; }
+    bool operator==(const Numbers &o) const { return n == o.n; }
+    bool operator!=(const Numbers &o) const { return n != o.n; }
+};
+template <typename Engine>
+void random_order(const char *name, Engine g) {
+    std::vector<int> v;
+    for (int i = 0; i < 20; ++i) v.push_back(i);
+    std::shuffle(v.begin(), v.end(), g); show(name, v);
+    std::shuffle(v.begin(), v.begin() + 5, g);
+    std::vector<int> got;
+    std::sample(v.begin(), v.end(), std::back_inserter(got), 6, g); show("sample", got);
+    int raw[5];
+    std::printf("%d ", (int)(std::sample(Numbers{0}, Numbers{40}, raw, 5, g) - raw)); show("sample input", raw);
+    std::printf("%d\n", (int)(std::sample(Numbers{0}, Numbers{3}, raw, 5, g) - raw));
+}
+
+int main() {
+    std::vector<int> a{1, 2, 2, 3, 5, 8, 8}, b{2, 3, 4, 8, 9}, out;
+    auto to = [&out] { out.clear(); return std::back_inserter(out); };
+    std::merge(a.begin(), a.end(), b.begin(), b.end(), to()); show("merge", out);
+    std::set_union(a.begin(), a.end(), b.begin(), b.end(), to()); show("union", out);
+    std::set_intersection(a.begin(), a.end(), b.begin(), b.end(), to()); show("intersection", out);
+    std::set_difference(a.begin(), a.end(), b.begin(), b.end(), to()); show("difference", out);
+    std::set_difference(b.begin(), b.end(), a.begin(), a.end(), to()); show("difference", out);
+    std::set_symmetric_difference(a.begin(), a.end(), b.begin(), b.end(), to()); show("symmetric", out);
+    int sub[] = {2, 2, 8}, more[] = {2, 2, 2};
+    std::printf("%d %d %d %d\n", std::includes(a.begin(), a.end(), sub, sub + 3), std::includes(a.begin(), a.end(), more, more + 3), std::includes(a.begin(), a.end(), sub, sub), std::includes(sub, sub, a.begin(), a.end()));
+    auto down = [](int x, int y) { return x > y; };
+    std::vector<int> ra(a.rbegin(), a.rend()), rb(b.rbegin(), b.rend());
+    std::merge(ra.begin(), ra.end(), rb.begin(), rb.end(), to(), down); show("merge down", out);
+    std::set_union(ra.begin(), ra.end(), rb.begin(), rb.end(), to(), down); show("union down", out);
+    std::set_symmetric_difference(ra.begin(), ra.end(), rb.begin(), rb.end(), to(), down); show("symmetric down", out);
+
+    std::string p = "abca";
+    std::sort(p.begin(), p.end());
+    do std::printf("%s ", p.c_str()); while (std::next_permutation(p.begin(), p.end()));
+    std::printf("%s\n", p.c_str());
+    std::vector<int> q{1, 2, 3};
+    std::printf("%d ", std::prev_permutation(q.begin(), q.end())); show("wrapped", q);
+    std::prev_permutation(q.begin(), q.end()); show("previous", q);
+    std::next_permutation(q.begin(), q.end(), down); show("next down", q);
+
+    std::string x = "x", y = "y";
+    y += "!"; const std::string &z = std::min(x, y);
+    std::printf("%s %s %s %s\n", y.c_str(), z.c_str(), std::max({x, y, std::string("zz")}).c_str(), std::min({y, x}).c_str());
+    auto mm = std::minmax(y, x);
+    static_assert(std::is_same<decltype(mm), std::pair<const std::string &, const std::string &>>::value, "references");
+    std::printf("%s %s %d\n", mm.first.c_str(), mm.second.c_str(), &mm.first == &x);
+    std::vector<std::string> w{"one", "three", "five", "seven", "ten"};
+    auto shorter = [](const std::string &s, const std::string &t) { return s.size() < t.size(); };
+    auto ends = std::minmax_element(w.begin(), w.end(), shorter);
+    std::printf("%s %s %s %s\n", ends.first->c_str(), ends.second->c_str(), std::max_element(w.begin(), w.end(), shorter)->c_str(), std::min_element(w.begin(), w.end(), shorter)->c_str());
+    std::printf("%d\n", std::max_element(w.begin(), w.begin()) == w.begin());
+    random_order("lehmer", Lehmer()); random_order("bytes", Bytes()); random_order("words", Words()); random_order("wide", Wide()); random_order("dice", Dice());
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_constexpr_lambdas", stage: 11, status: "supported", title: "T161: Lambdas in constant expressions",
+        code: c`#include <cstdio>
+constexpr int direct = [](int a, int b) { return a * 10 + b; }(3, 4);
+static_assert(direct == 34, "called at once");
+constexpr auto twice = [](int n) { return 2 * n; };
+static_assert(twice(8) == 16, "named");
+constexpr auto generic = [](auto a, auto b) { return a < b; };
+static_assert(generic(1, 2.5) && !generic('b', 'a'), "generic");
+template <typename F>
+constexpr int apply(F f, int n) { return f(n) + 1; }
+static_assert(apply([](int n) { return n * n; }, 5) == 26, "passed");
+template <typename F>
+constexpr int apply_ref(const F &f, int n) { return f(n) + f(n + 1); }
+static_assert(apply_ref(twice, 3) == 14, "by reference");
+constexpr auto add(int k) { return [k](int n) { return n + k; }; }
+static_assert(add(4)(5) == 9, "captured");
+constexpr auto add_four = add(4);
+static_assert(add_four(1) == 5, "stored");
+constexpr int counted(int n) {
+    int calls = 0;
+    auto step = [&calls](int k) { calls += k; return calls; };
+    for (int i = 0; i < n; ++i) step(i);
+    return step(100);
+}
+static_assert(counted(4) == 106, "changes a local");
+constexpr int twisted(int n) {
+    auto times = [n](int k) mutable { n *= k; return n; };
+    return times(2) + times(3);
+}
+static_assert(twisted(5) == 40, "changes its own copy");
+constexpr int (*pointer)(int) = [](int n) { return n - 1; };
+static_assert(pointer(3) == 2, "pointer");
+constexpr auto explicit_one = [](int n) constexpr -> long { return n; };
+static_assert(sizeof(explicit_one(1)) == sizeof(long), "explicit");
+struct Table {
+    int v[4];
+    constexpr int sum() const { auto at = [this](int i) { return v[i]; }; return at(0) + at(1) + at(2) + at(3); }
+};
+static_assert(Table{{1, 2, 3, 4}}.sum() == 10, "this");
+int main() {
+    int sized[twice(3)] = {1};
+    int k = 7;
+    auto run = [k](int n) { std::printf("%d ", n); return n + k; }; /* not constant, and that is fine */
+    std::printf("%d %d %d\n", run(2), (int)(sizeof(sized) / sizeof(int)), counted(k));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_lambda_pointers", stage: 11, status: "supported", title: "T162: Generic lambdas as function pointers, unary plus and lambda specifiers",
+        code: c`#include <cstdio>
+template <typename F> void show(F f) { std::printf("%d\n", (int)f(3)); }
+int main() {
+    int (*g)(int) = [](auto x) { return x + 1; };
+    auto h = [](auto x) -> bool { return x > 2; };
+    bool (*b)(double) = h;
+    auto i = [](auto x) constexpr noexcept -> long { return x * 2; };
+    static_assert(i(4) == 8 && h(3) && !h(1), "explicit result");
+    std::printf("%d %d %d\n", g(1), b(1.5), b(2.5));
+    show(h); show(i); show(+[](int x) { return x * 3; });
+    auto counter = [n = 0]() mutable { return ++n; };
+    counter();
+    std::printf("%d\n", counter());
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_algo_no_memory", stage: 11, status: "supported", title: "T163: stable_sort, inplace_merge and stable_partition without spare memory",
+        code: c`#include <algorithm>
+#include <cstdio>
+#include <new>
+#include <vector>
+static int refused = 0;
+void *operator new(std::size_t, const std::nothrow_t &) noexcept { ++refused; return nullptr; }
+void *operator new(std::size_t, std::align_val_t, const std::nothrow_t &) noexcept { ++refused; return nullptr; }
+struct Item {
+    int key, place;
+    bool operator<(const Item &o) const { return key < o.key; }
+};
+static std::vector<Item> items(int n, int keys) {
+    std::vector<Item> v;
+    unsigned seed = 17u + (unsigned)n;
+    for (int i = 0; i < n; ++i) {
+        seed = seed * 1103515245u + 12345u;
+        v.push_back(Item{(int)(seed >> 16) % keys, i});
+    }
+    return v;
+}
+static unsigned hash(const std::vector<Item> &v) {
+    unsigned h = 0;
+    for (const Item &i : v) h = h * 31u + (unsigned)(i.key * 1000 + i.place);
+    return h;
+}
+int main() {
+    const int sizes[] = {0, 1, 2, 3, 15, 16, 17, 40, 129, 1000};
+    for (int n : sizes) {
+        std::vector<Item> a = items(n, 9), b = items(n, 200), c = items(n, 9);
+        std::stable_sort(a.begin(), a.end());
+        std::stable_sort(b.begin(), b.end(), [](const Item &x, const Item &y) { return y < x; });
+        auto split = std::stable_partition(c.begin(), c.end(), [](const Item &i) { return i.key % 2 == 0; });
+        int even = (int)(split - c.begin());
+        std::printf("%d: %u %u %u %d\n", n, hash(a), hash(b), hash(c), even);
+        std::vector<Item> d = items(n, 30);
+        std::stable_sort(d.begin(), d.begin() + n / 3);
+        std::stable_sort(d.begin() + n / 3, d.end());
+        std::inplace_merge(d.begin(), d.begin() + n / 3, d.end());
+        std::printf("%u %d\n", hash(d), (int)std::is_sorted(d.begin(), d.end()));
+    }
+    std::vector<int> l = {1, 4, 6, 9, 2, 3, 7, 8};
+    std::inplace_merge(l.begin(), std::next(l.begin(), 4), l.end());
+    for (int x : l) std::printf("%d ", x);
+    std::stable_partition(l.begin(), l.end(), [](int x) { return x % 3 == 0; });
+    for (int x : l) std::printf("%d ", x);
+    std::printf("%d\n", refused > 0);
     return 0;
 }
 `,

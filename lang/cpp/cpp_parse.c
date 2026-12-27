@@ -1069,7 +1069,8 @@ void cx_parse_method_body(
     d->params = params;
     d->param_count = pcnt;
     d->body = body;
-    if (sym != NULL && sym->is_constexpr) sym->constexpr_decl = d;
+    /* a lambda is constexpr when its body allows it */
+    if (sym != NULL && (sym->is_constexpr || rec->cls->is_lambda)) sym->constexpr_decl = d;
     if (p->cur_tu != NULL && p->cur_tu_cap != NULL) cx_append_tu_decl(p, p->cur_tu, d, p->cur_tu_cap);
 }
 
@@ -4352,7 +4353,10 @@ static wasmicc_cx_expr *parse_primary(cx_parser *p)
                 cx_expect_punct(p, WASMICC_CPPPUNCT_RPAREN, "expected ')'", "insert ')'");
             }
         }
-        is_mutable = cx_match_kw(p, WASMICC_CPPKW_MUTABLE);
+        for (;;) {
+            if (cx_match_kw(p, WASMICC_CPPKW_MUTABLE)) is_mutable = 1;
+            else if (!cx_match_kw(p, WASMICC_CPPKW_CONSTEXPR)) break;
+        }
         if (cx_match_kw(p, WASMICC_CPPKW_NOEXCEPT)) {
             if (cx_at_punct(p, WASMICC_CPPPUNCT_LPAREN)) cx_skip_balanced_parens(p);
         }

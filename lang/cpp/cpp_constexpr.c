@@ -323,6 +323,13 @@ static uint32_t ce_static_block(ce_ctx *ctx, const wasmicc_cx_sym *sym, const wa
     return base;
 }
 
+/* Says whether a result may point to sym. */
+static int ce_outlives(const wasmicc_cx_sym *sym)
+{
+    return sym->kind == WASMICC_CXSYM_FUNC || sym->kind == WASMICC_CXSYM_GLOBAL || sym->is_static ||
+           sym->const_data != NULL || sym->has_const_int;
+}
+
 static int ce_sym_addr(ce_ctx *ctx, const wasmicc_cx_sym *sym, uint32_t *out)
 {
     size_t i;
@@ -337,10 +344,8 @@ static int ce_sym_addr(ce_ctx *ctx, const wasmicc_cx_sym *sym, uint32_t *out)
         *out = ctx->ret_addr;
         return 1;
     }
-    if (sym->kind != WASMICC_CXSYM_FUNC && sym->kind != WASMICC_CXSYM_GLOBAL && !sym->is_static &&
-        sym->const_data == NULL && !sym->has_const_int) {
-        return 0;
-    }
+    /* a member function that reads nothing of a local object can still be called on it */
+    if (!ce_outlives(sym) && (sym->type == NULL || !cx_type_is_record(sym->type))) return 0;
     *out = ce_static_block(ctx, sym, NULL);
     return *out != 0u;
 }
@@ -1115,7 +1120,7 @@ static wasmicc_cx_const_data *ce_save(const ce_ctx *ctx, wasmicc_arena *arena, u
         at = (uint32_t)b->bytes[i] | (uint32_t)b->bytes[i + 1u] << 8 | (uint32_t)b->bytes[i + 2u] << 16 |
              (uint32_t)b->bytes[i + 3u] << 24;
         to = ce_find_block(ctx, at);
-        if (to == NULL || (to->sym == NULL && to->lit == NULL)) return NULL;
+        if (to == NULL || (to->sym != NULL ? !ce_outlives(to->sym) : to->lit == NULL)) return NULL;
         r = &d->refs[d->ref_count++];
         r->offset = (uint32_t)i;
         r->sym = to->sym;

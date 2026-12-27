@@ -904,7 +904,7 @@ void cx_parse_tmpl_signature(
         cx_parse_declarator(p, ds->type, 1, decl);
         p->auto_param_types = NULL;
         p->auto_param_count = 0u;
-        (void)cx_match_kw(p, WASMICC_CPPKW_MUTABLE);
+        while (cx_match_kw(p, WASMICC_CPPKW_MUTABLE) || cx_match_kw(p, WASMICC_CPPKW_CONSTEXPR)) {}
         if (cx_match_kw(p, WASMICC_CPPKW_NOEXCEPT) && cx_at_punct(p, WASMICC_CPPPUNCT_LPAREN)) {
             cx_skip_balanced_parens(p);
         }
@@ -1063,7 +1063,7 @@ wasmicc_cx_sym *cx_declare_func_template(
         add_inst(p, td, args, acnt)->func_sym = sym;
     }
     sym->is_inline = 1;
-    if (ds.is_constexpr) sym->is_constexpr = 1;
+    if (ds.is_constexpr || td->is_generic_lambda) sym->is_constexpr = 1;
     b->sym = sym;
     b->td = td;
     b->rec = rec;

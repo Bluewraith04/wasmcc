@@ -1,0 +1,74 @@
+#ifndef WASMICC_CPP_RANDOM_INT
+#define WASMICC_CPP_RANDOM_INT
+#include <cstddef>
+#include <type_traits>
+/* Whole numbers from a random engine, made with the same steps as in libc++, so the results are the same. */
+namespace __wasmicc {
+/* The number of bits in the unsigned type U. */
+template <typename U>
+inline constexpr std::size_t bits_of = sizeof(U) * 8;
+
+/* The value of v with the lowest n bits cleared. */
+template <typename U>
+constexpr U clear_low(U v, std::size_t n) { return n < bits_of<U> ? U(U(v >> n) << n) : U(0); }
+
+/* The value of v moved n places to the left. */
+template <typename U>
+constexpr U shift_up(U v, std::size_t n) { return n < bits_of<U> ? U(v << n) : U(0); }
+
+/* Takes numbers from the engine until one is below limit, and gives its lowest n bits. */
+template <typename Work, typename Engine>
+Work engine_bits(Engine &engine, Work limit, std::size_t n) {
+    Work v;
+    do v = Work(engine() - Engine::min()); while (v >= limit);
+    return Work(v - clear_low(v, n));
+}
+
+/* Gives a number of exactly n random bits, joined from as many engine results as that takes. */
+template <typename U, typename Engine>
+U random_bits(Engine &engine, std::size_t n) {
+    using Raw = typename Engine::result_type;
+    using Work = std::conditional_t<(sizeof(Raw) <= sizeof(U)), U, Raw>;
+    constexpr Work range = Work(Work(Engine::max() - Engine::min()) + Work(1)); /* 0 when every value is possible */
+    if constexpr (range == 0) {
+        const Raw v = engine();
+        return U(v - clear_low(v, n));
+    } else {
+        std::size_t per_call = 0;
+        while (Work(range >> per_call) > 1) ++per_call;
+        std::size_t calls = n / per_call + (n % per_call != 0);
+        std::size_t width = n / calls;
+        Work limit = clear_low(range, width);
+        if (Work(range - limit) > Work(limit / calls)) { /* too many results would be thrown away */
+            ++calls;
+            width = n / calls;
+            limit = clear_low(range, width);
+        }
+        const std::size_t narrow = calls - n % calls;
+        const Work wide_limit = clear_low(range, width + 1);
+        U result = 0;
+        for (std::size_t k = 0; k < narrow; ++k) {
+            result = U(shift_up(result, width) + U(engine_bits<Work>(engine, limit, width)));
+        }
+        for (std::size_t k = narrow; k < calls; ++k) {
+            result = U(shift_up(result, width + 1) + U(engine_bits<Work>(engine, wide_limit, width + 1)));
+        }
+        return result;
+    }
+}
+
+/* Gives a number from low to high, each as likely as the others. */
+template <typename Int, typename Engine>
+Int random_between(Engine &engine, Int low, Int high) {
+    using U = std::conditional_t<(sizeof(Int) <= 4), unsigned int, std::make_unsigned_t<Int>>;
+    const U count = U(U(high) - U(low) + U(1)); /* 0 when every value is possible */
+    if (count == 1) return low;
+    if (count == 0) return Int(random_bits<U>(engine, bits_of<U>));
+    std::size_t bits = 0;
+    while (bits < bits_of<U> && U(count - 1) >> bits != 0) ++bits;
+    U v;
+    do v = random_bits<U>(engine, bits); while (v >= count);
+    return Int(v + U(low));
+}
+}
+#endif

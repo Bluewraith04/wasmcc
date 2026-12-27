@@ -891,8 +891,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "lib_algorithm", stage: 11, area: LIB, title: "<algorithm>", status: "limitation",
-        note: "does not compile yet (no matching function for call)",
+        id: "lib_algorithm", stage: 11, area: LIB, title: "<algorithm>", status: "supported",
         code: c`#include "tout.h"
 #include <vector>
 #include <algorithm>
@@ -935,8 +934,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "lib_sort_comparator", stage: 11, area: LIB, title: "std::sort with a lambda comparator", status: "limitation",
-        note: "does not compile yet (no matching function for call)",
+        id: "lib_sort_comparator", stage: 11, area: LIB, title: "std::sort with a lambda comparator", status: "supported",
         code: c`#include "tout.h"
 #include <vector>
 #include <algorithm>
@@ -1516,8 +1514,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "lib_student_program", stage: 13, area: LIB, title: "Typical second-course program (structs, vector, sort, map, string)", status: "limitation",
-        note: "does not compile yet (no matching function for call)",
+        id: "lib_student_program", stage: 13, area: LIB, title: "Typical second-course program (structs, vector, sort, map, string)", status: "supported",
         code: c`#include "tout.h"
 #include <vector>
 #include <string>

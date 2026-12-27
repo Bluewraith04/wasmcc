@@ -388,8 +388,7 @@ int main() {
 `,
     }),
     ex({
-        id: "e_sort_words", stage: 11, title: "E15: Sort words in dictionary order",
-        note: "does not compile yet (use of undeclared identifier)",
+        id: "e_sort_words", stage: 11, status: "supported", title: "E15: Sort words in dictionary order",
         code: c`#include <algorithm>
 #include <cstdio>
 #include <string>
@@ -426,8 +425,7 @@ int main() {
 `,
     }),
     ex({
-        id: "e_largest_second", stage: 11, title: "E17: Largest and second largest element",
-        note: "does not compile yet (use of undeclared identifier)",
+        id: "e_largest_second", stage: 11, status: "supported", title: "E17: Largest and second largest element",
         code: c`#include <algorithm>
 #include <cstdio>
 #include <limits>
@@ -537,8 +535,7 @@ int main() {
 `,
     }),
     ex({
-        id: "e_student_records", stage: 11, title: "E21: Store, rank and grade student records",
-        note: "does not compile yet (no matching function for call)",
+        id: "e_student_records", stage: 11, status: "supported", title: "E21: Store, rank and grade student records",
         code: c`#include <algorithm>
 #include <cstdio>
 #include <string>
@@ -636,8 +633,7 @@ int main() {
 `,
     }),
     ex({
-        id: "e_anagram", stage: 11, title: "E25: Anagram check",
-        note: "does not compile yet (no member with that name)",
+        id: "e_anagram", stage: 11, status: "supported", title: "E25: Anagram check",
         code: c`#include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -657,8 +653,7 @@ int main() {
 `,
     }),
     ex({
-        id: "e_caesar_cipher", stage: 11, title: "E26: Caesar cipher encryption and decryption",
-        note: "does not compile yet (use of undeclared identifier)",
+        id: "e_caesar_cipher", stage: 11, status: "supported", title: "E26: Caesar cipher encryption and decryption",
         code: c`#include <algorithm>
 #include <cstdio>
 #include <iterator>
@@ -875,8 +870,7 @@ int main() {
 `,
     }),
     ex({
-        id: "e_big_factorial", stage: 11, title: "E34: Large factorials digit by digit",
-        note: "does not compile yet (use of undeclared identifier)",
+        id: "e_big_factorial", stage: 11, status: "supported", title: "E34: Large factorials digit by digit",
         code: c`#include <algorithm>
 #include <cstdio>
 #include <string>
