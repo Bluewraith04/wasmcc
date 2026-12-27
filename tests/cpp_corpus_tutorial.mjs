@@ -6304,4 +6304,339 @@ int main() {
 }
 `,
     }),
+    tut({
+        id: "t_iterator_traits_steps", stage: 11, status: "supported", title: "T153: Iterator categories and traits, and steps through iterators of every category",
+        code: c`#include <cstdio>
+#include <iterator>
+#include <type_traits>
+#include <utility>
+#include <vector>
+template <typename A, typename B> constexpr bool is = std::is_same<A, B>::value;
+template <typename It> using traits = std::iterator_traits<It>;
+
+/* A singly linked list whose iterator only goes forward. */
+struct Node { int v; Node *next; };
+struct Forward {
+    using iterator_category = std::forward_iterator_tag;
+    using value_type = int;
+    using difference_type = long;
+    using pointer = int *;
+    using reference = int &;
+    Node *at = nullptr;
+    int &operator*() const { return at->v; }
+    int *operator->() const { return &at->v; }
+    Forward &operator++() { at = at->next; return *this; }
+    Forward operator++(int) { Forward old = *this; ++*this; return old; }
+    bool operator==(const Forward &o) const { return at == o.at; }
+    bool operator!=(const Forward &o) const { return at != o.at; }
+};
+/* Counts down through values made on the fly. */
+struct Counter : std::iterator<std::input_iterator_tag, int, long, const int *, int> {
+    int n;
+    explicit constexpr Counter(int k) : n(k) {}
+    constexpr int operator*() const { return n; }
+    constexpr Counter &operator++() { --n; return *this; }
+    constexpr Counter operator++(int) { Counter old = *this; --n; return old; }
+    constexpr bool operator==(const Counter &o) const { return n == o.n; }
+    constexpr bool operator!=(const Counter &o) const { return n != o.n; }
+};
+struct NotIterator { using value_type = int; };
+template <typename T, typename = void> struct has_category : std::false_type {};
+template <typename T> struct has_category<T, std::void_t<typename traits<T>::iterator_category>> : std::true_type {};
+
+template <typename It> const char *kind(It, std::random_access_iterator_tag) { return "random"; }
+template <typename It> const char *kind(It, std::bidirectional_iterator_tag) { return "both ways"; }
+template <typename It> const char *kind(It, std::forward_iterator_tag) { return "forward"; }
+template <typename It> const char *kind(It, std::input_iterator_tag) { return "input"; }
+template <typename It> const char *kind(It it) { return kind(it, typename traits<It>::iterator_category()); }
+
+constexpr int walk() {
+    int a[] = {1, 2, 3, 4, 5};
+    int *p = std::begin(a);
+    std::advance(p, 3);
+    int total = *p * 100;
+    std::advance(p, -2);
+    total += *p * 10 + (int)std::distance(p, std::end(a));
+    return total + *std::next(p) + *std::prev(std::end(a), 2) + *std::prev(p) + *std::next(p, -1);
+}
+static_assert(walk() == 400 + 20 + 4 + 3 + 4 + 1 + 1, "walk");
+static_assert(std::distance(Counter(9), Counter(4)) == 5, "counter");
+static_assert(*std::next(Counter(9), 3) == 6, "counter next");
+
+int main() {
+    static_assert(is<traits<int *>::reference, int &> && is<traits<int *>::pointer, int *> && is<traits<int *>::value_type, int>, "pointer");
+    static_assert(is<traits<const int *>::reference, const int &> && is<traits<const int *>::value_type, int>, "const pointer");
+    static_assert(is<traits<const char *const *>::value_type, const char *>, "pointer to pointer");
+    static_assert(is<traits<int *>::difference_type, std::ptrdiff_t>, "difference");
+    static_assert(is<traits<int *>::iterator_category, std::random_access_iterator_tag>, "category");
+    static_assert(is<traits<Counter>::reference, int> && is<traits<Counter>::pointer, const int *>, "iterator base");
+    static_assert(!has_category<int>::value && !has_category<NotIterator>::value && has_category<Forward>::value, "sfinae");
+    static_assert(std::is_base_of<std::input_iterator_tag, std::random_access_iterator_tag>::value, "tags");
+    static_assert(!std::is_base_of<std::output_iterator_tag, std::random_access_iterator_tag>::value, "tags");
+    static_assert(is<std::iterator<std::output_iterator_tag, void, void, void, void>::reference, void>, "output");
+    static_assert(is<traits<std::back_insert_iterator<std::vector<int>>>::difference_type, void>, "inserter");
+    int raw[4] = {};
+    std::vector<int> v;
+    std::printf("%s %s %s %s\n", kind(raw), kind(v.begin()), kind(Forward()), kind(Counter(1)));
+    std::printf("%s %s\n", kind(v.rbegin()), kind(std::make_move_iterator(v.begin())));
+    Node c{30, nullptr}, b{20, &c}, a{10, &b};
+    Forward f{&a}, end;
+    std::printf("%ld %d\n", (long)std::distance(f, end), *std::next(f, 2));
+    std::advance(f, 1);
+    std::printf("%d %d\n", *f, *std::next(f));
+    unsigned char step = 1;
+    std::advance(f, step);
+    std::printf("%d %d\n", *f, (int)(std::next(f) == end));
+    std::printf("%d\n", walk());
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_iterator_adaptors", stage: 11, status: "supported", title: "T154: Reverse, move and insert iterators with every member",
+        code: c`#include <cstdio>
+#include <iterator>
+#include <memory>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <vector>
+template <typename A, typename B> constexpr bool is = std::is_same<A, B>::value;
+struct Pt { int x, y; Pt *operator&() = delete; };
+
+/* A container that prints how it is changed. */
+struct Log {
+    using value_type = std::string;
+    using iterator = int;
+    void push_back(const std::string &s) { std::printf("back copy %s\n", s.c_str()); }
+    void push_back(std::string &&s) { std::printf("back move %s\n", s.c_str()); }
+    void push_front(const std::string &s) { std::printf("front copy %s\n", s.c_str()); }
+    void push_front(std::string &&s) { std::printf("front move %s\n", s.c_str()); }
+    int insert(int at, const std::string &s) { std::printf("insert copy %d %s\n", at, s.c_str()); return at; }
+    int insert(int at, std::string &&s) { std::printf("insert move %d %s\n", at, s.c_str()); return at; }
+};
+/* The standard lets derived classes reach the protected members. */
+template <typename C>
+struct Counting : std::back_insert_iterator<C> {
+    explicit Counting(C &c) : std::back_insert_iterator<C>(c) {}
+    std::size_t size() const { return this->container->size(); }
+};
+struct Peek : std::reverse_iterator<int *> {
+    explicit Peek(int *p) : std::reverse_iterator<int *>(p) {}
+    int *raw() const { return current; }
+};
+template <typename In, typename Out>
+Out copy_all(In from, In to, Out out) {
+    for (; from != to; ++from) *out++ = *from;
+    return out;
+}
+constexpr int backwards() {
+    int a[] = {1, 2, 3, 4};
+    int n = 0;
+    for (auto it = std::rbegin(a); it != std::rend(a); ++it) n = n * 10 + *it;
+    return n;
+}
+static_assert(backwards() == 4321, "constant");
+constexpr int fixed[] = {5, 6, 7};
+static_assert(*std::make_reverse_iterator(std::end(fixed)) == 7 && std::make_reverse_iterator(fixed + 3)[2] == 5, "constant");
+static_assert(*std::make_move_iterator(fixed + 1) == 6, "constant");
+
+int main() {
+    int a[] = {1, 2, 3, 4, 5};
+    using R = std::reverse_iterator<int *>;
+    using CR = std::reverse_iterator<const int *>;
+    static_assert(is<R::iterator_type, int *> && is<R::reference, int &> && is<R::pointer, int *>, "types");
+    R r(a + 5), e(a);
+    CR c = r;
+    c = r + 1;
+    std::printf("%d %d %d %d\n", *r, *c, r[4], (int)(e - r));
+    std::printf("%d%d%d%d%d%d\n", r == e, r != e, r < e, r <= e, r > e, r >= e);
+    std::printf("%d%d%d\n", c == r, c > r, r < c);
+    r += 2; std::printf("%d ", *r); r -= 1; std::printf("%d ", *r);
+    std::printf("%d %d %d ", *r++, *r--, *--r); std::printf("%d %d\n", *(2 + r), *(r + 3 - 1));
+    std::printf("%d %d\n", *R(a + 1).base(), *Peek(a + 2).raw());
+    static_assert(!std::is_convertible<int *, R>::value && std::is_convertible<R, CR>::value, "explicit");
+    Pt pts[] = {{1, 2}, {3, 4}};
+    std::printf("%d %d\n", std::rbegin(pts)->x, std::next(std::rbegin(pts))->y);
+    auto twice = std::make_reverse_iterator(std::make_reverse_iterator(a + 1));
+    std::printf("%d\n", *twice);
+
+    std::vector<std::string> words{"one", "a much longer word", "three"};
+    std::vector<std::string> taken(std::make_move_iterator(words.begin()), std::make_move_iterator(words.end()));
+    std::printf("%s %s [%s]\n", taken[0].c_str(), taken[1].c_str(), words[1].c_str());
+    auto m = std::make_move_iterator(taken.begin());
+    static_assert(is<decltype(*m), std::string &&> && is<decltype(m[0]), std::string &&>, "moves");
+    static_assert(is<decltype(m)::pointer, std::vector<std::string>::iterator>, "pointer");
+    std::move_iterator<std::vector<std::string>::const_iterator> cm = m;
+    static_assert(is<decltype(*cm), const std::string &&>, "const");
+    std::printf("%d %d %d %s\n", (int)m->size(), (int)(cm == m), (int)((m + 2) - m), (1 + m)->c_str());
+    std::vector<std::unique_ptr<int>> owners;
+    owners.push_back(std::make_unique<int>(4));
+    owners.push_back(std::make_unique<int>(5));
+    std::vector<std::unique_ptr<int>> others;
+    copy_all(std::make_move_iterator(owners.begin()), std::make_move_iterator(owners.end()), std::back_inserter(others));
+    std::printf("%d %d %d\n", *others[0], *others[1], owners[0] == nullptr);
+
+    Log log;
+    std::string s = "text";
+    auto back = std::back_inserter(log);
+    *back = s; *back++ = std::move(s); back = "literal";
+    auto front = std::front_inserter(log);
+    *front++ = taken[0]; front = std::string("new");
+    auto in = std::inserter(log, 7);
+    *in = taken[2]; *in++ = std::string("temp"); ++in = "end";
+    std::vector<int> v{1, 5};
+    auto out = copy_all(a + 1, a + 4, std::inserter(v, v.begin() + 1));
+    *out = 9;
+    copy_all(std::rbegin(v), std::rend(v), std::back_inserter(v));
+    for (int k : v) std::printf("%d ", k);
+    Counting<std::vector<int>> count(v);
+    *count = 1;
+    std::printf("%d\n", (int)count.size());
+    static_assert(is<std::insert_iterator<std::vector<int>>::container_type, std::vector<int>>, "container");
+    static_assert(is<std::insert_iterator<std::vector<int>>::iterator_category, std::output_iterator_tag>, "output");
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_container_access", stage: 11, status: "supported", title: "T155: begin, end, size, empty and data for containers, arrays and lists",
+        code: c`#include <array>
+#include <cstdio>
+#include <initializer_list>
+#include <iterator>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <vector>
+template <typename A, typename B> constexpr bool is = std::is_same<A, B>::value;
+
+template <typename C>
+void show(const char *name, C &c) {
+    std::printf("%s %d %d:", name, (int)std::size(c), (int)std::empty(c));
+    for (auto it = std::begin(c); it != std::end(c); ++it) std::printf(" %d", (int)*it);
+    std::printf(" |");
+    for (auto it = std::crbegin(c); it != std::crend(c); ++it) std::printf(" %d", (int)*it);
+    std::printf(" | %d\n", std::empty(c) ? -1 : (int)*std::data(c));
+}
+/* A class of the program found through its own begin and end. */
+namespace mine {
+struct Range { int lo, hi; };
+const int digits[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
+const int *begin(const Range &r) { return digits + r.lo; }
+const int *end(const Range &r) { return digits + r.hi; }
+}
+template <typename C>
+int total(const C &c) {
+    using std::begin;
+    using std::end;
+    int n = 0;
+    for (auto it = begin(c); it != end(c); ++it) n += *it;
+    return n;
+}
+template <typename C, typename = void> struct has_begin : std::false_type {};
+template <typename C> struct has_begin<C, std::void_t<decltype(std::begin(std::declval<C &>()))>> : std::true_type {};
+
+constexpr std::array<int, 3> arr{{4, 5, 6}};
+static_assert(*std::begin(arr) == 4 && *std::cbegin(arr) == 4 && *(std::cend(arr) - 1) == 6, "constant");
+static_assert(*std::rbegin(arr) == 6 && *std::crbegin(arr) == 6 && std::size(arr) == 3 && !std::empty(arr), "constant");
+static_assert(std::data(arr)[1] == 5 && std::crend(arr) - std::crbegin(arr) == 3, "constant");
+constexpr int row[] = {7, 8};
+static_assert(std::size(row) == 2 && *std::crbegin(row) == 8 && std::data(row) == row && std::cend(row) - std::cbegin(row) == 2, "constant");
+constexpr std::string_view text = "abc";
+static_assert(std::size(text) == 3 && *std::rbegin(text) == 'c' && std::data(text)[0] == 'a', "constant");
+constexpr int sum(std::initializer_list<int> l) {
+    int n = 0;
+    for (auto it = std::rbegin(l); it != std::rend(l); ++it) n = n * 10 + *it;
+    return std::empty(l) ? -1 : n + (int)std::size(l) + *std::data(l);
+}
+static_assert(sum({1, 2, 3}) == 321 + 3 + 1 && sum({}) == -1, "constant");
+
+int main() {
+    int raw[] = {1, 2, 3};
+    std::vector<int> v{4, 5}, none;
+    const std::vector<int> cv{6};
+    std::array<int, 2> a{{7, 8}};
+    std::string s = "AB";
+    std::initializer_list<int> l = {9, 10, 11};
+    show("array", raw); show("vector", v); show("empty", none); show("const vector", cv);
+    show("std::array", a); show("string", s); show("list", l);
+    static_assert(is<decltype(std::begin(v)), std::vector<int>::iterator> && is<decltype(std::begin(cv)), std::vector<int>::const_iterator>, "begin");
+    static_assert(is<decltype(std::cbegin(v)), std::vector<int>::const_iterator> && is<decltype(std::cbegin(raw)), const int *>, "cbegin");
+    static_assert(is<decltype(std::rbegin(raw)), std::reverse_iterator<int *>> && is<decltype(std::crbegin(raw)), std::reverse_iterator<const int *>>, "rbegin");
+    static_assert(is<decltype(std::rbegin(l)), std::reverse_iterator<const int *>> && is<decltype(std::data(l)), const int *>, "list");
+    static_assert(is<decltype(std::data(v)), int *> && is<decltype(std::data(cv)), const int *> && is<decltype(std::size(v)), std::size_t>, "data");
+    static_assert(has_begin<int[2]>::value && has_begin<std::string>::value && !has_begin<int>::value && !has_begin<int *>::value, "sfinae");
+    *std::begin(v) = 40; *std::rbegin(v) = 50; std::data(s)[0] = 'Z'; *(std::end(raw) - 1) = 30;
+    std::printf("%d %d %s %d\n", v[0], v[1], s.c_str(), raw[2]);
+    std::printf("%d %d %d\n", total(mine::Range{2, 5}), total(raw), total(cv));
+    int grid[2][3] = {{1, 2, 3}, {4, 5, 6}};
+    int n = 0;
+    for (auto r = std::begin(grid); r != std::end(grid); ++r)
+        for (auto c = std::rbegin(*r); c != std::rend(*r); ++c) n = n * 10 + *c;
+    std::printf("%d %d %d\n", n, (int)std::size(grid), (int)std::size(grid[0]));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_decltype_scope_arrows", stage: 11, status: "supported", title: "T156: Members named through decltype(x)::, and operator-> that leads to another object",
+        code: c`#include <cstdio>
+#include <type_traits>
+#include <utility>
+#include <vector>
+struct Shape {
+    using area_type = double;
+    enum Kind { Round, Square };
+    static constexpr int sides = 4;
+    static int twice(int n) { return 2 * n; }
+    static double twice(double n) { return 2 * n + 0.5; }
+    template <typename T> static T thrice(T n) { return 3 * n; }
+    template <typename T> struct Of { T value; static const int id = sizeof(T); };
+    struct Part { using name = const char *; static int count() { return 7; } };
+};
+enum class Color { Red = 3, Green };
+template <typename C>
+typename decltype(std::declval<C &>().begin())::value_type first(C &c) { return *c.begin(); }
+template <typename C>
+auto sum(const C &c) {
+    typename std::decay_t<decltype(c)>::value_type total{};
+    for (const auto &v : c) total += v;
+    return total;
+}
+template <typename T, typename = typename decltype(T())::area_type> int has_area(int) { return 1; }
+template <typename T> int has_area(...) { return 0; }
+
+/* Smart references that lead to one another through ->. */
+struct Leaf { int v = 1; int get() const { return v; } };
+struct One { Leaf *p; Leaf *operator->() const { std::printf("one "); return p; } };
+struct Two { One o; One operator->() const { std::printf("two "); return o; } };
+template <typename T> struct Three { T t; const T &operator->() const { std::printf("three "); return t; } };
+
+int main() {
+    Shape s;
+    const Shape cs;
+    decltype(s)::area_type a = 2.5;
+    decltype(cs)::Of<short> small{3};
+    typename decltype(s)::Part::name n = "part";
+    std::printf("%.1f %d %s\n", a, small.value, n);
+    std::printf("%d %d %.1f %d\n", decltype(s)::sides, decltype(s)::twice(4), decltype(s)::twice(1.0), decltype(s)::thrice(5));
+    std::printf("%d %d %d %d\n", decltype(s)::Square, decltype(s)::Part::count(), decltype(cs)::Of<double>::id, (int)decltype(Color::Red)::Green);
+    std::printf("%d\n", decltype(s)::sides * 2 + 1);
+    int (*f)(int) = &decltype(s)::twice;
+    std::printf("%d %.1f\n", f(6), decltype(s)::area_type(3));
+    static_assert(std::is_same<decltype(s)::area_type, double>::value, "type");
+    static_assert(decltype(s)::sides == 4, "value");
+    std::vector<int> v{4, 5, 6};
+    decltype(v)::iterator it = v.begin();
+    for (decltype(v)::size_type i = 0; i < v.size(); ++i) it[i] += 1;
+    std::printf("%d %d %d %d\n", first(v), sum(v), has_area<Shape>(0), has_area<Leaf>(0));
+    Leaf leaf;
+    Three<Two> t{{{&leaf}}};
+    t->v = 9;
+    std::printf("%d\n", t->get());
+    return 0;
+}
+`,
+    }),
 ];

@@ -449,6 +449,10 @@ int cx_resolve_qualified_at(
     *out_enum_val = 0;
     *out_is_enum_val = 0;
 
+    if (cx_decltype_scope_at(p, start_pos, NULL)) {
+        return cx_resolve_qualified_mut((cx_parser *)p, start_pos, out_end_pos, NULL, out_sym,
+                                        out_enum_ty, out_enum_val, out_is_enum_val);
+    }
     if (pos < p->count && p->toks[pos].kind == WASMICC_TOK_PUNCT &&
         p->toks[pos].subkind == WASMICC_CPPPUNCT_COLONCOLON) {
         cur = p->global_ns;
@@ -866,6 +870,38 @@ static int is_punct_at(const cx_parser *p, size_t pos, wasmicc_cpp_punct_id pu)
     return pos < p->count && p->toks[pos].kind == WASMICC_TOK_PUNCT && p->toks[pos].subkind == (int)pu;
 }
 
+/* Says whether "decltype(...)::" is at pos; after gets the position of the name that follows. */
+int cx_decltype_scope_at(const cx_parser *p, size_t pos, size_t *after)
+{
+    int depth = 0;
+    if (pos >= p->count || p->toks[pos].kind != WASMICC_TOK_KEYWORD ||
+        p->toks[pos].subkind != WASMICC_CPPKW_DECLTYPE) {
+        return 0;
+    }
+    for (++pos; pos < p->count && p->toks[pos].kind != WASMICC_TOK_EOF; ++pos) {
+        if (is_punct_at(p, pos, WASMICC_CPPPUNCT_LPAREN)) depth++;
+        else if (is_punct_at(p, pos, WASMICC_CPPPUNCT_RPAREN)) depth--;
+        if (depth <= 0) break;
+    }
+    if (!is_punct_at(p, pos + 1u, WASMICC_CPPPUNCT_COLONCOLON)) return 0;
+    if (after != NULL) *after = pos + 2u;
+    return 1;
+}
+
+/* The type that "decltype(...)" at pos names, without moving the parser. */
+const wasmicc_cx_type *cx_decltype_scope(cx_parser *p, size_t pos)
+{
+    size_t saved_pos = p->pos;
+    int saved_pg = p->pending_gt;
+    const wasmicc_cx_type *ty;
+    p->pos = pos + 1u;
+    p->pending_gt = 0;
+    ty = cx_parse_decltype(p);
+    p->pos = saved_pos;
+    p->pending_gt = saved_pg;
+    return ty->unqual_self != NULL ? ty->unqual_self : ty;
+}
+
 int cx_resolve_qualified_mut_ex(
     cx_parser *p, size_t start_pos, size_t *out_end_pos, int *out_end_gt,
     wasmicc_cx_sym **out_sym, const wasmicc_cx_type **out_enum_ty,
@@ -893,6 +929,12 @@ int cx_resolve_qualified_mut_ex(
         p->toks[pos].subkind == WASMICC_CPPPUNCT_COLONCOLON) {
         cur = p->global_ns;
         pos++;
+    } else if (cx_decltype_scope_at(p, pos, &pos)) {
+        cur_rec = cx_decltype_scope(p, start_pos);
+        if (!cx_type_is_record(cur_rec) && cur_rec->kind != WASMICC_CX_ENUM && cur_rec->kind != WASMICC_CX_TPARAM) {
+            if (p->soft_mode == CXSOFT_SUBST) p->soft_failed = 1;
+            return 0;
+        }
     }
 
     for (;;) {

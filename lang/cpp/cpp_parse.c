@@ -396,15 +396,17 @@ int cx_is_type_start_at(const cx_parser *p, size_t off)
         case WASMICC_CPPKW_TYPEDEF:
         case WASMICC_CPPKW_CONSTEXPR:
         case WASMICC_CPPKW_AUTO:
-        case WASMICC_CPPKW_DECLTYPE:
         case WASMICC_CPPKW_ALIGNAS:
         case WASMICC_CPPKW_TYPENAME:
             return 1;
+        case WASMICC_CPPKW_DECLTYPE:
+            if (!cx_decltype_scope_at(p, p->pos + off, NULL)) return 1;
+            break;
         default:
             return 0;
         }
     }
-    if (t->kind == WASMICC_TOK_IDENT ||
+    if (t->kind == WASMICC_TOK_IDENT || t->kind == WASMICC_TOK_KEYWORD ||
         (t->kind == WASMICC_TOK_PUNCT && t->subkind == WASMICC_CPPPUNCT_COLONCOLON)) {
         size_t op;
         if (cx_operator_name_at(p, p->pos + off, &op)) return 0;
@@ -537,13 +539,14 @@ static size_t skip_value_type(const cx_parser *p, size_t k)
     size_t after;
     if (p->toks[k].kind == WASMICC_TOK_KEYWORD) {
         wasmicc_cpp_kw_id kw = (wasmicc_cpp_kw_id)p->toks[k].subkind;
-        if (kw == WASMICC_CPPKW_DECLTYPE) return skip_group(p, k + 1u);
+        if (kw == WASMICC_CPPKW_DECLTYPE && !cx_decltype_scope_at(p, k, NULL)) return skip_group(p, k + 1u);
         if (is_simple_type_kw(&p->toks[k])) {
             while (is_simple_type_kw(&p->toks[k])) k++;
             return k;
         }
-        if (kw != WASMICC_CPPKW_TYPENAME) return 0u;
-        k++;
+        if (kw != WASMICC_CPPKW_TYPENAME && kw != WASMICC_CPPKW_DECLTYPE) return 0u;
+        if (kw == WASMICC_CPPKW_TYPENAME) k++;
+        (void)cx_decltype_scope_at(p, k, &k);
     }
     if (punct_at(p, k, WASMICC_CPPPUNCT_COLONCOLON)) k++;
     for (;;) {
@@ -2268,6 +2271,30 @@ const wasmicc_cx_type *cx_decltype_of(cx_parser *p, const wasmicc_cx_expr *e)
     return cx_is_lvalue_expr(e) ? wasmicc_cx_type_lref(p->arena, e->type) : e->type;
 }
 
+/* Parses "(e)" after decltype and gives its type. */
+const wasmicc_cx_type *cx_parse_decltype(cx_parser *p)
+{
+    const wasmicc_cx_type *ty;
+    size_t end;
+    cx_expect_punct(p, WASMICC_CPPPUNCT_LPAREN, "expected '(' after 'decltype'", "insert '('");
+    end = find_closing(p, p->pos, WASMICC_CPPPUNCT_LPAREN, WASMICC_CPPPUNCT_RPAREN);
+    if (p->soft_mode == CXSOFT_PLACEHOLDER && cx_range_is_dependent(p, p->pos, end)) {
+        p->pos = end;
+        ty = wasmicc_cx_type_tparam(p->arena, -1, "decltype");
+    } else {
+        size_t mark = p->full_temp_count;
+        int saved_args = p->in_tmpl_args;
+        p->in_unevaluated++;
+        p->in_tmpl_args = 0;
+        ty = cx_decltype_of(p, cx_parse_expr(p));
+        p->in_tmpl_args = saved_args;
+        p->in_unevaluated--;
+        p->full_temp_count = mark;
+    }
+    cx_expect_punct(p, WASMICC_CPPPUNCT_RPAREN, "expected ')' closing 'decltype'", "insert ')'");
+    return ty;
+}
+
 /* Says whether a use of an existing class such as "Box<int>" follows "struct" or "class", not a definition. */
 static int names_template_class(const cx_parser *p)
 {
@@ -2335,29 +2362,18 @@ void cx_parse_decl_specs(cx_parser *p, cx_decl_specs *ds)
             base = parse_enum_spec(p);
         } else if (cx_match_kw(p, WASMICC_CPPKW_TYPENAME)) {
             continue;
-        } else if (cx_match_kw(p, WASMICC_CPPKW_DECLTYPE)) {
-            cx_expect_punct(p, WASMICC_CPPPUNCT_LPAREN, "expected '(' after 'decltype'", "insert '('");
-            if (cx_match_kw(p, WASMICC_CPPKW_AUTO)) {
+        } else if (cx_at_kw(p, WASMICC_CPPKW_DECLTYPE) && !cx_decltype_scope_at(p, p->pos, NULL)) {
+            cx_advance(p);
+            if (cx_at_punct(p, WASMICC_CPPPUNCT_LPAREN) && cx_peek_n(p, 1u)->kind == WASMICC_TOK_KEYWORD &&
+                cx_peek_n(p, 1u)->subkind == WASMICC_CPPKW_AUTO) {
+                cx_advance(p);
+                cx_advance(p);
+                cx_expect_punct(p, WASMICC_CPPPUNCT_RPAREN, "expected ')' closing 'decltype'", "insert ')'");
                 ds->is_auto = 1;
                 ds->is_decltype_auto = 1;
-            } else if (p->soft_mode == CXSOFT_PLACEHOLDER &&
-                       cx_range_is_dependent(p, p->pos, find_closing(
-                           p, p->pos, WASMICC_CPPPUNCT_LPAREN, WASMICC_CPPPUNCT_RPAREN))) {
-                p->pos = find_closing(p, p->pos, WASMICC_CPPPUNCT_LPAREN, WASMICC_CPPPUNCT_RPAREN);
-                base = wasmicc_cx_type_tparam(p->arena, -1, "decltype");
             } else {
-                wasmicc_cx_expr *de;
-                size_t mark_ft = p->full_temp_count;
-                int saved_ita = p->in_tmpl_args;
-                p->in_unevaluated++;
-                p->in_tmpl_args = 0;
-                de = cx_parse_expr(p);
-                p->in_tmpl_args = saved_ita;
-                p->in_unevaluated--;
-                p->full_temp_count = mark_ft;
-                base = cx_decltype_of(p, de);
+                base = cx_parse_decltype(p);
             }
-            cx_expect_punct(p, WASMICC_CPPPUNCT_RPAREN, "expected ')' closing 'decltype'", "insert ')'");
         } else if (tok_is_ident_str(cx_peek(p), "__builtin_va_list")) {
             cx_advance(p);
             base = wasmicc_cx_type_ptr(p->arena, wasmicc_cx_type_prim(WASMICC_CX_VOID));
@@ -2373,7 +2389,7 @@ void cx_parse_decl_specs(cx_parser *p, cx_decl_specs *ds)
         } else if (base == NULL && !ds->is_auto && !saw_void && !saw_bool && !saw_char && !saw_short &&
                    !saw_int && long_cnt == 0 && !saw_signed && !saw_unsigned &&
                    !saw_float && !saw_double &&
-                   (cx_peek(p)->kind == WASMICC_TOK_IDENT ||
+                   (cx_peek(p)->kind == WASMICC_TOK_IDENT || cx_at_kw(p, WASMICC_CPPKW_DECLTYPE) ||
                     (cx_peek(p)->kind == WASMICC_TOK_PUNCT && cx_peek(p)->subkind == WASMICC_CPPPUNCT_COLONCOLON))) {
             wasmicc_cx_sym *qsym = NULL;
             const wasmicc_cx_type *qet = NULL;
@@ -3563,8 +3579,14 @@ static wasmicc_cx_expr *parse_class_fn_ref(cx_parser *p)
     int saved_gt = p->pending_gt, ok;
     const char *name;
     wasmicc_cx_expr *oe;
-    if (!cx_at_outside_name(p, &end) || p->toks[end].kind != WASMICC_TOK_IDENT) return NULL;
-    ok = cx_resolve_operator_scope(p, end, &ns, &rec);
+    if (cx_decltype_scope_at(p, start, &end)) {
+        rec = cx_decltype_scope(p, start);
+        ok = cx_type_is_record(rec) && p->toks[end].kind == WASMICC_TOK_IDENT;
+        if (ok) cx_complete_class(p, rec, sp);
+    } else {
+        if (!cx_at_outside_name(p, &end) || p->toks[end].kind != WASMICC_TOK_IDENT) return NULL;
+        ok = cx_resolve_operator_scope(p, end, &ns, &rec);
+    }
     p->pos = start;
     p->pending_gt = saved_gt;
     if (!ok || rec == NULL) return NULL;
@@ -3722,7 +3744,8 @@ static wasmicc_cx_expr *parse_primary(cx_parser *p)
         if (ty != NULL && cx_type_is_record(ty)) return cx_make_object(p, ty, &arg, 1u, CXINIT_DIRECT, t->span);
         return cx_make_cast(p, ty, cx_decay(p, arg), t->span);
     }
-    if (cx_at_kw(p, WASMICC_CPPKW_TYPENAME) || cx_at_kw(p, WASMICC_CPPKW_DECLTYPE)) {
+    if (cx_at_kw(p, WASMICC_CPPKW_TYPENAME) ||
+        (cx_at_kw(p, WASMICC_CPPKW_DECLTYPE) && !cx_decltype_scope_at(p, p->pos, NULL))) {
         cx_decl_specs ds;
         cx_parse_decl_specs(p, &ds);
         return parse_temp_or_cast(p, ds.type, t->span);
@@ -3846,7 +3869,7 @@ static wasmicc_cx_expr *parse_primary(cx_parser *p)
         wasmicc_cx_expr *fn = parse_class_fn_ref(p);
         if (fn != NULL) return fn;
     }
-    if (cx_at_punct(p, WASMICC_CPPPUNCT_COLONCOLON) ||
+    if (cx_at_punct(p, WASMICC_CPPPUNCT_COLONCOLON) || cx_at_kw(p, WASMICC_CPPKW_DECLTYPE) ||
         (t->kind == WASMICC_TOK_IDENT && cx_peek_n(p, 1u)->kind == WASMICC_TOK_PUNCT &&
          cx_peek_n(p, 1u)->subkind == WASMICC_CPPPUNCT_COLONCOLON)) {
         wasmicc_cx_sym *qsym = NULL;
@@ -4884,12 +4907,15 @@ static wasmicc_cx_expr *parse_postfix(cx_parser *p)
             const wasmicc_cx_type *ft = NULL;
             const wasmicc_c_field *cf = NULL;
             const wasmicc_cx_member *cm = NULL;
-            int is_qual = 0, of_rvalue = 0;
+            int is_qual = 0, of_rvalue = 0, steps;
             wasmicc_cx_expr *n = cx_alloc_expr(p, WASMICC_CXEXPR_MEMBER, sp);
-            if (is_arrow && e->type != NULL &&
-                (e->type->kind == WASMICC_CX_STRUCT || e->type->kind == WASMICC_CX_UNION)) {
-                wasmicc_cx_expr *res = cx_try_overloaded_op(p, "operator->", &e, 1u, sp);
-                if (res != NULL) e = res;
+            for (steps = 0; is_arrow && cx_type_is_record(e->type); ++steps) { /* until a pointer comes back */
+                wasmicc_cx_expr *res = steps < 256 ? cx_try_overloaded_op(p, "operator->", &e, 1u, sp) : NULL;
+                if (res == NULL) {
+                    if (steps > 0) cx_error_always(p, sp, "'->' does not lead to a pointer", NULL);
+                    break;
+                }
+                e = res;
             }
             rec = e->type;
             if (is_arrow && rec != NULL) {

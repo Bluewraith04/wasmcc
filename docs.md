@@ -414,8 +414,8 @@ C files. The language checks pass; most standard library checks do not.
 - global objects, C headers and `extern "C"`.
 
 **Working library parts:** `<utility>`, `<initializer_list>`, `<new>`, `<type_traits>`, `<limits>`, `<memory>`,
-`<string>`, `<string_view>`, `<vector>`, `<array>`, `<span>`, `<complex>`, all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest),
-`std::cout`, `std::function`, and the basic uses of `<iterator>`, `std::map` and `<numeric>`.
+`<string>`, `<string_view>`, `<vector>`, `<array>`, `<span>`, `<iterator>`, `<complex>`, all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest),
+`std::cout`, `std::function`, and the basic uses of `std::map` and `<numeric>`.
 
 - `long double`, `wchar_t`, `char16_t` and `char32_t` are types of their own, as C++ requires.
   `long double` still has the size and precision of `double`, and `std::numeric_limits` reports that.
@@ -430,6 +430,7 @@ C files. The language checks pass; most standard library checks do not.
 - `<vector>`, including `vector<bool>`, and `<array>` have every C++17 member. `capacity()` grows as in libc++.
   When a vector grows, it moves its elements if they can be moved. libc++ copies them when the move constructor is
   not `noexcept`. `at` with a bad index prints a message and stops the program.
+- `<iterator>` leaves out the stream iterators, such as `istream_iterator`, for now.
 - `<span>` is a C++20 header that `wasmicc++` also offers in C++17 mode.
 - `std::numeric_limits<float>::signaling_NaN()` gives a quiet NaN.
 - Classes have the same size and layout as with Clang, including empty bases and reused padding.
@@ -755,7 +756,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 61.7 KB (170,212 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 234.7 KB (812,669 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 235.7 KB (816,779 bytes raw) |
 | `libc` pack | 45.1 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |
