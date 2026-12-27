@@ -8614,8 +8614,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_bitset_basics", stage: 12, title: "T193: std::bitset",
-        note: "<bitset> is not complete yet",
+        id: "t_bitset_basics", stage: 12, status: "supported", title: "T193: std::bitset",
         code: c`#include <bitset>
 #include <cstdio>
 #include <string>
@@ -13356,6 +13355,213 @@ int main() {
     swap(t[0], t[1]);
     std::swap(s[0], s[1]);
     std::printf("%s %d %d\n", s[0].c_str(), static_cast<int>(t[0].size()), t[1][0]);
+}
+`,
+    }),
+    tut({
+        id: "t_bitset_members", stage: 12, status: "supported", title: "T242: every member of std::bitset for sizes around a word",
+        code: c`/* Every member of std::bitset, for sizes around the borders of a word. */
+#include <bitset>
+#include <cstdio>
+#include <functional>
+#include <string>
+#include <type_traits>
+#include <unordered_set>
+#include <utility>
+
+static_assert(std::bitset<10>().size() == 10 && std::bitset<0>().size() == 0, "");
+constexpr std::bitset<8> cut(0x1ff);
+constexpr std::bitset<70> wide(1ULL << 40 | 1);
+static_assert(cut[7] && cut[0] && wide[40] && wide[0] && !wide[41] && !wide[64] && !wide[69], "");
+static_assert(sizeof(std::bitset<1>) == 4 && sizeof(std::bitset<32>) == 4 && sizeof(std::bitset<33>) == 8, "");
+static_assert(std::is_convertible<unsigned long long, std::bitset<4>>::value, "");
+static_assert(!std::is_convertible<std::string, std::bitset<4>>::value && std::is_constructible<std::bitset<4>, std::string>::value, "");
+static_assert(std::is_trivially_copyable<std::bitset<100>>::value, "");
+static_assert(std::is_same<decltype(std::declval<const std::bitset<4> &>()[0]), bool>::value, "");
+constexpr std::bitset<12> mask(0xabc);
+
+template <std::size_t N>
+static void show(const char *what, const std::bitset<N> &b) {
+    std::printf("%s %s %d%d%d %d\n", what, b.to_string().c_str(), b.any(), b.none(), b.all(), static_cast<int>(b.count()));
+}
+
+template <std::size_t N>
+static void all_operations() {
+    std::printf("--- %d\n", static_cast<int>(N));
+    std::bitset<N> a, b;
+    show("empty", a);
+    unsigned x = 5;
+    for (std::size_t i = 0; i < N; ++i) {
+        x = x * 1103515245u + 12345u;
+        a[i] = (x >> 20 & 1) != 0;
+        b.set(i, (x >> 25 & 1) != 0);
+    }
+    show("a", a);
+    show("b", b);
+    show("and", a & b);
+    show("or", a | b);
+    show("xor", a ^ b);
+    show("not", ~a);
+    for (const std::size_t n : {0, 1, 7, 31, 32, 33, 64, 65, 200}) {
+        show("left", a << n);
+        show("right", a >> n);
+        std::bitset<N> c = a;
+        c <<= n;
+        c >>= n;
+        std::printf("%d %d ", c == a, c != a);
+    }
+    std::bitset<N> c = a;
+    c &= b;
+    c |= std::bitset<N>(6);
+    c ^= std::bitset<N>(12);
+    show("\nchained", c.flip().flip(0).reset(N - 1).set(N / 2));
+    show("set", c.set());
+    show("reset", c.reset());
+    show("text", std::bitset<N>(a.to_string()) ^ a);
+    std::printf("%d %d %d\n", std::hash<std::bitset<N>>()(a) == std::hash<std::bitset<N>>()(b), a.test(0), a.test(N - 1));
+    std::printf("%lu %llu\n", std::bitset<N>(0x12345678).to_ulong(), std::bitset<N>(0x123456789abcdefULL).to_ullong());
+}
+
+int main() {
+    all_operations<1>();
+    all_operations<8>();
+    all_operations<31>();
+    all_operations<32>();
+    all_operations<33>();
+    all_operations<64>();
+    all_operations<65>();
+    all_operations<100>();
+    {
+        const std::string s = "xx0110yy";
+        std::bitset<8> a(s, 2, 4), b(std::string("abba"), 0, std::string::npos, 'a', 'b');
+        std::bitset<4> c("110100101"), d("1101", 2), e("..#", 3, '.', '#'), f(L"101"), g("");
+        std::bitset<6> h(std::wstring(L"110"));
+        std::printf("%s %s %s %s %s %s %s %s\n", a.to_string().c_str(), b.to_string().c_str(), c.to_string().c_str(),
+                    d.to_string().c_str(), e.to_string().c_str(), f.to_string().c_str(), g.to_string().c_str(), h.to_string().c_str());
+        std::printf("%s %s %d\n", a.to_string('.').c_str(), a.to_string('.', '#').c_str(), static_cast<int>(a.to_string<wchar_t>().size()));
+        const auto w = a.to_string<char, std::char_traits<char>, std::allocator<char>>('n', 'y');
+        std::printf("%s %s\n", w.c_str(), mask.to_string().c_str());
+    }
+    {
+        std::bitset<40> b(0xf0f0f0f0f0ULL);
+        std::bitset<40>::reference r = b[4], q = b[0];
+        std::printf("%d %d %d ", static_cast<bool>(r), ~r, static_cast<bool>(q));
+        q = r;
+        r = false;
+        b[39].flip();
+        b[1] = b[2] = b[6];
+        b[3] = ~b[1];
+        std::printf("%s %d\n", b.to_string().c_str(), static_cast<int>(b.count()));
+        std::bitset<0> none, other("");
+        std::printf("%d %d %d %d [%s] %d %lu\n", none.any(), none.none(), none.all(), static_cast<int>(none.count()),
+                    none.to_string().c_str(), (~none << 3) == other, none.to_ulong());
+    }
+    {
+        std::printf("%u %u %u\n", static_cast<unsigned>(std::hash<std::bitset<20>>()(std::bitset<20>(77))),
+                    static_cast<unsigned>(std::hash<std::bitset<50>>()(std::bitset<50>(77ULL << 30))),
+                    static_cast<unsigned>(std::hash<std::bitset<90>>()(std::bitset<90>(77ULL << 30) << 20)));
+        std::unordered_set<std::bitset<9>> seen{1, 2, 3, 1, 513};
+        std::printf("%d\n", static_cast<int>(seen.size()));
+    }
+}
+`,
+    }),
+    tut({
+        id: "t_bitset_programs", stage: 12, status: "supported", title: "T243: programs that use std::bitset",
+        code: c`/* Programs that use std::bitset: a sieve, subset sums, n queens, flags, Gray codes and a small set of letters. */
+#include <algorithm>
+#include <array>
+#include <bitset>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+template <std::size_t N>
+static std::bitset<N> sieve() {
+    std::bitset<N> prime;
+    prime.set();
+    prime[0] = prime[1] = false;
+    for (std::size_t i = 2; i * i < N; ++i) {
+        if (!prime[i]) continue;
+        for (std::size_t k = i * i; k < N; k += i) prime.reset(k);
+    }
+    return prime;
+}
+
+static int queens(int n, int row, std::bitset<16> &columns, std::bitset<32> &up, std::bitset<32> &down) {
+    if (row == n) return 1;
+    int found = 0;
+    for (int c = 0; c < n; ++c) {
+        if (columns[c] || up[row + c] || down[row - c + n]) continue;
+        columns[c] = up[row + c] = down[row - c + n] = true;
+        found += queens(n, row + 1, columns, up, down);
+        columns[c] = up[row + c] = down[row - c + n] = false;
+    }
+    return found;
+}
+
+enum Permission { read, write, run, permissions };
+struct File {
+    std::string name;
+    std::bitset<permissions> allowed;
+};
+
+class Letters {
+    std::bitset<26> in_;
+public:
+    explicit Letters(const std::string &text) {
+        for (const char c : text) {
+            if (c >= 'a' && c <= 'z') in_.set(static_cast<std::size_t>(c - 'a'));
+        }
+    }
+    bool has_all() const { return in_.all(); }
+    Letters missing() const { return Letters(~in_); }
+    std::string text() const {
+        std::string s;
+        for (std::size_t i = 0; i < in_.size(); ++i) {
+            if (in_[i]) s += static_cast<char>('a' + i);
+        }
+        return s;
+    }
+private:
+    explicit Letters(const std::bitset<26> &in) : in_(in) {}
+};
+
+int main() {
+    const auto prime = sieve<20000>();
+    std::printf("%d %d %d\n", static_cast<int>(prime.count()), prime.test(19997), prime.test(19999));
+
+    std::bitset<200> sums(1);
+    for (const int coin : {7, 13, 29, 41, 64}) sums |= sums << static_cast<std::size_t>(coin);
+    std::printf("%d %d %d %d\n", static_cast<int>(sums.count()), sums.test(154), sums.test(100), sums.test(20));
+
+    std::bitset<16> columns;
+    std::bitset<32> up, down;
+    std::printf("%d %d\n", queens(6, 0, columns, up, down), queens(8, 0, columns, up, down));
+
+    std::vector<File> files{{"a.txt", 0b011}, {"b.exe", 0b101}, {"c.log", 0b001}};
+    files[2].allowed.set(write).reset(read);
+    for (const File &f : files) {
+        std::printf("%s %s%s%s, ", f.name.c_str(), f.allowed[read] ? "r" : "-", f.allowed[write] ? "w" : "-", f.allowed[run] ? "x" : "-");
+    }
+    std::printf("%d\n", static_cast<int>(std::count_if(files.begin(), files.end(), [](const File &f) { return f.allowed.test(write); })));
+
+    for (unsigned i = 0; i < 8; ++i) {
+        const std::bitset<3> b(i);
+        std::printf("%s ", (b ^ b >> 1).to_string().c_str());
+    }
+    std::printf("\n%d %s\n", Letters("the quick brown fox jumps over the lazy dog").has_all(), Letters("hello world").missing().text().c_str());
+
+    std::array<std::bitset<64>, 64> reach{};
+    for (std::size_t i = 0; i < 64; ++i) reach[i].set((i * 5 + 3) % 64).set(i / 2);
+    for (std::size_t k = 0; k < 64; ++k) {
+        for (auto &row : reach) {
+            if (row[k]) row |= reach[k];
+        }
+    }
+    int all = 0;
+    for (const auto &row : reach) all += static_cast<int>(row.count());
+    std::printf("%d %016llx\n", all, reach[9].to_ullong());
 }
 `,
     }),

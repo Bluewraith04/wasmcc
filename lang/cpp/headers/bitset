@@ -1,67 +1,237 @@
 #ifndef WASMICC_CPP_BITSET
 #define WASMICC_CPP_BITSET
+#include <__wasmicc_fail>
+#include <__wasmicc_hash>
 #include <cstddef>
-#include <cstdint>
+#include <string>
+#include <type_traits>
+
+namespace __wasmicc {
+/* Counts the bits that are set in a word. */
+constexpr std::size_t count_bits(std::size_t word) noexcept {
+    std::size_t n = 0;
+    for (; word != 0; word &= word - 1) ++n;
+    return n;
+}
+
+/* True for the types that a string can hold. */
+template <typename C>
+inline constexpr bool is_char_like = std::is_trivial<C>::value && std::is_standard_layout<C>::value && !std::is_array<C>::value;
+}
+
 namespace std {
+template <size_t N>
 class bitset {
-    uint32_t lo_;
-    uint32_t hi_;
-    size_t size_;
-    void mask_top() {
-        if (size_ < 32) {
-            lo_ = lo_ & ((1u << size_) - 1u);
-            hi_ = 0u;
-        } else if (size_ < 64) {
-            hi_ = hi_ & ((1u << (size_ - 32)) - 1u);
+    static constexpr size_t bits = sizeof(size_t) * 8;
+    static constexpr size_t used = N / bits + (N % bits != 0);
+
+    size_t words_[used == 0 ? 1 : used]; /* bits past N are always 0 */
+
+    /* Clears the bits past N in the last word. */
+    constexpr void trim() noexcept {
+        if constexpr (N % bits != 0) words_[used - 1] &= ~size_t(0) >> (bits - N % bits);
+    }
+    static void check(size_t pos, const char *function) {
+        if (pos >= N) __wasmicc::fail(function, "the position is not less than the size");
+    }
+
+    /* Reads the first n characters of text; the last of those that fit is bit 0. */
+    template <typename Traits, typename C>
+    void read(const C *text, size_t n, C zero, C one) {
+        for (size_t i = 0; i < n; ++i) {
+            if (!Traits::eq(text[i], zero) && !Traits::eq(text[i], one))
+                __wasmicc::fail("bitset constructor", "the text has a character that is neither zero nor one");
+        }
+        const size_t size = n < N ? n : N;
+        for (size_t i = 0; i < size; ++i) {
+            if (Traits::eq(text[size - 1 - i], one)) words_[i / bits] |= size_t(1) << i % bits;
         }
     }
+
+    friend struct hash<bitset>;
 public:
-    bitset() : lo_(0u), hi_(0u), size_(64) {}
-    bitset(uint32_t val, size_t n = 32)
-        : lo_(val), hi_(0u), size_(n > 64 ? 64 : n) {
-        mask_top();
-    }
-    size_t size() const { return size_; }
-    bool test(size_t pos) const {
-        if (pos >= size_) __builtin_trap();
-        if (pos < 32) return ((lo_ >> pos) & 1u) != 0u;
-        return ((hi_ >> (pos - 32)) & 1u) != 0u;
-    }
-    bool operator[](size_t pos) const { return test(pos); }
-    bitset &set(size_t pos, bool val) {
-        if (pos >= size_) __builtin_trap();
-        if (pos < 32) {
-            uint32_t bit = 1u << pos;
-            if (val) lo_ = lo_ | bit;
-            else lo_ = lo_ & ~bit;
-        } else {
-            uint32_t bit = 1u << (pos - 32);
-            if (val) hi_ = hi_ | bit;
-            else hi_ = hi_ & ~bit;
+    /* Stands for one bit, which has no address of its own. */
+    class reference {
+        friend class bitset;
+        size_t *word_;
+        size_t mask_;
+        reference(size_t *word, size_t bit) noexcept : word_(word), mask_(size_t(1) << bit) {}
+    public:
+        reference(const reference &) noexcept = default;
+        reference &operator=(bool on) noexcept {
+            if (on) *word_ |= mask_;
+            else *word_ &= ~mask_;
+            return *this;
         }
+        reference &operator=(const reference &other) noexcept { return *this = static_cast<bool>(other); }
+        bool operator~() const noexcept { return (*word_ & mask_) == 0; }
+        operator bool() const noexcept { return (*word_ & mask_) != 0; }
+        reference &flip() noexcept {
+            *word_ ^= mask_;
+            return *this;
+        }
+    };
+
+    constexpr bitset() noexcept : words_{} {}
+    constexpr bitset(unsigned long long value) noexcept : words_{} {
+        for (size_t i = 0; i < used && i * bits < sizeof(value) * 8; ++i) words_[i] = static_cast<size_t>(value >> i * bits);
+        trim();
+    }
+    template <typename C, typename Traits, typename A>
+    explicit bitset(const basic_string<C, Traits, A> &s, typename basic_string<C, Traits, A>::size_type pos = 0,
+                    typename basic_string<C, Traits, A>::size_type n = basic_string<C, Traits, A>::npos,
+                    C zero = C('0'), C one = C('1')) : words_{} {
+        if (pos > s.size()) __wasmicc::fail("bitset constructor", "the position is past the end of the string");
+        const size_t left = s.size() - pos;
+        read<Traits>(s.data() + pos, n < left ? n : left, zero, one);
+    }
+    template <typename C, enable_if_t<__wasmicc::is_char_like<C>, int> = 0>
+    explicit bitset(const C *s,typename basic_string<C>::size_type n = basic_string<C>::npos,
+                    C zero = C('0'), C one = C('1')) : words_{} {
+        read<char_traits<C>>(s, n == basic_string<C>::npos ? char_traits<C>::length(s) : n, zero, one);
+    }
+
+    bitset &operator&=(const bitset &other) noexcept {
+        for (size_t i = 0; i < used; ++i) words_[i] &= other.words_[i];
         return *this;
     }
-    bitset &set(size_t pos) { return set(pos, true); }
-    bitset &set() { lo_ = ~0u; hi_ = ~0u; mask_top(); return *this; }
-    bitset &reset(size_t pos) { return set(pos, false); }
-    bitset &reset() { lo_ = 0u; hi_ = 0u; return *this; }
+    bitset &operator|=(const bitset &other) noexcept {
+        for (size_t i = 0; i < used; ++i) words_[i] |= other.words_[i];
+        return *this;
+    }
+    bitset &operator^=(const bitset &other) noexcept {
+        for (size_t i = 0; i < used; ++i) words_[i] ^= other.words_[i];
+        return *this;
+    }
+    bitset &operator<<=(size_t n) noexcept {
+        if (n >= N) return reset();
+        const size_t whole = n / bits, rest = n % bits;
+        for (size_t i = used; i-- > whole;) {
+            size_t word = words_[i - whole] << rest;
+            if (rest != 0 && i > whole) word |= words_[i - whole - 1] >> (bits - rest);
+            words_[i] = word;
+        }
+        for (size_t i = 0; i < whole; ++i) words_[i] = 0;
+        trim();
+        return *this;
+    }
+    bitset &operator>>=(size_t n) noexcept {
+        if (n >= N) return reset();
+        const size_t whole = n / bits, rest = n % bits, kept = used - whole;
+        for (size_t i = 0; i < kept; ++i) {
+            size_t word = words_[i + whole] >> rest;
+            if (rest != 0 && i + 1 < kept) word |= words_[i + whole + 1] << (bits - rest);
+            words_[i] = word;
+        }
+        for (size_t i = kept; i < used; ++i) words_[i] = 0;
+        return *this;
+    }
+    bitset operator<<(size_t n) const noexcept { return bitset(*this) <<= n; }
+    bitset operator>>(size_t n) const noexcept { return bitset(*this) >>= n; }
+
+    bitset &set() noexcept {
+        for (size_t i = 0; i < used; ++i) words_[i] = ~size_t(0);
+        trim();
+        return *this;
+    }
+    bitset &set(size_t pos, bool on = true) {
+        check(pos, "bitset set");
+        (*this)[pos] = on;
+        return *this;
+    }
+    bitset &reset() noexcept {
+        for (size_t i = 0; i < used; ++i) words_[i] = 0;
+        return *this;
+    }
+    bitset &reset(size_t pos) {
+        check(pos, "bitset reset");
+        (*this)[pos] = false;
+        return *this;
+    }
+    bitset operator~() const noexcept { return bitset(*this).flip(); }
+    bitset &flip() noexcept {
+        for (size_t i = 0; i < used; ++i) words_[i] = ~words_[i];
+        trim();
+        return *this;
+    }
     bitset &flip(size_t pos) {
-        if (pos >= size_) __builtin_trap();
-        if (pos < 32) lo_ = lo_ ^ (1u << pos);
-        else hi_ = hi_ ^ (1u << (pos - 32));
+        check(pos, "bitset flip");
+        (*this)[pos].flip();
         return *this;
     }
-    size_t count() const {
-        size_t c = 0;
-        for (size_t i = 0; i < size_; ++i) {
-            if (test(i)) ++c;
-        }
-        return c;
+
+    constexpr bool operator[](size_t pos) const { return (words_[pos / bits] >> pos % bits & 1) != 0; }
+    reference operator[](size_t pos) { return reference(words_ + pos / bits, pos % bits); }
+    bool test(size_t pos) const {
+        check(pos, "bitset test");
+        return (*this)[pos];
     }
-    bool any() const { return count() > 0; }
-    bool none() const { return count() == 0; }
-    bool all() const { return count() == size_; }
-    uint32_t to_ulong() const { return lo_; }
+
+    unsigned long to_ulong() const {
+        for (size_t i = sizeof(unsigned long) / sizeof(size_t); i < used; ++i) {
+            if (words_[i] != 0) __wasmicc::fail("bitset to_ulong", "the value does not fit in an unsigned long");
+        }
+        return static_cast<unsigned long>(low_bits());
+    }
+    unsigned long long to_ullong() const {
+        for (size_t i = sizeof(unsigned long long) / sizeof(size_t); i < used; ++i) {
+            if (words_[i] != 0) __wasmicc::fail("bitset to_ullong", "the value does not fit in an unsigned long long");
+        }
+        return low_bits();
+    }
+    template <typename C = char, typename Traits = char_traits<C>, typename A = allocator<C>>
+    basic_string<C, Traits, A> to_string(C zero = C('0'), C one = C('1')) const {
+        basic_string<C, Traits, A> s(N, zero);
+        for (size_t i = 0; i < N; ++i) {
+            if ((*this)[i]) Traits::assign(s[N - 1 - i], one);
+        }
+        return s;
+    }
+
+    size_t count() const noexcept {
+        size_t n = 0;
+        for (size_t i = 0; i < used; ++i) n += __wasmicc::count_bits(words_[i]);
+        return n;
+    }
+    constexpr size_t size() const noexcept { return N; }
+    bool all() const noexcept { return count() == N; }
+    bool any() const noexcept { return !none(); }
+    bool none() const noexcept {
+        for (size_t i = 0; i < used; ++i) {
+            if (words_[i] != 0) return false;
+        }
+        return true;
+    }
+    bool operator==(const bitset &other) const noexcept {
+        for (size_t i = 0; i < used; ++i) {
+            if (words_[i] != other.words_[i]) return false;
+        }
+        return true;
+    }
+    bool operator!=(const bitset &other) const noexcept { return !(*this == other); }
+
+private:
+    unsigned long long low_bits() const noexcept {
+        unsigned long long value = 0;
+        for (size_t i = 0; i < used && i * bits < sizeof(value) * 8; ++i) value |= static_cast<unsigned long long>(words_[i]) << i * bits;
+        return value;
+    }
+};
+
+template <size_t N>
+inline bitset<N> operator&(const bitset<N> &a, const bitset<N> &b) noexcept { return bitset<N>(a) &= b; }
+template <size_t N>
+inline bitset<N> operator|(const bitset<N> &a, const bitset<N> &b) noexcept { return bitset<N>(a) |= b; }
+template <size_t N>
+inline bitset<N> operator^(const bitset<N> &a, const bitset<N> &b) noexcept { return bitset<N>(a) ^= b; }
+
+template <size_t N>
+struct hash<bitset<N>> : __wasmicc::hash_types<bitset<N>> {
+    size_t operator()(const bitset<N> &b) const noexcept {
+        size_t h = 0;
+        for (const size_t word : b.words_) h ^= word;
+        return h;
+    }
 };
 }
 #endif

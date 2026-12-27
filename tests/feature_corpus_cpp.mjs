@@ -1328,8 +1328,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "lib_bitset", stage: 12, area: LIB, title: "std::bitset", status: "limitation",
-        note: "does not compile yet (expected ';' after declaration)",
+        id: "lib_bitset", stage: 12, area: LIB, title: "std::bitset", status: "supported",
         code: c`#include "tout.h"
 #include <bitset>
 #include <string>

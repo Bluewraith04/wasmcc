@@ -197,6 +197,60 @@ async function checkMapAt(type, { WASMICCPP, OUT_DIR, fail }) {
     }
 }
 
+const BITSET_ERRORS_CPP = `#include <bitset>
+#include <cstdio>
+#include <string>
+int main() {
+    int which = 0;
+    if (std::scanf("%d", &which) != 1) return 2;
+    std::bitset<40> b(7);
+    std::bitset<100> big(1);
+    const std::string text("0102");
+    if (which == 1) b.set(40);
+    if (which == 2) b.reset(41);
+    if (which == 3) b.flip(99);
+    if (which == 4) b.test(40);
+    if (which == 5) b = std::bitset<40>(text);
+    if (which == 6) b = std::bitset<40>(text, 5);
+    if (which == 7) b = std::bitset<40>("abc", 2, 'a', 'c');
+    if (which == 8) (b << 30).to_ulong();
+    if (which == 9) (big << 64).to_ullong();
+    std::printf("%lu %llu", b.set(39).flip(39).to_ulong(), (big << 63 >> 62).to_ullong());
+    return 0;
+}
+`;
+
+/** Checks that each wrong use of a bitset stops every build with its message. */
+async function checkBitsetErrors({ WASMICCPP, OUT_DIR, fail }) {
+    const src = path.join(OUT_DIR, "dbg_bitset.cpp");
+    const out = path.join(OUT_DIR, "dbg_bitset.wasm");
+    const sysroot = path.join(process.cwd(), "build", "dist", "sysroot");
+    const position = "the position is not less than the size";
+    const character = "bitset constructor: the text has a character that is neither zero nor one";
+    const wants = [
+        `bitset set: ${position}`, `bitset reset: ${position}`, `bitset flip: ${position}`, `bitset test: ${position}`,
+        character, "bitset constructor: the position is past the end of the string", character,
+        "bitset to_ulong: the value does not fit in an unsigned long",
+        "bitset to_ullong: the value does not fit in an unsigned long long",
+    ];
+    fs.writeFileSync(src, BITSET_ERRORS_CPP, "utf8");
+    for (const flags of [["-g"], []]) {
+        const name = `bitset errors ${flags.join(" ") || "release"}`;
+        const built = spawnSync(WASMICCPP, [...flags, src, "--sysroot", sysroot, "-lstl_rt", "-lc", "-o", out], { encoding: "utf8" });
+        if (built.status !== 0) {
+            fail(`${name}: compile failed:\n${built.stderr}`);
+            continue;
+        }
+        const bytes = fs.readFileSync(out);
+        const good = await runHosted(bytes, "0\n");
+        if (good.trapped || good.text !== "7 2") fail(`${name}: expected "7 2", got ${JSON.stringify(good.text)}`);
+        for (const [i, want] of wants.entries()) {
+            const r = await runHosted(bytes, `${i + 1}\n`);
+            if (!r.trapped || r.text !== want + "\n") fail(`${name}: expected a trap with ${JSON.stringify(want)}, got ${JSON.stringify(r.text)}`);
+        }
+    }
+}
+
 /** Checks code that only broke in large functions or with -g. */
 async function checkDebugLowering({ WASMICC, OUT_DIR, FEATURES, fail }) {
     const src = path.join(OUT_DIR, "dbg_lowering.c");
@@ -234,6 +288,7 @@ export async function runDebugTests({ WASMICC, WASMICCPP, OUT_DIR, FEATURES, fai
     await checkDequeAt({ WASMICCPP, OUT_DIR, fail });
     await checkMapAt("map", { WASMICCPP, OUT_DIR, fail });
     await checkMapAt("unordered_map", { WASMICCPP, OUT_DIR, fail });
+    await checkBitsetErrors({ WASMICCPP, OUT_DIR, fail });
     await checkDebugLowering({ WASMICC, OUT_DIR, FEATURES, fail });
     const ROOT = process.cwd();
     const LIBC_INC = path.join(ROOT, "runtime", "libc", "include");
