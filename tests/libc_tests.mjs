@@ -143,6 +143,14 @@ export async function runLibcTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
         "    rewind(vf);\n" +
         "    char rbuf[16]; memset(rbuf, 0, sizeof(rbuf));\n" +
         "    if (fread(rbuf, 1, 6, vf) != 6 || strcmp(rbuf, \"abc123\") != 0) return 53;\n" +
+        "    rewind(vf);\n" +
+        "    fputs(\"12 34,x\\n56 tail\", vf);\n" +
+        "    rewind(vf);\n" +
+        "    int n1 = 0, n2 = 0, n3 = 0; char after = 0;\n" +
+        "    if (fscanf(vf, \"%d\", &n1) != 1 || n1 != 12 || ftell(vf) != 2L) return 54;\n" +
+        "    if (fscanf(vf, \"%d,%c%d\", &n2, &after, &n3) != 3 || n2 != 34 || after != 'x' || n3 != 56) return 55;\n" +
+        "    if (fseek(vf, 1L, SEEK_CUR) != 0 || fgetc(vf) != 't') return 56;\n" +
+        "    if (fscanf(vf, \"%*s%d\", &n1) != EOF || !feof(vf)) return 57;\n" +
         "    fclose(vf);\n" +
         "\n" +
         "    /* 7. time.h, locale.h, fenv.h, stdatomic.h, wchar.h/uchar.h */\n" +

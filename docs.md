@@ -450,8 +450,7 @@ C files. The language checks pass; some standard library checks do not.
   them: `tmpfile`, `tmpnam` (both report failure), `mblen`, `quick_exit`, `at_quick_exit`, `strcoll`,
   `strxfrm`, `asctime`, `ctime`, `timespec_get`, `wcstoimax`, `wcstoumax`, wide-character input and
   output (`wprintf`, `wscanf`, `fgetws` and the rest), and the less common `wcs*` functions.
-- `printf` and `strftime` come from the C library, with the limits listed in
-  [section 5](#5-c-library).
+- `printf`, `scanf` and `strftime` come from the C library ([section 5](#5-c-library)).
 
 **Not working yet:** the other containers beyond basic `map`,
 string streams, `<chrono>`, `<random>` and the other library headers. The headers are built into
@@ -483,11 +482,10 @@ Missing on purpose: processes, signals, threads, sockets. `getenv` returns `NULL
 - **stdio:** `stdout` is line-buffered and `stderr` unbuffered; both go to the host. `stdin` reads
   from the host (the runner's standard input, or the `stdin` option in a page). `fopen`
   reads and writes the virtual file system. Output is flushed at exit.
-- **printf and scanf:** every C99 conversion except `%ls` and `%lc`, including `%a`, `%n`, `%[...]`, field widths and
-  length modifiers. `printf` prints the exact decimal value of a double, correctly rounded.
+- **printf and scanf:** every C99 conversion, including `%a`, `%n`, `%[...]`, `%ls` and `%lc` (as UTF-8),
+  field widths and length modifiers. `printf` prints the exact decimal value of a double, correctly rounded.
   `strtod`, `strtof` and `scanf` round correctly and accept hex floats, `inf` and `nan`.
-  **Known bug:** `scanf` and `fscanf` read one whole line per call and drop what the format does not use, so
-  several calls cannot share a line, and one call cannot read past the end of a line.
+  `scanf` leaves the character that ends a field in the stream for the next read.
 - **math.h:** every C99 function, with `f` and `l` variants, and the classification macros.
   `sqrt`, `floor`, `ceil`, `trunc`, `fabs`, `fmod`, `remainder`, `remquo`, `rint`, `round`,
   `nextafter`, `ilogb`, `logb` and `scalbn` are exact. `exp`, `log`, `pow`, the trigonometric
@@ -496,7 +494,7 @@ Missing on purpose: processes, signals, threads, sockets. `getenv` returns `NULL
 - **inttypes.h:** all `PRI*` and `SCN*` macros. **wchar.h:** the common `wcs*` and `wmem*`
   functions, `wcstol`, `wcstod`, `btowc`, `wctob`, `mbsinit`.
 - **time.h:** `time()` and `clock()` read the host's wall clock and monotonic clock.
-  `strftime` knows only `%Y`, `%m`, `%d`, `%H`, `%M`, `%S` and `%%`.
+  Local time is UTC. `strftime` has every C17 field, in the `"C"` locale.
 
 ---
 
@@ -764,19 +762,19 @@ bindings crate over the four groups.
 
 | File | Size (gzip) |
 | --- | --- |
-| `wasmicc.wasm` (C) | 61.7 KB (170,212 bytes raw) |
+| `wasmicc.wasm` (C) | 61.9 KB (170,925 bytes raw) |
 | `wasmicc++.wasm` (C and C++, C++ headers built in) | 249.3 KB (886,866 bytes raw) |
-| `libc` pack | 45.1 KB |
+| `libc` pack | 48.7 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |
 | `wasmicc_host.mjs` | 6.3 KB |
 | `wasmicc_embed.mjs` | 5.3 KB |
 | power pack (optional) | 17.5 KB |
 
-The base download for C is about 122 KB gzipped.
+The base download for C is about 126 KB gzipped.
 
 Program sizes: an empty program is 53 bytes. A hello world with `puts` is 5,845 bytes; one that
-calls `printf` is about 16.7 KB, because `printf` always includes the floating-point formatter.
+calls `printf` is about 17.7 KB, because `printf` always includes the floating-point formatter.
 
 Compile speed, with the browser build: loading the compiler takes under 5 ms; a 300-line program
 compiles in 4–10 ms; `stb_image.h` takes 220–285 ms; throughput is about 41,000–52,000 lines per
@@ -862,7 +860,7 @@ update this file in the same change.
 - No `_Complex`, inline `asm`, `setjmp`/`longjmp` or threads.
 - `-w`, `-Werror` and `-pedantic` have no effect.
 - `math.h` transcendental functions: about 12 significant digits.
-- Hello world programs are larger than they should be (about 6–17 KB).
+- Hello world programs are larger than they should be (about 6–18 KB).
 - Large files compile slowly (`stb_image.h`: about a quarter of a second).
 - Browser testing has covered Chrome only.
 - The runner is a Node/Bun script, not a native binary.

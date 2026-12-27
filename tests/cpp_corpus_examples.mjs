@@ -344,8 +344,7 @@ int main() {
 
     // ---------------------------------------------------------------- Stage 11: library foundations
     ex({
-        id: "e_average_vector", stage: 11, title: "E13: Average of numbers read from input",
-        note: "scanf in the C library drops the rest of the line after each call",
+        id: "e_average_vector", stage: 11, status: "supported", title: "E13: Average of numbers read from input",
         stdin: "5\n12.5 7.25 9 3.75 20\n",
         code: c`#include <cstdio>
 #include <vector>

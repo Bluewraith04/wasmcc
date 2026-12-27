@@ -240,36 +240,119 @@ time_t mktime(struct tm *tm)
            (long long)tm->tm_min * 60LL + (long long)tm->tm_sec;
 }
 
-size_t strftime(char *s, size_t maxsize, const char *format, const struct tm *tm)
+static const char g_day_names[7][10] = {
+    "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"
+};
+static const char g_month_names[12][10] = {
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"
+};
+
+/** Number of ISO 8601 weeks in a year. */
+static int iso_weeks_in(int y)
 {
-    size_t pos = 0u;
+    int last = (y + y / 4 - y / 100 + y / 400) % 7;
+    int before = (y - 1 + (y - 1) / 4 - (y - 1) / 100 + (y - 1) / 400) % 7;
+    return (last == 4 || before == 3) ? 53 : 52;
+}
+
+/** ISO 8601 week of a date; also gives the year that week belongs to. */
+static int iso_week(const struct tm *tm, int *year)
+{
+    int week = (tm->tm_yday - (tm->tm_wday + 6) % 7 + 10) / 7;
+    *year = tm->tm_year + 1900;
+    if (week < 1) return iso_weeks_in(--*year);
+    if (week > iso_weeks_in(*year)) { ++*year; return 1; }
+    return week;
+}
+
+/** Writes format at s + pos; returns the new position, or (size_t)-1 if it does not fit. */
+static size_t put_time(char *s, size_t maxsize, size_t pos, const char *format, const struct tm *tm)
+{
     const char *p = format;
-    if (s == NULL || maxsize == 0u || format == NULL || tm == NULL) return 0u;
-    while (*p != '\0' && pos + 1u < maxsize) {
-        if (*p != '%') {
+    while (*p != '\0') {
+        char tmp[32];
+        const char *text = tmp;   /* what to write: this text... */
+        const char *fields = NULL; /* ...or these fields */
+        const char *number = "%02d";
+        int value = 0, is_number = 1, iso_year = 0;
+        size_t len;
+        char spec;
+        if (*p != '%' || p[1] == '\0') {
+            if (pos + 1u >= maxsize) return (size_t)-1;
             s[pos++] = *p++;
             continue;
         }
         p++;
-        if (*p == '\0') break;
-        {
-            char tmp[32];
-            int len = 0;
-            if (*p == 'Y') len = snprintf(tmp, sizeof(tmp), "%04d", tm->tm_year + 1900);
-            else if (*p == 'm') len = snprintf(tmp, sizeof(tmp), "%02d", tm->tm_mon + 1);
-            else if (*p == 'd') len = snprintf(tmp, sizeof(tmp), "%02d", tm->tm_mday);
-            else if (*p == 'H') len = snprintf(tmp, sizeof(tmp), "%02d", tm->tm_hour);
-            else if (*p == 'M') len = snprintf(tmp, sizeof(tmp), "%02d", tm->tm_min);
-            else if (*p == 'S') len = snprintf(tmp, sizeof(tmp), "%02d", tm->tm_sec);
-            else if (*p == '%') { tmp[0] = '%'; len = 1; }
-            else { tmp[0] = *p; len = 1; }
-            p++;
-            if (len > 0 && pos + (size_t)len < maxsize) {
-                memcpy(s + pos, tmp, (size_t)len);
-                pos += (size_t)len;
+        if ((*p == 'E' || *p == 'O') && p[1] != '\0') p++; /* the "C" locale has no other forms */
+        spec = *p++;
+        switch (spec) {
+        case 'Y': value = tm->tm_year + 1900; number = "%04d"; break;
+        case 'C': value = (tm->tm_year + 1900) / 100; break;
+        case 'y': value = (tm->tm_year % 100 + 100) % 100; break;
+        case 'm': value = tm->tm_mon + 1; break;
+        case 'd': value = tm->tm_mday; break;
+        case 'e': value = tm->tm_mday; number = "%2d"; break;
+        case 'H': value = tm->tm_hour; break;
+        case 'I': value = (tm->tm_hour + 11) % 12 + 1; break;
+        case 'M': value = tm->tm_min; break;
+        case 'S': value = tm->tm_sec; break;
+        case 'j': value = tm->tm_yday + 1; number = "%03d"; break;
+        case 'u': value = (tm->tm_wday + 6) % 7 + 1; number = "%d"; break;
+        case 'w': value = tm->tm_wday; number = "%d"; break;
+        case 'U': value = (tm->tm_yday + 7 - tm->tm_wday) / 7; break;
+        case 'W': value = (tm->tm_yday + 7 - (tm->tm_wday + 6) % 7) / 7; break;
+        case 'V': value = iso_week(tm, &iso_year); break;
+        case 'G': iso_week(tm, &value); number = "%04d"; break;
+        case 'g': iso_week(tm, &value); value %= 100; break;
+        default: is_number = 0; break;
+        }
+        if (is_number) {
+            snprintf(tmp, sizeof(tmp), number, value);
+        } else {
+            tmp[0] = spec;
+            tmp[1] = '\0';
+            switch (spec) {
+            case 'a': case 'A':
+                text = tm->tm_wday >= 0 && tm->tm_wday < 7 ? g_day_names[tm->tm_wday] : "?";
+                break;
+            case 'b': case 'B': case 'h':
+                text = tm->tm_mon >= 0 && tm->tm_mon < 12 ? g_month_names[tm->tm_mon] : "?";
+                break;
+            case 'p': text = tm->tm_hour < 12 ? "AM" : "PM"; break;
+            case 'n': text = "\n"; break;
+            case 't': text = "\t"; break;
+            case 'z': text = tm->tm_isdst < 0 ? "" : "+0000"; break; /* local time is UTC */
+            case 'Z': text = tm->tm_isdst < 0 ? "" : "UTC"; break;
+            case 'c': fields = "%a %b %e %H:%M:%S %Y"; break;
+            case 'D': case 'x': fields = "%m/%d/%y"; break;
+            case 'F': fields = "%Y-%m-%d"; break;
+            case 'r': fields = "%I:%M:%S %p"; break;
+            case 'R': fields = "%H:%M"; break;
+            case 'T': case 'X': fields = "%H:%M:%S"; break;
+            default: break; /* '%', and anything unknown, stands for itself */
             }
         }
+        if (fields != NULL) {
+            pos = put_time(s, maxsize, pos, fields, tm);
+            if (pos == (size_t)-1) return pos;
+            continue;
+        }
+        len = strlen(text);
+        if ((spec == 'a' || spec == 'b' || spec == 'h') && len > 3u) len = 3u;
+        if (len >= maxsize - pos) return (size_t)-1;
+        memcpy(s + pos, text, len);
+        pos += len;
     }
+    return pos;
+}
+
+size_t strftime(char *s, size_t maxsize, const char *format, const struct tm *tm)
+{
+    size_t pos;
+    if (s == NULL || maxsize == 0u || format == NULL || tm == NULL) return 0u;
+    pos = put_time(s, maxsize, 0u, format, tm);
+    if (pos == (size_t)-1) pos = 0u; /* it does not fit */
     s[pos] = '\0';
     return pos;
 }

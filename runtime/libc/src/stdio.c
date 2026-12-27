@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <wchar.h>
 
 #ifdef __WASMICC__
 #include <wasmicc.h>
@@ -318,7 +319,7 @@ int fseek(FILE *stream, long offset, int whence)
     if (stream == NULL || stream->vfile_idx < 0) return -1;
     vf = &g_vfiles[stream->vfile_idx];
     if (whence == SEEK_SET) target = offset;
-    else if (whence == SEEK_CUR) target = (long)stream->pos + offset;
+    else if (whence == SEEK_CUR) target = ftell(stream) + offset;
     else if (whence == SEEK_END) target = (long)vf->size + offset;
     else return -1;
     if (target < 0L) return -1;
@@ -331,7 +332,7 @@ int fseek(FILE *stream, long offset, int whence)
 long ftell(FILE *stream)
 {
     if (stream == NULL || stream->vfile_idx < 0) return -1L;
-    return (long)stream->pos;
+    return (long)stream->pos - (stream->unget_ch >= 0 && stream->pos > 0u ? 1L : 0L);
 }
 
 void rewind(FILE *stream)
@@ -731,8 +732,37 @@ static void fmt_double(fmt_out *o, double v, const fp_spec *fs)
     if (fs->left) fmt_rep(o, ' ', spad);
 }
 
+/** Writes bytes padded with spaces to width. */
+static void fmt_padded(fmt_out *o, const char *s, int len, int width, int left)
+{
+    int pad = width > len ? width - len : 0;
+    if (!left) fmt_rep(o, ' ', pad);
+    fmt_str_n(o, s, len);
+    if (left) fmt_rep(o, ' ', pad);
+}
+
+/** Writes a wide string as UTF-8, at most prec bytes of whole characters; returns 0 if a character has no UTF-8 form. */
+static int fmt_wide(fmt_out *o, const wchar_t *ws, int prec, int width, int left)
+{
+    char mb[4];
+    int len = 0, count = 0, i, pad;
+    while ((prec < 0 || len < prec) && ws[count] != L'\0') {
+        size_t r = wcrtomb(mb, ws[count], NULL);
+        if (r == (size_t)-1) return 0;
+        if (prec >= 0 && (int)r > prec - len) break;
+        len += (int)r;
+        count++;
+    }
+    pad = width > len ? width - len : 0;
+    if (!left) fmt_rep(o, ' ', pad);
+    for (i = 0; i < count; ++i) fmt_str_n(o, mb, (int)wcrtomb(mb, ws[i], NULL));
+    if (left) fmt_rep(o, ' ', pad);
+    return 1;
+}
+
 static int vsnprintf_core(char *s, size_t n, const char *format, va_list ap, int allow_fp)
 {
+    int bad_char = 0;
     fmt_out o;
     const char *p = format;
 
@@ -740,7 +770,7 @@ static int vsnprintf_core(char *s, size_t n, const char *format, va_list ap, int
     o.cap = n;
     o.pos = 0u;
 
-    while (*p != '\0') {
+    while (*p != '\0' && !bad_char) {
         int left = 0, plus = 0, space = 0, alt = 0, zero = 0;
         int width = 0, prec = -1;
         int len_mod = 0; /* 0=none, -1=h, -2=hh, 1=l, 2=ll/j, 3=z */
@@ -808,22 +838,22 @@ static int vsnprintf_core(char *s, size_t n, const char *format, va_list ap, int
         if (spec == '\0') break;
 
         if (spec == 'c') {
-            char ch = (char)va_arg(ap, int);
-            int pad = width > 1 ? width - 1 : 0;
-            if (!left) fmt_rep(&o, ' ', pad);
-            fmt_ch(&o, ch);
-            if (left) fmt_rep(&o, ' ', pad);
+            char mb[4];
+            size_t len = 1u;
+            if (len_mod == 1) len = wcrtomb(mb, (wchar_t)va_arg(ap, wint_t), NULL);
+            else mb[0] = (char)va_arg(ap, int);
+            if (len == (size_t)-1) bad_char = 1;
+            else fmt_padded(&o, mb, (int)len, width, left);
+        } else if (spec == 's' && len_mod == 1) {
+            const wchar_t *ws = va_arg(ap, const wchar_t *);
+            bad_char = !fmt_wide(&o, ws != NULL ? ws : L"(null)", prec, width, left);
         } else if (spec == 's') {
             const char *str = va_arg(ap, const char *);
             int slen;
-            int pad;
             if (str == NULL) str = "(null)";
             slen = (int)strlen(str);
             if (prec >= 0 && prec < slen) slen = prec;
-            pad = width > slen ? width - slen : 0;
-            if (!left) fmt_rep(&o, ' ', pad);
-            fmt_str_n(&o, str, slen);
-            if (left) fmt_rep(&o, ' ', pad);
+            fmt_padded(&o, str, slen, width, left);
         } else if (spec == 'd' || spec == 'i') {
             long long sv;
             unsigned long long uv;
@@ -920,7 +950,7 @@ static int vsnprintf_core(char *s, size_t n, const char *format, va_list ap, int
         size_t term = o.pos < n ? o.pos : n - 1u;
         s[term] = '\0';
     }
-    return (int)o.pos;
+    return bad_char ? -1 : (int)o.pos;
 }
 
 int vsnprintf(char *s, size_t n, const char *format, va_list ap)
@@ -1006,16 +1036,194 @@ int printf(const char *format, ...)
     return r;
 }
 
-/* ---------- Scanning (vsscanf) ---------- */
+/* ---------- Scanning (vsscanf, vfscanf) ---------- */
 
-/** Copy at most width chars of in into buf (NUL-terminated) so strto* respects the field width. */
-static const char *scan_field(const char *in, int width, char *buf, size_t cap)
+/** Where scanf reads from: a string, or a stream when text is NULL. */
+typedef struct scan_in {
+    const char *text;
+    FILE *stream;
+    int c;      /* the next character, or EOF */
+    int loaded; /* c has been read but not used */
+    int count;  /* characters used so far */
+} scan_in;
+
+/** The characters of one number; moves to the heap when it gets long. */
+typedef struct scan_text {
+    char small[64];
+    char *p;
+    size_t len;
+    size_t cap;
+    int failed;
+} scan_text;
+
+static int scan_peek(scan_in *in)
 {
-    size_t k = 0u;
-    size_t lim = (width > 0 && (size_t)width < cap) ? (size_t)width : cap - 1u;
-    while (k < lim && in[k] != '\0') { buf[k] = in[k]; k++; }
-    buf[k] = '\0';
-    return buf;
+    if (!in->loaded) {
+        if (in->text == NULL) in->c = fgetc(in->stream);
+        else in->c = *in->text != '\0' ? (int)(unsigned char)*in->text++ : EOF;
+        in->loaded = 1;
+    }
+    return in->c;
+}
+
+static void scan_next(scan_in *in)
+{
+    in->loaded = 0;
+    in->count++;
+}
+
+static void scan_skip_space(scan_in *in)
+{
+    while (scan_peek(in) != EOF && isspace(in->c)) scan_next(in);
+}
+
+/** The next character of a field with left characters to go, or EOF. */
+static int scan_look(scan_in *in, int left)
+{
+    return left > 0 ? scan_peek(in) : EOF;
+}
+
+/** Moves the next character into t. */
+static void scan_take(scan_in *in, scan_text *t, int *left)
+{
+    if (t->len + 1u == t->cap) {
+        char *bigger = (char *)malloc(t->cap * 2u);
+        if (bigger == NULL) {
+            t->failed = 1;
+            t->len = 0u;
+        } else {
+            memcpy(bigger, t->p, t->len);
+            if (t->p != t->small) free(t->p);
+            t->p = bigger;
+            t->cap *= 2u;
+        }
+    }
+    t->p[t->len++] = (char)in->c;
+    t->p[t->len] = '\0';
+    scan_next(in);
+    (*left)--;
+}
+
+static int scan_is_digit(int c, int base)
+{
+    int v = 99;
+    if (c >= '0' && c <= '9') v = c - '0';
+    else if (c >= 'a' && c <= 'f') v = c - 'a' + 10;
+    else if (c >= 'A' && c <= 'F') v = c - 'A' + 10;
+    return v < base;
+}
+
+static void scan_take_sign(scan_in *in, scan_text *t, int *left)
+{
+    int c = scan_look(in, *left);
+    if (c == '+' || c == '-') scan_take(in, t, left);
+}
+
+/** Collects the longest start of an integer and returns its base. */
+static int scan_integer(scan_in *in, scan_text *t, int base, int left)
+{
+    scan_take_sign(in, t, &left);
+    if ((base == 0 || base == 16) && scan_look(in, left) == '0') {
+        scan_take(in, t, &left);
+        if (scan_look(in, left) == 'x' || scan_look(in, left) == 'X') {
+            scan_take(in, t, &left);
+            base = 16;
+        } else if (base == 0) {
+            base = 8;
+        }
+    }
+    if (base == 0) base = 10;
+    while (scan_is_digit(scan_look(in, left), base)) scan_take(in, t, &left);
+    return base;
+}
+
+/** Collects the longest start of a floating-point number, inf or nan. */
+static void scan_float(scan_in *in, scan_text *t, int left)
+{
+    int base = 10, digits = 0, c;
+    scan_take_sign(in, t, &left);
+    c = scan_look(in, left);
+    if (c == 'i' || c == 'I' || c == 'n' || c == 'N') {
+        const char *word = (c == 'i' || c == 'I') ? "infinity" : "nan";
+        int is_nan = word[0] == 'n';
+        while (*word != '\0' && scan_look(in, left) != EOF && tolower(in->c) == *word) {
+            scan_take(in, t, &left);
+            word++;
+        }
+        if (is_nan && *word == '\0' && scan_look(in, left) == '(') {
+            do scan_take(in, t, &left);
+            while (scan_look(in, left) != EOF && (isalnum(in->c) || in->c == '_'));
+            if (scan_look(in, left) == ')') scan_take(in, t, &left);
+        }
+        return;
+    }
+    if (c == '0') {
+        scan_take(in, t, &left);
+        digits = 1;
+        if (scan_look(in, left) == 'x' || scan_look(in, left) == 'X') {
+            scan_take(in, t, &left);
+            base = 16;
+            digits = 0;
+        }
+    }
+    while (scan_is_digit(scan_look(in, left), base)) { scan_take(in, t, &left); digits = 1; }
+    if (scan_look(in, left) == '.') {
+        scan_take(in, t, &left);
+        while (scan_is_digit(scan_look(in, left), base)) { scan_take(in, t, &left); digits = 1; }
+    }
+    c = scan_look(in, left);
+    if (digits && c != EOF && tolower(c) == (base == 16 ? 'p' : 'e')) {
+        scan_take(in, t, &left);
+        scan_take_sign(in, t, &left);
+        while (scan_is_digit(scan_look(in, left), 10)) scan_take(in, t, &left);
+    }
+}
+
+/** Reads the set of a %[ conversion (p is after the '[') and returns the format after it. */
+static const char *scan_set(const char *p, char *set)
+{
+    int negate = 0, c;
+    memset(set, 0, 256u);
+    if (*p == '^') { negate = 1; p++; }
+    if (*p == ']') { set[(unsigned char)']'] = 1; p++; }
+    while (*p != '\0' && *p != ']') {
+        if (p[1] == '-' && p[2] != '\0' && p[2] != ']') {
+            for (c = (unsigned char)p[0]; c <= (unsigned char)p[2]; ++c) set[c] = 1;
+            p += 3;
+        } else {
+            set[(unsigned char)*p++] = 1;
+        }
+    }
+    if (*p == ']') p++;
+    if (negate) for (c = 0; c < 256; ++c) set[c] = (char)!set[c];
+    return p;
+}
+
+/** Reads the characters of %c, %s or %[ into dst (bytes) or wide; returns how many it used, or -1 for bad UTF-8. */
+static int scan_chars(scan_in *in, char spec, const char *set, int limit, char *dst, wchar_t *wide)
+{
+    char mb[4];
+    size_t have = 0u;
+    int used = 0;
+    while (scan_look(in, limit - used) != EOF &&
+           (spec == 'c' || (spec == 's' ? !isspace(in->c) : set[in->c] != 0))) {
+        if (dst != NULL) *dst++ = (char)in->c;
+        if (wide != NULL) {
+            size_t r;
+            mb[have++] = (char)in->c;
+            r = mbrtowc(wide, mb, have, NULL);
+            if (r == (size_t)-1) return -1;
+            if (r != (size_t)-2) { wide++; have = 0u; }
+        }
+        scan_next(in);
+        used++;
+    }
+    if (have != 0u) return -1;
+    if (spec != 'c' && used > 0) {
+        if (dst != NULL) *dst = '\0';
+        if (wide != NULL) *wide = L'\0';
+    }
+    return used;
 }
 
 /** Store an integer through the va_list pointer chosen by the length modifier. */
@@ -1029,35 +1237,62 @@ static void scan_store_int(va_list *ap, int len_mod, unsigned long long v)
     else *va_arg(*ap, int *) = (int)v;
 }
 
-static int vsscanf_core(const char *s, const char *format, va_list *ap)
+/** Reads one number and stores it; returns 0 if the input is not one. */
+static int scan_number(scan_in *in, char spec, int width, int len_mod, va_list *ap)
+{
+    int is_int = strchr("diuxXop", spec) != NULL;
+    int left = width > 0 ? width : 0x7fffffff;
+    int ok;
+    char *end = NULL;
+    unsigned long long v = 0ULL;
+    double d = 0.0;
+    scan_text t;
+    t.p = t.small;
+    t.cap = sizeof(t.small);
+    t.len = 0u;
+    t.failed = 0;
+    t.small[0] = '\0';
+    if (is_int) {
+        int base = (spec == 'x' || spec == 'X' || spec == 'p') ? 16 : (spec == 'o' ? 8 : (spec == 'i' ? 0 : 10));
+        base = scan_integer(in, &t, base, left);
+        if (spec == 'd' || spec == 'i') v = (unsigned long long)strtoll(t.p, &end, base);
+        else v = strtoull(t.p, &end, base);
+    } else {
+        scan_float(in, &t, left);
+        d = strtod(t.p, &end);
+    }
+    ok = !t.failed && t.len > 0u && end == t.p + t.len;
+    if (t.p != t.small) free(t.p);
+    if (!ok || ap == NULL) return ok;
+    if (spec == 'p') *va_arg(*ap, void **) = (void *)(uintptr_t)v;
+    else if (is_int) scan_store_int(ap, len_mod, v);
+    else if (len_mod >= 1) *va_arg(*ap, double *) = d;
+    else *va_arg(*ap, float *) = (float)d;
+    return 1;
+}
+
+static int scan_format(scan_in *in, const char *format, va_list *ap)
 {
     const char *p = format;
-    const char *in = s;
     int matched = 0;
-    int any_conv = 0;
 
     while (*p != '\0') {
         int assign = 1, width = 0, len_mod = 0;
         char spec;
         if (isspace((unsigned char)*p)) {
             while (isspace((unsigned char)*p)) p++;
-            while (isspace((unsigned char)*in)) in++;
+            scan_skip_space(in);
             continue;
         }
-        if (*p != '%') {
-            if (*in != *p) break;
-            in++;
+        if (*p != '%' || p[1] == '%') {
+            if (*p == '%') { p++; scan_skip_space(in); }
+            if (scan_peek(in) == EOF) return matched > 0 ? matched : EOF;
+            if (in->c != (int)(unsigned char)*p) break;
+            scan_next(in);
             p++;
             continue;
         }
         p++;
-        if (*p == '%') {
-            while (isspace((unsigned char)*in)) in++;
-            if (*in != '%') break;
-            in++;
-            p++;
-            continue;
-        }
         if (*p == '*') { assign = 0; p++; }
         while (*p >= '0' && *p <= '9') width = width * 10 + (*p++ - '0');
         if (*p == 'h') { p++; len_mod = (*p == 'h') ? (p++, -2) : -1; }
@@ -1068,91 +1303,30 @@ static int vsscanf_core(const char *s, const char *format, va_list *ap)
         if (spec == '\0') break;
 
         if (spec == 'n') {
-            if (assign) *va_arg(*ap, int *) = (int)(in - s);
+            if (assign) scan_store_int(ap, len_mod, (unsigned long long)in->count);
             continue;
         }
-        if (spec != 'c' && spec != '[') {
-            while (isspace((unsigned char)*in)) in++;
-        }
-        if (*in == '\0') {
-            if (!any_conv && matched == 0) return EOF;
-            break;
-        }
-        any_conv = 1;
+        if (spec != 'c' && spec != '[') scan_skip_space(in);
+        if (scan_peek(in) == EOF) return matched > 0 ? matched : EOF;
 
-        if (spec == 'c') {
-            int cnt = width > 0 ? width : 1, k;
-            char *dst = assign ? va_arg(*ap, char *) : NULL;
-            for (k = 0; k < cnt; ++k) {
-                if (*in == '\0') break;
-                if (dst != NULL) dst[k] = *in;
-                in++;
-            }
-            if (k < cnt) break;
-            if (assign) matched++;
-        } else if (spec == 's' || spec == '[') {
+        if (spec == 'c' || spec == 's' || spec == '[') {
             char set[256];
-            int k = 0, lim = width > 0 ? width : 0x7fffffff;
-            char *dst = assign ? va_arg(*ap, char *) : NULL;
-            if (spec == '[') {
-                int negate = 0, c;
-                memset(set, 0, sizeof(set));
-                if (*p == '^') { negate = 1; p++; }
-                if (*p == ']') { set[(unsigned char)']'] = 1; p++; }
-                while (*p != '\0' && *p != ']') {
-                    if (p[1] == '-' && p[2] != '\0' && p[2] != ']') {
-                        for (c = (unsigned char)p[0]; c <= (unsigned char)p[2]; ++c) set[c] = 1;
-                        p += 3;
-                    } else {
-                        set[(unsigned char)*p++] = 1;
-                    }
-                }
-                if (*p == ']') p++;
-                if (negate) for (c = 0; c < 256; ++c) set[c] = (char)!set[c];
-                set[0] = 0;
-            }
-            while (k < lim && *in != '\0' &&
-                   (spec == 's' ? !isspace((unsigned char)*in) : set[(unsigned char)*in] != 0)) {
-                if (dst != NULL) dst[k] = *in;
-                k++;
-                in++;
-            }
-            if (k == 0) break;
-            if (dst != NULL) dst[k] = '\0';
-            if (assign) matched++;
-        } else if (spec == 'd' || spec == 'i' || spec == 'u' || spec == 'x' || spec == 'X' ||
-                   spec == 'o' || spec == 'p') {
-            char buf[64];
-            char *endp = NULL;
-            int base = (spec == 'x' || spec == 'X' || spec == 'p') ? 16 : (spec == 'o' ? 8 : (spec == 'i' ? 0 : 10));
-            unsigned long long v;
-            scan_field(in, width, buf, sizeof(buf));
-            if (spec == 'd' || spec == 'i') v = (unsigned long long)strtoll(buf, &endp, base);
-            else v = strtoull(buf, &endp, base);
-            if (endp == buf) break;
-            in += endp - buf;
-            if (assign) {
-                if (spec == 'p') *va_arg(*ap, void **) = (void *)(uintptr_t)v;
-                else scan_store_int(ap, len_mod, v);
-                matched++;
-            }
-        } else if (spec == 'f' || spec == 'e' || spec == 'g' || spec == 'a' ||
-                   spec == 'F' || spec == 'E' || spec == 'G' || spec == 'A') {
-            char buf[512];
-            char *endp = NULL;
-            double v;
-            scan_field(in, width, buf, sizeof(buf));
-            v = strtod(buf, &endp);
-            if (endp == buf) break;
-            in += endp - buf;
-            if (assign) {
-                if (len_mod >= 1) *va_arg(*ap, double *) = v;
-                else *va_arg(*ap, float *) = (float)v;
-                matched++;
-            }
+            int limit = width > 0 ? width : (spec == 'c' ? 1 : 0x7fffffff);
+            char *dst = NULL;
+            wchar_t *wide = NULL;
+            int used;
+            if (spec == '[') p = scan_set(p, set);
+            if (assign && len_mod == 1) wide = va_arg(*ap, wchar_t *);
+            else if (assign) dst = va_arg(*ap, char *);
+            used = scan_chars(in, spec, set, limit, dst, wide);
+            if (used < 0) return matched > 0 ? matched : EOF;
+            if (used == 0 || (spec == 'c' && used < limit)) break;
+        } else if (strchr("diuxXopfFeEgGaA", spec) != NULL) {
+            if (!scan_number(in, spec, width, len_mod, assign ? ap : NULL)) break;
         } else {
             break;
         }
+        if (assign) matched++;
     }
     return matched;
 }
@@ -1161,12 +1335,14 @@ int vsscanf(const char *s, const char *format, va_list ap)
 {
     va_list aq;
     int r;
+    scan_in in;
+    memset(&in, 0, sizeof(in));
+    in.text = s;
     va_copy(aq, ap);
-    r = vsscanf_core(s, format, &aq);
+    r = scan_format(&in, format, &aq);
     va_end(aq);
     return r;
 }
-
 
 int sscanf(const char *s, const char *format, ...)
 {
@@ -1180,9 +1356,16 @@ int sscanf(const char *s, const char *format, ...)
 
 int vfscanf(FILE *stream, const char *format, va_list ap)
 {
-    char line[512];
-    if (fgets(line, (int)sizeof(line), stream) == NULL) return EOF;
-    return vsscanf(line, format, ap);
+    va_list aq;
+    int r;
+    scan_in in;
+    memset(&in, 0, sizeof(in));
+    in.stream = stream;
+    va_copy(aq, ap);
+    r = scan_format(&in, format, &aq);
+    va_end(aq);
+    if (in.loaded && in.c != EOF) ungetc(in.c, stream);
+    return r;
 }
 
 int vscanf(const char *format, va_list ap) { return vfscanf(stdin, format, ap); }

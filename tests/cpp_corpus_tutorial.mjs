@@ -1967,8 +1967,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_printf_wide_args", stage: 11, title: "T82: Wide strings and characters in printf and sscanf (%ls, %lc)",
-        note: "prints wrong results (printf and scanf in the C library treat %ls as %s)",
+        id: "t_printf_wide_args", stage: 11, status: "supported", title: "T82: Wide strings and characters in printf and sscanf (%ls, %lc)",
         code: c`#include <clocale>
 #include <cstdio>
 #include <cwchar>
@@ -1984,8 +1983,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_strftime", stage: 11, title: "T83: strftime with every kind of field",
-        note: "prints wrong results (strftime in the C library knows only %Y %m %d %H %M %S)",
+        id: "t_strftime", stage: 11, status: "supported", title: "T83: strftime with every kind of field",
         code: c`#include <cstdio>
 #include <ctime>
 int main() {
@@ -7829,6 +7827,191 @@ int main() {
         std::printf("%d\n", r());
     }
     std::printf("\n");
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_wide_format_details", stage: 11, status: "supported", title: "T174: Width, precision and mixed text with %ls and %lc",
+        code: c`#include <clocale>
+#include <cstdio>
+#include <cwchar>
+int main() {
+    std::setlocale(LC_CTYPE, "C.UTF-8");
+    const wchar_t *mixed = L"a\u00e9\u20ac\U0001F600z";
+    for (int prec = 0; prec <= 12; ++prec) {
+        char out[64];
+        int n = std::snprintf(out, sizeof out, "%.*ls|", prec, mixed);
+        std::printf("%d %s\n", n, out);
+    }
+    std::printf("[%12ls][%-12ls][%3lc][%-3lc]\n", mixed, mixed, L'\u00e9', L'\u20ac');
+    std::printf("[%ls][%5ls][%.0ls]\n", L"", L"", L"abc");
+    char cut[6];
+    int n = std::snprintf(cut, sizeof cut, "%ls", L"abcdefgh");
+    std::printf("%d %s\n", n, cut);
+    std::printf("%c%c%5c%-5c| %s %.2s %5.1s|\n", 'a', 'b', 'c', 'd', "plain", "plain", "plain");
+    std::printf("%d %ls %d %s %lc %g\n", 1, L"two", 3, "four", L'5', 6.5);
+    wchar_t w[32];
+    char s[32];
+    n = std::sscanf("caf\u00e9 \u20ac7 x", "%ls %lc%s", w, w + 10, s);
+    std::printf("%d %ls %d %lc %s\n", n, w, (int)std::wcslen(w), w[10], s);
+    n = std::sscanf("abc123", "%l[a-z]%ls", w, w + 10);
+    std::printf("%d %ls %ls\n", n, w, w + 10);
+    n = std::sscanf("abcdef", "%3ls%2s", w, s);
+    std::printf("%d %ls %s\n", n, w, s);
+    n = std::sscanf("abcdef", "%3lc", w);
+    std::printf("%d %d %d %d\n", n, w[0], w[1], w[2]);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_scanf_fields", stage: 11, status: "supported", title: "T175: sscanf: every kind of field, partial numbers and failures",
+        code: c`#include <cstdio>
+#include <cstring>
+#include <string>
+static void whole(const char *text, const char *format) {
+    int v = -77, used = -1;
+    int n = std::sscanf(text, format, &v, &used);
+    std::printf("'%s' '%s' -> %d %d %d\n", text, format, n, v, used);
+}
+static void real(const char *text, const char *format) {
+    double v = -77;
+    int used = -1;
+    int n = std::sscanf(text, format, &v, &used);
+    std::printf("'%s' '%s' -> %d %g %d\n", text, format, n, v, used);
+}
+int main() {
+    for (const char *t : { "42", " -17x", "+5", "-", "+", "", "   ", "x", "0", "007", "0x1F", "0x", "0xg", "08", "12 34", "--3" }) {
+        whole(t, "%d%n");
+        whole(t, "%i%n");
+        whole(t, "%x%n");
+        whole(t, "%o%n");
+        whole(t, "%u%n");
+    }
+    for (const char *t : { "123456", "-12345", "0x1234" }) {
+        whole(t, "%2d%n");
+        whole(t, "%3i%n");
+        whole(t, "%1x%n");
+    }
+    for (const char *t : { "1.5", "-.5e1", ".", "-.", "1.", "1e5x", "100ergs", "1e+", "1e", "1e-2-", "inf", "-INFINITY", "infi", "in",
+                           "nan", "NAN(12)", "nan(", "0x1.8p1", "0x", "0x.8", "0x1p", "1..2", "3,4", "", "e5", "00012.50" }) {
+        real(t, "%lf%n");
+        real(t, "%4lf%n");
+    }
+    int a = -1, b = -1, c = -1;
+    std::printf("%d", std::sscanf("10:20:30", "%d:%d:%d", &a, &b, &c));
+    std::printf(" %d %d %d\n", a, b, c);
+    std::printf("%d", std::sscanf("10:20-30", "%d:%d:%d", &a, &b, &c));
+    std::printf("%d %d\n", std::sscanf("5", "%*d %d", &a), std::sscanf("5 6", "%*d %d", &a));
+    std::printf("%d %d %d\n", a, std::sscanf("abc", "abc%d", &b), std::sscanf("ab", "abc%d", &b));
+    std::printf("%d %d %d\n", std::sscanf("50%", "%d%%%n", &a, &b), a, b);
+    std::printf("%d %d\n", std::sscanf("50 %7", "%d%%%d", &a, &b), b);
+    char s[40] = "", t[40] = "", ch = '?';
+    std::printf("%d %s|%s|%c\n", std::sscanf("key = value;", "%[a-z] = %[^;]%c", s, t, &ch), s, t, ch);
+    std::printf("%d %s|%s\n", std::sscanf("]x-y^z", "%[]x-]%[^z]", s, t), s, t);
+    std::printf("%d\n", std::sscanf("abc", "%[0-9]", s));
+    std::memset(s, 0, sizeof s);
+    std::printf("%d %s\n", std::sscanf("ab cdef", "%5c", s), s);
+    std::printf("%d\n", std::sscanf("ab", "%5c", s));
+    short sh = 0; signed char hh = 0; long l = 0; long long ll = 0; std::size_t z = 0; unsigned char uc = 0;
+    int n = std::sscanf("-300 -5 123456789 -1234567890123 77 200", "%hd %hhd %ld %lld %zu %hhu", &sh, &hh, &l, &ll, &z, &uc);
+    std::printf("%d %d %d %ld %lld %zu %d\n", n, sh, hh, l, ll, z, uc);
+    float f = 0; long double ld = 0; void *p = nullptr;
+    n = std::sscanf("2.25 -3.5 0x10", "%f %Lf %p", &f, &ld, &p);
+    std::printf("%d %g %g %d\n", n, f, (double)ld, (int)(std::size_t)p);
+    std::string big = std::string(600, '0') + "42 " + "0." + std::string(700, '0') + "1e701";
+    double d = 0;
+    n = std::sscanf(big.c_str(), "%d %lf", &a, &d);
+    std::printf("%d %d %g\n", n, a, d);
+    long long at = 0; short at2 = 0;
+    std::sscanf("abc def", "%*s%lln%*s%hn", &at, &at2);
+    std::printf("%lld %d\n", at, at2);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_strftime_weeks", stage: 11, status: "supported", title: "T176: strftime: week numbers around New Year, every field, small buffers",
+        code: c`#include <cstdio>
+#include <cstring>
+#include <ctime>
+#include <initializer_list>
+int main() {
+    char text[256];
+    // the days around New Year, where week numbers and their years differ
+    for (int year = 1999; year <= 2032; ++year) {
+        std::tm first{};
+        first.tm_year = year - 1900;
+        first.tm_mday = 1;
+        std::time_t start = std::mktime(&first);
+        for (int day = -4; day <= 4; ++day) {
+            std::time_t t = start + day * 86400LL + day * 3700LL;
+            std::strftime(text, sizeof text, "%F %G %g %V %u %w %U %W %j", std::gmtime(&t));
+            std::printf("%s\n", text);
+        }
+    }
+    std::time_t t = 1234567890;
+    std::tm when = *std::gmtime(&t);
+    for (const char *f : { "%c", "%x", "%X", "%r", "%R", "%T", "%D", "%h", "%C", "%n%t|", "%%", "%EY %Od %Ex", "%z %Z", "plain", "",
+                           "%Y%m%dT%H%M%S", "%e", "%I %p" }) {
+        std::size_t n = std::strftime(text, sizeof text, f, &when);
+        std::printf("'%s' %d '%s'\n", f, (int)n, text);
+    }
+    for (int hour = 0; hour < 24; ++hour) {
+        when.tm_hour = hour;
+        std::strftime(text, sizeof text, "%I%p ", &when);
+        std::printf("%s", text);
+    }
+    std::printf("\n");
+    for (int room = 1; room <= 14; ++room) {
+        int n = (int)std::strftime(text, room, "%Y-%B", &when);
+        std::printf("%d ", n);
+        if (n) std::printf("%s ", text);
+    }
+    std::printf("\n");
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_scanf_stream", stage: 11, status: "supported", title: "T177: scanf calls that share lines, mixed with getchar and fgets",
+        stdin: "1\n2\n3 2\n10 20 30\n40 50 60\nabc7def rest of line\nword\n a b c.\n1.5 2.5\n 3.25",
+        code: c`#include <cstdio>
+#include <vector>
+int main() {
+    int a = 0, b = 0, rows = 0, cols = 0;
+    // one call takes values from two lines, and two calls share a line
+    std::printf("%d ", std::scanf("%d %d", &a, &b));
+    std::printf("%d %d next=%d\n", a, b, std::getchar());
+    std::printf("%d ", std::scanf("%d%d", &rows, &cols));
+    std::vector<int> m(rows * cols);
+    for (int &x : m) std::scanf("%d", &x);
+    for (int r = 0; r < rows; ++r) {
+        int sum = 0;
+        for (int c = 0; c < cols; ++c) sum += m[r * cols + c];
+        std::printf("row %d ", sum);
+    }
+    // the character that ends a field stays in the stream
+    char name[16], rest[32];
+    std::printf("\n%d ", std::scanf("%15[a-z]", name));
+    std::printf("%d ", std::scanf(" %15[a-z]", name));
+    std::printf("%s '%c' ", name, std::getchar());
+    std::fgets(rest, sizeof rest, stdin);
+    std::printf("[%s]\n", rest);
+    // a failed conversion leaves its input alone
+    std::printf("%d ", std::scanf("%d", &a));
+    std::printf("%d %s\n", std::scanf("%15s", name), name);
+    char c = 0;
+    int spaces = 0;
+    std::getchar();
+    while (std::scanf("%c", &c) == 1 && c != '.') spaces += c == ' ';
+    std::printf("%d spaces\n", spaces);
+    double x = 0, sum = 0;
+    int n = 0, last = 0;
+    while ((last = std::scanf("%lf", &x)) == 1) { sum += x; ++n; }
+    std::printf("%d %.3f %d %d\n", n, sum, last, std::feof(stdin) != 0);
+    std::printf("%d %d\n", std::scanf("%d", &a), std::scanf(" "));
     return 0;
 }
 `,
