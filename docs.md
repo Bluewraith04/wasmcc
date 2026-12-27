@@ -739,7 +739,8 @@ bindings crate over the four groups.
 - **`-g`** adds a `name` section and debug records, and makes the program trap with a source
   location on: null pointer use, out-of-bounds access to arrays of known size, stack overflow,
   and use of a stack variable after its function returned. Debug `malloc` traps on invalid and
-  double `free`.
+  double `free`. In C++, `[]` on `vector`, `string`, `array` and `span` checks the index and prints,
+  for example, `vector []: index 7 out of range for size 5` before the trap.
 - **`-ftrapv`** traps on signed integer overflow.
 - Without these flags none of the checks are in the output.
 - With `-g`, the playground's Memory tab shows the size of memory, the stack pointer after the
@@ -764,7 +765,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 61.7 KB (170,212 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 249.2 KB (886,594 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 249.3 KB (886,866 bytes raw) |
 | `libc` pack | 45.1 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |

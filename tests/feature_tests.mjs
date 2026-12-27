@@ -3,7 +3,8 @@
 // Every C and C++ test is a normal program with main(). It is built twice:
 //   wasmicc / wasmicc++  (our libc and C++ library, run on the wasmicc host)
 //   zig cc / zig c++ -target wasm32-wasi (Clang + wasi-libc + libc++, run on node:wasi)
-// and the two runs must print the same stdout and return the same exit code.
+// and the two runs must print the same stdout and return the same exit code. Supported tests are also
+// built with -g, whose safety checks must not change what a correct program does.
 //
 // Each entry has a status:
 //   supported   must match Clang
@@ -112,18 +113,19 @@ async function reference(tc, dir, srcs) {
     return res;
 }
 
-/** Builds and runs the wasmicc version. */
-async function ours(tc, dir, srcs) {
-    const wasm = path.join(dir, "ours.wasm");
+/** Builds and runs the wasmicc version; with debug set, a -g build. */
+async function ours(tc, dir, srcs, debug = false) {
+    const wasm = path.join(dir, debug ? "ours_g.wasm" : "ours.wasm");
     const isCpp = tc.lang === "cpp";
     const args = [...srcs];
     if (!isCpp) args.push(`-std=${tc.std || "c17"}`);
     args.push("-I", dir, "--sysroot", SYSROOT, ...(tc.args || []));
+    if (debug) args.push("-g");
     if (isCpp) args.push("-lstl_rt");
     args.push("-lc", "-o", wasm);
-    const c = spawnSync(isCpp ? WASMICCPP : WASMICC, args, { encoding: "utf8", cwd: dir, timeout: 15000 });
-    if (c.error && c.error.code === "ETIMEDOUT") {
-        return { compiled: false, error: "compiler timed out after 15 s" };
+    const c = await run(isCpp ? WASMICCPP : WASMICC, args, { cwd: dir, timeout: 15000 });
+    if (c.status === null) {
+        return { compiled: false, error: "compiler crashed or timed out after 15 s" };
     }
     if (c.status !== 0) {
         return { compiled: false, error: firstLines(c.stderr || c.stdout, 4) };
@@ -167,7 +169,10 @@ async function checkProgram(tc) {
     }
     const match = sameRun(o, r);
     if (tc.status === "supported") {
-        return { ...row, ok: match, detail: match ? "matches clang" : diffDetail(o, r) };
+        if (!match) return { ...row, ok: false, detail: diffDetail(o, r) };
+        const g = await ours(tc, dir, srcs, true);
+        const same = sameRun(g, r);
+        return { ...row, ok: same, detail: same ? "matches clang" : `with -g: ${diffDetail(g, r)}` };
     }
     if (tc.status === "limitation") {
         return { ...row, ok: !match, detail: match ? "now matches clang: change status to supported and update the docs" : diffDetail(o, r) };

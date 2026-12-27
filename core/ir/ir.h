@@ -246,6 +246,7 @@ typedef struct wasmicc_ir_data_obj {
 } wasmicc_ir_data_obj;
 
 typedef struct wasmicc_ir_func {
+    wasmicc_arena *arena; /* holds the growing arrays */
     uint32_t index;
     const char *name;
     const char *export_name;

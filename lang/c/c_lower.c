@@ -729,7 +729,7 @@ static int lower_lvalue(wasmicc_c_lower_ctx *ctx, const wasmicc_c_expr *e)
     case WASMICC_CEXPR_UNARY:
         if (e->as.unary.op == WASMICC_CUNOP_DEREF) {
             lower_expr(ctx, e->as.unary.operand);
-            emit_ptr_check(ctx);
+            if (e->type == NULL || e->type->kind != WASMICC_CTYPE_FUNC) emit_ptr_check(ctx); /* a function is not in memory */
             return 1;
         }
         return 0;

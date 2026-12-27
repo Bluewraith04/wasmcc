@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { wasmiccCreateHost, runMain } from "../platform/host_abi/wasmicc_host.mjs";
 
 async function instantiateBytes(bytes) {
     const mod = await WebAssembly.compile(bytes);
@@ -25,7 +26,135 @@ function assertTraps(fn, label, fail) {
     }
 }
 
-export async function runDebugTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
+/** Runs a module's main with the given input and returns what it printed and how it ended. */
+async function runHosted(bytes, stdin) {
+    let out = "";
+    let err = "";
+    const host = wasmiccCreateHost({ stdin, onStdout: (t) => { out += t; }, onStderr: (t) => { err += t; } });
+    const { instance } = await WebAssembly.instantiate(bytes, host.importObject);
+    if (instance.exports.memory) host.bindMemory(instance.exports.memory);
+    try {
+        return { out, err, rc: runMain(instance), get text() { return out + err; } };
+    } catch (e) {
+        if (!(e instanceof WebAssembly.RuntimeError)) throw e;
+        return { trapped: true, get text() { return out + err; } };
+    }
+}
+
+const INDEX_CPP = `#include <array>
+#include <cstdio>
+#include <span>
+#include <string>
+#include <vector>
+constexpr int third() { std::array<int, 3> a{ 1, 2, 3 }; return a[2]; }
+static_assert(third() == 3, "checked indexing works in constant expressions");
+int main() {
+    int which = 0;
+    std::size_t i = 0;
+    if (std::scanf("%d %zu", &which, &i) != 2) return 2;
+    std::vector<int> v{ 1, 2, 3, 4, 5 };
+    const std::vector<int> cv(v);
+    std::vector<bool> b(40, true);
+    const std::vector<bool> cb(b);
+    std::string s("hello");
+    const std::string cs("a string longer than the short buffer");
+    std::array<int, 3> a{ 1, 2, 3 };
+    const std::array<int, 3> ca{ 1, 2, 3 };
+    std::array<int, 0> none;
+    std::span<int> sp(v);
+    std::span<int, 3> fixed(a);
+    int got = -1;
+    switch (which) {
+    case 0: got = v[i]; break;
+    case 1: got = cv[i]; break;
+    case 2: got = b[i]; break;
+    case 3: got = cb[i]; break;
+    case 4: got = s[i]; break;
+    case 5: got = cs[i]; break;
+    case 6: got = a[i]; break;
+    case 7: got = ca[i]; break;
+    case 8: got = sp[i]; break;
+    case 9: got = fixed[i]; break;
+    case 10: got = none[i]; break;
+    }
+    std::printf("%d", got);
+    return 0;
+}
+`;
+
+/** Checks that a bad index stops a -g program with a message, and that other builds have no trace of it. */
+async function checkContainerIndexes({ WASMICCPP, OUT_DIR, fail }) {
+    const src = path.join(OUT_DIR, "dbg_index.cpp");
+    const sysroot = path.join(process.cwd(), "build", "dist", "sysroot");
+    fs.writeFileSync(src, INDEX_CPP, "utf8");
+    const build = (name, flags) => {
+        const out = path.join(OUT_DIR, name);
+        const r = spawnSync(WASMICCPP, [...flags, "-std=c++20", src, "--sysroot", sysroot, "-lstl_rt", "-lc", "-o", out], { encoding: "utf8" });
+        if (r.status !== 0) fail(`dbg_index ${flags.join(" ")} compile failed:\n${r.stderr}`);
+        return r.status === 0 ? fs.readFileSync(out) : null;
+    };
+    const debug = build("dbg_index_g.wasm", ["-g"]);
+    const release = build("dbg_index_rel.wasm", []);
+    if (debug === null || release === null) return;
+
+    // [case, container, size, last valid index, value there]; a string may also read its ending '\0'
+    const cases = [
+        [0, "vector", 5, 4, 5], [1, "vector", 5, 4, 5], [2, "vector", 40, 39, 1], [3, "vector", 40, 39, 1],
+        [4, "string", 5, 5, 0], [5, "string", 37, 37, 0], [6, "array", 3, 2, 3], [7, "array", 3, 2, 3],
+        [8, "span", 5, 4, 5], [9, "span", 3, 2, 3], [10, "array", 0, -1, 0],
+    ];
+    for (const [which, name, size, last, value] of cases) {
+        if (last >= 0) {
+            for (const [kind, bytes] of [["-g", debug], ["release", release]]) {
+                const r = await runHosted(bytes, `${which} ${last}\n`);
+                if (r.trapped || r.text !== String(value)) fail(`dbg_index ${kind} case ${which} [${last}]: expected ${value}, got ${JSON.stringify(r.text)}`);
+            }
+        }
+        for (const bad of [last + 1, 4294967295]) {
+            const want = `${name} []: index ${bad} out of range for size ${size}\n`;
+            const r = await runHosted(debug, `${which} ${bad}\n`);
+            if (!r.trapped || r.text !== want) fail(`dbg_index -g case ${which} [${bad}]: expected a trap with ${JSON.stringify(want)}, got ${JSON.stringify(r.text)}`);
+        }
+    }
+    if (!debug.includes("[]: index")) fail("dbg_index: the -g module should hold the index messages");
+    if (release.includes("[]: index") || release.includes("out of range")) fail("dbg_index: a build without -g must hold no index check");
+}
+
+/** Checks code that only broke in large functions or with -g. */
+async function checkDebugLowering({ WASMICC, OUT_DIR, FEATURES, fail }) {
+    const src = path.join(OUT_DIR, "dbg_lowering.c");
+    const steps = Array.from({ length: 700 }, (_, i) => `    { int v${i} = first + ${i}; sum += v${i}; }\n`).join("");
+    fs.writeFileSync(src, `#include <wasmicc.h>
+static int twice(int x) { return 2 * x; }
+WASMICC_EXPORT("many_locals") int many_locals(int first) {
+    int sum = 0;
+${steps}    return sum + first;
+}
+WASMICC_EXPORT("through_pointer") int through_pointer(int x) {
+    int (*volatile f)(int) = twice;
+    int (*g)(int) = &*f;
+    return (*f)(x) + g(x);
+}
+`, "utf8");
+    for (const flags of [[], ["-g"]]) {
+        const out = path.join(OUT_DIR, `dbg_lowering${flags.join("")}.wasm`);
+        const r = spawnSync(WASMICC, [...flags, src, "-o", out], { encoding: "utf8" });
+        if (r.status !== 0) { fail(`dbg_lowering ${flags.join("")} compile failed:\n${r.stderr}`); continue; }
+        const v = spawnSync("wasm-tools", ["validate", `--features=${FEATURES}`, out], { encoding: "utf8" });
+        if (v.status !== 0) { fail(`dbg_lowering ${flags.join("")} wasm-tools validate failed:\n${v.stderr}`); continue; }
+        const { instance } = await instantiateBytes(fs.readFileSync(out));
+        try {
+            const got = [instance.exports.many_locals(5), instance.exports.through_pointer(4)].join(" ");
+            if (got !== "248155 16") fail(`dbg_lowering ${flags.join("")}: expected 248155 16, got ${got}`);
+        } catch (e) {
+            fail(`dbg_lowering ${flags.join("")}: ${e.message}`);
+        }
+    }
+}
+
+export async function runDebugTests({ WASMICC, WASMICCPP, OUT_DIR, FEATURES, fail }) {
+    await checkContainerIndexes({ WASMICCPP, OUT_DIR, fail });
+    await checkDebugLowering({ WASMICC, OUT_DIR, FEATURES, fail });
     const ROOT = process.cwd();
     const LIBC_INC = path.join(ROOT, "runtime", "libc", "include");
     const MALLOC_C = path.join(ROOT, "runtime", "libc", "src", "malloc.c");

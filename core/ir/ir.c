@@ -38,6 +38,7 @@ static wasmicc_ir_func *wasmicc_ir_alloc_func(
     if (fn == NULL) {
         return NULL;
     }
+    fn->arena = mod->arena;
     fn->name = name;
     fn->ret_type = ret_type;
     fn->param_count = param_count;
@@ -214,21 +215,23 @@ void wasmicc_ir_data_add_reloc(
 
 uint32_t wasmicc_ir_func_add_local(wasmicc_ir_func *fn, wasmicc_ir_vtype ty)
 {
-    /* Caller passes arena via module during emit; use a static-free growth?
-     * Note: ir_func doesn't hold arena, so let's store a small inline buffer or require arena.
-     * Wait: let's check: we can't grow without arena unless we have arena!
-     * Actually, let's fix: wasmicc_ir_func_add_local can't realloc without arena if it exceeds cap!
-     * Let's store arena on wasmicc_ir_func or pre-size, or pass module. Better: add wasmicc_arena *arena to ir_func? No, let's check ir.h!
-     * Let's allocate a 64-local fixed capacity in wasmicc_ir_alloc_func? Or even better, let's add `wasmicc_arena *arena` or keep `wasmicc_ir_func_add_local(wasmicc_ir_module *mod, wasmicc_ir_func *fn, ...)`?
-     * Let's keep ir.h exact signature and pre-allocate 256 locals in alloc_func? No, 64 locals in alloc_func is tiny, or we can just pass mod? Wait: ir.h already declared `wasmicc_ir_func_add_local(wasmicc_ir_func *fn, wasmicc_ir_vtype ty)`. Let's pre-allocate 256 locals in `wasmicc_ir_alloc_func` (256 * 4 = 1 KB per non-import func)! */
-    if (fn == NULL || fn->local_count >= fn->local_cap) {
+    uint32_t idx;
+    if (fn == NULL) {
         return 0u;
     }
-    {
-        uint32_t idx = (uint32_t)(fn->param_count + fn->local_count);
-        fn->local_types[fn->local_count++] = ty;
-        return idx;
+    if (fn->local_count == fn->local_cap) {
+        size_t nc = fn->local_cap * 2u;
+        wasmicc_ir_vtype *nt = (wasmicc_ir_vtype *)wasmicc_arena_alloc(fn->arena, nc * sizeof(wasmicc_ir_vtype));
+        if (nt == NULL) {
+            return 0u;
+        }
+        memcpy(nt, fn->local_types, fn->local_count * sizeof(wasmicc_ir_vtype));
+        fn->local_types = nt;
+        fn->local_cap = nc;
     }
+    idx = (uint32_t)(fn->param_count + fn->local_count);
+    fn->local_types[fn->local_count++] = ty;
+    return idx;
 }
 
 uint32_t wasmicc_ir_func_alloc_frame(wasmicc_ir_func *fn, uint32_t size, uint32_t align)
