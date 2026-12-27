@@ -1213,8 +1213,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "lib_optional", stage: 12, area: LIB, title: "std::optional", status: "limitation",
-        note: "does not compile yet (no member with that name)",
+        id: "lib_optional", stage: 12, area: LIB, title: "std::optional", status: "supported",
         code: c`#include "tout.h"
 #include <optional>
 static std::optional<int> parse(int x) { if (x < 0) return std::nullopt; return x * 2; }

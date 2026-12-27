@@ -1033,8 +1033,7 @@ void cx_parse_method_body(
         }
         for (i = rec->cls->member_count; i > 0u; --i) {
             const wasmicc_cx_member *fm = &rec->cls->members[i - 1u];
-            if (fm->kind == WASMICC_CXMEM_FIELD && fm->owner_class == NULL &&
-                wasmicc_cx_type_has_dtor(fm->type) && params != NULL) {
+            if (cx_lives_with(rec, fm) && wasmicc_cx_type_has_dtor(fm->type) && params != NULL) {
                 wasmicc_cx_expr *th = cx_alloc_expr(p, WASMICC_CXEXPR_IDENT, sym->span);
                 wasmicc_cx_expr *mem = cx_alloc_expr(p, WASMICC_CXEXPR_MEMBER, sym->span);
                 wasmicc_cx_stmt *fd;

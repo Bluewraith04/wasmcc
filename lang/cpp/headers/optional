@@ -1,43 +1,419 @@
 #ifndef WASMICC_CPP_OPTIONAL
 #define WASMICC_CPP_OPTIONAL
+#include <__wasmicc_fail>
+#include <__wasmicc_hash>
+#include <__wasmicc_special_members>
+#include <cstddef>
+#include <initializer_list>
+#include <memory>
+#include <type_traits>
 #include <utility>
+
 namespace std {
-struct nullopt_t {};
-static const nullopt_t nullopt;
+template <typename T>
+class optional;
+
+struct nullopt_t {
+    enum class only { one };
+    constexpr explicit nullopt_t(only) noexcept {}
+};
+inline constexpr nullopt_t nullopt{nullopt_t::only::one};
+}
+
+namespace __wasmicc {
+/* ---------- Storage ---------- */
+
+/* Room for a T that may be absent. */
+template <typename T, bool = std::is_trivially_destructible<T>::value>
+struct optional_storage {
+    union {
+        char none_;
+        T value_;
+    };
+    bool has_;
+
+    constexpr optional_storage() noexcept : none_(), has_(false) {}
+    constexpr explicit optional_storage(holds_nothing) noexcept : none_(), has_(false) {}
+    template <typename... Args>
+    constexpr explicit optional_storage(std::in_place_t, Args &&...args) : value_(std::forward<Args>(args)...), has_(true) {}
+
+    void clear() noexcept { has_ = false; }
+};
+template <typename T>
+struct optional_storage<T, false> {
+    union {
+        char none_;
+        T value_;
+    };
+    bool has_;
+
+    constexpr optional_storage() noexcept : none_(), has_(false) {}
+    constexpr explicit optional_storage(holds_nothing) noexcept : none_(), has_(false) {}
+    template <typename... Args>
+    constexpr explicit optional_storage(std::in_place_t, Args &&...args) : value_(std::forward<Args>(args)...), has_(true) {}
+    ~optional_storage() {
+        if (has_) value_.~T();
+    }
+
+    void clear() noexcept {
+        if (!has_) return;
+        value_.~T();
+        has_ = false;
+    }
+};
 
 template <typename T>
-class optional {
-    T val_;
-    bool has_;
-public:
-    optional() : val_(), has_(false) {}
-    optional(nullopt_t) : val_(), has_(false) {}
-    optional(const T &v) : val_(v), has_(true) {}
-    optional(const optional &o) : val_(o.val_), has_(o.has_) {}
-    ~optional() { has_ = false; }
-    optional &operator=(nullopt_t) { reset(); return *this; }
-    optional &operator=(const T &v) {
-        val_ = v;
-        has_ = true;
-        return *this;
+struct optional_operations : optional_storage<T> {
+    using optional_storage<T>::optional_storage;
+
+    template <typename... Args>
+    void build(Args &&...args) {
+        ::new (const_cast<void *>(static_cast<const volatile void *>(std::addressof(this->value_)))) T(std::forward<Args>(args)...);
+        this->has_ = true;
     }
-    optional &operator=(const optional &o) {
-        if (this != &o) {
-            val_ = o.val_;
-            has_ = o.has_;
-        }
-        return *this;
+    void make_from(const optional_operations &other) {
+        if (other.has_) build(other.value_);
     }
-    bool has_value() const { return has_; }
-    explicit operator bool() const { return has_; }
-    T &value() { if (!has_) __builtin_trap(); return val_; }
-    const T &value() const { if (!has_) __builtin_trap(); return val_; }
-    T &operator*() { return val_; }
-    const T &operator*() const { return val_; }
-    T *operator->() { return &val_; }
-    const T *operator->() const { return &val_; }
-    T value_or(const T &fallback) const { return has_ ? val_ : fallback; }
-    void reset() { has_ = false; }
+    void make_from(optional_operations &&other) {
+        if (other.has_) build(std::move(other.value_));
+    }
+    template <typename Other>
+    void assign_from(Other &&other) {
+        if (!other.has_) this->clear();
+        else if (this->has_) this->value_ = std::forward<Other>(other).value_;
+        else build(std::forward<Other>(other).value_);
+    }
 };
+
+/* ---------- Which constructors and assignments take part ---------- */
+
+template <typename T>
+struct is_optional : std::false_type {};
+template <typename T>
+struct is_optional<std::optional<T>> : std::true_type {};
+
+/* How a T can be made from a U: 0 not, 1 explicitly, 2 implicitly. */
+template <typename T, typename U>
+constexpr int optional_makes() {
+    return !std::is_constructible<T, U>::value ? 0 : std::is_convertible<U, T>::value ? 2 : 1;
+}
+
+/* How an optional<T> takes a value of type U. */
+template <typename T, typename U>
+constexpr int optional_takes() {
+    using plain = std::remove_cv_t<std::remove_reference_t<U>>;
+    if (std::is_same<plain, std::in_place_t>::value || std::is_same<plain, std::optional<T>>::value) return 0;
+    if (std::is_same<std::remove_cv_t<T>, bool>::value && is_optional<plain>::value) return 0;
+    return __wasmicc::optional_makes<T, U>();
+}
+
+/* True if a T can be made from an optional<U> itself. */
+template <typename T, typename U>
+inline constexpr bool wants_optional =
+    std::is_constructible<T, std::optional<U> &>::value || std::is_constructible<T, const std::optional<U> &>::value ||
+    std::is_constructible<T, std::optional<U> &&>::value || std::is_constructible<T, const std::optional<U> &&>::value ||
+    std::is_convertible<std::optional<U> &, T>::value || std::is_convertible<const std::optional<U> &, T>::value ||
+    std::is_convertible<std::optional<U> &&, T>::value || std::is_convertible<const std::optional<U> &&, T>::value;
+
+/* How an optional<T> takes the value of an optional<U>, which arrives as From. */
+template <typename T, typename U, typename From>
+constexpr int optional_converts() {
+    if constexpr (std::is_same<T, U>::value) return 0;
+    else if constexpr (std::is_same<std::remove_cv_t<T>, bool>::value) return __wasmicc::optional_makes<T, From>();
+    else if constexpr (wants_optional<T, U>) return 0;
+    else return __wasmicc::optional_makes<T, From>();
+}
+
+template <typename T, typename U>
+constexpr bool optional_assigns() {
+    using plain = std::remove_cv_t<std::remove_reference_t<U>>;
+    return !std::is_same<plain, std::optional<T>>::value && !(std::is_scalar<T>::value && std::is_same<T, std::decay_t<U>>::value) &&
+           std::is_constructible<T, U>::value && std::is_assignable<T &, U>::value;
+}
+template <typename T, typename U, typename From>
+constexpr bool optional_assigns_other() {
+    return !std::is_same<T, U>::value && std::is_constructible<T, From>::value && std::is_assignable<T &, From>::value &&
+           !wants_optional<T, U> && !std::is_assignable<T &, std::optional<U> &>::value &&
+           !std::is_assignable<T &, const std::optional<U> &>::value && !std::is_assignable<T &, std::optional<U> &&>::value &&
+           !std::is_assignable<T &, const std::optional<U> &&>::value;
+}
+
+/* bool, if a comparison with result R can be used as one. */
+template <typename R>
+using comparison = std::enable_if_t<std::is_convertible<R, bool>::value, bool>;
+}
+
+namespace std {
+template <typename T>
+class optional : private __wasmicc::with_special_members<__wasmicc::optional_operations<T>, T> {
+    using base = __wasmicc::with_special_members<__wasmicc::optional_operations<T>, T>;
+
+    static_assert(is_object<T>::value && !is_array<T>::value && is_destructible<T>::value,
+                  "optional needs an object type that is not an array");
+    static_assert(!is_same<remove_cv_t<T>, in_place_t>::value && !is_same<remove_cv_t<T>, nullopt_t>::value,
+                  "optional cannot hold in_place_t or nullopt_t");
+
+    constexpr void check() const {
+        if (!this->has_) __wasmicc::fail("optional value", "the optional is empty");
+    }
+public:
+    using value_type = T;
+
+    constexpr optional() noexcept {}
+    constexpr optional(nullopt_t) noexcept {}
+    constexpr optional(const optional &) = default;
+    constexpr optional(optional &&) = default;
+    template <typename... Args, enable_if_t<is_constructible<T, Args...>::value, int> = 0>
+    constexpr explicit optional(in_place_t, Args &&...args) : base(in_place, std::forward<Args>(args)...) {}
+    template <typename U, typename... Args, enable_if_t<is_constructible<T, initializer_list<U> &, Args...>::value, int> = 0>
+    constexpr explicit optional(in_place_t, initializer_list<U> list, Args &&...args)
+        : base(in_place, list, std::forward<Args>(args)...) {}
+    template <typename U = remove_cv_t<T>, enable_if_t<__wasmicc::optional_takes<T, U &&>() == 2, int> = 0>
+    constexpr optional(U &&value) : base(in_place, std::forward<U>(value)) {}
+    template <typename U = remove_cv_t<T>, enable_if_t<__wasmicc::optional_takes<T, U &&>() == 1, int> = 0>
+    constexpr explicit optional(U &&value) : base(in_place, std::forward<U>(value)) {}
+    template <typename U, enable_if_t<__wasmicc::optional_converts<T, U, const U &>() == 2, int> = 0>
+    optional(const optional<U> &other) {
+        if (other) this->build(*other);
+    }
+    template <typename U, enable_if_t<__wasmicc::optional_converts<T, U, const U &>() == 1, int> = 0>
+    explicit optional(const optional<U> &other) {
+        if (other) this->build(*other);
+    }
+    template <typename U, enable_if_t<__wasmicc::optional_converts<T, U, U &&>() == 2, int> = 0>
+    optional(optional<U> &&other) {
+        if (other) this->build(*std::move(other));
+    }
+    template <typename U, enable_if_t<__wasmicc::optional_converts<T, U, U &&>() == 1, int> = 0>
+    explicit optional(optional<U> &&other) {
+        if (other) this->build(*std::move(other));
+    }
+
+    optional &operator=(nullopt_t) noexcept {
+        this->clear();
+        return *this;
+    }
+    optional &operator=(const optional &) = default;
+    optional &operator=(optional &&) = default;
+    template <typename U = remove_cv_t<T>, enable_if_t<__wasmicc::optional_assigns<T, U>(), int> = 0>
+    optional &operator=(U &&value) {
+        if (this->has_) this->value_ = std::forward<U>(value);
+        else this->build(std::forward<U>(value));
+        return *this;
+    }
+    template <typename U, enable_if_t<__wasmicc::optional_assigns_other<T, U, const U &>(), int> = 0>
+    optional &operator=(const optional<U> &other) {
+        if (!other) this->clear();
+        else if (this->has_) this->value_ = *other;
+        else this->build(*other);
+        return *this;
+    }
+    template <typename U, enable_if_t<__wasmicc::optional_assigns_other<T, U, U>(), int> = 0>
+    optional &operator=(optional<U> &&other) {
+        if (!other) this->clear();
+        else if (this->has_) this->value_ = *std::move(other);
+        else this->build(*std::move(other));
+        return *this;
+    }
+
+    template <typename... Args, enable_if_t<is_constructible<T, Args...>::value, int> = 0>
+    T &emplace(Args &&...args) {
+        this->clear();
+        this->build(std::forward<Args>(args)...);
+        return this->value_;
+    }
+    template <typename U, typename... Args, enable_if_t<is_constructible<T, initializer_list<U> &, Args...>::value, int> = 0>
+    T &emplace(initializer_list<U> list, Args &&...args) {
+        this->clear();
+        this->build(list, std::forward<Args>(args)...);
+        return this->value_;
+    }
+
+    void swap(optional &other) noexcept {
+        using std::swap;
+        if (this->has_ && other.has_) {
+            swap(this->value_, other.value_);
+        } else if (this->has_) {
+            other.build(std::move(this->value_));
+            this->clear();
+        } else if (other.has_) {
+            this->build(std::move(other.value_));
+            other.clear();
+        }
+    }
+
+    constexpr const T *operator->() const noexcept { return std::addressof(this->value_); }
+    constexpr T *operator->() noexcept { return std::addressof(this->value_); }
+    constexpr const T &operator*() const & noexcept { return this->value_; }
+    constexpr T &operator*() & noexcept { return this->value_; }
+    constexpr T &&operator*() && noexcept { return std::move(this->value_); }
+    constexpr const T &&operator*() const && noexcept { return std::move(this->value_); }
+
+    constexpr explicit operator bool() const noexcept { return this->has_; }
+    constexpr bool has_value() const noexcept { return this->has_; }
+
+    constexpr const T &value() const & {
+        check();
+        return this->value_;
+    }
+    constexpr T &value() & {
+        check();
+        return this->value_;
+    }
+    constexpr T &&value() && {
+        check();
+        return std::move(this->value_);
+    }
+    constexpr const T &&value() const && {
+        check();
+        return std::move(this->value_);
+    }
+    template <typename U>
+    constexpr T value_or(U &&other) const & {
+        return this->has_ ? this->value_ : static_cast<T>(std::forward<U>(other));
+    }
+    template <typename U>
+    constexpr T value_or(U &&other) && {
+        return this->has_ ? std::move(this->value_) : static_cast<T>(std::forward<U>(other));
+    }
+
+    void reset() noexcept { this->clear(); }
+};
+template <typename T>
+optional(T) -> optional<T>;
+
+/* ---------- Comparisons: an empty optional comes before every value ---------- */
+
+template <typename T, typename U>
+constexpr __wasmicc::comparison<decltype(declval<const T &>() == declval<const U &>())> operator==(const optional<T> &a, const optional<U> &b) {
+    return a.has_value() == b.has_value() && (!a.has_value() || static_cast<bool>(*a == *b));
+}
+template <typename T, typename U>
+constexpr __wasmicc::comparison<decltype(declval<const T &>() != declval<const U &>())> operator!=(const optional<T> &a, const optional<U> &b) {
+    return a.has_value() != b.has_value() || (a.has_value() && static_cast<bool>(*a != *b));
+}
+template <typename T, typename U>
+constexpr __wasmicc::comparison<decltype(declval<const T &>() < declval<const U &>())> operator<(const optional<T> &a, const optional<U> &b) {
+    return b.has_value() && (!a.has_value() || static_cast<bool>(*a < *b));
+}
+template <typename T, typename U>
+constexpr __wasmicc::comparison<decltype(declval<const T &>() > declval<const U &>())> operator>(const optional<T> &a, const optional<U> &b) {
+    return a.has_value() && (!b.has_value() || static_cast<bool>(*a > *b));
+}
+template <typename T, typename U>
+constexpr __wasmicc::comparison<decltype(declval<const T &>() <= declval<const U &>())> operator<=(const optional<T> &a, const optional<U> &b) {
+    return !a.has_value() || (b.has_value() && static_cast<bool>(*a <= *b));
+}
+template <typename T, typename U>
+constexpr __wasmicc::comparison<decltype(declval<const T &>() >= declval<const U &>())> operator>=(const optional<T> &a, const optional<U> &b) {
+    return !b.has_value() || (a.has_value() && static_cast<bool>(*a >= *b));
+}
+
+template <typename T>
+constexpr bool operator==(const optional<T> &a, nullopt_t) noexcept { return !a.has_value(); }
+template <typename T>
+constexpr bool operator==(nullopt_t, const optional<T> &a) noexcept { return !a.has_value(); }
+template <typename T>
+constexpr bool operator!=(const optional<T> &a, nullopt_t) noexcept { return a.has_value(); }
+template <typename T>
+constexpr bool operator!=(nullopt_t, const optional<T> &a) noexcept { return a.has_value(); }
+template <typename T>
+constexpr bool operator<(const optional<T> &, nullopt_t) noexcept { return false; }
+template <typename T>
+constexpr bool operator<(nullopt_t, const optional<T> &a) noexcept { return a.has_value(); }
+template <typename T>
+constexpr bool operator<=(const optional<T> &a, nullopt_t) noexcept { return !a.has_value(); }
+template <typename T>
+constexpr bool operator<=(nullopt_t, const optional<T> &) noexcept { return true; }
+template <typename T>
+constexpr bool operator>(const optional<T> &a, nullopt_t) noexcept { return a.has_value(); }
+template <typename T>
+constexpr bool operator>(nullopt_t, const optional<T> &) noexcept { return false; }
+template <typename T>
+constexpr bool operator>=(const optional<T> &, nullopt_t) noexcept { return true; }
+template <typename T>
+constexpr bool operator>=(nullopt_t, const optional<T> &a) noexcept { return !a.has_value(); }
+
+template <typename T, typename U>
+constexpr __wasmicc::comparison<decltype(declval<const T &>() == declval<const U &>())> operator==(const optional<T> &a, const U &b) {
+    return a.has_value() && static_cast<bool>(*a == b);
+}
+template <typename T, typename U>
+constexpr __wasmicc::comparison<decltype(declval<const T &>() == declval<const U &>())> operator==(const T &a, const optional<U> &b) {
+    return b.has_value() && static_cast<bool>(a == *b);
+}
+template <typename T, typename U>
+constexpr __wasmicc::comparison<decltype(declval<const T &>() != declval<const U &>())> operator!=(const optional<T> &a, const U &b) {
+    return !a.has_value() || static_cast<bool>(*a != b);
+}
+template <typename T, typename U>
+constexpr __wasmicc::comparison<decltype(declval<const T &>() != declval<const U &>())> operator!=(const T &a, const optional<U> &b) {
+    return !b.has_value() || static_cast<bool>(a != *b);
+}
+template <typename T, typename U>
+constexpr __wasmicc::comparison<decltype(declval<const T &>() < declval<const U &>())> operator<(const optional<T> &a, const U &b) {
+    return !a.has_value() || static_cast<bool>(*a < b);
+}
+template <typename T, typename U>
+constexpr __wasmicc::comparison<decltype(declval<const T &>() < declval<const U &>())> operator<(const T &a, const optional<U> &b) {
+    return b.has_value() && static_cast<bool>(a < *b);
+}
+template <typename T, typename U>
+constexpr __wasmicc::comparison<decltype(declval<const T &>() <= declval<const U &>())> operator<=(const optional<T> &a, const U &b) {
+    return !a.has_value() || static_cast<bool>(*a <= b);
+}
+template <typename T, typename U>
+constexpr __wasmicc::comparison<decltype(declval<const T &>() <= declval<const U &>())> operator<=(const T &a, const optional<U> &b) {
+    return b.has_value() && static_cast<bool>(a <= *b);
+}
+template <typename T, typename U>
+constexpr __wasmicc::comparison<decltype(declval<const T &>() > declval<const U &>())> operator>(const optional<T> &a, const U &b) {
+    return a.has_value() && static_cast<bool>(*a > b);
+}
+template <typename T, typename U>
+constexpr __wasmicc::comparison<decltype(declval<const T &>() > declval<const U &>())> operator>(const T &a, const optional<U> &b) {
+    return !b.has_value() || static_cast<bool>(a > *b);
+}
+template <typename T, typename U>
+constexpr __wasmicc::comparison<decltype(declval<const T &>() >= declval<const U &>())> operator>=(const optional<T> &a, const U &b) {
+    return a.has_value() && static_cast<bool>(*a >= b);
+}
+template <typename T, typename U>
+constexpr __wasmicc::comparison<decltype(declval<const T &>() >= declval<const U &>())> operator>=(const T &a, const optional<U> &b) {
+    return !b.has_value() || static_cast<bool>(a >= *b);
+}
+
+template <typename T, enable_if_t<is_move_constructible<T>::value && is_swappable<T>::value, int> = 0>
+inline void swap(optional<T> &a, optional<T> &b) noexcept { a.swap(b); }
+
+template <typename T>
+constexpr optional<decay_t<T>> make_optional(T &&value) { return optional<decay_t<T>>(std::forward<T>(value)); }
+template <typename T, typename... Args>
+constexpr optional<T> make_optional(Args &&...args) { return optional<T>(in_place, std::forward<Args>(args)...); }
+template <typename T, typename U, typename... Args>
+constexpr optional<T> make_optional(initializer_list<U> list, Args &&...args) {
+    return optional<T>(in_place, list, std::forward<Args>(args)...);
+}
+}
+
+namespace __wasmicc {
+/* The hash of an optional exists when the hash of its value does. */
+template <typename T, bool = std::is_default_constructible<std::hash<std::remove_const_t<T>>>::value>
+struct optional_hash {
+    optional_hash() = delete;
+    optional_hash(const optional_hash &) = delete;
+    optional_hash &operator=(const optional_hash &) = delete;
+};
+template <typename T>
+struct optional_hash<T, true> : hash_types<std::optional<T>> {
+    std::size_t operator()(const std::optional<T> &o) const {
+        return o ? std::hash<std::remove_const_t<T>>()(*o) : 0;
+    }
+};
+}
+
+namespace std {
+template <typename T>
+struct hash<optional<T>> : __wasmicc::optional_hash<T> {};
 }
 #endif

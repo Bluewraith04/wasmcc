@@ -1463,7 +1463,7 @@ wasmicc_cx_sym *cx_find_conv_op_sym(
             }
             ret = wasmicc_cx_type_strip_ref(m->type->ret);
             if (near == NULL && wasmicc_cx_type_equal_unqual(ret, wasmicc_cx_type_strip_ref(dst))) near = m->sym;
-            if (second == NULL && wasmicc_cx_type_is_arith(ret) && wasmicc_cx_type_is_arith(dst)) second = m->sym;
+            if (second == NULL && !m->is_explicit && wasmicc_cx_type_is_arith(ret) && wasmicc_cx_type_is_arith(dst)) second = m->sym;
         }
         src_cls = src_cls->cls->base_class;
     }

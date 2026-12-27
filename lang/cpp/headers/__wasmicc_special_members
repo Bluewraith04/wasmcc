@@ -1,0 +1,131 @@
+#ifndef WASMICC_CPP_SPECIAL_MEMBERS
+#define WASMICC_CPP_SPECIAL_MEMBERS
+#include <type_traits>
+#include <utility>
+
+/* Copy and move operations of a class that stores values of other types: each is trivial, written out or deleted,
+   as those types allow. Base has make_from and assign_from, and a constructor from holds_nothing. */
+namespace __wasmicc {
+struct holds_nothing {};
+
+enum class member_kind { trivial, written, deleted };
+
+constexpr member_kind kind_of(bool trivial, bool possible) {
+    return trivial ? member_kind::trivial : possible ? member_kind::written : member_kind::deleted;
+}
+
+template <typename Base, member_kind>
+struct with_copy : Base {
+    using Base::Base;
+};
+template <typename Base>
+struct with_copy<Base, member_kind::written> : Base {
+    using Base::Base;
+    with_copy() = default;
+    with_copy(const with_copy &other) : Base(holds_nothing()) { this->make_from(other); }
+    with_copy(with_copy &&) = default;
+    with_copy &operator=(const with_copy &) = default;
+    with_copy &operator=(with_copy &&) = default;
+};
+template <typename Base>
+struct with_copy<Base, member_kind::deleted> : Base {
+    using Base::Base;
+    with_copy() = default;
+    with_copy(const with_copy &) = delete;
+    with_copy(with_copy &&) = default;
+    with_copy &operator=(const with_copy &) = default;
+    with_copy &operator=(with_copy &&) = default;
+};
+
+template <typename Base, member_kind>
+struct with_move : Base {
+    using Base::Base;
+};
+template <typename Base>
+struct with_move<Base, member_kind::written> : Base {
+    using Base::Base;
+    with_move() = default;
+    with_move(const with_move &) = default;
+    with_move(with_move &&other) noexcept : Base(holds_nothing()) { this->make_from(std::move(other)); }
+    with_move &operator=(const with_move &) = default;
+    with_move &operator=(with_move &&) = default;
+};
+template <typename Base>
+struct with_move<Base, member_kind::deleted> : Base {
+    using Base::Base;
+    with_move() = default;
+    with_move(const with_move &) = default;
+    with_move(with_move &&) = delete;
+    with_move &operator=(const with_move &) = default;
+    with_move &operator=(with_move &&) = default;
+};
+
+template <typename Base, member_kind>
+struct with_copy_assign : Base {
+    using Base::Base;
+};
+template <typename Base>
+struct with_copy_assign<Base, member_kind::written> : Base {
+    using Base::Base;
+    with_copy_assign() = default;
+    with_copy_assign(const with_copy_assign &) = default;
+    with_copy_assign(with_copy_assign &&) = default;
+    with_copy_assign &operator=(const with_copy_assign &other) {
+        this->assign_from(other);
+        return *this;
+    }
+    with_copy_assign &operator=(with_copy_assign &&) = default;
+};
+template <typename Base>
+struct with_copy_assign<Base, member_kind::deleted> : Base {
+    using Base::Base;
+    with_copy_assign() = default;
+    with_copy_assign(const with_copy_assign &) = default;
+    with_copy_assign(with_copy_assign &&) = default;
+    with_copy_assign &operator=(const with_copy_assign &) = delete;
+    with_copy_assign &operator=(with_copy_assign &&) = default;
+};
+
+template <typename Base, member_kind>
+struct with_move_assign : Base {
+    using Base::Base;
+};
+template <typename Base>
+struct with_move_assign<Base, member_kind::written> : Base {
+    using Base::Base;
+    with_move_assign() = default;
+    with_move_assign(const with_move_assign &) = default;
+    with_move_assign(with_move_assign &&) = default;
+    with_move_assign &operator=(const with_move_assign &) = default;
+    with_move_assign &operator=(with_move_assign &&other) noexcept {
+        this->assign_from(std::move(other));
+        return *this;
+    }
+};
+template <typename Base>
+struct with_move_assign<Base, member_kind::deleted> : Base {
+    using Base::Base;
+    with_move_assign() = default;
+    with_move_assign(const with_move_assign &) = default;
+    with_move_assign(with_move_assign &&) = default;
+    with_move_assign &operator=(const with_move_assign &) = default;
+    with_move_assign &operator=(with_move_assign &&) = delete;
+};
+
+/* Base with the copy and move operations that every one of T allows. */
+template <typename Base, typename... T>
+using with_special_members = with_move_assign<
+    with_copy_assign<
+        with_move<
+            with_copy<Base, __wasmicc::kind_of((std::is_trivially_copy_constructible<T>::value && ...),
+                                               (std::is_copy_constructible<T>::value && ...))>,
+            __wasmicc::kind_of((std::is_trivially_move_constructible<T>::value && ...),
+                               (std::is_move_constructible<T>::value && ...))>,
+        __wasmicc::kind_of(((std::is_trivially_copy_constructible<T>::value && std::is_trivially_copy_assignable<T>::value &&
+                             std::is_trivially_destructible<T>::value) && ...),
+                           ((std::is_copy_constructible<T>::value && std::is_copy_assignable<T>::value) && ...))>,
+    __wasmicc::kind_of(((std::is_trivially_move_constructible<T>::value && std::is_trivially_move_assignable<T>::value &&
+                         std::is_trivially_destructible<T>::value) && ...),
+                       ((std::is_move_constructible<T>::value && std::is_move_assignable<T>::value) && ...))>;
+}
+#endif

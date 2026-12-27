@@ -691,6 +691,8 @@ const wasmicc_cx_type *cx_deduce_ctad_class(
 /* cpp_class.c */
 int cx_type_strict_equal(const wasmicc_cx_type *a, const wasmicc_cx_type *b);
 int cx_is_trivially_destructible_ty(const wasmicc_cx_type *t);
+int cx_is_own_field(const wasmicc_cx_type *t, const wasmicc_cx_member *m);
+int cx_default_is_trivial(const wasmicc_cx_type *t);
 int cx_is_trivially_copyable_ty(const wasmicc_cx_type *t);
 wasmicc_cx_member *cx_add_class_member(cx_parser *p, wasmicc_cx_class_info *ci);
 wasmicc_cx_expr *cx_emit_vptr_store_expr(
@@ -731,6 +733,8 @@ void cx_layout_class(
 typedef enum cx_special_op { CXOP_COPY_INIT, CXOP_MOVE_INIT, CXOP_COPY_ASSIGN, CXOP_MOVE_ASSIGN } cx_special_op;
 
 const wasmicc_cx_member *cx_find_special(const wasmicc_cx_type *rec, cx_special_op op, int by_rref);
+int cx_copy_is_trivial(const wasmicc_cx_type *t, cx_special_op op);
+int cx_lives_with(const wasmicc_cx_type *rec, const wasmicc_cx_member *m);
 int cx_type_is_nontrivial(const wasmicc_cx_type *ty);
 wasmicc_cx_expr *cx_make_xvalue_wrap(cx_parser *p, wasmicc_cx_expr *lval, wasmicc_span sp);
 void cx_ensure_implicit_special_members(cx_parser *p, wasmicc_cx_type *rec, wasmicc_span sp);

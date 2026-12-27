@@ -46,20 +46,42 @@ int main() {
 }
 `;
 
-/** Checks that private functions are reported on exactly the lines marked "bad". */
-function checkPrivateUse({ WASMICCPP, OUT_DIR, fail }) {
-    const p = path.join(OUT_DIR, "diag_private_use.cpp");
-    fs.writeFileSync(p, PRIVATE_USE_CPP, "utf8");
-    const res = spawnSync(WASMICCPP, [p, "-o", path.join(OUT_DIR, "diag_private_use.wasm")], { encoding: "utf8" });
-    const want = PRIVATE_USE_CPP.split("\n").flatMap((l, i) => (l.includes("/* bad */") ? [i + 1] : []));
-    const got = [...res.stderr.matchAll(/:(\d+):\d+: error: cannot access private or protected member/g)].map((m) => +m[1]);
+const UNION_USE_CPP = `struct Loud {
+    int id;
+    Loud() : id(1) {}
+    Loud(const Loud &o) : id(o.id) {}
+    ~Loud() {}
+};
+struct Bare {
+    union { int i; Loud loud; };
+};
+struct Kept {
+    union { int i; Loud loud; };
+    Kept() : i(1) {}
+    ~Kept() {}
+};
+int main() {
+    Bare b;        /* bad */
+    Kept k;
+    Kept copy(k);  /* bad */
+}
+`;
+
+/** Checks that a program gives the wanted errors on exactly the lines marked "bad". */
+function checkBadLines(id, code, message, { WASMICCPP, OUT_DIR, fail }) {
+    const p = path.join(OUT_DIR, `diag_${id}.cpp`);
+    fs.writeFileSync(p, code, "utf8");
+    const res = spawnSync(WASMICCPP, [p, "-o", path.join(OUT_DIR, `diag_${id}.wasm`)], { encoding: "utf8" });
+    const want = code.split("\n").flatMap((l, i) => (l.includes("/* bad */") ? [i + 1] : []));
+    const got = [...res.stderr.matchAll(new RegExp(`:(\\d+):\\d+: error: (?:${message})`, "g"))].map((m) => +m[1]);
     if (res.status === 0 || got.join() !== want.join() || countSubstr(res.stderr, ": error: ") !== want.length) {
-        fail(`diag_private_use: expected errors on lines ${want}, got:\n${res.stderr}`);
+        fail(`diag_${id}: expected errors on lines ${want}, got:\n${res.stderr}`);
     }
 }
 
 export async function runDiagTests({ WASMICC, WASMICCPP, OUT_DIR, fail }) {
-    checkPrivateUse({ WASMICCPP, OUT_DIR, fail });
+    checkBadLines("private_use", PRIVATE_USE_CPP, "cannot access private or protected member", { WASMICCPP, OUT_DIR, fail });
+    checkBadLines("union_use", UNION_USE_CPP, "no matching constructor|call to deleted constructor", { WASMICCPP, OUT_DIR, fail });
     // 1. Macro expansion backtrace: use site + definition site note (FR-DIAG-02)
     {
         const p = path.join(OUT_DIR, "diag_macro_bt.c");

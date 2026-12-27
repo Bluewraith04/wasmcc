@@ -220,35 +220,57 @@ int main() {
 }
 `;
 
-/** Checks that each wrong use of a bitset stops every build with its message. */
-async function checkBitsetErrors({ WASMICCPP, OUT_DIR, fail }) {
-    const src = path.join(OUT_DIR, "dbg_bitset.cpp");
-    const out = path.join(OUT_DIR, "dbg_bitset.wasm");
+const OPTIONAL_ERRORS_CPP = `#include <cstdio>
+#include <optional>
+#include <utility>
+int main() {
+    int which = 0;
+    if (std::scanf("%d", &which) != 1) return 2;
+    std::optional<int> full(5), empty;
+    const std::optional<int> none;
+    int got = std::as_const(full).value() + full.value() + std::move(full).value();
+    if (which == 1) got += empty.value();
+    if (which == 2) got += none.value();
+    if (which == 3) got += std::move(empty).value();
+    if (which == 4) got += std::move(none).value();
+    std::printf("%d", got);
+    return 0;
+}
+`;
+
+/** Checks that input 0 makes a program print good, and that input i stops every build with the message wants[i - 1]. */
+async function checkTraps(id, code, good, wants, { WASMICCPP, OUT_DIR, fail }) {
+    const src = path.join(OUT_DIR, `dbg_${id}.cpp`);
+    const out = path.join(OUT_DIR, `dbg_${id}.wasm`);
     const sysroot = path.join(process.cwd(), "build", "dist", "sysroot");
-    const position = "the position is not less than the size";
-    const character = "bitset constructor: the text has a character that is neither zero nor one";
-    const wants = [
-        `bitset set: ${position}`, `bitset reset: ${position}`, `bitset flip: ${position}`, `bitset test: ${position}`,
-        character, "bitset constructor: the position is past the end of the string", character,
-        "bitset to_ulong: the value does not fit in an unsigned long",
-        "bitset to_ullong: the value does not fit in an unsigned long long",
-    ];
-    fs.writeFileSync(src, BITSET_ERRORS_CPP, "utf8");
+    fs.writeFileSync(src, code, "utf8");
     for (const flags of [["-g"], []]) {
-        const name = `bitset errors ${flags.join(" ") || "release"}`;
+        const name = `${id} errors ${flags.join(" ") || "release"}`;
         const built = spawnSync(WASMICCPP, [...flags, src, "--sysroot", sysroot, "-lstl_rt", "-lc", "-o", out], { encoding: "utf8" });
         if (built.status !== 0) {
             fail(`${name}: compile failed:\n${built.stderr}`);
             continue;
         }
         const bytes = fs.readFileSync(out);
-        const good = await runHosted(bytes, "0\n");
-        if (good.trapped || good.text !== "7 2") fail(`${name}: expected "7 2", got ${JSON.stringify(good.text)}`);
+        const ran = await runHosted(bytes, "0\n");
+        if (ran.trapped || ran.text !== good) fail(`${name}: expected ${JSON.stringify(good)}, got ${JSON.stringify(ran.text)}`);
         for (const [i, want] of wants.entries()) {
             const r = await runHosted(bytes, `${i + 1}\n`);
             if (!r.trapped || r.text !== want + "\n") fail(`${name}: expected a trap with ${JSON.stringify(want)}, got ${JSON.stringify(r.text)}`);
         }
     }
+}
+
+/** Checks the messages for wrong uses of a bitset. */
+async function checkBitsetErrors(ctx) {
+    const position = "the position is not less than the size";
+    const character = "bitset constructor: the text has a character that is neither zero nor one";
+    await checkTraps("bitset", BITSET_ERRORS_CPP, "7 2", [
+        `bitset set: ${position}`, `bitset reset: ${position}`, `bitset flip: ${position}`, `bitset test: ${position}`,
+        character, "bitset constructor: the position is past the end of the string", character,
+        "bitset to_ulong: the value does not fit in an unsigned long",
+        "bitset to_ullong: the value does not fit in an unsigned long long",
+    ], ctx);
 }
 
 /** Checks code that only broke in large functions or with -g. */
@@ -289,6 +311,7 @@ export async function runDebugTests({ WASMICC, WASMICCPP, OUT_DIR, FEATURES, fai
     await checkMapAt("map", { WASMICCPP, OUT_DIR, fail });
     await checkMapAt("unordered_map", { WASMICCPP, OUT_DIR, fail });
     await checkBitsetErrors({ WASMICCPP, OUT_DIR, fail });
+    await checkTraps("optional", OPTIONAL_ERRORS_CPP, "15", Array(4).fill("optional value: the optional is empty"), { WASMICCPP, OUT_DIR, fail });
     await checkDebugLowering({ WASMICC, OUT_DIR, FEATURES, fail });
     const ROOT = process.cwd();
     const LIBC_INC = path.join(ROOT, "runtime", "libc", "include");

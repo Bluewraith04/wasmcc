@@ -8639,8 +8639,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_optional_basics", stage: 12, title: "T194: std::optional",
-        note: "<optional> is not complete yet",
+        id: "t_optional_basics", stage: 12, status: "supported", title: "T194: std::optional",
         code: c`#include <cstdio>
 #include <optional>
 #include <string>
@@ -13562,6 +13561,661 @@ int main() {
     int all = 0;
     for (const auto &row : reach) all += static_cast<int>(row.count());
     std::printf("%d %016llx\n", all, reach[9].to_ullong());
+}
+`,
+    }),
+    tut({
+        id: "t_optional_members", stage: 12, status: "supported", title: "T244: every member of std::optional with a type that reports its copies",
+        code: c`/* Every member of std::optional, with a type that reports each construction, assignment and destruction. */
+#include <cstdio>
+#include <functional>
+#include <initializer_list>
+#include <memory>
+#include <optional>
+#include <string>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+struct Noisy {
+    int id;
+    explicit Noisy(int i) : id(i) { std::printf("make%d ", id); }
+    Noisy(int a, int b) : id(a * 10 + b) { std::printf("pair%d ", id); }
+    Noisy(std::initializer_list<int> list, int extra) : id(extra) {
+        for (const int v : list) id += v;
+        std::printf("list%d ", id);
+    }
+    Noisy(const Noisy &o) : id(o.id) { std::printf("copy%d ", id); }
+    Noisy(Noisy &&o) noexcept : id(o.id) { o.id = 0; std::printf("move%d ", id); }
+    Noisy &operator=(const Noisy &o) { std::printf("%d=copy%d ", id, o.id); id = o.id; return *this; }
+    Noisy &operator=(Noisy &&o) noexcept { std::printf("%d=move%d ", id, o.id); id = o.id; o.id = 0; return *this; }
+    Noisy &operator=(int i) { std::printf("%d=int%d ", id, i); id = i; return *this; }
+    ~Noisy() { std::printf("drop%d ", id); }
+    int get() const & { return id; }
+    int get() && { return -id; }
+};
+
+static void show(const char *what, const std::optional<Noisy> &o) {
+    std::printf("[%s %d]\n", what, o ? o->id : -1);
+}
+
+static void construction() {
+    std::optional<Noisy> none, null(std::nullopt), braces = {};
+    std::printf("%d %d %d\n", none.has_value(), null.has_value(), braces.has_value());
+    std::optional<Noisy> a(std::in_place, 1), b(std::in_place, 2, 3), c(std::in_place, {1, 2, 3}, 4), d(5);
+    show("in place", b);
+    std::optional<Noisy> e(a), f(std::move(b)), g(none), h(std::move(null)), i(Noisy(6));
+    show("moved from", b);
+    const std::optional<int> seven(7);
+    std::optional<Noisy> j(seven), k(std::optional<int>(8)), l{std::optional<int>()};
+    show("converted", j);
+    std::printf("%d %d %d %d\n", g.has_value(), h.has_value(), l.has_value(), k->id);
+    const Noisy n(9);
+    const std::optional<Noisy> m = n;
+    show("const", m);
+}
+
+static void assignment() {
+    std::optional<Noisy> a, b(1), none;
+    a = b;
+    show("empty = full", a);
+    b = Noisy(2);
+    a = b;
+    show("full = full", a);
+    a = none;
+    show("full = empty", a);
+    a = none;
+    show("empty = empty", a);
+    a = std::move(b);
+    show("move into empty", a);
+    b = std::optional<Noisy>(3);
+    a = std::move(b);
+    show("move into full", a);
+    a = 4;
+    show("value into full", a);
+    a.reset();
+    a.reset();
+    a = 5;
+    show("value into empty", a);
+    a = std::optional<int>(6);
+    const std::optional<int> seven(7), no;
+    a = seven;
+    show("converted", a);
+    a = no;
+    show("converted empty", a);
+    Noisy &r = a.emplace(8, 9);
+    std::printf("%d ", &r == &*a);
+    a.emplace({1, 1}, 2) = Noisy(12);
+    show("emplace", a);
+    a = std::nullopt;
+    show("nullopt", a);
+    a = {};
+    a.emplace(3);
+    a = a;
+    show("self", a);
+    a = {};
+    show("braces", a);
+}
+
+static void access() {
+    std::optional<Noisy> a(1);
+    const std::optional<Noisy> c(2);
+    a->id = 3;
+    (*a).id += 1;
+    std::printf("%d %d %d %d ", a->id, c->id, (*c).get(), a.value().get());
+    std::printf("%d %d %d\n", (*std::move(a)).get(), std::move(a).value().get(), std::optional<Noisy>(5)->id);
+    const std::optional<std::string> name("Ada"), none;
+    std::printf("%s %s %s ", name.value_or("?").c_str(), none.value_or("?").c_str(), std::optional<std::string>("tmp").value_or("x").c_str());
+    std::optional<std::string> text("long enough to be stored on the heap");
+    const std::string taken = std::move(text).value_or("none");
+    std::printf("%s [%s]\n", taken.c_str(), text->c_str());
+    std::optional<std::unique_ptr<int>> p(std::make_unique<int>(7));
+    std::unique_ptr<int> q = *std::move(p);
+    std::printf("%d %d %d ", *q, p.has_value(), *p == nullptr);
+    p = std::move(q);
+    std::optional<std::unique_ptr<int>> r = std::move(p);
+    std::printf("%d %d\n", **r, p.has_value());
+}
+
+static void swapping() {
+    std::optional<Noisy> a(1), b(2), none;
+    a.swap(b);
+    show("both", a);
+    a.swap(none);
+    show("one", a);
+    show("other", none);
+    swap(a, none);
+    show("back", a);
+    std::optional<Noisy> empty;
+    std::swap(none, empty);
+    show("neither", none);
+}
+
+static void making() {
+    const auto a = std::make_optional(5);
+    auto b = std::make_optional<Noisy>(1, 2);
+    auto c = std::make_optional<Noisy>({4, 5}, 6);
+    const std::string s = "word";
+    auto d = std::make_optional(s);
+    std::optional e = 2.5;
+    std::optional f = e;
+    std::optional g("text");
+    std::printf("%d %d %d %s %.1f %.1f %s\n", *a, b->id, c->id, d->c_str(), *e, *f, *g);
+}
+
+static void hashing() {
+    const std::hash<std::optional<int>> h;
+    std::printf("%u %u %d ", static_cast<unsigned>(h(std::nullopt)), static_cast<unsigned>(h(77)),
+                std::hash<std::optional<std::string>>()("abc") == std::hash<std::string>()("abc"));
+    std::unordered_set<std::optional<int>> seen{1, std::nullopt, 2, 1, std::nullopt};
+    std::printf("%d %d\n", static_cast<int>(seen.size()), static_cast<int>(seen.count(std::nullopt)));
+}
+
+int main() {
+    construction();
+    std::printf("\n");
+    assignment();
+    std::printf("\n");
+    access();
+    std::printf("\n");
+    swapping();
+    std::printf("\n");
+    making();
+    std::printf("\n");
+    hashing();
+    std::vector<std::optional<Noisy>> v;
+    v.reserve(4);
+    v.emplace_back(1);
+    v.emplace_back();
+    v.push_back(v[0]);
+    v.erase(v.begin());
+    std::printf("| %d %d %d\n", static_cast<int>(v.size()), v[0].has_value(), v[1]->id);
+}
+`,
+    }),
+    tut({
+        id: "t_optional_types", stage: 12, status: "supported", title: "T245: conversions, comparisons and compile-time use of std::optional",
+        code: c`/* What std::optional can be made from, compared with and used for at compile time. */
+#include <cstdio>
+#include <memory>
+#include <optional>
+#include <string>
+#include <type_traits>
+#include <utility>
+
+template <typename T>
+using opt = std::optional<T>;
+
+struct Fixed {
+    Fixed() = default;
+    Fixed(const Fixed &) = delete;
+    Fixed &operator=(const Fixed &) = delete;
+};
+struct CopyOnly {
+    CopyOnly(const CopyOnly &) {}
+};
+struct NoAssign {
+    const int v;
+};
+struct Explicit {
+    explicit Explicit(int) {}
+};
+struct Implicit {
+    int v;
+    constexpr Implicit(int i) : v(i) {}
+};
+struct Takes {
+    int from;
+    Takes(int) : from(1) {}
+    Takes(const opt<int> &) : from(2) {}
+};
+
+/* What a type can do: copy, move, copy assign, move assign, and which of these are trivial. */
+template <typename T>
+static void traits(const char *name) {
+    std::printf("%s %d%d%d%d %d%d%d%d%d\n", name, std::is_copy_constructible<T>::value, std::is_move_constructible<T>::value,
+                std::is_copy_assignable<T>::value, std::is_move_assignable<T>::value, std::is_trivially_copy_constructible<T>::value,
+                std::is_trivially_move_constructible<T>::value, std::is_trivially_copy_assignable<T>::value,
+                std::is_trivially_move_assignable<T>::value, std::is_trivially_destructible<T>::value);
+}
+
+static_assert(std::is_same<opt<const int>::value_type, const int>::value, "");
+static_assert(!std::is_default_constructible<std::nullopt_t>::value && std::is_empty<std::nullopt_t>::value, "");
+static_assert(sizeof(opt<char>) == 2 && sizeof(opt<int>) == 8 && sizeof(opt<double>) == 16, "");
+
+static_assert(std::is_convertible<int, opt<Implicit>>::value && !std::is_convertible<int, opt<Explicit>>::value, "");
+static_assert(std::is_constructible<opt<Explicit>, int>::value && !std::is_constructible<opt<Explicit>, std::string>::value, "");
+static_assert(std::is_convertible<opt<int>, opt<long>>::value && !std::is_convertible<opt<int>, opt<Explicit>>::value, "");
+static_assert(std::is_constructible<opt<Explicit>, opt<int>>::value && !std::is_constructible<opt<int>, opt<std::string>>::value, "");
+static_assert(std::is_assignable<opt<int> &, long>::value && !std::is_assignable<opt<int> &, std::string>::value, "");
+static_assert(std::is_assignable<opt<long> &, opt<int>>::value && !std::is_assignable<opt<int> &, opt<std::string>>::value, "");
+static_assert(!std::is_convertible<opt<int>, bool>::value && std::is_constructible<bool, opt<int>>::value, "");
+static_assert(std::is_same<decltype(*std::declval<opt<int> &>()), int &>::value, "");
+static_assert(std::is_same<decltype(*std::declval<const opt<int> &>()), const int &>::value, "");
+static_assert(std::is_same<decltype(*std::declval<opt<int>>()), int &&>::value, "");
+static_assert(std::is_same<decltype(std::declval<const opt<int>>().value()), const int &&>::value, "");
+static_assert(std::is_same<decltype(std::make_optional(std::declval<const int &>())), opt<int>>::value, "");
+
+constexpr opt<int> none, five(5), copied = five;
+constexpr opt<Implicit> six = 6;
+constexpr opt<int> placed(std::in_place, 7);
+static_assert(!none && five && *five == 5 && copied.value() == 5 && six->v == 6 && placed == 7, "");
+static_assert(none.value_or(3) == 3 && five.value_or(3) == 5 && std::make_optional(4) == 4, "");
+static_assert(none == std::nullopt && five != std::nullopt && none < five && five > 4 && 5 >= five, "");
+constexpr int total(opt<int> a, opt<int> b) { return (a ? *a : 0) + b.value_or(100); }
+static_assert(total(five, none) == 105 && total({}, 1) == 1, "");
+
+template <typename A, typename B>
+static void compare(const A &a, const B &b) {
+    std::printf("%d%d%d%d%d%d ", a == b, a != b, a < b, a <= b, a > b, a >= b);
+}
+
+int main() {
+    traits<opt<int>>("int");
+    traits<opt<const int>>("const int");
+    traits<opt<std::string>>("string");
+    traits<opt<std::unique_ptr<int>>>("unique_ptr");
+    traits<opt<Fixed>>("Fixed");
+    traits<opt<CopyOnly>>("CopyOnly");
+    traits<opt<NoAssign>>("NoAssign");
+    traits<opt<opt<int>>>("optional");
+
+    const opt<int> one(1), two(2), empty;
+    const opt<long> wide(2);
+    compare(one, two);
+    compare(two, wide);
+    compare(one, empty);
+    compare(empty, one);
+    compare(empty, empty);
+    std::printf("\n");
+    compare(one, std::nullopt);
+    compare(std::nullopt, one);
+    compare(empty, std::nullopt);
+    compare(std::nullopt, empty);
+    std::printf("\n");
+    compare(one, 1);
+    compare(2L, one);
+    compare(empty, 0);
+    compare(0, empty);
+    compare(opt<std::string>("b"), "a");
+    std::printf("\n");
+
+    const opt<int> source(3);
+    opt<Takes> t(source), u;
+    u = source;
+    std::printf("%d %d ", t->from, u->from);
+    opt<bool> flag(source), other = opt<int>();
+    std::printf("%d %d %d ", flag.has_value(), *flag, other.has_value());
+    opt<opt<int>> nested(empty), outer;
+    outer = opt<int>();
+    std::printf("%d %d %d\n", nested.has_value(), outer.has_value(), nested->has_value());
+
+    opt<Fixed> fixed;
+    fixed.emplace();
+    opt<const std::string> word("fixed");
+    word.emplace("changed");
+    std::printf("%d %s ", fixed.has_value(), word->c_str());
+    opt<int> i = 'a';
+    i = 2.9;
+    *i += 1;
+    opt<int *> p = nullptr;
+    opt<const char *> s = "text";
+    std::printf("%d %d %d %s\n", *i, p.has_value(), *p == nullptr, *s);
+    const auto maybe = [](bool yes) { return yes ? opt<std::string>("yes") : std::nullopt; };
+    if (auto r = maybe(true); r && r->size() == 3) std::printf("%s ", r->c_str());
+    if (!maybe(false)) std::printf("no\n");
+}
+`,
+    }),
+    tut({
+        id: "t_optional_programs", stage: 12, status: "supported", title: "T246: programs that use std::optional",
+        code: c`/* Programs that use std::optional: a parser, a lookup chain, a cache, a tree and a settings record. */
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+/* expression = term { (+|-) term }, term = factor { (*|/) factor }, factor = number | ( expression ) */
+class Parser {
+    std::string text_;
+    std::size_t at_ = 0;
+
+    std::optional<char> take(const char *any) {
+        while (at_ < text_.size() && text_[at_] == ' ') ++at_;
+        if (at_ == text_.size() || std::string(any).find(text_[at_]) == std::string::npos) return std::nullopt;
+        return text_[at_++];
+    }
+    std::optional<double> factor() {
+        if (take("(")) {
+            auto inside = expression();
+            return take(")") ? inside : std::nullopt;
+        }
+        std::optional<double> number;
+        while (auto digit = take("0123456789")) number = number.value_or(0) * 10 + (*digit - '0');
+        return number;
+    }
+    std::optional<double> term() {
+        auto left = factor();
+        while (left) {
+            const auto op = take("*/");
+            if (!op) break;
+            const auto right = factor();
+            if (!right || (*op == '/' && *right == 0)) return {};
+            left = *op == '*' ? *left * *right : *left / *right;
+        }
+        return left;
+    }
+    std::optional<double> expression() {
+        auto left = term();
+        while (left) {
+            const auto op = take("+-");
+            if (!op) break;
+            if (const auto right = term()) *left += *op == '+' ? *right : -*right;
+            else return right;
+        }
+        return left;
+    }
+public:
+    explicit Parser(std::string text) : text_(std::move(text)) {}
+    std::optional<double> run() {
+        const auto result = expression();
+        return at_ == text_.size() ? result : std::nullopt;
+    }
+};
+
+template <typename Map>
+static std::optional<typename Map::mapped_type> find(const Map &m, const typename Map::key_type &key) {
+    if (const auto it = m.find(key); it != m.end()) return it->second;
+    return std::nullopt;
+}
+
+template <typename T, typename F>
+static auto then(const std::optional<T> &o, F f) -> decltype(f(*o)) {
+    if (o) return f(*o);
+    return std::nullopt;
+}
+
+struct Settings {
+    std::optional<int> width, height;
+    std::optional<std::string> title;
+    Settings over(const Settings &base) const {
+        Settings s = *this;
+        if (!s.width) s.width = base.width;
+        if (!s.height) s.height = base.height;
+        if (!s.title) s.title = base.title;
+        return s;
+    }
+};
+
+struct Node {
+    int key;
+    std::unique_ptr<Node> left, right;
+};
+static void insert(std::unique_ptr<Node> &at, int key) {
+    if (!at) at.reset(new Node{key, nullptr, nullptr});
+    else insert(key < at->key ? at->left : at->right, key);
+}
+static std::optional<int> smallest_above(const Node *n, int key) {
+    std::optional<int> best;
+    while (n) {
+        if (n->key > key) best = n->key, n = n->left.get();
+        else n = n->right.get();
+    }
+    return best;
+}
+
+class Squares {
+    std::vector<std::optional<long long>> known_ = std::vector<std::optional<long long>>(10);
+    int computed_ = 0;
+public:
+    long long get(std::size_t i) {
+        auto &slot = known_.at(i);
+        if (!slot) slot = static_cast<long long>(i) * static_cast<long long>(i), ++computed_;
+        return *slot;
+    }
+    int computed() const { return computed_; }
+};
+
+int main() {
+    for (const char *text : {"1 + 2 * 3", "(1 + 2) * 3", "10 / 4 - 1", "7 / 0", "2 +", "(3", "", "12 * (3 + 4) x"}) {
+        if (const auto v = Parser(text).run()) std::printf("%g ", *v);
+        else std::printf("bad ");
+    }
+    const std::map<std::string, std::string> boss{{"ann", "bob"}, {"bob", "cleo"}, {"cleo", "dan"}};
+    const std::map<std::string, int> room{{"cleo", 12}, {"dan", 40}};
+    std::printf("\n");
+    for (const char *who : {"ann", "bob", "dan"}) {
+        const auto r = then(then(find(boss, who), [&](const std::string &b) { return find(boss, b); }),
+                            [&](const std::string &b) { return find(room, b); });
+        std::printf("%s:%d ", who, r.value_or(-1));
+    }
+    const Settings base{800, 600, "Untitled"}, user{{}, 720, std::nullopt};
+    const Settings s = user.over(base);
+    std::printf("\n%dx%d %s\n", *s.width, *s.height, s.title->c_str());
+
+    std::unique_ptr<Node> root;
+    for (const int k : {50, 20, 70, 10, 30, 60, 90}) insert(root, k);
+    for (const int k : {5, 30, 55, 89, 90}) std::printf("%d ", smallest_above(root.get(), k).value_or(0));
+
+    Squares squares;
+    long long sum = 0;
+    for (std::size_t i = 0; i < 30; ++i) sum += squares.get(i * i % 10);
+    std::printf("\n%lld %d\n", sum, squares.computed());
+
+    std::vector<std::optional<int>> v{3, std::nullopt, 1, {}, 2};
+    std::sort(v.begin(), v.end());
+    for (const auto &o : v) std::printf("%s ", o ? std::to_string(*o).c_str() : "-");
+    std::printf("%d\n", static_cast<int>(std::count(v.begin(), v.end(), std::nullopt)));
+}
+`,
+    }),
+    tut({
+        id: "t_union_class_members", stage: 12, status: "supported", title: "T247: unions with members that have constructors and destructors",
+        code: c`/* Unions with members that have constructors: the program says which member lives, and the compiler adds nothing. */
+#include <cstdio>
+#include <new>
+#include <type_traits>
+#include <utility>
+
+struct Loud {
+    int id;
+    Loud() : id(100) { std::printf("+default "); }
+    explicit Loud(int i) : id(i) { std::printf("+%d ", id); }
+    Loud(const Loud &o) : id(o.id) { std::printf("copy%d ", id); }
+    ~Loud() { std::printf("-%d ", id); }
+};
+struct NoDefault {
+    int v;
+    constexpr explicit NoDefault(int i) : v(i) {}
+};
+
+struct Slot {
+    bool full;
+    union {
+        char none;
+        Loud value;
+    };
+    Slot() : full(false), none() {}
+    explicit Slot(int i) : full(true), value(i) {}
+    Slot(const Slot &o) : full(o.full), none() {
+        if (full) ::new (static_cast<void *>(&value)) Loud(o.value);
+    }
+    ~Slot() {
+        if (full) value.~Loud();
+    }
+};
+
+union Named {
+    int number;
+    Loud loud;
+    Named() : number(7) {}
+    explicit Named(int i) : loud(i) {}
+    ~Named() {}
+};
+struct Holder {
+    Loud before{1};
+    Named inside;
+    Loud after{3};
+};
+
+struct WithDefault {
+    union {
+        int a;
+        int b = 5;
+    };
+    int c = 6;
+};
+struct Picks {
+    union {
+        int a = 1;
+        float f;
+    };
+    Picks() {}
+    explicit Picks(float x) : f(x) {}
+};
+
+struct Parts {
+    struct {
+        Loud first;
+        int second;
+    };
+    Loud third{9};
+};
+
+struct Plain {
+    union {
+        int i;
+        NoDefault n;
+    };
+    constexpr Plain() : i(4) {}
+    constexpr explicit Plain(int, int) : n(8) {}
+};
+
+struct Bare {
+    union {
+        int i;
+        Loud loud;
+    };
+};
+union BareNamed {
+    int i;
+    Loud loud;
+};
+struct Trivial {
+    union {
+        int i;
+        double d;
+    };
+};
+
+int main() {
+    {
+        Slot empty, full(2), copy(full), other(empty);
+        std::printf("| %d %d %d ", empty.full, copy.value.id, other.full);
+    }
+    std::printf("\n");
+    {
+        Holder h;
+        std::printf("| %d ", h.inside.number);
+        Named n(4);
+        std::printf("%d ", n.loud.id);
+        n.loud.~Loud();
+        std::printf("| ");
+    }
+    std::printf("\n");
+    WithDefault w;
+    WithDefault *made = new WithDefault();
+    std::printf("%d %d %d %d\n", w.b, w.c, made->a, made->c);
+    delete made;
+    std::printf("%d %.1f\n", Picks().a, Picks(2.5f).f);
+    {
+        Parts p;
+        p.second = 2;
+        std::printf("| %d %d %d ", p.first.id, p.second, p.third.id);
+    }
+    std::printf("\n");
+    std::printf("%d %d\n", Plain().i, Plain(0, 0).n.v);
+    std::printf("%d%d%d%d%d ", std::is_default_constructible<Bare>::value, std::is_copy_constructible<Bare>::value,
+                std::is_move_constructible<Bare>::value, std::is_copy_assignable<Bare>::value, std::is_destructible<Bare>::value);
+    std::printf("%d%d%d%d%d ", std::is_default_constructible<BareNamed>::value, std::is_copy_constructible<BareNamed>::value,
+                std::is_move_constructible<BareNamed>::value, std::is_copy_assignable<BareNamed>::value, std::is_destructible<BareNamed>::value);
+    std::printf("%d%d%d%d%d ", std::is_default_constructible<Named>::value, std::is_copy_constructible<Named>::value,
+                std::is_move_constructible<Named>::value, std::is_copy_assignable<Named>::value, std::is_destructible<Named>::value);
+    std::printf("%d%d%d%d%d\n", std::is_trivially_default_constructible<Trivial>::value, std::is_trivially_copy_constructible<Trivial>::value,
+                std::is_trivially_move_constructible<Trivial>::value, std::is_trivially_copy_assignable<Trivial>::value,
+                std::is_trivially_destructible<Trivial>::value);
+    Trivial t;
+    t.d = 2.5;
+    Trivial u = t;
+    t = std::move(u);
+    std::printf("%.1f\n", t.d);
+}
+`,
+    }),
+    tut({
+        id: "t_conversion_functions", stage: 12, status: "supported", title: "T248: explicit and constexpr conversion functions",
+        code: c`/* Conversion functions: explicit ones give only their own type, and constexpr ones work at compile time. */
+#include <cstdio>
+#include <type_traits>
+
+struct ToBool {
+    bool v;
+    constexpr explicit operator bool() const noexcept { return v; }
+};
+struct ToInt {
+    int v;
+    constexpr operator int() const { return v; }
+};
+struct ToRef {
+    int v;
+    explicit operator int &() { return v; }
+};
+template <typename T>
+struct Box {
+    T v;
+    constexpr explicit operator bool() const { return v != T(); }
+    constexpr operator T() const { return v; }
+};
+template <typename T>
+struct Pointer {
+    T *p;
+    constexpr explicit operator bool() const { return p != nullptr; }
+};
+
+static_assert(std::is_constructible<bool, ToBool>::value && !std::is_constructible<int, ToBool>::value, "");
+static_assert(!std::is_constructible<double, ToBool>::value && !std::is_convertible<ToBool, bool>::value, "");
+static_assert(std::is_constructible<long, ToInt>::value && std::is_convertible<ToInt, double>::value, "");
+static_assert(std::is_constructible<int, ToRef &>::value && !std::is_constructible<long, ToRef &>::value, "");
+static_assert(!std::is_convertible<ToRef &, int>::value, "");
+
+constexpr ToBool yes{true}, no{false};
+constexpr Pointer<int> none{nullptr};
+constexpr Box<int> five{5};
+static_assert(yes && !no && (yes ? true : false) && static_cast<bool>(yes), "");
+static_assert(!none && (none ? 1 : 2) == 2, "");
+static_assert(five + 1 == 6, "");
+constexpr int pick(Pointer<const char> p) { return p ? 1 : 2; }
+static_assert(pick({"x"}) == 1 && pick({nullptr}) == 2, "");
+constexpr int count(Box<int> b) {
+    int n = 0;
+    for (; static_cast<bool>(b); --b.v) ++n;
+    return n;
+}
+static_assert(count(five) == 5, "");
+
+int main() {
+    ToRef r{3};
+    static_cast<int &>(r) = 4;
+    int i(r);
+    int n = 7;
+    Pointer<int> p{&n};
+    if (p) std::printf("%d %d ", *p.p, i);
+    std::printf("%d %.1f\n", pick({nullptr}), 0.5 + ToInt{2});
 }
 `,
     }),

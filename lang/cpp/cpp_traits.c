@@ -248,7 +248,7 @@ static int has_class_info(const wasmicc_cx_type *t)
 }
 
 /* Says whether m is a data member that class t declares itself, not one named by "using". */
-static int is_own_field(const wasmicc_cx_type *t, const wasmicc_cx_member *m)
+int cx_is_own_field(const wasmicc_cx_type *t, const wasmicc_cx_member *m)
 {
     return m->kind == WASMICC_CXMEM_FIELD && m->type != NULL &&
            (m->owner_class == NULL || wasmicc_cx_type_equal_unqual(m->owner_class, t));
@@ -270,14 +270,14 @@ int cx_is_trivially_destructible_ty(const wasmicc_cx_type *t)
     for (i = 0u; i < t->cls->member_count; ++i) {
         const wasmicc_cx_member *m = &t->cls->members[i];
         if (m->kind == WASMICC_CXMEM_DTOR && (is_user_provided(m) || m->is_deleted || m->is_virtual)) return 0;
-        if (is_own_field(t, m) && !cx_is_trivially_destructible_ty(m->type)) return 0;
+        if (cx_is_own_field(t, m) && !cx_is_trivially_destructible_ty(m->type)) return 0;
     }
     if (t->cls->dtor_sym != NULL && t->cls->dtor_sym->is_virtual) return 0;
     return t->cls->base_class == NULL || cx_is_trivially_destructible_ty(t->cls->base_class);
 }
 
 /* Says whether copying or moving a t by op only copies its bytes. */
-static int copy_is_trivial(const wasmicc_cx_type *t, cx_special_op op)
+int cx_copy_is_trivial(const wasmicc_cx_type *t, cx_special_op op)
 {
     int is_move = op == CXOP_MOVE_INIT || op == CXOP_MOVE_ASSIGN;
     const wasmicc_cx_member *m = NULL;
@@ -292,9 +292,9 @@ static int copy_is_trivial(const wasmicc_cx_type *t, cx_special_op op)
     if (m != NULL && !m->is_defaulted) return 0;
     for (i = 0u; i < t->cls->member_count; ++i) {
         const wasmicc_cx_member *f = &t->cls->members[i];
-        if (is_own_field(t, f) && !copy_is_trivial(f->type, op)) return 0;
+        if (cx_is_own_field(t, f) && !cx_copy_is_trivial(f->type, op)) return 0;
     }
-    return t->cls->base_class == NULL || copy_is_trivial(t->cls->base_class, op);
+    return t->cls->base_class == NULL || cx_copy_is_trivial(t->cls->base_class, op);
 }
 
 /* Finds the constructor that a class declares for no arguments, or NULL. */
@@ -313,7 +313,7 @@ static const wasmicc_cx_member *find_default_ctor(const wasmicc_cx_type *t)
 }
 
 /* Says whether making a t without arguments runs no code; a deleted constructor counts as none. */
-static int default_is_trivial(const wasmicc_cx_type *t)
+int cx_default_is_trivial(const wasmicc_cx_type *t)
 {
     const wasmicc_cx_member *ctor;
     size_t i;
@@ -324,9 +324,9 @@ static int default_is_trivial(const wasmicc_cx_type *t)
     if (ctor != NULL ? is_user_provided(ctor) : t->cls->has_user_ctor) return 0;
     for (i = 0u; i < t->cls->member_count; ++i) {
         const wasmicc_cx_member *m = &t->cls->members[i];
-        if (is_own_field(t, m) && (m->default_init != NULL || !default_is_trivial(m->type))) return 0;
+        if (cx_is_own_field(t, m) && (m->default_init != NULL || !cx_default_is_trivial(m->type))) return 0;
     }
-    return t->cls->base_class == NULL || default_is_trivial(t->cls->base_class);
+    return t->cls->base_class == NULL || cx_default_is_trivial(t->cls->base_class);
 }
 
 int cx_is_trivially_copyable_ty(const wasmicc_cx_type *t)
@@ -344,7 +344,7 @@ int cx_is_trivially_copyable_ty(const wasmicc_cx_type *t)
     }
     for (i = 0u; i < t->cls->member_count; ++i) {
         const wasmicc_cx_member *m = &t->cls->members[i];
-        if (is_own_field(t, m) && !wasmicc_cx_type_is_ref(m->type) && !cx_is_trivially_copyable_ty(m->type)) return 0;
+        if (cx_is_own_field(t, m) && !wasmicc_cx_type_is_ref(m->type) && !cx_is_trivially_copyable_ty(m->type)) return 0;
     }
     return t->cls->base_class == NULL || cx_is_trivially_copyable_ty(t->cls->base_class);
 }
@@ -354,7 +354,7 @@ static int has_own_fields(const wasmicc_cx_type *t)
 {
     size_t i;
     for (i = 0u; i < t->cls->member_count; ++i) {
-        if (is_own_field(t, &t->cls->members[i])) return 1;
+        if (cx_is_own_field(t, &t->cls->members[i])) return 1;
     }
     return 0;
 }
@@ -366,12 +366,12 @@ int cx_needs_value(const wasmicc_cx_type *t)
     while (t->kind == WASMICC_CX_ARRAY && !t->is_const) t = t->elem;
     if (!t->is_const) return 0;
     t = element_of(t);
-    return !has_class_info(t) || (has_own_fields(t) && default_is_trivial(t));
+    return !has_class_info(t) || (has_own_fields(t) && cx_default_is_trivial(t));
 }
 
 static int is_trivial(const wasmicc_cx_type *t)
 {
-    return cx_is_trivially_copyable_ty(t) && default_is_trivial(t);
+    return cx_is_trivially_copyable_ty(t) && cx_default_is_trivial(t);
 }
 
 /* Says whether t is an array, or a class whose members are initialised in order by a braced list. */
@@ -388,7 +388,7 @@ int cx_is_aggregate_ty(const wasmicc_cx_type *t)
         const wasmicc_cx_member *m = &t->cls->members[i];
         if (m->kind == WASMICC_CXMEM_CTOR && m->sym != NULL && (is_user_provided(m) || m->is_explicit)) return 0;
         if (m->kind == WASMICC_CXMEM_TEMPLATE && m->tmpl_def != NULL && ((cx_template_def *)m->tmpl_def)->is_ctor) return 0;
-        if (is_own_field(t, m) && m->access != WASMICC_CXACC_PUBLIC) return 0;
+        if (cx_is_own_field(t, m) && m->access != WASMICC_CXACC_PUBLIC) return 0;
     }
     return 1;
 }
@@ -402,7 +402,7 @@ static int starts_with(const wasmicc_cx_type *t, const wasmicc_cx_type *base)
     if (wasmicc_cx_type_equal_unqual(t, base)) return 1;
     for (i = 0u; i < t->cls->member_count; ++i) {
         const wasmicc_cx_member *m = &t->cls->members[i];
-        if (!is_own_field(t, m)) continue;
+        if (!cx_is_own_field(t, m)) continue;
         if (starts_with(m->type, base)) return 1;
         if (t->kind != WASMICC_CX_UNION) return 0;
     }
@@ -429,7 +429,7 @@ static int is_standard_layout(const wasmicc_cx_type *t)
     if (t->cls->has_vtable) return 0;
     for (i = 0u; i < t->cls->member_count; ++i) {
         const wasmicc_cx_member *m = &t->cls->members[i];
-        if (!is_own_field(t, m)) continue;
+        if (!cx_is_own_field(t, m)) continue;
         if (!is_standard_layout(m->type) || (first != NULL && first->access != m->access)) return 0;
         if (first == NULL) first = m;
     }
@@ -454,7 +454,7 @@ static int default_is_constexpr(const wasmicc_cx_type *t)
     for (i = 0u; i < t->cls->member_count; ++i) {
         const wasmicc_cx_member *m = &t->cls->members[i];
         const wasmicc_cx_type *e;
-        if (!is_own_field(t, m)) continue;
+        if (!cx_is_own_field(t, m)) continue;
         e = element_of(m->type);
         if (m->default_init != NULL) inits++;
         else if (t->kind != WASMICC_CX_UNION && (!has_class_info(e) || !has_constexpr_ctor(e))) return 0;
@@ -494,12 +494,12 @@ static int is_literal(const wasmicc_cx_type *t)
     if (t->cls->base_class != NULL && !is_literal(t->cls->base_class)) return 0;
     for (i = 0u; i < t->cls->member_count; ++i) {
         const wasmicc_cx_member *m = &t->cls->members[i];
-        if (!is_own_field(t, m)) continue;
+        if (!cx_is_own_field(t, m)) continue;
         if (!m->type->is_volatile && is_literal(m->type)) literal++;
         else other++;
     }
     if (other > 0u && (t->kind != WASMICC_CX_UNION || literal == 0u)) return 0;
-    return cx_is_aggregate_ty(t) || t->cls->is_lambda || default_is_trivial(t) || has_constexpr_ctor(t);
+    return cx_is_aggregate_ty(t) || t->cls->is_lambda || cx_default_is_trivial(t) || has_constexpr_ctor(t);
 }
 
 /* Says whether equal values of t always have equal bytes: no padding and no floating-point parts. */
@@ -550,15 +550,15 @@ static int is_trivially_constructible(cx_parser *p, const type_list *types, wasm
     wasmicc_cx_member *m;
     trial t;
     if (!is_constructible(p, types, sp) || !cx_is_trivially_destructible_ty(ty)) return 0;
-    if (types->cnt == 1u) return default_is_trivial(ty);
+    if (types->cnt == 1u) return cx_default_is_trivial(ty);
     if (types->cnt > 2u || !takes_same(p, ty, types->v[1])) return 0;
     if (!has_class_info(unqual(ty))) return 1;
     arg = declval_of(p, types->v[1], sp);
     trial_enter(p, &t);
     m = cx_select_class_ctor(p, ty, &args, &acnt, sp);
     if (!trial_leave(p, &t)) return 0;
-    if (m == NULL) return copy_is_trivial(ty, CXOP_COPY_INIT);
-    return m->is_defaulted && copy_is_trivial(ty, m->type->params[0]->kind == WASMICC_CX_RREF ? CXOP_MOVE_INIT : CXOP_COPY_INIT);
+    if (m == NULL) return cx_copy_is_trivial(ty, CXOP_COPY_INIT);
+    return m->is_defaulted && cx_copy_is_trivial(ty, m->type->params[0]->kind == WASMICC_CX_RREF ? CXOP_MOVE_INIT : CXOP_COPY_INIT);
 }
 
 /* Finds the function that expression e calls, or NULL. */
@@ -592,12 +592,12 @@ static int is_trivially_assignable(
     trial_enter(p, &t);
     fn = called_fn(cx_build_assign(p, WASMICC_CBIN_ASSIGN, declval_of(p, to, sp), declval_of(p, from, sp), sp));
     if (!trial_leave(p, &t)) return 0;
-    if (fn == NULL) return copy_is_trivial(ty, CXOP_COPY_ASSIGN);
+    if (fn == NULL) return cx_copy_is_trivial(ty, CXOP_COPY_ASSIGN);
     for (i = 0u; i < ty->cls->member_count; ++i) {
         const wasmicc_cx_member *m = &ty->cls->members[i];
         if (m->kind != WASMICC_CXMEM_METHOD || m->sym != fn) continue;
         return m->is_defaulted &&
-               copy_is_trivial(ty, m->type->params[0]->kind == WASMICC_CX_RREF ? CXOP_MOVE_ASSIGN : CXOP_COPY_ASSIGN);
+               cx_copy_is_trivial(ty, m->type->params[0]->kind == WASMICC_CX_RREF ? CXOP_MOVE_ASSIGN : CXOP_COPY_ASSIGN);
     }
     return 0;
 }

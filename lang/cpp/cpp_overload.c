@@ -988,6 +988,7 @@ wasmicc_cx_expr *cx_apply_conv_op(
     cx_parser *p, wasmicc_cx_sym *conv_sym, wasmicc_cx_expr *obj, wasmicc_span sp)
 {
     wasmicc_cx_expr **aa = (wasmicc_cx_expr **)wasmicc_arena_alloc(p->arena, sizeof(wasmicc_cx_expr *));
+    cx_use_fn(p, conv_sym);
     aa[0] = cx_is_lvalue_expr(obj) ? cx_make_addr_of(p, obj, sp)
         : cx_bind_ref_arg(p, wasmicc_cx_type_lref(p->arena, wasmicc_cx_type_qual(p->arena, obj->type, 1, 0)), obj, sp);
     if (!wasmicc_cx_type_equal_unqual(conv_sym->type->params[0]->pointee, obj->type)) {

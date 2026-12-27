@@ -417,6 +417,53 @@ void cx_layout_class(
     if (cty->size == 0u) cty->size = cty->align;
 }
 
+/* Finds the unnamed union inside rec that holds member name, or NULL. */
+static const wasmicc_cx_type *unnamed_union_with(const wasmicc_cx_type *rec, const char *name)
+{
+    size_t i;
+    for (i = 0u; i < rec->field_count; ++i) {
+        const wasmicc_cx_type *ty = rec->field_types[i];
+        if (!rec->c_type->fields[i].is_anon || ty == NULL || wasmicc_cx_find_field_type(ty, name) == NULL) continue;
+        return ty->kind == WASMICC_CX_UNION ? ty : unnamed_union_with(ty, name);
+    }
+    return NULL;
+}
+
+/* Finds the union that holds data member m of rec: rec itself or an unnamed one inside it; NULL if there is none. */
+static const wasmicc_cx_type *union_holding(const wasmicc_cx_type *rec, const wasmicc_cx_member *m)
+{
+    if (rec->unqual_self != NULL) rec = rec->unqual_self;
+    if (rec->kind == WASMICC_CX_UNION) return rec;
+    return m->owner_class != NULL && m->name != NULL ? unnamed_union_with(rec, m->name) : NULL;
+}
+
+/* Says whether m is a data member that rec makes and destroys itself, which it does not do for members of a union. */
+int cx_lives_with(const wasmicc_cx_type *rec, const wasmicc_cx_member *m)
+{
+    return cx_is_own_field(rec, m) && union_holding(rec, m) == NULL;
+}
+
+/* Says whether a member of union u has a default initializer. */
+static int union_has_default(const wasmicc_cx_type *u)
+{
+    size_t i;
+    for (i = 0u; i < u->cls->member_count; ++i) {
+        if (u->cls->members[i].kind == WASMICC_CXMEM_FIELD && u->cls->members[i].default_init != NULL) return 1;
+    }
+    return 0;
+}
+
+/* Says whether a member of a union in rec has a destructor of its own, so that rec cannot have a generated one. */
+static int union_blocks_dtor(const wasmicc_cx_type *rec)
+{
+    size_t i;
+    for (i = 0u; i < rec->cls->member_count; ++i) {
+        const wasmicc_cx_member *m = &rec->cls->members[i];
+        if (cx_is_own_field(rec, m) && wasmicc_cx_type_has_dtor(m->type) && !cx_lives_with(rec, m)) return 1;
+    }
+    return 0;
+}
+
 void cx_ensure_implicit_dtor(cx_parser *p, wasmicc_cx_type *rec, wasmicc_span sp)
 {
     wasmicc_cx_class_info *ci = rec->cls;
@@ -425,14 +472,22 @@ void cx_ensure_implicit_dtor(cx_parser *p, wasmicc_cx_type *rec, wasmicc_span sp
     int base_virt = 0;
     (void)sp;
     if (ci == NULL || ci->has_user_dtor || ci->dtor_sym != NULL) return;
+    if (union_blocks_dtor(rec)) {
+        wasmicc_cx_member *cm = cx_add_class_member(p, ci);
+        cm->kind = WASMICC_CXMEM_DTOR;
+        cm->access = WASMICC_CXACC_PUBLIC;
+        cm->name = rec->tag != NULL ? rec->tag : "~";
+        cm->type = wasmicc_cx_type_func(p->arena, wasmicc_cx_type_prim(WASMICC_CX_VOID), NULL, 0u, 0);
+        cm->is_deleted = 1;
+        return;
+    }
     if (ci->base_class != NULL && ci->base_class->cls != NULL && ci->base_class->cls->dtor_sym != NULL) {
         need = 1;
         base_virt = ci->base_class->cls->dtor_sym->is_virtual;
     }
     if (!need) {
         for (i = 0u; i < ci->member_count; ++i) {
-            if (ci->members[i].kind == WASMICC_CXMEM_FIELD &&
-                wasmicc_cx_type_has_dtor(ci->members[i].type)) {
+            if (cx_lives_with(rec, &ci->members[i]) && wasmicc_cx_type_has_dtor(ci->members[i].type)) {
                 need = 1;
                 break;
             }
@@ -537,8 +592,13 @@ void cx_populate_implicit_dtor_body(cx_parser *p, wasmicc_cx_type *rec, wasmicc_
         is_def_dtor = 1;
     } else {
         for (i = 0u; i < ci->member_count; ++i) {
-            const wasmicc_cx_member *m = &ci->members[i];
+            wasmicc_cx_member *m = &ci->members[i];
             if (m->kind == WASMICC_CXMEM_DTOR && m->is_defaulted && m->body_end == m->body_start) {
+                if (union_blocks_dtor(rec)) {
+                    m->is_deleted = 1;
+                    ci->dtor_sym = NULL;
+                    return;
+                }
                 is_def_dtor = 1;
                 break;
             }
@@ -562,7 +622,7 @@ void cx_populate_implicit_dtor_body(cx_parser *p, wasmicc_cx_type *rec, wasmicc_
     }
     for (i = ci->member_count; i > 0u; --i) {
         const wasmicc_cx_member *fm = &ci->members[i - 1u];
-        if (fm->kind == WASMICC_CXMEM_FIELD && wasmicc_cx_type_has_dtor(fm->type)) {
+        if (cx_lives_with(rec, fm) && wasmicc_cx_type_has_dtor(fm->type)) {
             wasmicc_cx_expr *th = cx_alloc_expr(p, WASMICC_CXEXPR_IDENT, sp);
             wasmicc_cx_expr *mem = cx_alloc_expr(p, WASMICC_CXEXPR_MEMBER, sp);
             wasmicc_cx_stmt *fd;
@@ -718,6 +778,21 @@ static wasmicc_cx_expr *object_at(cx_parser *p, wasmicc_cx_expr *ptr, const wasm
     return obj;
 }
 
+/* Says whether nothing initialises member m of rec, which the constructor does not name. */
+static int stays_unset(
+    const wasmicc_cx_type *rec, const wasmicc_cx_member *m, const cx_mem_init_entry *entries, size_t ecnt)
+{
+    const wasmicc_cx_type *u;
+    size_t i;
+    if (!cx_is_own_field(rec, m)) return 1;
+    u = union_holding(rec, m);
+    if (u == NULL) return m->default_init == NULL && !cx_has_default_init(m->type);
+    for (i = 0u; i < ecnt; ++i) { /* only one member of a union is initialised */
+        if (entries[i].name != NULL && wasmicc_cx_find_field_type(u, entries[i].name) != NULL) return 1;
+    }
+    return m->default_init == NULL;
+}
+
 /* Emits what runs before a constructor's body: base, vtable pointer and members; base_call replaces the base's. */
 void cx_emit_ctor_prologue(
     cx_parser *p, wasmicc_cx_type *rec, wasmicc_cx_sym *this_sym,
@@ -772,10 +847,7 @@ void cx_emit_ctor_prologue(
         for (j = 0u; j < ecnt && mi == NULL; ++j) {
             if (entries[j].name != NULL && strcmp(entries[j].name, fm->name) == 0) mi = &entries[j];
         }
-        if (mi == NULL && fm->owner_class != NULL && (fm->owner_class != rec || fm->default_init == NULL)) continue;
-        if (mi == NULL && fm->default_init == NULL && !cx_has_default_init(fm->type)) {
-            continue;
-        }
+        if (mi == NULL && stays_unset(rec, fm, entries, ecnt)) continue;
         msp = mi != NULL ? mi->span : sp;
         mem = cx_alloc_expr(p, WASMICC_CXEXPR_MEMBER, msp);
         mem->as.member.base = cx_ident_of(p, this_sym, msp);
@@ -814,12 +886,14 @@ int cx_parts_lack_default_ctor(const wasmicc_cx_type *t)
 {
     const wasmicc_cx_class_info *ci = t->cls;
     size_t i;
-    if (t->kind == WASMICC_CX_UNION) return 0;
     if (ci->base_class != NULL && cx_lacks_default_ctor(ci->base_class)) return 1;
     for (i = 0u; i < ci->member_count; ++i) {
         const wasmicc_cx_member *m = &ci->members[i];
-        if (m->kind == WASMICC_CXMEM_FIELD && m->owner_class == NULL && m->default_init == NULL && m->type != NULL &&
-            (cx_lacks_default_ctor(m->type) || cx_needs_value(m->type))) {
+        const wasmicc_cx_type *u;
+        if (!cx_is_own_field(t, m) || m->default_init != NULL) continue;
+        u = union_holding(t, m);
+        if (u == NULL ? cx_lacks_default_ctor(m->type) || cx_needs_value(m->type)
+                      : !union_has_default(u) && (cx_lacks_default_ctor(m->type) || !cx_default_is_trivial(m->type))) {
             return 1;
         }
     }
@@ -860,8 +934,7 @@ void cx_ensure_implicit_ctor(cx_parser *p, wasmicc_cx_type *rec, wasmicc_span sp
     if (!need) {
         for (i = 0u; i < ci->member_count; ++i) {
             const wasmicc_cx_member *fm = &ci->members[i];
-            if (fm->kind == WASMICC_CXMEM_FIELD && fm->owner_class == NULL &&
-                (fm->default_init != NULL || cx_has_default_init(fm->type))) {
+            if (!stays_unset(rec, fm, NULL, 0u)) {
                 need = 1;
                 break;
             }
@@ -941,8 +1014,7 @@ int cx_type_needs_copy_move_ctor(const wasmicc_cx_type *ty, int is_move)
     if (ty->cls->base_class != NULL && cx_type_needs_copy_move_ctor(ty->cls->base_class, is_move)) return 1;
     for (i = 0u; i < ty->cls->member_count; ++i) {
         const wasmicc_cx_member *m = &ty->cls->members[i];
-        if (m->kind == WASMICC_CXMEM_FIELD && m->owner_class == NULL &&
-            cx_type_needs_copy_move_ctor(m->type, is_move)) {
+        if (cx_is_own_field(ty, m) && cx_type_needs_copy_move_ctor(m->type, is_move)) {
             return 1;
         }
     }
@@ -972,8 +1044,7 @@ static int type_needs_copy_move_assign(const wasmicc_cx_type *ty, int is_move)
     if (ty->cls->base_class != NULL && type_needs_copy_move_assign(ty->cls->base_class, is_move)) return 1;
     for (i = 0u; i < ty->cls->member_count; ++i) {
         const wasmicc_cx_member *m = &ty->cls->members[i];
-        if (m->kind == WASMICC_CXMEM_FIELD && m->owner_class == NULL &&
-            type_needs_copy_move_assign(m->type, is_move)) {
+        if (cx_is_own_field(ty, m) && type_needs_copy_move_assign(m->type, is_move)) {
             return 1;
         }
     }
@@ -1378,6 +1449,7 @@ static int parts_allow(const wasmicc_cx_type *rec, cx_special_op op)
     for (i = 0u; i < ci->member_count; ++i) {
         const wasmicc_cx_member *m = &ci->members[i];
         if (m->kind == WASMICC_CXMEM_FIELD && !part_allows(m->type, op)) return 0;
+        if (cx_is_own_field(rec, m) && !cx_lives_with(rec, m) && !cx_copy_is_trivial(m->type, op)) return 0;
     }
     return 1;
 }
