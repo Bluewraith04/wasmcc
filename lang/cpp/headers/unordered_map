@@ -1,50 +1,187 @@
 #ifndef WASMICC_CPP_UNORDERED_MAP
 #define WASMICC_CPP_UNORDERED_MAP
+#include <__wasmicc_element_iterator>
+#include <__wasmicc_fail>
+#include <__wasmicc_hash_table>
+#include <__wasmicc_node_handle>
 #include <cstddef>
+#include <functional>
+#include <initializer_list>
+#include <iterator>
+#include <memory>
+#include <tuple>
+#include <type_traits>
 #include <utility>
-#include <vector>
-namespace std {
-template <typename K, typename V>
-class unordered_map {
-    vector<pair<K, V> > data_;
+
+namespace __wasmicc {
+/* What unordered_map and unordered_multimap add to a hash table. */
+template <typename K, typename V, typename Hash, typename Equal, typename A, bool Many>
+class map_table : public hash_table<map_rules<K, V>, Hash, Equal, A, Many> {
+    using base = hash_table<map_rules<K, V>, Hash, Equal, A, Many>;
 public:
-    size_t size() const { return data_.size(); }
-    bool empty() const { return data_.empty(); }
-    void clear() { data_.clear(); }
-    pair<K, V> *begin() { return data_.data(); }
-    pair<K, V> *end() { return data_.data() + data_.size(); }
-    const pair<K, V> *begin() const { return data_.data(); }
-    const pair<K, V> *end() const { return data_.data() + data_.size(); }
-    pair<K, V> *find(const K &k) {
-        for (size_t i = 0; i < data_.size(); ++i) {
-            if (data_[i].first == k) return data_.data() + i;
-        }
-        return data_.data() + data_.size();
+    using mapped_type = V;
+    using typename base::iterator;
+
+    using base::base;
+    map_table() {}
+    map_table(const map_table &) = default;
+    map_table(map_table &&) = default;
+    map_table(const map_table &other, const A &a) : base(other, a) {}
+    map_table(map_table &&other, const A &a) : base(std::move(other), a) {}
+    map_table &operator=(const map_table &) = default;
+    map_table &operator=(map_table &&) = default;
+
+    using base::erase;
+    iterator erase(iterator at) { return base::erase(typename base::const_iterator(at)); }
+};
+}
+
+namespace std {
+template <typename K, typename V, typename Hash = hash<K>, typename Equal = equal_to<K>, typename A = allocator<pair<const K, V>>>
+class unordered_map : public __wasmicc::map_table<K, V, Hash, Equal, A, false> {
+    using base = __wasmicc::map_table<K, V, Hash, Equal, A, false>;
+    using added = typename base::added;
+
+    template <typename Key, typename... Args>
+    added try_add(Key &&key, Args &&...args) {
+        return this->add(nullptr, piecewise_construct, forward_as_tuple(std::forward<Key>(key)),
+                         forward_as_tuple(std::forward<Args>(args)...));
     }
-    size_t count(const K &k) const {
-        for (size_t i = 0; i < data_.size(); ++i) {
-            if (data_[i].first == k) return 1;
-        }
-        return 0;
+    template <typename Key, typename U>
+    added set_value(Key &&key, U &&value) {
+        added result = this->add(nullptr, std::forward<Key>(key), std::forward<U>(value));
+        if (!result.second) result.first->second = std::forward<U>(value);
+        return result;
     }
-    V &operator[](const K &k) {
-        for (size_t i = 0; i < data_.size(); ++i) {
-            if (data_[i].first == k) return data_[i].second;
-        }
-        pair<K, V> entry;
-        entry.first = k;
-        data_.push_back(entry);
-        return data_[data_.size() - 1].second;
+public:
+    using typename base::value_type;
+    using typename base::iterator;
+    using typename base::const_iterator;
+    using insert_return_type = typename base::node_added;
+
+    using base::base;
+    unordered_map() {}
+    unordered_map(const unordered_map &) = default;
+    unordered_map(unordered_map &&) = default;
+    unordered_map(const unordered_map &other, const A &a) : base(other, a) {}
+    unordered_map(unordered_map &&other, const A &a) : base(std::move(other), a) {}
+    unordered_map &operator=(const unordered_map &) = default;
+    unordered_map &operator=(unordered_map &&) = default;
+    unordered_map &operator=(initializer_list<value_type> values) {
+        this->assign(values);
+        return *this;
     }
-    void erase(const K &k) {
-        for (size_t i = 0; i < data_.size(); ++i) {
-            if (data_[i].first == k) {
-                data_[i] = data_[data_.size() - 1];
-                data_.pop_back();
-                return;
-            }
-        }
+
+    V &operator[](const K &key) { return try_add(key).first->second; }
+    V &operator[](K &&key) { return try_add(std::move(key)).first->second; }
+    V &at(const K &key) {
+        const iterator found = this->find(key);
+        if (found == this->end()) __wasmicc::fail("unordered_map at", "the key is not in the map");
+        return found->second;
+    }
+    const V &at(const K &key) const { return const_cast<unordered_map *>(this)->at(key); }
+
+    template <typename... Args>
+    added try_emplace(const K &key, Args &&...args) { return try_add(key, std::forward<Args>(args)...); }
+    template <typename... Args>
+    added try_emplace(K &&key, Args &&...args) { return try_add(std::move(key), std::forward<Args>(args)...); }
+    template <typename... Args>
+    iterator try_emplace(const_iterator, const K &key, Args &&...args) { return try_add(key, std::forward<Args>(args)...).first; }
+    template <typename... Args>
+    iterator try_emplace(const_iterator, K &&key, Args &&...args) {
+        return try_add(std::move(key), std::forward<Args>(args)...).first;
+    }
+    template <typename U>
+    added insert_or_assign(const K &key, U &&value) { return set_value(key, std::forward<U>(value)); }
+    template <typename U>
+    added insert_or_assign(K &&key, U &&value) { return set_value(std::move(key), std::forward<U>(value)); }
+    template <typename U>
+    iterator insert_or_assign(const_iterator, const K &key, U &&value) { return set_value(key, std::forward<U>(value)).first; }
+    template <typename U>
+    iterator insert_or_assign(const_iterator, K &&key, U &&value) {
+        return set_value(std::move(key), std::forward<U>(value)).first;
     }
 };
+
+template <typename K, typename V, typename Hash = hash<K>, typename Equal = equal_to<K>, typename A = allocator<pair<const K, V>>>
+class unordered_multimap : public __wasmicc::map_table<K, V, Hash, Equal, A, true> {
+    using base = __wasmicc::map_table<K, V, Hash, Equal, A, true>;
+public:
+    using typename base::value_type;
+
+    using base::base;
+    unordered_multimap() {}
+    unordered_multimap(const unordered_multimap &) = default;
+    unordered_multimap(unordered_multimap &&) = default;
+    unordered_multimap(const unordered_multimap &other, const A &a) : base(other, a) {}
+    unordered_multimap(unordered_multimap &&other, const A &a) : base(std::move(other), a) {}
+    unordered_multimap &operator=(const unordered_multimap &) = default;
+    unordered_multimap &operator=(unordered_multimap &&) = default;
+    unordered_multimap &operator=(initializer_list<value_type> values) {
+        this->assign(values);
+        return *this;
+    }
+};
+
+template <typename It, typename Hash = hash<__wasmicc::key_of_pairs<It>>, typename Equal = equal_to<__wasmicc::key_of_pairs<It>>,
+          typename A = __wasmicc::pair_allocator<It>, typename = __wasmicc::need_iterator<It>,
+          typename = __wasmicc::need_hash<Hash>, typename = __wasmicc::need_no_allocator<Equal>,
+          typename = __wasmicc::need_allocator<A>>
+unordered_map(It, It, size_t = 0, Hash = Hash(), Equal = Equal(), A = A())
+    -> unordered_map<__wasmicc::key_of_pairs<It>, __wasmicc::mapped_of_pairs<It>, Hash, Equal, A>;
+template <typename K, typename V, typename Hash = hash<remove_const_t<K>>, typename Equal = equal_to<remove_const_t<K>>,
+          typename A = allocator<pair<const K, V>>, typename = __wasmicc::need_hash<Hash>,
+          typename = __wasmicc::need_no_allocator<Equal>, typename = __wasmicc::need_allocator<A>>
+unordered_map(initializer_list<pair<K, V>>, size_t = 0, Hash = Hash(), Equal = Equal(), A = A())
+    -> unordered_map<remove_const_t<K>, V, Hash, Equal, A>;
+template <typename It, typename A, typename = __wasmicc::need_iterator<It>, typename = __wasmicc::need_allocator<A>>
+unordered_map(It, It, size_t, A)
+    -> unordered_map<__wasmicc::key_of_pairs<It>, __wasmicc::mapped_of_pairs<It>, hash<__wasmicc::key_of_pairs<It>>,
+                     equal_to<__wasmicc::key_of_pairs<It>>, A>;
+template <typename It, typename Hash, typename A, typename = __wasmicc::need_iterator<It>,
+          typename = __wasmicc::need_hash<Hash>, typename = __wasmicc::need_allocator<A>>
+unordered_map(It, It, size_t, Hash, A)
+    -> unordered_map<__wasmicc::key_of_pairs<It>, __wasmicc::mapped_of_pairs<It>, Hash,
+                     equal_to<__wasmicc::key_of_pairs<It>>, A>;
+template <typename K, typename V, typename A, typename = __wasmicc::need_allocator<A>>
+unordered_map(initializer_list<pair<K, V>>, size_t, A)
+    -> unordered_map<remove_const_t<K>, V, hash<remove_const_t<K>>, equal_to<remove_const_t<K>>, A>;
+template <typename K, typename V, typename Hash, typename A, typename = __wasmicc::need_hash<Hash>,
+          typename = __wasmicc::need_allocator<A>>
+unordered_map(initializer_list<pair<K, V>>, size_t, Hash, A)
+    -> unordered_map<remove_const_t<K>, V, Hash, equal_to<remove_const_t<K>>, A>;
+
+template <typename It, typename Hash = hash<__wasmicc::key_of_pairs<It>>, typename Equal = equal_to<__wasmicc::key_of_pairs<It>>,
+          typename A = __wasmicc::pair_allocator<It>, typename = __wasmicc::need_iterator<It>,
+          typename = __wasmicc::need_hash<Hash>, typename = __wasmicc::need_no_allocator<Equal>,
+          typename = __wasmicc::need_allocator<A>>
+unordered_multimap(It, It, size_t = 0, Hash = Hash(), Equal = Equal(), A = A())
+    -> unordered_multimap<__wasmicc::key_of_pairs<It>, __wasmicc::mapped_of_pairs<It>, Hash, Equal, A>;
+template <typename K, typename V, typename Hash = hash<remove_const_t<K>>, typename Equal = equal_to<remove_const_t<K>>,
+          typename A = allocator<pair<const K, V>>, typename = __wasmicc::need_hash<Hash>,
+          typename = __wasmicc::need_no_allocator<Equal>, typename = __wasmicc::need_allocator<A>>
+unordered_multimap(initializer_list<pair<K, V>>, size_t = 0, Hash = Hash(), Equal = Equal(), A = A())
+    -> unordered_multimap<remove_const_t<K>, V, Hash, Equal, A>;
+template <typename It, typename A, typename = __wasmicc::need_iterator<It>, typename = __wasmicc::need_allocator<A>>
+unordered_multimap(It, It, size_t, A)
+    -> unordered_multimap<__wasmicc::key_of_pairs<It>, __wasmicc::mapped_of_pairs<It>, hash<__wasmicc::key_of_pairs<It>>,
+                          equal_to<__wasmicc::key_of_pairs<It>>, A>;
+template <typename It, typename Hash, typename A, typename = __wasmicc::need_iterator<It>,
+          typename = __wasmicc::need_hash<Hash>, typename = __wasmicc::need_allocator<A>>
+unordered_multimap(It, It, size_t, Hash, A)
+    -> unordered_multimap<__wasmicc::key_of_pairs<It>, __wasmicc::mapped_of_pairs<It>, Hash,
+                          equal_to<__wasmicc::key_of_pairs<It>>, A>;
+template <typename K, typename V, typename A, typename = __wasmicc::need_allocator<A>>
+unordered_multimap(initializer_list<pair<K, V>>, size_t, A)
+    -> unordered_multimap<remove_const_t<K>, V, hash<remove_const_t<K>>, equal_to<remove_const_t<K>>, A>;
+template <typename K, typename V, typename Hash, typename A, typename = __wasmicc::need_hash<Hash>,
+          typename = __wasmicc::need_allocator<A>>
+unordered_multimap(initializer_list<pair<K, V>>, size_t, Hash, A)
+    -> unordered_multimap<remove_const_t<K>, V, Hash, equal_to<remove_const_t<K>>, A>;
+
+template <typename K, typename V, typename Hash, typename Equal, typename A>
+inline void swap(unordered_map<K, V, Hash, Equal, A> &a, unordered_map<K, V, Hash, Equal, A> &b) noexcept { a.swap(b); }
+template <typename K, typename V, typename Hash, typename Equal, typename A>
+inline void swap(unordered_multimap<K, V, Hash, Equal, A> &a, unordered_multimap<K, V, Hash, Equal, A> &b) noexcept { a.swap(b); }
 }
 #endif

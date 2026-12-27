@@ -1,5 +1,6 @@
 #ifndef WASMICC_CPP_NODE_HANDLE
 #define WASMICC_CPP_NODE_HANDLE
+#include <iterator>
 #include <memory>
 #include <new>
 #include <tuple>
@@ -19,6 +20,9 @@ struct set_rules {
     using element = const K; /* what an iterator gives */
     static constexpr bool is_map = false;
     static const K &key(const K &value) noexcept { return value; }
+    static K &&movable(K &value) noexcept { return std::move(value); }
+    static void assign(K &to, const K &from) { to = from; }
+    static void assign(K &to, K &&from) { to = std::move(from); }
 };
 template <typename K, typename V>
 struct map_rules {
@@ -27,7 +31,27 @@ struct map_rules {
     using element = value_type;
     static constexpr bool is_map = true;
     static const K &key(const value_type &value) noexcept { return value.first; }
+    /* The parts of an element that is given up, the key included. */
+    static std::pair<K &&, V &&> movable(value_type &value) noexcept {
+        return std::pair<K &&, V &&>(std::move(const_cast<K &>(value.first)), std::move(value.second));
+    }
+    static void assign(value_type &to, const value_type &from) {
+        const_cast<K &>(to.first) = from.first;
+        to.second = from.second;
+    }
+    static void assign(value_type &to, std::pair<K &&, V &&> &&from) {
+        const_cast<K &>(to.first) = std::forward<K>(from.first);
+        to.second = std::forward<V>(from.second);
+    }
 };
+
+/* The key and the value type of the pairs an iterator gives. */
+template <typename It>
+using key_of_pairs = std::remove_const_t<typename std::iterator_traits<It>::value_type::first_type>;
+template <typename It>
+using mapped_of_pairs = typename std::iterator_traits<It>::value_type::second_type;
+template <typename It>
+using pair_allocator = std::allocator<std::pair<const key_of_pairs<It>, mapped_of_pairs<It>>>;
 
 /* Finds the key among the arguments that make an element, so that a key already present needs no node. */
 template <typename K, bool IsMap, typename... Args>

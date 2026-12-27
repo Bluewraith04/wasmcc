@@ -1133,8 +1133,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "lib_unordered", stage: 12, area: LIB, title: "std::unordered_map and std::unordered_set", status: "limitation",
-        note: "does not compile yet (the header has no initializer_list constructor)",
+        id: "lib_unordered", stage: 12, area: LIB, title: "std::unordered_map and std::unordered_set", status: "supported",
         code: c`#include "tout.h"
 #include <unordered_map>
 #include <unordered_set>

@@ -1,0 +1,740 @@
+#ifndef WASMICC_CPP_HASH_TABLE
+#define WASMICC_CPP_HASH_TABLE
+#include <__wasmicc_element_iterator>
+#include <__wasmicc_node_handle>
+#include <cstddef>
+#include <functional>
+#include <initializer_list>
+#include <iterator>
+#include <memory>
+#include <type_traits>
+#include <utility>
+
+namespace __wasmicc {
+/* ---------- Buckets ---------- */
+
+/* All elements form one list, in which the elements of a bucket are next to each other. */
+struct hash_link {
+    hash_link *next;
+};
+template <typename T>
+struct hash_node : hash_link {
+    std::size_t hash;
+    T value;
+};
+
+/* A number of buckets is a prime or a power of two; two counts as a prime. */
+inline bool is_power_of_two(std::size_t buckets) noexcept { return buckets > 2 && (buckets & (buckets - 1)) == 0; }
+inline std::size_t bucket_for(std::size_t hash, std::size_t buckets) noexcept {
+    if (is_power_of_two(buckets)) return hash & (buckets - 1);
+    return hash < buckets ? hash : hash % buckets;
+}
+inline bool is_prime(std::size_t n) noexcept {
+    if (n % 2 == 0) return n == 2;
+    for (std::size_t d = 3; d <= n / d; d += 2) {
+        if (n % d == 0) return false;
+    }
+    return n > 1;
+}
+/* The first prime that is not less than n; 0 stays 0. */
+inline std::size_t next_prime(std::size_t n) noexcept {
+    if (n == 0) return 0;
+    while (!is_prime(n)) ++n;
+    return n;
+}
+inline std::size_t next_power_of_two(std::size_t n) noexcept {
+    if (n < 2) return n;
+    std::size_t power = 2;
+    while (power < n) power *= 2;
+    return power;
+}
+/* The buckets needed for a number of elements. */
+inline std::size_t buckets_needed(std::size_t elements, float most_load) noexcept {
+    const float exact = static_cast<float>(elements) / most_load;
+    const std::size_t whole = static_cast<std::size_t>(exact);
+    return static_cast<float>(whole) < exact ? whole + 1 : whole;
+}
+
+/* ---------- Iterators ---------- */
+
+/* Iterator over all elements; T is const where the elements may not change. */
+template <typename T>
+class hash_iterator {
+    hash_link *at_;
+public:
+    using iterator_category = std::forward_iterator_tag;
+    using value_type = std::remove_const_t<T>;
+    using difference_type = std::ptrdiff_t;
+    using pointer = T *;
+    using reference = T &;
+
+    hash_iterator() noexcept : at_(nullptr) {}
+    explicit hash_iterator(hash_link *at) noexcept : at_(at) {}
+    template <typename U, typename = std::enable_if_t<std::is_same<const U, T>::value>>
+    hash_iterator(const hash_iterator<U> &other) noexcept : at_(other.link()) {}
+
+    hash_link *link() const noexcept { return at_; }
+    T &operator*() const noexcept { return static_cast<hash_node<value_type> *>(at_)->value; }
+    T *operator->() const noexcept { return std::addressof(**this); }
+    hash_iterator &operator++() noexcept { at_ = at_->next; return *this; }
+    hash_iterator operator++(int) noexcept { hash_iterator old = *this; at_ = at_->next; return old; }
+};
+template <typename T, typename U>
+inline bool operator==(const hash_iterator<T> &a, const hash_iterator<U> &b) noexcept { return a.link() == b.link(); }
+template <typename T, typename U>
+inline bool operator!=(const hash_iterator<T> &a, const hash_iterator<U> &b) noexcept { return a.link() != b.link(); }
+
+/* Iterator over the elements of one bucket. */
+template <typename T>
+class bucket_iterator {
+    template <typename>
+    friend class bucket_iterator;
+    using node = hash_node<std::remove_const_t<T>>;
+    hash_link *at_;
+    std::size_t bucket_, buckets_;
+public:
+    using iterator_category = std::forward_iterator_tag;
+    using value_type = std::remove_const_t<T>;
+    using difference_type = std::ptrdiff_t;
+    using pointer = T *;
+    using reference = T &;
+
+    bucket_iterator() noexcept : at_(nullptr), bucket_(0), buckets_(0) {}
+    bucket_iterator(hash_link *at, std::size_t bucket, std::size_t buckets) noexcept
+        : at_(at), bucket_(bucket), buckets_(buckets) {}
+    template <typename U, typename = std::enable_if_t<std::is_same<const U, T>::value>>
+    bucket_iterator(const bucket_iterator<U> &other) noexcept
+        : at_(other.at_), bucket_(other.bucket_), buckets_(other.buckets_) {}
+
+    hash_link *link() const noexcept { return at_; }
+    T &operator*() const noexcept { return static_cast<node *>(at_)->value; }
+    T *operator->() const noexcept { return std::addressof(**this); }
+    bucket_iterator &operator++() noexcept {
+        at_ = at_->next;
+        if (at_ != nullptr && bucket_for(static_cast<node *>(at_)->hash, buckets_) != bucket_) at_ = nullptr;
+        return *this;
+    }
+    bucket_iterator operator++(int) noexcept { bucket_iterator old = *this; ++*this; return old; }
+};
+template <typename T, typename U>
+inline bool operator==(const bucket_iterator<T> &a, const bucket_iterator<U> &b) noexcept { return a.link() == b.link(); }
+template <typename T, typename U>
+inline bool operator!=(const bucket_iterator<T> &a, const bucket_iterator<U> &b) noexcept { return a.link() != b.link(); }
+
+/* ---------- The container ---------- */
+
+/* Removes a deduction guide whose hash function is an allocator or a number of buckets. */
+template <typename Hash>
+using need_hash = std::enable_if_t<!is_allocator<Hash>::value && !std::is_integral<Hash>::value>;
+
+/* The common part of the unordered containers; Many allows equal keys. */
+template <typename Rules, typename Hash, typename Equal, typename A, bool Many>
+class hash_table {
+    using memory = std::allocator_traits<A>;
+    using node = hash_node<typename Rules::value_type>;
+    using nodes = typename memory::template rebind_traits<node>;
+    using node_allocator = typename nodes::allocator_type;
+    using slots = typename memory::template rebind_traits<hash_link *>;
+    using slot_allocator = typename slots::allocator_type;
+public:
+    using key_type = typename Rules::key_type;
+    using value_type = typename Rules::value_type;
+    using hasher = Hash;
+    using key_equal = Equal;
+    using allocator_type = A;
+    using size_type = typename memory::size_type;
+    using difference_type = typename memory::difference_type;
+    using reference = value_type &;
+    using const_reference = const value_type &;
+    using pointer = typename memory::pointer;
+    using const_pointer = typename memory::const_pointer;
+    using iterator = hash_iterator<typename Rules::element>;
+    using const_iterator = hash_iterator<const value_type>;
+    using local_iterator = bucket_iterator<typename Rules::element>;
+    using const_local_iterator = bucket_iterator<const value_type>;
+    using node_type = node_handle<Rules, node, A>;
+
+    static_assert(std::is_same<value_type, typename memory::value_type>::value, "the allocator must be for the element type");
+
+protected:
+    using added = std::pair<iterator, bool>;
+    using node_added = node_insert_result<iterator, node_type>;
+
+private:
+    template <typename, typename, typename, typename, bool>
+    friend class hash_table;
+
+    struct beginning : node_allocator {
+        hash_link before; /* its next is the first element */
+        explicit beginning(const node_allocator &a) : node_allocator(a), before() {}
+        explicit beginning(node_allocator &&a) : node_allocator(std::move(a)), before() {}
+    };
+    hash_link **slots_; /* for each bucket the link before its first element, or null */
+    size_type buckets_;
+    beginning my_;
+    owned<size_type, Hash> count_; /* the number of elements, with the hash function */
+    owned<float, Equal> load_;     /* the largest load factor, with the comparison */
+
+    node_allocator &alloc() noexcept { return my_; }
+    const node_allocator &alloc() const noexcept { return my_; }
+    Equal &equal() const noexcept { return const_cast<Equal &>(load_.deleter()); }
+    hash_link *front() const noexcept { return const_cast<hash_link *>(&my_.before); }
+    hash_link *first() const noexcept { return my_.before.next; }
+
+    static value_type &value_of(hash_link *x) noexcept { return static_cast<node *>(x)->value; }
+    static const key_type &key_of(hash_link *x) noexcept { return Rules::key(value_of(x)); }
+    static std::size_t &hash_of(hash_link *x) noexcept { return static_cast<node *>(x)->hash; }
+    std::size_t hash_key(const key_type &key) const { return const_cast<Hash &>(count_.deleter())(key); }
+    size_type bucket_of(hash_link *x) const noexcept { return bucket_for(hash_of(x), buckets_); }
+    bool matches(hash_link *x, std::size_t hash, const key_type &key) const {
+        return hash_of(x) == hash && equal()(key_of(x), key);
+    }
+
+    /* ---------- Memory ---------- */
+
+    template <typename... Args>
+    hash_link *make(Args &&...args) {
+        node *made = std::addressof(*nodes::allocate(alloc(), 1));
+        nodes::construct(alloc(), std::addressof(made->value), std::forward<Args>(args)...);
+        return made;
+    }
+    void destroy(hash_link *at) noexcept {
+        node *old = static_cast<node *>(at);
+        nodes::destroy(alloc(), std::addressof(old->value));
+        nodes::deallocate(alloc(), std::pointer_traits<typename nodes::pointer>::pointer_to(*old), 1);
+    }
+    void destroy_all(hash_link *x) noexcept {
+        while (x != nullptr) {
+            hash_link *const after = x->next;
+            destroy(x);
+            x = after;
+        }
+    }
+    void free_slots() noexcept {
+        if (slots_ == nullptr) return;
+        slot_allocator a(alloc());
+        slots::deallocate(a, std::pointer_traits<typename slots::pointer>::pointer_to(*slots_), buckets_);
+        slots_ = nullptr;
+        buckets_ = 0;
+    }
+    void empty_slots() noexcept {
+        for (size_type i = 0; i < buckets_; ++i) slots_[i] = nullptr;
+    }
+    /* Gives the table n empty buckets. */
+    void set_slots(size_type n) {
+        if (n != buckets_) {
+            free_slots();
+            if (n == 0) return;
+            slot_allocator a(alloc());
+            slots_ = std::addressof(*slots::allocate(a, n));
+            buckets_ = n;
+        }
+        empty_slots();
+    }
+
+    /* Makes the elements a copy of the other table's, and uses the nodes that are there already. */
+    template <bool Move>
+    void copy_from(const hash_table &other) {
+        load_.ptr = other.load_.ptr;
+        if (other.first() == nullptr) {
+            clear();
+            return;
+        }
+        set_slots(other.buckets_);
+        hash_link *last = front();
+        for (hash_link *from = other.first(); from != nullptr; from = from->next) {
+            hash_link *x = last->next;
+            if (x == nullptr) {
+                if constexpr (Move) x = make(Rules::movable(value_of(from)));
+                else x = make(static_cast<const value_type &>(value_of(from)));
+                x->next = nullptr;
+                last->next = x;
+            } else if constexpr (Move) {
+                Rules::assign(value_of(x), Rules::movable(value_of(from)));
+            } else {
+                Rules::assign(value_of(x), static_cast<const value_type &>(value_of(from)));
+            }
+            hash_of(x) = hash_of(from);
+            hash_link *&slot = slots_[bucket_of(x)];
+            if (slot == nullptr) slot = last;
+            last = x;
+        }
+        destroy_all(last->next);
+        last->next = nullptr;
+        count_.ptr = other.count_.ptr;
+    }
+    /* Makes the bucket of the first element right after the elements came from another table. */
+    void settle() noexcept {
+        if (first() != nullptr) slots_[bucket_of(first())] = front();
+    }
+    /* Takes everything but the functions from `other`; this table must have no elements and no buckets. */
+    void take_all(hash_table &other) noexcept {
+        slots_ = other.slots_;
+        buckets_ = other.buckets_;
+        my_.before.next = other.first();
+        count_.ptr = other.count_.ptr;
+        load_.ptr = other.load_.ptr;
+        settle();
+        other.slots_ = nullptr;
+        other.buckets_ = 0;
+        other.my_.before.next = nullptr;
+        other.count_.ptr = 0;
+    }
+
+    /* ---------- Links ---------- */
+
+    /* Puts x after `before`, a link in the bucket of x or the one before it; null for an empty bucket. */
+    void put(hash_link *before, hash_link *x) noexcept {
+        const size_type here = bucket_of(x);
+        if (before == nullptr) {
+            before = front();
+            slots_[here] = before;
+        }
+        x->next = before->next;
+        before->next = x;
+        if (x->next != nullptr) {
+            const size_type after = bucket_of(x->next);
+            if (after != here) slots_[after] = x;
+        }
+        ++count_.ptr;
+    }
+    /* Takes x out of the table. */
+    void take(hash_link *x) noexcept {
+        const size_type here = bucket_of(x);
+        const size_type after = x->next != nullptr ? bucket_of(x->next) : buckets_;
+        hash_link *before = slots_[here];
+        while (before->next != x) before = before->next;
+        if (after != here) {
+            if (before == slots_[here]) slots_[here] = nullptr;
+            if (after != buckets_) slots_[after] = before;
+        }
+        before->next = x->next;
+        --count_.ptr;
+    }
+    /* Spreads the elements over n buckets; equal elements stay together. */
+    void spread(size_type n) {
+        set_slots(n);
+        hash_link *last = front();
+        size_type here = n;
+        while (last->next != nullptr) {
+            hash_link *const x = last->next;
+            const size_type to = bucket_of(x);
+            if (to == here || slots_[to] == nullptr) {
+                if (to != here) slots_[to] = last;
+                last = x;
+                here = to;
+                continue;
+            }
+            hash_link *end = x;
+            if constexpr (Many) {
+                while (end->next != nullptr && equal()(key_of(x), key_of(end->next))) end = end->next;
+            }
+            last->next = end->next;
+            end->next = slots_[to]->next;
+            slots_[to]->next = x;
+        }
+    }
+    /* Makes room for one more element. */
+    void grow() {
+        const float elements = static_cast<float>(count_.ptr + 1);
+        if (buckets_ != 0 && elements <= static_cast<float>(buckets_) * load_.ptr) return;
+        const size_type twice = 2 * buckets_ + !is_power_of_two(buckets_);
+        const size_type needed = buckets_needed(count_.ptr + 1, load_.ptr);
+        rehash(twice < needed ? needed : twice);
+    }
+
+    hash_link *find_link(const key_type &key, std::size_t hash) const {
+        if (buckets_ == 0) return nullptr;
+        const size_type here = bucket_for(hash, buckets_);
+        hash_link *x = slots_[here];
+        if (x == nullptr) return nullptr;
+        for (x = x->next; x != nullptr && (hash_of(x) == hash || bucket_of(x) == here); x = x->next) {
+            if (matches(x, hash, key)) return x;
+        }
+        return nullptr;
+    }
+    hash_link *find_link(const key_type &key) const {
+        return count_.ptr == 0 ? nullptr : find_link(key, hash_key(key));
+    }
+    /* The first element after x that does not equal the key; x itself does. */
+    hash_link *end_of_equal(hash_link *x, const key_type &key) const {
+        x = x->next;
+        if constexpr (Many) {
+            while (x != nullptr && equal()(key_of(x), key)) x = x->next;
+        }
+        return x;
+    }
+    /* The last element equal to x, or else the last of its bucket; null for an empty bucket. */
+    hash_link *place_after_equal(hash_link *x) const {
+        const size_type here = bucket_of(x);
+        hash_link *before = slots_[here];
+        if (before == nullptr) return nullptr;
+        bool found = false;
+        for (; before->next != nullptr && bucket_of(before->next) == here; before = before->next) {
+            const bool same = matches(before->next, hash_of(x), key_of(x));
+            if (found && !same) break;
+            found = same;
+        }
+        return before;
+    }
+
+    /* Adds a node, unless its key is present and may not be again. */
+    added add_node(hash_link *hint, hash_link *x) {
+        if constexpr (Many) {
+            if (hint != nullptr && equal()(key_of(hint), key_of(x))) {
+                hash_of(x) = hash_of(hint);
+                grow();
+                hash_link *before = slots_[bucket_of(x)];
+                while (before->next != hint) before = before->next;
+                put(before, x);
+            } else {
+                hash_of(x) = hash_key(key_of(x));
+                grow();
+                put(place_after_equal(x), x);
+            }
+        } else {
+            const std::size_t hash = hash_key(key_of(x));
+            hash_link *const old = find_link(key_of(x), hash);
+            if (old != nullptr) return added(iterator(old), false);
+            hash_of(x) = hash;
+            grow();
+            put(slots_[bucket_of(x)], x);
+        }
+        return added(iterator(x), true);
+    }
+
+    template <typename P>
+    using need_element = std::enable_if_t<Rules::is_map && std::is_constructible<value_type, P>::value>;
+
+protected:
+    template <typename... Args>
+    added add(hash_link *hint, Args &&...args) {
+        using known = key_in<key_type, Rules::is_map, bare<Args>...>;
+        if constexpr (!Many && known::value) {
+            const std::size_t hash = hash_key(known::get(args...));
+            hash_link *const old = find_link(known::get(args...), hash);
+            if (old != nullptr) return added(iterator(old), false);
+            hash_link *const x = make(std::forward<Args>(args)...);
+            hash_of(x) = hash;
+            grow();
+            put(slots_[bucket_of(x)], x);
+            return added(iterator(x), true);
+        } else {
+            hash_link *const x = make(std::forward<Args>(args)...);
+            const added result = add_node(hint, x);
+            if (!result.second) destroy(x);
+            return result;
+        }
+    }
+    void assign(std::initializer_list<value_type> values) {
+        clear();
+        insert(values.begin(), values.end());
+    }
+
+public:
+    /* ---------- Construction and assignment ---------- */
+
+    hash_table() : slots_(nullptr), buckets_(0), my_(node_allocator(A())), count_(), load_(1.0f) {}
+    explicit hash_table(size_type n, const Hash &hash = Hash(), const Equal &equal = Equal(), const A &a = A())
+        : slots_(nullptr), buckets_(0), my_(node_allocator(a)), count_(0, hash), load_(1.0f, equal) {
+        rehash(n);
+    }
+    hash_table(size_type n, const A &a) : hash_table(n, Hash(), Equal(), a) {}
+    hash_table(size_type n, const Hash &hash, const A &a) : hash_table(n, hash, Equal(), a) {}
+    explicit hash_table(const A &a) : hash_table(0, Hash(), Equal(), a) {}
+    template <typename It, typename = need_iterator<It>>
+    hash_table(It first, It last, size_type n = 0, const Hash &hash = Hash(), const Equal &equal = Equal(), const A &a = A())
+        : hash_table(n, hash, equal, a) {
+        insert(first, last);
+    }
+    template <typename It, typename = need_iterator<It>>
+    hash_table(It first, It last, size_type n, const A &a) : hash_table(first, last, n, Hash(), Equal(), a) {}
+    template <typename It, typename = need_iterator<It>>
+    hash_table(It first, It last, size_type n, const Hash &hash, const A &a) : hash_table(first, last, n, hash, Equal(), a) {}
+    hash_table(std::initializer_list<value_type> values, size_type n = 0, const Hash &hash = Hash(),
+               const Equal &equal = Equal(), const A &a = A())
+        : hash_table(n, hash, equal, a) {
+        insert(values.begin(), values.end());
+    }
+    hash_table(std::initializer_list<value_type> values, size_type n, const A &a) : hash_table(values, n, Hash(), Equal(), a) {}
+    hash_table(std::initializer_list<value_type> values, size_type n, const Hash &hash, const A &a)
+        : hash_table(values, n, hash, Equal(), a) {}
+    hash_table(const hash_table &other)
+        : slots_(nullptr), buckets_(0), my_(nodes::select_on_container_copy_construction(other.alloc())),
+          count_(0, other.count_.deleter()), load_(1.0f, other.load_.deleter()) {
+        copy_from<false>(other);
+    }
+    hash_table(const hash_table &other, const A &a) : hash_table(0, other.count_.deleter(), other.load_.deleter(), a) {
+        copy_from<false>(other);
+    }
+    hash_table(hash_table &&other) noexcept
+        : slots_(nullptr), buckets_(0), my_(std::move(other.alloc())), count_(0, std::move(other.count_.deleter())),
+          load_(1.0f, std::move(other.load_.deleter())) {
+        take_all(other);
+    }
+    hash_table(hash_table &&other, const A &a)
+        : slots_(nullptr), buckets_(0), my_(node_allocator(a)), count_(0, std::move(other.count_.deleter())),
+          load_(1.0f, std::move(other.load_.deleter())) {
+        if (alloc() == other.alloc()) {
+            take_all(other);
+        } else {
+            copy_from<true>(other);
+            other.clear();
+        }
+    }
+    ~hash_table() {
+        destroy_all(first());
+        free_slots();
+    }
+
+    hash_table &operator=(const hash_table &other) {
+        if (this == std::addressof(other)) return *this;
+        count_.deleter() = other.count_.deleter();
+        load_.deleter() = other.load_.deleter();
+        if constexpr (nodes::propagate_on_container_copy_assignment::value) {
+            if (alloc() != other.alloc()) {
+                clear();
+                free_slots();
+            }
+            alloc() = other.alloc();
+        }
+        copy_from<false>(other);
+        return *this;
+    }
+    hash_table &operator=(hash_table &&other) noexcept {
+        if constexpr (!nodes::propagate_on_container_move_assignment::value && !nodes::is_always_equal::value) {
+            if (alloc() != other.alloc()) {
+                count_.deleter() = std::move(other.count_.deleter());
+                load_.deleter() = std::move(other.load_.deleter());
+                copy_from<true>(other);
+                other.clear();
+                return *this;
+            }
+        }
+        clear();
+        free_slots();
+        if constexpr (nodes::propagate_on_container_move_assignment::value) alloc() = std::move(other.alloc());
+        count_.deleter() = std::move(other.count_.deleter());
+        load_.deleter() = std::move(other.load_.deleter());
+        take_all(other);
+        return *this;
+    }
+
+    allocator_type get_allocator() const noexcept { return allocator_type(alloc()); }
+    hasher hash_function() const { return count_.deleter(); }
+    key_equal key_eq() const { return load_.deleter(); }
+
+    /* ---------- Iterators and size ---------- */
+
+    iterator begin() noexcept { return iterator(first()); }
+    iterator end() noexcept { return iterator(); }
+    const_iterator begin() const noexcept { return const_iterator(first()); }
+    const_iterator end() const noexcept { return const_iterator(); }
+    const_iterator cbegin() const noexcept { return begin(); }
+    const_iterator cend() const noexcept { return end(); }
+
+    [[nodiscard]] bool empty() const noexcept { return count_.ptr == 0; }
+    size_type size() const noexcept { return count_.ptr; }
+    size_type max_size() const noexcept {
+        const size_type most = nodes::max_size(alloc()), half = static_cast<size_type>(-1) / 2;
+        return most < half ? most : half;
+    }
+
+    /* ---------- Buckets ---------- */
+
+    local_iterator begin(size_type n) { return local_iterator(first_of(n), n, buckets_); }
+    local_iterator end(size_type n) { return local_iterator(nullptr, n, buckets_); }
+    const_local_iterator begin(size_type n) const { return const_local_iterator(first_of(n), n, buckets_); }
+    const_local_iterator end(size_type n) const { return const_local_iterator(nullptr, n, buckets_); }
+    const_local_iterator cbegin(size_type n) const { return begin(n); }
+    const_local_iterator cend(size_type n) const { return end(n); }
+
+    size_type bucket_count() const noexcept { return buckets_; }
+    size_type max_bucket_count() const noexcept { return slots::max_size(slot_allocator(alloc())); }
+    size_type bucket_size(size_type n) const { return static_cast<size_type>(std::distance(begin(n), end(n))); }
+    size_type bucket(const key_type &key) const { return bucket_for(hash_key(key), buckets_); }
+
+    float load_factor() const noexcept {
+        return buckets_ == 0 ? 0.0f : static_cast<float>(count_.ptr) / static_cast<float>(buckets_);
+    }
+    float max_load_factor() const noexcept { return load_.ptr; }
+    void max_load_factor(float most) { load_.ptr = most < load_factor() ? load_factor() : most; }
+    /* Gives the table at least n buckets, or as few as its elements allow. */
+    void rehash(size_type n) {
+        if (n == 1) n = 2;
+        else if ((n & (n - 1)) != 0) n = next_prime(n);
+        if (n < buckets_) {
+            const size_type needed = buckets_needed(count_.ptr, load_.ptr);
+            const size_type fewest = is_power_of_two(buckets_) ? next_power_of_two(needed) : next_prime(needed);
+            if (n < fewest) n = fewest;
+            if (n >= buckets_) return;
+        }
+        if (n != buckets_) spread(n);
+    }
+    void reserve(size_type n) { rehash(buckets_needed(n, load_.ptr)); }
+
+    /* ---------- Adding elements ---------- */
+
+    template <typename... Args>
+    std::conditional_t<Many, iterator, added> emplace(Args &&...args) {
+        if constexpr (Many) return add(nullptr, std::forward<Args>(args)...).first;
+        else return add(nullptr, std::forward<Args>(args)...);
+    }
+    template <typename... Args>
+    iterator emplace_hint(const_iterator hint, Args &&...args) { return add(hint.link(), std::forward<Args>(args)...).first; }
+
+    std::conditional_t<Many, iterator, added> insert(const value_type &value) { return emplace(value); }
+    std::conditional_t<Many, iterator, added> insert(value_type &&value) { return emplace(std::move(value)); }
+    template <typename P, typename = need_element<P>>
+    std::conditional_t<Many, iterator, added> insert(P &&value) { return emplace(std::forward<P>(value)); }
+    iterator insert(const_iterator hint, const value_type &value) { return emplace_hint(hint, value); }
+    iterator insert(const_iterator hint, value_type &&value) { return emplace_hint(hint, std::move(value)); }
+    template <typename P, typename = need_element<P>>
+    iterator insert(const_iterator hint, P &&value) { return emplace_hint(hint, std::forward<P>(value)); }
+    template <typename It, typename = need_iterator<It>>
+    void insert(It first, It last) {
+        for (; first != last; ++first) emplace(*first);
+    }
+    void insert(std::initializer_list<value_type> values) { insert(values.begin(), values.end()); }
+
+    /* ---------- Moving nodes between containers ---------- */
+
+    std::conditional_t<Many, iterator, node_added> insert(node_type &&handle) {
+        if constexpr (Many) {
+            return add_handle(nullptr, handle).first;
+        } else {
+            const added result = add_handle(nullptr, handle);
+            return node_added{result.first, result.second, std::move(handle)};
+        }
+    }
+    iterator insert(const_iterator hint, node_type &&handle) { return add_handle(hint.link(), handle).first; }
+    node_type extract(const_iterator at) {
+        node_type handle;
+        take(at.link());
+        node_access::fill(handle, static_cast<node *>(at.link()), get_allocator());
+        return handle;
+    }
+    node_type extract(const key_type &key) {
+        hash_link *const x = find_link(key);
+        return x == nullptr ? node_type() : extract(const_iterator(x));
+    }
+    /* Takes the elements of `source` whose keys are allowed here. */
+    template <typename OtherHash, typename OtherEqual, bool OtherMany>
+    void merge(hash_table<Rules, OtherHash, OtherEqual, A, OtherMany> &source) {
+        for (hash_link *x = source.first(), *after; x != nullptr; x = after) {
+            after = x->next;
+            const std::size_t hash = hash_key(key_of(x));
+            if constexpr (!Many) {
+                if (find_link(key_of(x), hash) != nullptr) continue;
+            }
+            source.take(x);
+            hash_of(x) = hash;
+            grow();
+            if constexpr (Many) put(place_after_equal(x), x);
+            else put(slots_[bucket_of(x)], x);
+        }
+    }
+    template <typename OtherHash, typename OtherEqual, bool OtherMany>
+    void merge(hash_table<Rules, OtherHash, OtherEqual, A, OtherMany> &&source) { merge(source); }
+
+    /* ---------- Removing elements ---------- */
+
+    iterator erase(const_iterator at) {
+        hash_link *const x = at.link(), *const after = x->next;
+        take(x);
+        destroy(x);
+        return iterator(after);
+    }
+    iterator erase(const_iterator first, const_iterator last) {
+        while (first != last) first = erase(first);
+        return iterator(last.link());
+    }
+    size_type erase(const key_type &key) {
+        hash_link *const x = find_link(key);
+        if (x == nullptr) return 0;
+        const size_type before = count_.ptr;
+        erase(const_iterator(x), const_iterator(end_of_equal(x, key)));
+        return before - count_.ptr;
+    }
+    void clear() noexcept {
+        if (first() == nullptr) return;
+        destroy_all(first());
+        my_.before.next = nullptr;
+        count_.ptr = 0;
+        empty_slots();
+    }
+    void swap(hash_table &other) noexcept {
+        using std::swap;
+        swap(slots_, other.slots_);
+        swap(buckets_, other.buckets_);
+        swap(my_.before, other.my_.before);
+        swap(count_.ptr, other.count_.ptr);
+        swap(count_.deleter(), other.count_.deleter());
+        swap(load_.ptr, other.load_.ptr);
+        swap(load_.deleter(), other.load_.deleter());
+        if constexpr (nodes::propagate_on_container_swap::value) swap(alloc(), other.alloc());
+        settle();
+        other.settle();
+    }
+
+    /* ---------- Searching ---------- */
+
+    iterator find(const key_type &key) { return iterator(find_link(key)); }
+    const_iterator find(const key_type &key) const { return const_iterator(find_link(key)); }
+    size_type count(const key_type &key) const {
+        const auto range = equal_range(key);
+        return static_cast<size_type>(std::distance(range.first, range.second));
+    }
+    std::pair<iterator, iterator> equal_range(const key_type &key) { return range_of<iterator>(key); }
+    std::pair<const_iterator, const_iterator> equal_range(const key_type &key) const { return range_of<const_iterator>(key); }
+
+private:
+    hash_link *first_of(size_type n) const { return slots_[n] == nullptr ? nullptr : slots_[n]->next; }
+    template <typename Iterator>
+    std::pair<Iterator, Iterator> range_of(const key_type &key) const {
+        hash_link *const x = find_link(key);
+        return std::pair<Iterator, Iterator>(Iterator(x), Iterator(x == nullptr ? nullptr : end_of_equal(x, key)));
+    }
+    added add_handle(hash_link *hint, node_type &handle) {
+        node *const x = node_access::node(handle);
+        if (x == nullptr) return added(end(), false);
+        const added result = add_node(hint, x);
+        if (result.second) node_access::forget(handle);
+        return result;
+    }
+};
+
+/* ---------- Comparison ---------- */
+
+/* Says whether two ranges hold the same elements in any order. */
+template <typename Range>
+inline bool same_elements(const Range &a, const Range &b) {
+    if (std::distance(a.first, a.second) != std::distance(b.first, b.second)) return false;
+    for (auto at = a.first; at != a.second; ++at) {
+        std::ptrdiff_t more = 0;
+        for (auto p = a.first; p != a.second; ++p) more += *p == *at;
+        for (auto p = b.first; p != b.second; ++p) more -= *p == *at;
+        if (more != 0) return false;
+    }
+    return true;
+}
+template <typename R, typename H, typename E, typename A, bool M>
+inline bool operator==(const hash_table<R, H, E, A, M> &a, const hash_table<R, H, E, A, M> &b) {
+    if (a.size() != b.size()) return false;
+    for (auto at = a.begin(); at != a.end();) {
+        if constexpr (M) {
+            const auto range = a.equal_range(R::key(*at));
+            if (!same_elements(range, b.equal_range(R::key(*at)))) return false;
+            at = range.second;
+        } else {
+            const auto found = b.find(R::key(*at));
+            if (found == b.end() || !(*at == *found)) return false;
+            ++at;
+        }
+    }
+    return true;
+}
+template <typename R, typename H, typename E, typename A, bool M>
+inline bool operator!=(const hash_table<R, H, E, A, M> &a, const hash_table<R, H, E, A, M> &b) { return !(a == b); }
+}
+#endif

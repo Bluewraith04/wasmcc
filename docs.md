@@ -415,7 +415,7 @@ C files. The language checks pass; some standard library checks do not.
 - global objects, C headers and `extern "C"`.
 
 **Working library parts:** `<utility>`, `<initializer_list>`, `<new>`, `<type_traits>`, `<limits>`, `<memory>`,
-`<string>`, `<string_view>`, `<vector>`, `<array>`, `<deque>`, `<list>`, `<forward_list>`, `<stack>`, `<queue>`, `<map>`, `<set>`, `<tuple>`, `<span>`, `<iterator>`, `<algorithm>`, `<numeric>`, `<functional>`, `<complex>`, all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest),
+`<string>`, `<string_view>`, `<vector>`, `<array>`, `<deque>`, `<list>`, `<forward_list>`, `<stack>`, `<queue>`, `<map>`, `<set>`, `<unordered_map>`, `<unordered_set>`, `<tuple>`, `<span>`, `<iterator>`, `<algorithm>`, `<numeric>`, `<functional>`, `<complex>`, all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest),
 and `std::cout`.
 
 - `long double`, `wchar_t`, `char16_t` and `char32_t` are types of their own, as C++ requires.
@@ -437,6 +437,9 @@ and `std::cout`.
 - `<map>` and `<set>`, with `multimap` and `multiset`, have every C++17 member, including node handles, `merge` and
   lookup with other types than the key. They compare keys as often as libc++. `at` with a missing key prints
   `map at: the key is not in the map` and stops the program.
+- `<unordered_map>` and `<unordered_set>`, with the `multi` versions, have every C++17 member. Buckets grow as in
+  libc++, so elements come in the same order there. `at` with a missing key prints
+  `unordered_map at: the key is not in the map` and stops the program.
 - `<tuple>` has every C++17 name.
 - `<algorithm>` and `<numeric>` have every C++17 function except the forms that take an execution policy. `sort`, `nth_element`
   and the heap functions leave equal elements in the same order as libc++, and `shuffle` and `sample` pick the
@@ -460,7 +463,7 @@ and `std::cout`.
   output (`wprintf`, `wscanf`, `fgetws` and the rest), and the less common `wcs*` functions.
 - `printf`, `scanf` and `strftime` come from the C library ([section 5](#5-c-library)).
 
-**Not working yet:** `<unordered_map>`, `<unordered_set>`, `<bitset>`, `<optional>`, `<variant>`, `<any>`,
+**Not working yet:** `<bitset>`, `<optional>`, `<variant>`, `<any>`,
 string streams, `<chrono>`, `<random>` and the other library headers. The headers are built into
 `wasmicc++`, but programs that use them fail to compile, crash or print wrong results.
 
@@ -771,7 +774,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 61.9 KB (170,925 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 276.2 KB (1,040,118 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 283.3 KB (1,087,712 bytes raw) |
 | `libc` pack | 48.7 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |

@@ -860,13 +860,10 @@ void cx_ensure_implicit_ctor(cx_parser *p, wasmicc_cx_type *rec, wasmicc_span sp
     if (!need) {
         for (i = 0u; i < ci->member_count; ++i) {
             const wasmicc_cx_member *fm = &ci->members[i];
-            if (fm->kind == WASMICC_CXMEM_FIELD && fm->owner_class == NULL) {
-                if (fm->default_init != NULL) { need = 1; break; }
-                if (fm->type != NULL && (fm->type->kind == WASMICC_CX_STRUCT || fm->type->kind == WASMICC_CX_UNION) &&
-                    fm->type->cls != NULL && (fm->type->cls->has_user_ctor || fm->type->cls->def_ctor_sym != NULL)) {
-                    need = 1;
-                    break;
-                }
+            if (fm->kind == WASMICC_CXMEM_FIELD && fm->owner_class == NULL &&
+                (fm->default_init != NULL || cx_has_default_init(fm->type))) {
+                need = 1;
+                break;
             }
         }
     }

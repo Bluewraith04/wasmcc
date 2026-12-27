@@ -1119,8 +1119,7 @@ int main() {
 `,
     }),
     dsa({
-        id: "d_unordered_lookups", status: "limitation", title: "D23: Pairs, anagrams and duplicates with unordered containers",
-        note: "<unordered_map> is not complete yet",
+        id: "d_unordered_lookups", status: "supported", title: "D23: Pairs, anagrams and duplicates with unordered containers",
         code: c`#include <algorithm>
 #include <cstdio>
 #include <string>
@@ -1737,8 +1736,7 @@ int main() {
 `,
     }),
     dsa({
-        id: "d_linear_sorts", status: "limitation", title: "D34: Counting, radix and bucket sort",
-        note: "<list> is not complete yet",
+        id: "d_linear_sorts", status: "supported", title: "D34: Counting, radix and bucket sort",
         code: c`#include <algorithm>
 #include <array>
 #include <cstdio>

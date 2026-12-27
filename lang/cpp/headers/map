@@ -2,6 +2,7 @@
 #define WASMICC_CPP_MAP
 #include <__wasmicc_element_iterator>
 #include <__wasmicc_fail>
+#include <__wasmicc_node_handle>
 #include <__wasmicc_tree>
 #include <cstddef>
 #include <functional>
@@ -45,14 +46,6 @@ public:
     using base::erase;
     iterator erase(iterator at) { return base::erase(typename base::const_iterator(at)); }
 };
-
-/* The key and the value type of the pairs an iterator gives. */
-template <typename It>
-using key_of_pairs = std::remove_const_t<typename std::iterator_traits<It>::value_type::first_type>;
-template <typename It>
-using mapped_of_pairs = typename std::iterator_traits<It>::value_type::second_type;
-template <typename It>
-using pair_allocator = std::allocator<std::pair<const key_of_pairs<It>, mapped_of_pairs<It>>>;
 }
 
 namespace std {

@@ -259,22 +259,13 @@ private:
     }
     template <bool Move>
     tree_link *make_like(value_type &value) {
-        if constexpr (!Move) return make(static_cast<const value_type &>(value));
-        else if constexpr (Rules::is_map) return make(std::move(const_cast<key_type &>(value.first)), std::move(value.second));
-        else return make(std::move(value));
+        if constexpr (Move) return make(Rules::movable(value));
+        else return make(static_cast<const value_type &>(value));
     }
     template <bool Move>
     static void assign_value(value_type &to, value_type &from) {
-        if constexpr (!Rules::is_map) {
-            if constexpr (Move) to = std::move(from);
-            else to = static_cast<const value_type &>(from);
-        } else if constexpr (Move) {
-            const_cast<key_type &>(to.first) = std::move(const_cast<key_type &>(from.first));
-            to.second = std::move(from.second);
-        } else {
-            const_cast<key_type &>(to.first) = from.first;
-            to.second = static_cast<const value_type &>(from).second;
-        }
+        if constexpr (Move) Rules::assign(to, Rules::movable(from));
+        else Rules::assign(to, static_cast<const value_type &>(from));
     }
     /* Makes the subtree at `to` a copy of `from`, and uses the nodes that are there already. */
     template <bool Move>

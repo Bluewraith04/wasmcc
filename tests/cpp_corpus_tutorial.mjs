@@ -8493,8 +8493,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_unordered_map_basics", stage: 12, title: "T190: std::unordered_map with built-in and own keys",
-        note: "<unordered_map> is not complete yet",
+        id: "t_unordered_map_basics", stage: 12, status: "supported", title: "T190: std::unordered_map with built-in and own keys",
         code: c`#include <algorithm>
 #include <cstdio>
 #include <functional>
@@ -8543,8 +8542,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_unordered_set_basics", stage: 12, title: "T191: std::unordered_set",
-        note: "<unordered_set> is not complete yet",
+        id: "t_unordered_set_basics", stage: 12, status: "supported", title: "T191: std::unordered_set",
         code: c`#include <algorithm>
 #include <cstdio>
 #include <set>
@@ -8582,8 +8580,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_unordered_multi_basics", stage: 12, title: "T192: std::unordered_multimap and std::unordered_multiset",
-        note: "<unordered_map> is not complete yet",
+        id: "t_unordered_multi_basics", stage: 12, status: "supported", title: "T192: std::unordered_multimap and std::unordered_multiset",
         code: c`#include <algorithm>
 #include <cstdio>
 #include <string>
@@ -12336,6 +12333,1029 @@ int main() {
     s.push(1.5);
     s.push(2.5);
     std::printf("\n%d %d\n", s.depth(), Tag().read());
+}
+`,
+    }),
+    tut({
+        id: "t_unordered_set_buckets", stage: 12, status: "supported", title: "T234: Buckets, growth and order of std::unordered_set with a known hash",
+        code: c`/* unordered_set and unordered_multiset: growth, order for a known hash, and how often hash and equality are called. */
+#include <cstdio>
+#include <initializer_list>
+#include <iterator>
+#include <string>
+#include <type_traits>
+#include <unordered_set>
+#include <utility>
+
+static int hashes = 0, equals = 0;
+struct Hash {
+    std::size_t factor = 1;
+    std::size_t operator()(int x) const { ++hashes; return static_cast<std::size_t>(x) * factor; }
+};
+struct Equal {
+    bool operator()(int a, int b) const { ++equals; return a == b; }
+};
+using S = std::unordered_set<int, Hash, Equal>;
+using M = std::unordered_multiset<int, Hash, Equal>;
+
+template <typename C>
+static void show(const char *what, const C &c) {
+    std::printf("%s:", what);
+    for (const int x : c) std::printf(" %d", x);
+    /* Libraries differ in how often they hash an element of a multiset. */
+    if (std::is_same<C, M>::value) hashes = 0;
+    std::printf(" | %u in %u, %d %d\n", static_cast<unsigned>(c.size()), static_cast<unsigned>(c.bucket_count()), hashes, equals);
+    hashes = equals = 0;
+}
+
+template <typename C>
+static bool sound(const C &c) {
+    std::size_t n = 0;
+    for (std::size_t b = 0; b < c.bucket_count(); ++b) {
+        std::size_t here = 0;
+        for (auto it = c.begin(b); it != c.end(b); ++it, ++here) {
+            if (c.bucket(*it) != b) return false;
+        }
+        if (here != c.bucket_size(b)) return false;
+        n += here;
+    }
+    return n == c.size() && n == static_cast<std::size_t>(std::distance(c.begin(), c.end()));
+}
+
+int main() {
+    {
+        S s;
+        show("empty", s);
+        for (int i = 0; i < 12; ++i) {
+            const auto r = s.insert(i * 7 % 40);
+            std::printf("%d%d ", r.second, *r.first == i * 7 % 40);
+        }
+        show("twelve", s);
+        std::printf("%d %d ", s.insert(7).second, static_cast<int>(s.count(8)));
+        show("again", s);
+        std::printf("%d %d %d ", s.find(14) != s.end(), s.find(1000) == s.end(), sound(s));
+        show("found", s);
+        s.rehash(50);
+        show("rehash 50", s);
+        s.rehash(0);
+        show("rehash 0", s);
+        s.reserve(100);
+        show("reserve 100", s);
+        s.max_load_factor(2.5f);
+        s.rehash(1);
+        show("rehash 1", s);
+        std::printf("%d %.4f %.4f\n", sound(s), static_cast<double>(s.load_factor()), static_cast<double>(s.max_load_factor()));
+        hashes = equals = 0;
+        std::printf("%d %d ", static_cast<int>(s.erase(14)), static_cast<int>(s.erase(15)));
+        auto it = s.erase(s.begin());
+        std::printf("%d ", it == s.begin());
+        show("erased", s);
+        it = s.erase(std::next(s.begin(), 2), std::next(s.begin(), 6));
+        std::printf("%d %d ", it == std::next(s.begin(), 2), sound(s));
+        show("range erased", s);
+        S t(s), u;
+        show("copy", t);
+        u = s;
+        show("assigned", u);
+        u.insert({100, 101, 102});
+        t = u;
+        show("assigned larger", t);
+        u = {5, 6, 5, 7};
+        show("list", u);
+        t.swap(u);
+        show("swapped t", t);
+        show("swapped u", u);
+        S v(std::move(u));
+        show("moved", v);
+        std::printf("%d %d\n", static_cast<int>(u.size()), u.begin() == u.end());
+        v.clear();
+        show("cleared", v);
+        v.insert(3);
+        show("reused", v);
+    }
+    {
+        S s(8);
+        for (int i = 0; i < 20; ++i) s.insert(i * 8);
+        show("power of two", s);
+        s.rehash(16);
+        show("still", s);
+        s.rehash(64);
+        show("64", s);
+        s.erase(s.begin(), std::next(s.begin(), 15));
+        s.rehash(0);
+        show("shrunk", s);
+        S t({1, 2, 3}, 0, Hash{5});
+        show("factor", t);
+        std::printf("%d %d %d\n", static_cast<int>(t.hash_function()(3)), t.key_eq()(2, 2), static_cast<int>(t.bucket(3)));
+        hashes = equals = 0;
+        s = t;
+        show("other hash", s);
+        S all(0, Hash{0});
+        for (int i = 0; i < 6; ++i) all.insert(i);
+        show("one bucket", all);
+        std::printf("%d ", static_cast<int>(all.bucket_size(0)));
+        all.erase(3);
+        show("one less", all);
+    }
+    {
+        M m;
+        for (int i = 0; i < 14; ++i) m.insert(i % 5);
+        show("multi", m);
+        std::printf("%d %d %d ", static_cast<int>(m.count(2)), static_cast<int>(m.count(9)), sound(m));
+        const auto r = m.equal_range(1);
+        std::printf("%d ", static_cast<int>(std::distance(r.first, r.second)));
+        show("counted", m);
+        m.insert({20, 31, 20, 1});
+        show("more", m);
+        m.rehash(100);
+        show("rehash", m);
+        std::printf("%d ", static_cast<int>(m.erase(1)));
+        m.erase(m.find(2));
+        show("erased", m);
+        m.insert(m.find(3), 3);
+        m.insert(m.begin(), 4);
+        m.emplace_hint(m.end(), 0);
+        show("hinted", m);
+        M n(m.begin(), m.end(), 3);
+        show("from range", n);
+        std::printf("%d %d ", m == n, m != n);
+        show("equal", n);
+        n.erase(n.find(0));
+        n.insert(77);
+        std::printf("%d ", m == n);
+        show("different", n);
+        M o(0, Hash{0});
+        for (int i = 0; i < 9; ++i) o.insert(i % 3);
+        show("one bucket", o);
+        std::printf("%d %d\n", static_cast<int>(o.erase(1)), sound(o));
+    }
+    {
+        std::unordered_set<std::string> words;
+        unsigned state = 7;
+        int added = 0, removed = 0;
+        for (int i = 0; i < 5000; ++i) {
+            state = state * 1103515245u + 12345u;
+            const std::string w = "w" + std::to_string(state >> 16 & 1023);
+            if (state >> 28 & 1) added += words.insert(w).second;
+            else removed += static_cast<int>(words.erase(w));
+        }
+        std::printf("%d %d %d %d\n", added, removed, static_cast<int>(words.size()), sound(words));
+    }
+}
+`,
+    }),
+    tut({
+        id: "t_unordered_map_adding", stage: 12, status: "supported", title: "T235: Every way to add to an unordered map, and what it copies or moves",
+        code: c`/* unordered_map and unordered_multimap: every way to add and look up elements, and what is copied or moved. */
+#include <algorithm>
+#include <cstdio>
+#include <functional>
+#include <memory>
+#include <string>
+#include <tuple>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+static int made = 0, copied = 0, moved = 0;
+struct Item {
+    int v;
+    Item(int v = -1) : v(v) { ++made; }
+    Item(int a, int b) : v(a * b) { ++made; }
+    Item(const Item &o) : v(o.v) { ++copied; }
+    Item(Item &&o) noexcept : v(o.v) { o.v = -2; ++moved; }
+    Item &operator=(const Item &o) { v = o.v; ++copied; return *this; }
+    Item &operator=(Item &&o) noexcept { v = o.v; o.v = -2; ++moved; return *this; }
+};
+static void counts(const char *what) {
+    std::printf("%s %d %d %d\n", what, made, copied, moved);
+    made = copied = moved = 0;
+}
+
+template <typename C>
+static void sorted(const char *what, const C &c) {
+    std::vector<std::pair<std::string, int>> v;
+    for (const auto &e : c) v.emplace_back(e.first, e.second);
+    std::sort(v.begin(), v.end());
+    std::printf("%s:", what);
+    for (const auto &e : v) std::printf(" %s=%d", e.first.c_str(), e.second);
+    std::printf("\n");
+}
+
+struct Point {
+    int x, y;
+    bool operator==(const Point &o) const { return x == o.x && y == o.y; }
+};
+namespace std {
+template <>
+struct hash<Point> {
+    size_t operator()(const Point &p) const noexcept { return static_cast<size_t>(p.x * 31 + p.y); }
+};
+}
+enum class Color { red, green, blue };
+
+int main() {
+    {
+        std::unordered_map<std::string, int> m{{"one", 1}, {"two", 2}, {"one", 11}};
+        m["three"] = 3;
+        ++m["four"];
+        m.insert({"five", 5});
+        m.insert(std::make_pair("six", 6));
+        m.emplace("seven", 7);
+        m.insert(m.end(), {"eight", 8});
+        m.emplace_hint(m.begin(), "nine", 9);
+        std::printf("%d %d ", m.try_emplace("one", 100).second, m.try_emplace("ten", 10).second);
+        std::printf("%d %d ", m.insert_or_assign("two", 22).second, m.insert_or_assign("eleven", 11).second);
+        m.insert_or_assign(m.begin(), "three", 33);
+        m.try_emplace(m.begin(), "twelve", 12);
+        std::printf("%d %d %d\n", m.at("three"), static_cast<int>(m.count("none")), static_cast<int>(m.size()));
+        sorted("map", m);
+        for (auto &e : m) e.second *= 2;
+        for (auto it = m.begin(); it != m.end();) {
+            if (it->second % 4 == 0) it = m.erase(it);
+            else ++it;
+        }
+        sorted("left", m);
+        const auto &c = m;
+        std::printf("%d %d %d\n", c.at("one"), c.find("one")->second, c.find("two") == c.end());
+        m = {{"x", 1}, {"y", 2}, {"x", 3}};
+        sorted("list", m);
+        std::printf("%d %d\n", m == std::unordered_map<std::string, int>{{"y", 2}, {"x", 1}}, m != c);
+    }
+    {
+        std::unordered_map<int, Item> m;
+        m[1];
+        counts("[]");
+        m[1] = Item(5);
+        counts("[] =");
+        m.insert({2, Item(6)});
+        counts("insert");
+        const std::pair<const int, Item> p(2, 7);
+        m.insert(p);
+        counts("insert old");
+        m.emplace(3, 8);
+        counts("emplace");
+        m.emplace(3, 9);
+        counts("emplace old");
+        m.emplace(std::piecewise_construct, std::forward_as_tuple(4), std::forward_as_tuple(5, 6));
+        counts("piecewise");
+        m.try_emplace(5, 7, 8);
+        m.try_emplace(5, 9, 9);
+        counts("try_emplace");
+        m.insert_or_assign(5, Item(1));
+        m.insert_or_assign(6, Item(2));
+        counts("insert_or_assign");
+        std::unordered_map<int, Item> n(m), o(std::move(m));
+        counts("copy, move");
+        n = o;
+        counts("copy again");
+        m = std::move(n);
+        counts("move again");
+        int sum = 0;
+        for (const auto &e : o) sum += e.first * e.second.v;
+        std::printf("%d %d %d\n", sum, static_cast<int>(m.size()), static_cast<int>(n.size()));
+        std::vector<std::pair<int, Item>> v{{1, 1}, {2, 2}, {1, 3}};
+        counts("vector");
+        std::unordered_map<int, Item> q(v.begin(), v.end());
+        counts("range");
+        std::unordered_multimap<int, Item> r(v.begin(), v.end());
+        counts("multi range");
+        q.insert(v.begin(), v.end());
+        counts("range again");
+    }
+    {
+        std::unordered_map<std::string, std::unique_ptr<int>> m;
+        m["a"] = std::make_unique<int>(1);
+        m.emplace("b", std::make_unique<int>(2));
+        m.insert({"c", std::make_unique<int>(3)});
+        auto three = std::make_unique<int>(4);
+        std::printf("%d ", m.try_emplace("c", std::move(three)).second);
+        std::printf("%d %d %d\n", three != nullptr, *m.at("c"), *m["a"] + *m["b"]);
+        std::unordered_map<std::string, std::unique_ptr<int>> n = std::move(m);
+        std::printf("%d %d\n", static_cast<int>(n.size()), static_cast<int>(m.size()));
+    }
+    {
+        std::unordered_multimap<std::string, int> m{{"b", 1}, {"a", 2}};
+        m.insert({"b", 3});
+        m.emplace("b", 4);
+        m.insert(std::make_pair("c", 5));
+        m.insert({{"a", 6}, {"d", 7}});
+        std::printf("%d %d %d\n", static_cast<int>(m.count("b")), static_cast<int>(m.count("z")), static_cast<int>(m.size()));
+        auto r = m.equal_range("b");
+        for (auto it = r.first; it != r.second; ++it) std::printf("%d ", it->second);
+        std::unordered_multimap<std::string, int> n{{"d", 7}, {"a", 6}, {"a", 2}, {"b", 4}, {"b", 1}, {"b", 3}, {"c", 5}};
+        std::printf("| %d ", m == n);
+        n.find("c")->second = 6;
+        std::printf("%d ", m == n);
+        m.erase(r.first);
+        std::printf("%d %d ", static_cast<int>(m.erase("b")), static_cast<int>(m.erase("q")));
+        sorted("multi", m);
+    }
+    {
+        std::unordered_map<Point, char> g;
+        for (int x = 0; x < 5; ++x)
+            for (int y = 0; y < 5; ++y) g[{x, y}] = static_cast<char>('a' + x * 5 + y);
+        std::printf("%c %d %c\n", g.at({3, 2}), static_cast<int>(g.count({5, 5})), g.find(Point{1, 1})->second);
+        std::unordered_map<Color, const char *> names{{Color::red, "red"}, {Color::blue, "blue"}};
+        std::printf("%s %d\n", names[Color::blue], names[Color::green] == nullptr);
+        auto hash = [](const std::string &s) { return s.size(); };
+        auto same = [](const std::string &a, const std::string &b) { return a.size() == b.size(); };
+        std::unordered_map<std::string, int, decltype(hash), decltype(same)> by_size(4, hash, same);
+        for (const char *w : {"to", "be", "or", "not", "that", "is", "question"}) ++by_size[w];
+        std::printf("%d %d %d\n", by_size["xx"], by_size["yyyy"], static_cast<int>(by_size.size()));
+        std::unordered_map<int, std::function<int(int)>> f;
+        f[1] = [](int x) { return x + 1; };
+        f[2] = [&f](int x) { return f[1](x) * 2; };
+        std::printf("%d\n", f[2](10));
+        std::unordered_map<int, std::unordered_map<int, std::vector<int>>> deep;
+        deep[1][2].push_back(3);
+        deep[1][2].push_back(4);
+        deep[1][5];
+        auto copy = deep;
+        copy[1][2][0] = 9;
+        std::printf("%d %d %d\n", deep[1][2][0], copy[1][2][0], static_cast<int>(copy[1].size()));
+        for (auto &[k, v] : deep[1]) v.push_back(k);
+        std::printf("%d %d\n", deep[1][2].back(), deep[1][5].back());
+    }
+}
+`,
+    }),
+    tut({
+        id: "t_unordered_node_handles", stage: 12, status: "supported", title: "T236: Node handles, merging and allocators of the unordered containers",
+        code: c`/* Node handles, merging and allocators that differ, for the unordered containers. */
+#include <algorithm>
+#include <cstdio>
+#include <functional>
+#include <memory>
+#include <string>
+#include <type_traits>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+static int blocks = 0;
+template <typename T, bool Follow>
+struct Arena {
+    using value_type = T;
+    using propagate_on_container_copy_assignment = std::bool_constant<Follow>;
+    using propagate_on_container_move_assignment = std::bool_constant<Follow>;
+    using propagate_on_container_swap = std::bool_constant<Follow>;
+    template <typename U>
+    struct rebind { using other = Arena<U, Follow>; };
+    int id;
+    explicit Arena(int id = 0) : id(id) {}
+    template <typename U>
+    Arena(const Arena<U, Follow> &o) : id(o.id) {}
+    T *allocate(std::size_t n) { ++blocks; return std::allocator<T>().allocate(n); }
+    void deallocate(T *p, std::size_t n) { --blocks; std::allocator<T>().deallocate(p, n); }
+    Arena select_on_container_copy_construction() const { return Arena(id + 100); }
+};
+template <typename T, typename U, bool F>
+bool operator==(const Arena<T, F> &a, const Arena<U, F> &b) { return a.id == b.id; }
+template <typename T, typename U, bool F>
+bool operator!=(const Arena<T, F> &a, const Arena<U, F> &b) { return a.id != b.id; }
+
+template <typename C>
+static void show(const char *what, const C &c) {
+    std::vector<std::string> v;
+    for (const auto &e : c) {
+        if constexpr (std::is_same<typename C::value_type, typename C::key_type>::value) v.push_back(e);
+        else v.push_back(e.first + "=" + std::to_string(e.second));
+    }
+    std::sort(v.begin(), v.end());
+    std::printf("%s:", what);
+    for (const auto &e : v) std::printf(" %s", e.c_str());
+    std::printf(" (%u)\n", static_cast<unsigned>(c.size()));
+}
+
+template <bool Follow>
+static void allocators() {
+    using A = Arena<std::pair<const std::string, int>, Follow>;
+    using M = std::unordered_map<std::string, int, std::hash<std::string>, std::equal_to<std::string>, A>;
+    M a({{"one", 1}, {"two", 2}, {"three", 3}}, 0, A(1)), b({{"four", 4}, {"five", 5}}, 0, A(2));
+    M c(a), d(a, A(3)), e(std::move(b), A(2)), f(std::move(a), A(4));
+    std::printf("%d %d %d %d | ", c.get_allocator().id, d.get_allocator().id, e.get_allocator().id, f.get_allocator().id);
+    show("moved from", a);
+    show("other allocator", f);
+    c = e;
+    std::printf("%d ", c.get_allocator().id);
+    show("copied", c);
+    d = std::move(e);
+    std::printf("%d ", d.get_allocator().id);
+    show("moved", d);
+    M g(f.get_allocator());
+    g["zero"] = 0;
+    swap(g, f);
+    show("swapped", g);
+    M h(A(7));
+    if (Follow) swap(h, g);
+    std::printf("%d %d\n", h.get_allocator().id, g.get_allocator().id);
+    M i(10, A(8)), j(10, std::hash<std::string>(), A(9));
+    M k(f.begin(), f.end(), 3, A(10)), l(f.begin(), f.end(), 3, std::hash<std::string>(), A(11));
+    std::printf("%d %d %d %d %d\n", i.get_allocator().id, j.get_allocator().id, k.get_allocator().id, l.get_allocator().id, k == l);
+}
+
+int main() {
+    {
+        std::unordered_map<std::string, int> a{{"b", 2}, {"d", 4}, {"a", 1}, {"c", 3}}, b{{"c", 33}, {"e", 55}};
+        auto node = a.extract("b");
+        std::printf("%d %d %s %d\n", node.empty(), static_cast<bool>(node), node.key().c_str(), node.mapped());
+        node.key() = "z";
+        node.mapped() = 26;
+        auto r = b.insert(std::move(node));
+        std::printf("%d %d %s %d\n", r.inserted, r.node.empty(), r.position->first.c_str(), node.empty());
+        auto taken = b.insert(a.extract(a.find("c")));
+        std::printf("%d %d %d %s\n", taken.inserted, taken.position->second, taken.node.mapped(), taken.node.key().c_str());
+        auto none = b.insert(a.extract("nothing"));
+        std::printf("%d %d %d\n", none.inserted, none.position == b.end(), none.node.empty());
+        a.insert(a.begin(), std::move(taken.node));
+        show("a", a);
+        show("b", b);
+        b.merge(a);
+        show("a", a);
+        show("b", b);
+        std::unordered_multimap<std::string, int> m{{"b", 0}, {"a", 9}, {"b", 1}};
+        m.merge(a);
+        m.merge(std::unordered_map<std::string, int>{{"b", 7}, {"0", 8}});
+        show("m", m);
+        b.merge(m);
+        std::printf("%d %d\n", static_cast<int>(b.size()), static_cast<int>(m.size()));
+        auto x = m.extract("b");
+        auto it = m.insert(std::move(x));
+        std::printf("%s %d\n", it->first.c_str(), static_cast<int>(m.count("b")));
+        static_assert(std::is_same<decltype(m)::node_type, decltype(a)::node_type>::value, "");
+    }
+    {
+        struct Length {
+            std::size_t operator()(const std::string &s) const { return s.size(); }
+        };
+        std::unordered_set<std::string> s{"pear", "fig", "apple"};
+        std::unordered_multiset<std::string, Length> m{"fig", "fig", "kiwi"};
+        auto node = s.extract("apple");
+        node.value() += "s";
+        m.insert(std::move(node));
+        m.insert(m.begin(), s.extract("pear"));
+        s.merge(m);
+        show("s", s);
+        show("m", m);
+        const auto left = s.extract("fig");
+        std::printf("%s\n", left.value().c_str());
+        std::unordered_set<int> big, small;
+        for (int i = 0; i < 1000; ++i) (i % 3 ? big : small).insert(i % 700);
+        const std::size_t all = big.size() + small.size();
+        big.merge(small);
+        std::printf("%d %d %d\n", static_cast<int>(big.size()), static_cast<int>(small.size()), all == big.size() + small.size());
+        int lost = 0;
+        for (int i = 0; i < 700; ++i) lost += !big.count(i);
+        std::printf("%d\n", lost);
+    }
+    allocators<false>();
+    allocators<true>();
+    std::printf("left %d\n", blocks);
+}
+`,
+    }),
+    tut({
+        id: "t_unordered_types", stage: 12, status: "supported", title: "T237: Types, class deduction and local iterators of the unordered containers",
+        code: c`/* The types of the unordered containers, class deduction, local iterators, and algorithms on them. */
+#include <algorithm>
+#include <cstdio>
+#include <functional>
+#include <iterator>
+#include <memory>
+#include <numeric>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+template <typename A, typename B>
+constexpr bool same = std::is_same<A, B>::value;
+
+using M = std::unordered_map<int, char>;
+static_assert(same<M::key_type, int> && same<M::mapped_type, char> && same<M::value_type, std::pair<const int, char>>, "");
+static_assert(same<M::hasher, std::hash<int>> && same<M::key_equal, std::equal_to<int>>, "");
+static_assert(same<M::allocator_type, std::allocator<std::pair<const int, char>>>, "");
+static_assert(same<M::reference, M::value_type &> && same<M::const_reference, const M::value_type &>, "");
+static_assert(same<M::pointer, M::value_type *> && same<M::const_pointer, const M::value_type *>, "");
+static_assert(same<M::size_type, std::size_t> && same<M::difference_type, std::ptrdiff_t>, "");
+static_assert(same<M::iterator::reference, M::value_type &> && same<M::const_iterator::reference, const M::value_type &>, "");
+static_assert(same<M::local_iterator::reference, M::value_type &>, "");
+static_assert(same<M::const_local_iterator::reference, const M::value_type &>, "");
+static_assert(std::is_convertible<M::iterator, M::const_iterator>::value && !std::is_convertible<M::const_iterator, M::iterator>::value, "");
+static_assert(std::is_convertible<M::local_iterator, M::const_local_iterator>::value, "");
+static_assert(same<std::iterator_traits<M::iterator>::iterator_category, std::forward_iterator_tag>, "");
+static_assert(same<std::iterator_traits<M::local_iterator>::iterator_category, std::forward_iterator_tag>, "");
+using S = std::unordered_set<int>;
+static_assert(same<S::value_type, int> && same<S::iterator::reference, const int &>, "");
+static_assert(same<S::node_type, std::unordered_multiset<int>::node_type> && same<S::node_type::value_type, int>, "");
+static_assert(same<M::node_type::mapped_type, char> && !std::is_copy_constructible<M::node_type>::value, "");
+static_assert(!std::is_convertible<int, S>::value && std::is_constructible<S, int>::value, "");
+static_assert(!std::is_constructible<S, std::unordered_multiset<int>>::value, "");
+static_assert(sizeof(S) == 20 && sizeof(M) == 20 && sizeof(M::iterator) == 4, "");
+
+struct Tree {
+    std::string name;
+    std::unordered_map<std::string, Tree> parts;
+};
+static int depth(const Tree &t) {
+    int most = 0;
+    for (const auto &p : t.parts) most = std::max(most, depth(p.second));
+    return most + 1;
+}
+
+int main() {
+    {
+        std::vector<int> v{3, 1, 2, 3};
+        std::unordered_set a(v.begin(), v.end());
+        std::unordered_set b{3, 1, 2};
+        std::unordered_set c(v.begin(), v.end(), 5, std::hash<int>(), std::equal_to<>());
+        std::unordered_set d({5, 4}, 5, std::hash<int>());
+        std::unordered_set e(v.begin(), v.end(), 5, std::allocator<int>());
+        std::unordered_set f({1.5, 0.5}, 5, std::allocator<double>());
+        std::unordered_multiset g(v.begin(), v.end());
+        std::unordered_multiset h{std::string("x"), std::string("x")};
+        std::unordered_multiset i(v.begin(), v.end(), 9);
+        std::unordered_set j(a);
+        static_assert(same<decltype(a), S> && same<decltype(b), S> && same<decltype(d), S> && same<decltype(e), S>, "");
+        static_assert(same<decltype(c), std::unordered_set<int, std::hash<int>, std::equal_to<>>>, "");
+        static_assert(same<decltype(f), std::unordered_set<double>> && same<decltype(g), std::unordered_multiset<int>>, "");
+        static_assert(same<decltype(h), std::unordered_multiset<std::string>> && same<decltype(i), decltype(g)>, "");
+        std::printf("%d %d %d %d %d %d %d %d %d\n", a == b, static_cast<int>(c.size()), static_cast<int>(d.size()), e == j,
+                    static_cast<int>(f.size()), static_cast<int>(g.count(3)), static_cast<int>(h.size()), i == g, a != j);
+        std::vector<std::pair<int, char>> p{{2, 'b'}, {1, 'a'}, {2, 'c'}};
+        std::unordered_map k(p.begin(), p.end());
+        std::unordered_map l{std::pair<int, char>{2, 'x'}, {1, 'y'}};
+        std::unordered_multimap m(p.begin(), p.end());
+        std::unordered_multimap n(l.begin(), l.end());
+        std::unordered_map o(p.begin(), p.end(), 3, std::hash<int>(), std::equal_to<int>());
+        std::unordered_map q(p.begin(), p.end(), 4, std::allocator<std::pair<const int, char>>());
+        std::unordered_map r({std::pair<int, char>{4, 'd'}}, 4, std::hash<int>(), std::allocator<std::pair<const int, char>>());
+        static_assert(same<decltype(k), M> && same<decltype(l), M> && same<decltype(o), M> && same<decltype(q), M> && same<decltype(r), M>, "");
+        static_assert(same<decltype(m), std::unordered_multimap<int, char>> && same<decltype(n), decltype(m)>, "");
+        std::printf("%c%c%d%d%c%c%c\n", k[2], l[2], static_cast<int>(m.size()), static_cast<int>(n.size()), o[1], q[2], r[4]);
+    }
+    {
+        std::unordered_map<std::string_view, int> count;
+        const std::string_view text = "the cat and the dog and the bird";
+        for (std::size_t at = 0; at < text.size();) {
+            const std::size_t end = std::min(text.find(' ', at), text.size());
+            ++count[text.substr(at, end - at)];
+            at = end + 1;
+        }
+        std::vector<std::pair<std::string_view, int>> best(count.begin(), count.end());
+        std::sort(best.begin(), best.end(), [](const auto &a, const auto &b) {
+            return a.second != b.second ? a.second > b.second : a.first < b.first;
+        });
+        for (const auto &e : best) std::printf("%.*s %d, ", static_cast<int>(e.first.size()), e.first.data(), e.second);
+        std::printf("\n");
+        Tree t{"root", {}};
+        t.parts["a"].parts["b"].parts["c"].name = "leaf";
+        t.parts["d"];
+        Tree copy = t;
+        copy.parts["a"].parts.clear();
+        std::printf("%d %d %d\n", depth(t), depth(copy), static_cast<int>(copy.parts.size()));
+    }
+    {
+        std::unordered_map<int, int> m;
+        for (int i = 0; i < 50; ++i) m[i * i] = i;
+        const auto &c = m;
+        int sum = 0, buckets = 0;
+        for (std::size_t b = 0; b < m.bucket_count(); ++b) {
+            for (auto it = m.begin(b); it != m.end(b); it++) it->second += 1;
+            for (auto it = c.cbegin(b); it != c.cend(b); ++it) sum += (*it).second;
+            std::unordered_map<int, int>::const_local_iterator i = m.begin(b);
+            buckets += i == c.begin(b);
+        }
+        std::printf("%d %d %d %d\n", sum, buckets == static_cast<int>(m.bucket_count()), m.max_bucket_count() > 1000, m.max_size() > 1000);
+        std::printf("%d %d\n", m.load_factor() <= m.max_load_factor(), static_cast<int>(m.bucket_size(m.bucket(49))) > 0);
+        std::unordered_map<int, int>::iterator i = m.begin();
+        std::unordered_map<int, int>::const_iterator j = i, k;
+        k = j++;
+        std::printf("%d %d %d %d\n", i == k, j != i, ++i == j, std::accumulate(c.begin(), c.end(), 0, [](int s, const auto &e) { return s + e.second; }));
+        std::unordered_set<int> evens;
+        std::vector<int> v(20);
+        std::iota(v.begin(), v.end(), 0);
+        std::copy_if(v.begin(), v.end(), std::inserter(evens, evens.end()), [](int x) { return x % 2 == 0; });
+        std::printf("%d %d %d\n", static_cast<int>(evens.size()), static_cast<int>(std::count_if(evens.begin(), evens.end(), [](int x) { return x > 9; })),
+                    *std::max_element(evens.begin(), evens.end()));
+        std::unordered_multiset<int> x{1, 2, 2, 3}, y{2, 3, 1, 2}, z{1, 1, 2, 3};
+        std::printf("%d %d %d\n", x == y, x == z, y != z);
+        std::unordered_set<std::unique_ptr<int>> owners;
+        owners.insert(std::make_unique<int>(4));
+        std::printf("%d %d\n", **owners.begin(), static_cast<int>(owners.count(nullptr)));
+        std::unordered_set<bool> flags{true, false, true};
+        std::unordered_set<double> reals{0.0, -0.0, 1.5};
+        std::unordered_set<const char *> pointers{"", nullptr};
+        std::printf("%d %d %d\n", static_cast<int>(flags.size()), static_cast<int>(reals.size()), static_cast<int>(pointers.size()));
+    }
+}
+`,
+    }),
+    tut({
+        id: "t_unordered_programs", stage: 12, status: "supported", title: "T238: Two sums, anagrams, a cache and a graph search with unordered containers",
+        code: c`/* Everyday programs on the unordered containers: two sums, grouping, graph search, a cache, and a large table. */
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <list>
+#include <queue>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+static std::pair<int, int> two_sum(const std::vector<int> &v, int target) {
+    std::unordered_map<int, int> seen;
+    for (int i = 0; i < static_cast<int>(v.size()); ++i) {
+        const auto found = seen.find(target - v[i]);
+        if (found != seen.end()) return {found->second, i};
+        seen.emplace(v[i], i);
+    }
+    return {-1, -1};
+}
+static std::vector<std::vector<std::string>> group(const std::vector<std::string> &words) {
+    std::unordered_map<std::string, std::vector<std::string>> groups;
+    for (const auto &w : words) {
+        std::string key = w;
+        std::sort(key.begin(), key.end());
+        groups[key].push_back(w);
+    }
+    std::vector<std::vector<std::string>> result;
+    for (auto &[key, list] : groups) result.push_back(std::move(list));
+    std::sort(result.begin(), result.end());
+    return result;
+}
+static int longest_run(const std::vector<int> &v) {
+    const std::unordered_set<int> all(v.begin(), v.end());
+    int best = 0;
+    for (const int x : all) {
+        if (all.count(x - 1)) continue;
+        int n = 1;
+        while (all.count(x + n)) ++n;
+        best = std::max(best, n);
+    }
+    return best;
+}
+
+class Cache {
+    std::size_t room_;
+    std::list<std::pair<int, int>> order_;
+    std::unordered_map<int, std::list<std::pair<int, int>>::iterator> where_;
+public:
+    explicit Cache(std::size_t room) : room_(room) {}
+    int get(int key) {
+        const auto it = where_.find(key);
+        if (it == where_.end()) return -1;
+        order_.splice(order_.begin(), order_, it->second);
+        return it->second->second;
+    }
+    void put(int key, int value) {
+        if (get(key) != -1) {
+            order_.front().second = value;
+            return;
+        }
+        if (order_.size() == room_) {
+            where_.erase(order_.back().first);
+            order_.pop_back();
+        }
+        order_.emplace_front(key, value);
+        where_[key] = order_.begin();
+    }
+};
+
+struct State {
+    int a, b;
+    friend bool operator==(State x, State y) { return x.a == y.a && x.b == y.b; }
+};
+struct StateHash {
+    std::size_t operator()(State s) const { return std::hash<int>()(s.a) * 31 + std::hash<int>()(s.b); }
+};
+/* The fewest steps to measure an amount with two jugs. */
+static int jugs(int big, int small, int wanted) {
+    std::unordered_map<State, int, StateHash> steps{{State{0, 0}, 0}};
+    std::queue<State> todo;
+    todo.push({0, 0});
+    while (!todo.empty()) {
+        const State s = todo.front();
+        todo.pop();
+        const int so_far = steps.at(s);
+        if (s.a == wanted || s.b == wanted) return so_far;
+        const int over = std::min(s.a, small - s.b), back = std::min(s.b, big - s.a);
+        for (const State next : {State{big, s.b}, State{s.a, small}, State{0, s.b}, State{s.a, 0},
+                                 State{s.a - over, s.b + over}, State{s.a + back, s.b - back}}) {
+            if (steps.try_emplace(next, so_far + 1).second) todo.push(next);
+        }
+    }
+    return -1;
+}
+
+int main() {
+    const auto pair = two_sum({2, 7, 11, 15, -4}, 11);
+    std::printf("%d %d\n", pair.first, pair.second);
+    for (const auto &g : group({"eat", "tea", "tan", "ate", "nat", "bat"})) {
+        for (const auto &w : g) std::printf("%s ", w.c_str());
+        std::printf("| ");
+    }
+    std::printf("\n%d\n", longest_run({100, 4, 200, 1, 3, 2, 101, 102}));
+    Cache cache(2);
+    cache.put(1, 1);
+    cache.put(2, 2);
+    std::printf("%d ", cache.get(1));
+    cache.put(3, 3);
+    std::printf("%d ", cache.get(2));
+    cache.put(4, 4);
+    std::printf("%d %d %d\n", cache.get(1), cache.get(3), cache.get(4));
+    std::printf("%d %d %d\n", jugs(5, 3, 4), jugs(9, 4, 6), jugs(6, 4, 5));
+    std::unordered_map<std::uint32_t, std::uint32_t> large;
+    std::uint32_t x = 1, sum = 0;
+    for (int i = 0; i < 10000; ++i) {
+        x = x * 1664525u + 1013904223u;
+        large[x >> 12] += 1;
+        if (i % 3 == 0) large.erase(x >> 13);
+    }
+    for (const auto &e : large) sum += e.first * e.second;
+    std::printf("%u %u\n", static_cast<unsigned>(large.size()), static_cast<unsigned>(sum));
+    std::unordered_map<long long, const char *> wide{{1LL << 40, "wide"}, {1, "one"}};
+    std::printf("%s %s\n", wide[1LL << 40], wide.count(1LL << 41) ? "?" : "none");
+}
+`,
+    }),
+    tut({
+        id: "t_unordered_in_classes", stage: 12, status: "supported", title: "T239: Unordered containers as members, bases and template arguments",
+        code: c`/* Unordered containers in classes and templates: function pointers as hash, own keys, members, and inheritance. */
+#include <algorithm>
+#include <array>
+#include <cstdio>
+#include <functional>
+#include <iterator>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+struct PairHash {
+    template <typename A, typename B>
+    std::size_t operator()(const std::pair<A, B> &p) const { return std::hash<A>{}(p.first) ^ (std::hash<B>{}(p.second) << 1); }
+};
+static std::size_t last_digit(const int &x) { return static_cast<std::size_t>(x % 10); }
+static bool same_digit(const int &a, const int &b) { return a % 10 == b % 10; }
+
+class Person {
+    std::string name_;
+    int age_;
+    friend struct std::hash<Person>;
+public:
+    Person(std::string name, int age) : name_(std::move(name)), age_(age) {}
+    bool operator==(const Person &o) const { return name_ == o.name_ && age_ == o.age_; }
+    const std::string &name() const { return name_; }
+};
+template <>
+struct std::hash<Person> {
+    std::size_t operator()(const Person &p) const { return std::hash<std::string>()(p.name_) + static_cast<std::size_t>(p.age_); }
+};
+
+template <typename Map, typename Pred>
+static std::size_t remove_if(Map &m, Pred pred) {
+    const auto before = m.size();
+    for (auto it = m.begin(), last = m.end(); it != last;) it = pred(*it) ? m.erase(it) : std::next(it);
+    return before - m.size();
+}
+template <template <typename...> class Map, typename K, typename V>
+static int total(const Map<K, V> &m) {
+    int sum = 0;
+    for (const auto &[k, v] : m) sum += v;
+    return sum;
+}
+
+class Registry {
+    static std::unordered_map<std::string, std::function<int(int)>> &table() {
+        static std::unordered_map<std::string, std::function<int(int)>> t;
+        return t;
+    }
+public:
+    explicit Registry(const char *name, std::function<int(int)> f) { table().emplace(name, std::move(f)); }
+    static int call(const std::string &name, int x) {
+        const auto it = table().find(name);
+        return it == table().end() ? -1 : it->second(x);
+    }
+};
+static const Registry twice("twice", [](int x) { return 2 * x; });
+static const Registry square("square", [](int x) { return x * x; });
+
+struct Node;
+struct Graph {
+    std::unordered_map<int, std::unique_ptr<Node>> nodes;
+    Node &at(int id);
+};
+struct Node {
+    int id;
+    std::unordered_set<Node *> next;
+    explicit Node(int id) : id(id) {}
+};
+Node &Graph::at(int id) {
+    auto &p = nodes[id];
+    if (!p) p = std::make_unique<Node>(id);
+    return *p;
+}
+static int reach(const Node *n, std::unordered_set<const Node *> &seen) {
+    if (!seen.insert(n).second) return 0;
+    int count = 1;
+    for (const Node *m : n->next) count += reach(m, seen);
+    return count;
+}
+
+struct Counter : std::unordered_map<std::string, int> {
+    using std::unordered_map<std::string, int>::unordered_map;
+    int top() const {
+        return std::max_element(begin(), end(), [](const auto &a, const auto &b) { return a.second < b.second; })->second;
+    }
+};
+
+int main() {
+    std::unordered_set<std::pair<int, std::string>, PairHash> pairs;
+    pairs.insert({1, "a"});
+    pairs.emplace(1, "a");
+    pairs.emplace(2, "a");
+    std::printf("%d %d\n", static_cast<int>(pairs.size()), static_cast<int>(pairs.count({2, "a"})));
+    std::unordered_set<int, std::size_t (*)(const int &), bool (*)(const int &, const int &)> digits(8, last_digit, same_digit);
+    for (int x : {12, 22, 35, 47, 5}) digits.insert(x);
+    std::vector<int> v(digits.begin(), digits.end());
+    std::sort(v.begin(), v.end());
+    for (int x : v) std::printf("%d ", x);
+    std::unordered_map<int, int, decltype(&last_digit), decltype(&same_digit)> by_digit(0, &last_digit, &same_digit);
+    by_digit[31] = 1;
+    std::printf("| %d %d\n", ++by_digit[41], static_cast<int>(by_digit.hash_function()(27)));
+
+    std::unordered_set<Person> people{{"ann", 30}, {"bob", 40}, {"ann", 30}, {"ann", 31}};
+    const auto found = people.find(Person("bob", 40));
+    std::printf("%d %s\n", static_cast<int>(people.size()), found->name().c_str());
+
+    std::unordered_map<std::string, int> m{{"one", 1}, {"two", 2}, {"three", 3}, {"four", 4}};
+    if (auto [it, fresh] = m.insert({"five", 5}); fresh) it->second += 10;
+    std::printf("%d ", total(m));
+    std::printf("%d ", static_cast<int>(remove_if(m, [](const auto &e) { return e.first.size() == 3; })));
+    std::printf("%d %d %d\n", total(m), Registry::call("twice", 21), Registry::call("square", 5) + Registry::call("cube", 5));
+
+    Graph g;
+    for (int i = 0; i < 6; ++i) g.at(i).next.insert(&g.at((i + 2) % 6));
+    std::unordered_set<const Node *> seen;
+    std::printf("%d ", reach(&g.at(0), seen));
+    g.at(4).next.insert(&g.at(1));
+    seen.clear();
+    std::printf("%d %d\n", reach(&g.at(0), seen), static_cast<int>(g.nodes.size()));
+
+    Counter c{{"x", 3}, {"y", 8}};
+    ++c["y"];
+    const Counter d = c;
+    std::printf("%d %d %d\n", d.top(), d == c, static_cast<int>(Counter().size()));
+
+    std::unordered_map<char, std::array<int, 3>> rows{{'a', {1, 2, 3}}};
+    rows['b'][1] = 7;
+    using std::swap;
+    swap(rows['a'], rows['b']);
+    std::printf("%d %d %d\n", rows['a'][1], rows['b'][2], rows['a'][0]);
+    std::array<std::unordered_map<int, int>, 2> layers;
+    layers[1].try_emplace(3, 4);
+    swap(layers[0], layers[1]);
+    std::printf("%d %d\n", static_cast<int>(layers[0].size()), static_cast<int>(layers[1].size()));
+    auto *heap = new std::unordered_multimap<int, std::string>{{1, "x"}, {1, "y"}};
+    heap->rehash(40);
+    std::printf("%d\n", static_cast<int>(heap->count(1)));
+    delete heap;
+}
+`,
+    }),
+    tut({
+        id: "t_deduce_template_defaults", stage: 12, status: "supported", title: "T240: Deducing a template from a class whose last arguments are defaults",
+        code: c`/* Deducing a template from a class whose last template arguments are the defaults. */
+#include <cstdio>
+#include <list>
+#include <map>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+template <typename T, typename U = int, int N = 3>
+struct Three {
+    T t{};
+    U u{};
+    static constexpr int n = N;
+};
+template <typename T, typename U = T *>
+struct Depends { T t{}; };
+template <typename T>
+struct One { T t{}; };
+
+template <template <typename> class C, typename T>
+int one(const C<T> &) { return static_cast<int>(sizeof(T)); }
+template <template <typename...> class C, typename T>
+int any(const C<T> &) { return 10 + static_cast<int>(sizeof(T)); }
+template <template <typename, typename> class C, typename K, typename V>
+int two(const C<K, V> &) { return 20 + static_cast<int>(sizeof(K) + sizeof(V)); }
+template <template <typename...> class M, typename K, typename V>
+int total(const M<K, V> &m) {
+    int sum = 0;
+    for (const auto &e : m) sum += e.second;
+    return sum;
+}
+template <template <typename...> class C, typename... Args>
+int all(const C<Args...> &) { return static_cast<int>(sizeof...(Args)); }
+template <template <typename> class C, typename From, typename To>
+C<To> convert(const C<From> &c, To) {
+    C<To> result;
+    for (const auto &x : c) result.push_back(static_cast<To>(x));
+    return result;
+}
+
+template <typename T>
+struct Inner { static constexpr int value = 0; };
+template <template <typename...> class C, typename T>
+struct Inner<C<T>> { static constexpr int value = sizeof(T); };
+
+template <typename T>
+int pick(const T &) { return 1; }
+template <template <typename> class C, typename T>
+int pick(const C<T> &) { return 2; }
+
+int main() {
+    const std::vector<short> v{1, 2, 3};
+    std::printf("%d %d %d\n", one(v), any(v), two(v) > 20);
+    std::printf("%d %d %d\n", one(One<char>()), any(One<double>()), one(Depends<short>()));
+    std::printf("%d %d %d\n", one(Three<char>()), any(Depends<double>()), two(Three<char, short>()));
+    std::printf("%d %d\n", total(std::map<int, int>{{1, 2}, {3, 4}}), total(std::unordered_map<std::string, int>{{"a", 5}, {"b", 6}}));
+    std::printf("%d %d\n", all(v), all(std::map<int, int>()));
+    const auto l = convert(std::list<int>{65, 66}, 'c');
+    std::printf("%c%c\n", l.front(), l.back());
+    std::printf("%d %d\n", pick(v), pick(3));
+    std::printf("%d %d %d\n", Inner<One<int>>::value, Inner<std::vector<short>>::value, Inner<int>::value);
+}
+`,
+    }),
+    tut({
+        id: "t_array_member_construction", stage: 12, status: "supported", title: "T241: Default construction of classes whose members are arrays of objects",
+        code: c`/* Aggregates without an initialiser still construct members of class type, in every place they can live. */
+#include <array>
+#include <cstdio>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+static int alive = 0;
+struct Loud {
+    int v;
+    Loud() : v(7) { ++alive; }
+    Loud(const Loud &o) : v(o.v) { ++alive; }
+    ~Loud() { --alive; }
+};
+struct Plain { Loud a; int n; Loud b[2]; };
+template <typename T, int N>
+struct Box { T items[N]; };
+struct Holder { Box<Loud, 2> box; std::array<Loud, 2> arr; };
+struct Outer : Plain { std::array<Loud, 1> more; };
+
+static std::array<Loud, 2> global;
+
+int main() {
+    std::printf("%d %d\n", global[0].v, global[1].v);
+    {
+        Plain p;
+        std::array<Loud, 3> a;
+        Box<Loud, 2> b;
+        std::array<std::array<Loud, 2>, 2> aa;
+        Holder h;
+        Outer o;
+        std::printf("%d %d %d %d\n", p.a.v, p.b[1].v, a[2].v, b.items[1].v);
+        std::printf("%d %d %d %d %d\n", aa[1][1].v, h.box.items[1].v, h.arr[1].v, o.b[0].v, o.more[0].v);
+        std::printf("%d\n", alive);
+    }
+    std::printf("%d\n", alive);
+    {
+        auto *p = new std::array<Loud, 2>;
+        Plain *q = new Plain[2];
+        std::array<Loud, 2> list[2];
+        std::vector<std::array<Loud, 2>> v(2);
+        const auto u = std::make_unique<Holder>();
+        std::printf("%d %d %d %d %d %d\n", (*p)[1].v, q[1].b[0].v, list[1][1].v, v[1][0].v, u->arr[0].v, alive);
+        delete p;
+        delete[] q;
+    }
+    std::printf("%d\n", alive);
+    std::array<std::string, 2> s;
+    std::array<std::vector<int>, 2> t;
+    s[1] += "text";
+    t[0].push_back(4);
+    swap(t[0], t[1]);
+    std::swap(s[0], s[1]);
+    std::printf("%s %d %d\n", s[0].c_str(), static_cast<int>(t[0].size()), t[1][0]);
 }
 `,
     }),

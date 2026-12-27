@@ -408,6 +408,33 @@ static int unify_targs(
     return pn == cn;
 }
 
+/* Says whether an argument of a class is what its template gives by default there. */
+static int is_default_targ(cx_unify *u, const wasmicc_cx_type *cls, size_t k)
+{
+    const cx_template_def *td = (const cx_template_def *)cls->tmpl_def;
+    wasmicc_cx_targ_desc arg;
+    cx_soft_ctx soft;
+    int ok;
+    if (k >= td->param_count || !td->params[k].has_default) return 0;
+    memset(&arg, 0, sizeof(arg));
+    cx_soft_enter(u->p, &soft, CXSOFT_SUBST);
+    ok = cx_parse_tmpl_default(u->p, td, k, cls->tmpl_args, &arg, td->span);
+    if (cx_soft_leave(u->p, &soft)) ok = 0;
+    return ok && cx_targ_equal(&arg, &cls->tmpl_args[k]);
+}
+
+/* Counts the arguments of a class that C<args> must name when C is deduced: the last ones may be defaults. */
+static size_t needed_targs(cx_unify *u, const wasmicc_cx_type *pat, const wasmicc_cx_type *cls)
+{
+    size_t i, pn = 0u, n = cls->tmpl_arg_count;
+    const wasmicc_cx_targ_desc *pf = flatten_targs(u->p, pat->tmpl_args, pat->tmpl_arg_count, &pn);
+    for (i = 0u; i < pn; ++i) {
+        if (pf[i].is_pack_exp) return n;
+    }
+    while (n > pn && is_default_targ(u, cls, n - 1u)) --n;
+    return n;
+}
+
 /* Matches C<args> with a class made from C, or for call arguments with one of its bases. */
 static int unify_template_id(
     cx_unify *u, const wasmicc_cx_type *pat, const wasmicc_cx_type *conc, cx_match_mode mode)
@@ -426,6 +453,7 @@ static int unify_template_id(
     }
     while (cur != NULL) {
         int ok = cur->tmpl_def != NULL;
+        size_t acnt = cur->tmpl_arg_count;
         if (ok && is_deducible_idx(u, pat->tparam_idx)) {
             wasmicc_cx_targ_desc arg;
             memset(&arg, 0, sizeof(arg));
@@ -434,10 +462,11 @@ static int unify_template_id(
             arg.tmpl_name = ((const cx_template_def *)cur->tmpl_def)->name;
             arg.tparam_idx = -1;
             ok = bind_deduced(u, pat->tparam_idx, &arg);
+            if (ok) acnt = needed_targs(u, pat, cur);
         } else if (ok) {
             ok = pat->tmpl_def == cur->tmpl_def;
         }
-        if (ok && unify_targs(u, pat->tmpl_args, pat->tmpl_arg_count, cur->tmpl_args, cur->tmpl_arg_count)) {
+        if (ok && unify_targs(u, pat->tmpl_args, pat->tmpl_arg_count, cur->tmpl_args, acnt)) {
             u->score += 2;
             return 1;
         }
