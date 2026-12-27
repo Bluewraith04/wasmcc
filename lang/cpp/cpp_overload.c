@@ -124,6 +124,7 @@ static void rate_cand(
         if (s->ref_qual == 2 && obj_is_lval) return;
         if (!obj_ty->is_const && s->is_const_method) c->this_sub += 2;
         if (s->ref_qual == 0) c->this_sub += 1;
+        if (s->ref_qual == 1 && !obj_is_lval) c->this_sub += 4; /* && is preferred for an object about to end */
     }
     u_params = c->fty->param_count > c->off ? c->fty->param_count - c->off : 0u;
     for (k = 0u; k < u_params; ++k) {
@@ -594,6 +595,7 @@ static void eval_std_ics(
     if (st->kind == WASMICC_CX_FUNC && dst != dt) {
         if (dt->kind == WASMICC_CX_FUNC) {
             if (wasmicc_cx_type_equal_unqual(st, dt)) out->rank = ICS_EXACT;
+            out->sub = dst->kind == WASMICC_CX_RREF; /* T & is preferred for a function */
             return;
         }
         st = wasmicc_cx_type_decay(p->arena, st);
@@ -1150,7 +1152,7 @@ wasmicc_cx_expr *cx_try_overloaded_op(
 
 /* ---------- Operands of built-in operators ---------- */
 
-/* Converts a class value to the number or pointer that a built-in operator works on; other is the type beside it. */
+/* Converts a class value to the number, pointer or function that a built-in operator works on; other is the type beside it. */
 wasmicc_cx_expr *cx_scalar_operand(
     cx_parser *p, wasmicc_cx_expr *e, const wasmicc_cx_type *other, wasmicc_span sp)
 {
@@ -1162,7 +1164,8 @@ wasmicc_cx_expr *cx_scalar_operand(
         for (i = 0u; i < t->cls->member_count; ++i) {
             const wasmicc_cx_member *m = &t->cls->members[i];
             const wasmicc_cx_type *ret = m->is_conversion && m->type != NULL ? wasmicc_cx_type_strip_ref(m->type->ret) : NULL;
-            if (ret == NULL || m->is_explicit || !wasmicc_cx_type_is_scalar(ret)) continue;
+            if (ret == NULL || m->is_explicit) continue;
+            if (!wasmicc_cx_type_is_scalar(ret) && ret->kind != WASMICC_CX_FUNC) continue;
             if (found != NULL && wasmicc_cx_type_equal_unqual(ret, found)) continue;
             if (found != NULL) several = 1;
             if (found == NULL || (other != NULL && wasmicc_cx_type_equal_unqual(ret, other))) found = ret;

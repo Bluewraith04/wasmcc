@@ -1,6 +1,7 @@
 #ifndef WASMICC_CPP_ALGORITHM
 #define WASMICC_CPP_ALGORITHM
 #include <__wasmicc_random_int>
+#include <__wasmicc_search>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
@@ -134,30 +135,7 @@ It adjacent_find(It first, It last, Pred pred) {
 }
 template <typename It>
 It adjacent_find(It first, It last) { return std::adjacent_find(first, last, __wasmicc::equal_to()); }
-}
 
-namespace __wasmicc {
-/* Finds the first place where the elements from pat to pat_end follow one another; found_end gets the end of it. */
-template <typename It, typename Pat, typename Pred>
-It find_run(It first, It last, Pat pat, Pat pat_end, Pred &pred, It &found_end) {
-    for (;; ++first) {
-        It it = first;
-        for (Pat p = pat;; ++it, (void)++p) {
-            if (p == pat_end) {
-                found_end = it;
-                return first;
-            }
-            if (it == last) {
-                found_end = last;
-                return last;
-            }
-            if (!pred(*it, *p)) break;
-        }
-    }
-}
-}
-
-namespace std {
 template <typename It, typename Pat, typename Pred>
 It search(It first, It last, Pat pat, Pat pat_end, Pred pred) {
     It end = last;

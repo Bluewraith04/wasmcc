@@ -843,6 +843,17 @@ static void init_class(
     }
 }
 
+/* Says whether a lambda object of type ty is made from values that include a captured array. */
+static int captures_array(const wasmicc_cx_type *ty, wasmicc_cx_expr *const *args, size_t acnt)
+{
+    size_t k;
+    if (ty->cls == NULL || !ty->cls->is_lambda) return 0;
+    for (k = 0u; k < acnt && k < ty->field_count; ++k) {
+        if (is_same_array(ty->field_types[k], args[k]->type)) return 1;
+    }
+    return 0;
+}
+
 /* Appends the statements that initialise obj from args; form says how the program wrote them. */
 void cx_init_object(
     cx_parser *p, const cx_stmt_list *out, wasmicc_cx_expr *obj,
@@ -865,7 +876,7 @@ void cx_init_object(
         append_init(p, out, obj, cx_build_initializer_list_expr(p, ty, elem, args, acnt, sp), sp);
         return;
     }
-    if (cx_is_aggregate_ty(ty) && cx_type_is_plain(ty) &&
+    if (cx_is_aggregate_ty(ty) && cx_type_is_plain(ty) && !captures_array(ty, args, acnt) &&
         (form == CXINIT_LIST || form == CXINIT_COPY_LIST || (form == CXINIT_DIRECT && acnt == 0u && !cx_lacks_default_ctor(ty))) &&
         !(acnt == 1u && (is_same_array(ty, args[0]->type) || is_string_for(args[0], ty) ||
                          (cx_type_is_record(ty) && cx_type_is_record(args[0]->type) && cx_can_convert(p, args[0], ty))))) {

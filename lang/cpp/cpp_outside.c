@@ -48,6 +48,26 @@ int cx_at_outside_name(const cx_parser *p, size_t *end)
            (ident_at(p, *end) || kw_at(p, *end, WASMICC_CPPKW_OPERATOR));
 }
 
+/* Says whether a pointer to member such as "Outer::Inner::*" starts at pos; end gets the place of the star. */
+int cx_at_member_star(const cx_parser *p, size_t pos, size_t *end)
+{
+    size_t last;
+    return scan_qualifier(p, pos, end, &last) && punct_at(p, *end, WASMICC_CPPPUNCT_STAR);
+}
+
+/* Gives the class that the qualifier from here to end names, or NULL; does not move. */
+const wasmicc_cx_type *cx_qualifier_class(cx_parser *p, size_t end)
+{
+    const size_t start = p->pos;
+    const int saved_gt = p->pending_gt;
+    cx_namespace *ns = NULL;
+    const wasmicc_cx_type *rec = end == start + 2u && ident_at(p, start) ? cx_lookup_tag(p, p->toks[start].text) : NULL;
+    if (rec == NULL) (void)cx_resolve_operator_scope(p, end, &ns, &rec);
+    p->pos = start;
+    p->pending_gt = saved_gt;
+    return rec != NULL && rec->unqual_self != NULL ? rec->unqual_self : rec;
+}
+
 /* Says whether the qualified name that starts at pos and ends at end names a constructor. */
 static int names_ctor(const cx_parser *p, size_t pos, size_t end)
 {
@@ -296,7 +316,7 @@ int cx_define_member_outside(cx_parser *p, cx_decl_specs *ds, cx_declarator *dec
     wasmicc_cx_type *rec = decl->qual_rec;
     const wasmicc_cx_type *fty = decl->type;
     wasmicc_cx_member *m;
-    int is_const = 0, rq = 0;
+    int is_const = 0, rq = decl->ref_qual;
     if (fty == NULL || fty->kind != WASMICC_CX_FUNC) {
         define_static_member(p, ds, decl);
         return 0;

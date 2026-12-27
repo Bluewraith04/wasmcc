@@ -1189,7 +1189,7 @@ int cx_operator_name_at(const cx_parser *p, size_t pos, size_t *op)
     return 1;
 }
 
-/* Finds the namespace or class that the names before the keyword at op stand for. */
+/* Finds the namespace or class that the names before op stand for; on failure rec may be a dependent or incomplete type. */
 int cx_resolve_operator_scope(cx_parser *p, size_t op, cx_namespace **out_ns, const wasmicc_cx_type **out_rec)
 {
     cx_namespace *ns = NULL;
@@ -1223,10 +1223,17 @@ int cx_resolve_operator_scope(cx_parser *p, size_t op, cx_namespace **out_ns, co
             pos += 2u;
             if (next != NULL) continue;
         }
+        if (rec != NULL && rec->kind == WASMICC_CX_TPARAM) {
+            *out_rec = pos < op ? wasmicc_cx_type_tparam(p->arena, -1, p->toks[op - 2u].text) : rec;
+            return 0;
+        }
         if (!cx_type_is_record(rec)) return 0;
         if (rec->unqual_self != NULL) rec = rec->unqual_self;
         cx_complete_class(p, rec, p->toks[op].span);
-        if (rec->cls == NULL) return 0;
+        if (rec->cls == NULL) {
+            if (pos >= op) *out_rec = rec;
+            return 0;
+        }
     }
     *out_ns = ns;
     *out_rec = rec;

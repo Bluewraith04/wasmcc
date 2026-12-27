@@ -1,263 +1,453 @@
 #ifndef WASMICC_CPP_FUNCTIONAL
 #define WASMICC_CPP_FUNCTIONAL
+#include <__wasmicc_fail>
 #include <__wasmicc_hash>
+#include <__wasmicc_search>
 #include <cstddef>
-#include <cstdint>
+#include <cstring>
+#include <iterator>
+#include <new>
 #include <type_traits>
 #include <utility>
+#include <vector>
+
+namespace __wasmicc {
+template <typename A, typename R>
+struct unary_types {
+    using argument_type = A;
+    using result_type = R;
+};
+template <typename A, typename B, typename R>
+struct binary_types {
+    using first_argument_type = A;
+    using second_argument_type = B;
+    using result_type = R;
+};
+}
+
+/* ---------- Operators as objects ---------- */
+
 namespace std {
-template <typename T = void>
-struct plus {
-    T operator()(const T &a, const T &b) const { return a + b; }
-};
-template <>
-struct plus<void> {
-    template <typename A, typename B>
-    auto operator()(A &&a, B &&b) const -> decltype(static_cast<A &&>(a) + static_cast<B &&>(b)) {
-        return static_cast<A &&>(a) + static_cast<B &&>(b);
-    }
-};
+#define __WASMICC_BINARY(name, op, Result)                                                             \
+    template <typename T = void>                                                                       \
+    struct name : __wasmicc::binary_types<T, T, Result> {                                              \
+        constexpr Result operator()(const T &a, const T &b) const { return a op b; }                   \
+    };                                                                                                 \
+    template <>                                                                                        \
+    struct name<void> {                                                                                \
+        using is_transparent = void;                                                                   \
+        template <typename A, typename B>                                                              \
+        constexpr auto operator()(A &&a, B &&b) const                                                  \
+            -> decltype(static_cast<A &&>(a) op static_cast<B &&>(b)) {                                \
+            return static_cast<A &&>(a) op static_cast<B &&>(b);                                       \
+        }                                                                                              \
+    };
+#define __WASMICC_UNARY(name, op, Result)                                                              \
+    template <typename T = void>                                                                       \
+    struct name : __wasmicc::unary_types<T, Result> {                                                  \
+        constexpr Result operator()(const T &a) const { return op a; }                                 \
+    };                                                                                                 \
+    template <>                                                                                        \
+    struct name<void> {                                                                                \
+        using is_transparent = void;                                                                   \
+        template <typename A>                                                                          \
+        constexpr auto operator()(A &&a) const -> decltype(op static_cast<A &&>(a)) {                  \
+            return op static_cast<A &&>(a);                                                            \
+        }                                                                                              \
+    };
+__WASMICC_BINARY(plus, +, T)
+__WASMICC_BINARY(minus, -, T)
+__WASMICC_BINARY(multiplies, *, T)
+__WASMICC_BINARY(divides, /, T)
+__WASMICC_BINARY(modulus, %, T)
+__WASMICC_UNARY(negate, -, T)
+__WASMICC_BINARY(equal_to, ==, bool)
+__WASMICC_BINARY(not_equal_to, !=, bool)
+__WASMICC_BINARY(less, <, bool)
+__WASMICC_BINARY(greater, >, bool)
+__WASMICC_BINARY(less_equal, <=, bool)
+__WASMICC_BINARY(greater_equal, >=, bool)
+__WASMICC_BINARY(logical_and, &&, bool)
+__WASMICC_BINARY(logical_or, ||, bool)
+__WASMICC_UNARY(logical_not, !, bool)
+__WASMICC_BINARY(bit_and, &, T)
+__WASMICC_BINARY(bit_or, |, T)
+__WASMICC_BINARY(bit_xor, ^, T)
+__WASMICC_UNARY(bit_not, ~, T)
+#undef __WASMICC_BINARY
+#undef __WASMICC_UNARY
 
-template <typename T = void>
-struct minus {
-    T operator()(const T &a, const T &b) const { return a - b; }
-};
-template <>
-struct minus<void> {
-    template <typename A, typename B>
-    auto operator()(A &&a, B &&b) const -> decltype(static_cast<A &&>(a) - static_cast<B &&>(b)) {
-        return static_cast<A &&>(a) - static_cast<B &&>(b);
-    }
-};
+/* ---------- Calls and references ---------- */
 
-template <typename T = void>
-struct multiplies {
-    T operator()(const T &a, const T &b) const { return a * b; }
-};
-template <>
-struct multiplies<void> {
-    template <typename A, typename B>
-    auto operator()(A &&a, B &&b) const -> decltype(static_cast<A &&>(a) * static_cast<B &&>(b)) {
-        return static_cast<A &&>(a) * static_cast<B &&>(b);
-    }
-};
-
-template <typename T = void>
-struct divides {
-    T operator()(const T &a, const T &b) const { return a / b; }
-};
-template <>
-struct divides<void> {
-    template <typename A, typename B>
-    auto operator()(A &&a, B &&b) const -> decltype(static_cast<A &&>(a) / static_cast<B &&>(b)) {
-        return static_cast<A &&>(a) / static_cast<B &&>(b);
-    }
-};
-
-template <typename T = void>
-struct modulus {
-    T operator()(const T &a, const T &b) const { return a % b; }
-};
-template <>
-struct modulus<void> {
-    template <typename A, typename B>
-    auto operator()(A &&a, B &&b) const -> decltype(static_cast<A &&>(a) % static_cast<B &&>(b)) {
-        return static_cast<A &&>(a) % static_cast<B &&>(b);
-    }
-};
-
-template <typename T = void>
-struct negate {
-    T operator()(const T &a) const { return -a; }
-};
-template <>
-struct negate<void> {
-    template <typename A>
-    auto operator()(A &&a) const -> decltype(-static_cast<A &&>(a)) {
-        return -static_cast<A &&>(a);
-    }
-};
-
-template <typename T = void>
-struct equal_to {
-    bool operator()(const T &a, const T &b) const { return a == b; }
-};
-template <>
-struct equal_to<void> {
-    template <typename A, typename B>
-    bool operator()(A &&a, B &&b) const { return static_cast<A &&>(a) == static_cast<B &&>(b); }
-};
-
-template <typename T = void>
-struct not_equal_to {
-    bool operator()(const T &a, const T &b) const { return a != b; }
-};
-template <>
-struct not_equal_to<void> {
-    template <typename A, typename B>
-    bool operator()(A &&a, B &&b) const { return static_cast<A &&>(a) != static_cast<B &&>(b); }
-};
-
-template <typename T = void>
-struct less {
-    bool operator()(const T &a, const T &b) const { return a < b; }
-};
-template <>
-struct less<void> {
-    template <typename A, typename B>
-    bool operator()(A &&a, B &&b) const { return static_cast<A &&>(a) < static_cast<B &&>(b); }
-};
-
-template <typename T = void>
-struct greater {
-    bool operator()(const T &a, const T &b) const { return a > b; }
-};
-template <>
-struct greater<void> {
-    template <typename A, typename B>
-    bool operator()(A &&a, B &&b) const { return static_cast<A &&>(a) > static_cast<B &&>(b); }
-};
-
-template <typename T = void>
-struct less_equal {
-    bool operator()(const T &a, const T &b) const { return a <= b; }
-};
-template <>
-struct less_equal<void> {
-    template <typename A, typename B>
-    bool operator()(A &&a, B &&b) const { return static_cast<A &&>(a) <= static_cast<B &&>(b); }
-};
-
-template <typename T = void>
-struct greater_equal {
-    bool operator()(const T &a, const T &b) const { return a >= b; }
-};
-template <>
-struct greater_equal<void> {
-    template <typename A, typename B>
-    bool operator()(A &&a, B &&b) const { return static_cast<A &&>(a) >= static_cast<B &&>(b); }
-};
+template <typename F, typename... A>
+invoke_result_t<F, A...> invoke(F &&f, A &&...args) {
+    return __wasmicc::invoke(std::forward<F>(f), std::forward<A>(args)...);
+}
 
 template <typename T>
 class reference_wrapper {
-    T *ptr_;
+    T *at_;
+    static T &lvalue(T &x) noexcept { return x; }
+    static void lvalue(T &&) = delete;
 public:
     using type = T;
-    reference_wrapper(T &x) noexcept : ptr_(&x) {}
-    reference_wrapper(T &&) = delete;
-    reference_wrapper(const reference_wrapper &) noexcept = default;
-    reference_wrapper &operator=(const reference_wrapper &) noexcept = default;
-    operator T &() const noexcept { return *ptr_; }
-    T &get() const noexcept { return *ptr_; }
+    template <typename U, typename = enable_if_t<!is_same<remove_cv_t<remove_reference_t<U>>, reference_wrapper>::value,
+                                                 decltype(lvalue(std::declval<U>()))>>
+    reference_wrapper(U &&x) : at_(std::addressof(lvalue(std::forward<U>(x)))) {}
+    operator T &() const noexcept { return *at_; }
+    T &get() const noexcept { return *at_; }
+    template <typename... A>
+    invoke_result_t<T &, A...> operator()(A &&...args) const { return __wasmicc::invoke(get(), std::forward<A>(args)...); }
+};
+template <typename T>
+reference_wrapper(T &) -> reference_wrapper<T>;
+
+template <typename T>
+reference_wrapper<T> ref(T &x) noexcept { return reference_wrapper<T>(x); }
+template <typename T>
+reference_wrapper<T> ref(reference_wrapper<T> x) noexcept { return x; }
+template <typename T>
+void ref(const T &&) = delete;
+template <typename T>
+reference_wrapper<const T> cref(const T &x) noexcept { return reference_wrapper<const T>(x); }
+template <typename T>
+reference_wrapper<const T> cref(reference_wrapper<T> x) noexcept { return reference_wrapper<const T>(x.get()); }
+template <typename T>
+void cref(const T &&) = delete;
+}
+
+namespace __wasmicc {
+template <typename M>
+class member_call {
+    M member_;
+public:
+    explicit member_call(M member) : member_(member) {}
+    template <typename... A>
+    std::invoke_result_t<const M &, A...> operator()(A &&...args) const {
+        return __wasmicc::invoke(member_, std::forward<A>(args)...);
+    }
 };
 
-template <typename T>
-inline reference_wrapper<T> ref(T &t) noexcept { return reference_wrapper<T>(t); }
-template <typename T>
-inline reference_wrapper<T> ref(reference_wrapper<T> t) noexcept { return t; }
-template <typename T>
-inline reference_wrapper<const T> cref(const T &t) noexcept { return reference_wrapper<const T>(t); }
-template <typename T>
-inline reference_wrapper<const T> cref(reference_wrapper<T> t) noexcept { return reference_wrapper<const T>(t.get()); }
-
-namespace __detail {
-template <typename R, typename... Args>
-struct fn_base {
-    virtual ~fn_base() {}
-    virtual R call(Args... args) = 0;
-    virtual fn_base *clone() const = 0;
-};
-
-template <typename F, typename R, typename... Args>
-struct fn_model : fn_base<R, Args...> {
-    F fn;
-    explicit fn_model(const F &f) : fn(f) {}
-    explicit fn_model(F &&f) : fn(static_cast<F &&>(f)) {}
-    R call(Args... args) override {
-        return fn(static_cast<Args &&>(args)...);
+template <typename F>
+class negated {
+    F fn_;
+public:
+    template <typename G>
+    negated(int, G &&g) : fn_(std::forward<G>(g)) {}
+    template <typename... A>
+    auto operator()(A &&...args) & -> decltype(!std::declval<std::invoke_result_t<F &, A...>>()) {
+        return !__wasmicc::invoke(fn_, std::forward<A>(args)...);
     }
-    fn_base<R, Args...> *clone() const override {
-        return new fn_model<F, R, Args...>(fn);
+    template <typename... A>
+    auto operator()(A &&...args) const & -> decltype(!std::declval<std::invoke_result_t<const F &, A...>>()) {
+        return !__wasmicc::invoke(fn_, std::forward<A>(args)...);
     }
-};
-
-template <typename F, typename... Args>
-struct fn_model<F, void, Args...> : fn_base<void, Args...> {
-    F fn;
-    explicit fn_model(const F &f) : fn(f) {}
-    explicit fn_model(F &&f) : fn(static_cast<F &&>(f)) {}
-    void call(Args... args) override {
-        fn(static_cast<Args &&>(args)...);
+    template <typename... A>
+    auto operator()(A &&...args) && -> decltype(!std::declval<std::invoke_result_t<F, A...>>()) {
+        return !__wasmicc::invoke(std::move(fn_), std::forward<A>(args)...);
     }
-    fn_base<void, Args...> *clone() const override {
-        return new fn_model<F, void, Args...>(fn);
+    template <typename... A>
+    auto operator()(A &&...args) const && -> decltype(!std::declval<std::invoke_result_t<const F, A...>>()) {
+        return !__wasmicc::invoke(std::move(fn_), std::forward<A>(args)...);
     }
 };
 }
 
-template <typename Sig>
-class function;
+namespace std {
+template <typename M, typename C>
+__wasmicc::member_call<M C::*> mem_fn(M C::*member) noexcept { return __wasmicc::member_call<M C::*>(member); }
+template <typename F>
+__wasmicc::negated<decay_t<F>> not_fn(F &&f) { return __wasmicc::negated<decay_t<F>>(0, std::forward<F>(f)); }
 
-template <typename R, typename... Args>
-class function<R(Args...)> {
-    __detail::fn_base<R, Args...> *impl_;
+template <typename Pred>
+class unary_negate : public __wasmicc::unary_types<typename Pred::argument_type, bool> {
+    Pred pred_;
+public:
+    constexpr explicit unary_negate(const Pred &pred) : pred_(pred) {}
+    constexpr bool operator()(const typename Pred::argument_type &x) const { return !pred_(x); }
+};
+template <typename Pred>
+class binary_negate
+    : public __wasmicc::binary_types<typename Pred::first_argument_type, typename Pred::second_argument_type, bool> {
+    Pred pred_;
+public:
+    constexpr explicit binary_negate(const Pred &pred) : pred_(pred) {}
+    constexpr bool operator()(const typename Pred::first_argument_type &a,
+                              const typename Pred::second_argument_type &b) const { return !pred_(a, b); }
+};
+template <typename Pred>
+constexpr unary_negate<Pred> not1(const Pred &pred) { return unary_negate<Pred>(pred); }
+template <typename Pred>
+constexpr binary_negate<Pred> not2(const Pred &pred) { return binary_negate<Pred>(pred); }
+
+template <typename Signature>
+class function;
+}
+
+/* ---------- function ---------- */
+
+namespace __wasmicc {
+/* What a function does with the object that it keeps; copy and destroy are null for one kept inside the function. */
+template <typename R, typename... A>
+struct held_actions {
+    R (*call)(void *object, A &&...args);
+    void *(*copy)(const void *object);
+    void (*destroy)(void *object);
+};
+
+/* Small objects that are copied byte by byte need no memory of their own. */
+template <typename F>
+inline constexpr bool fits_inside = sizeof(F) <= 12 && alignof(F) <= 8 && std::is_trivially_copyable<F>::value;
+
+template <typename F, typename R, typename... A>
+R call_held(void *object, A &&...args) {
+    if constexpr (std::is_void<R>::value) __wasmicc::invoke(*static_cast<F *>(object), std::forward<A>(args)...);
+    else return __wasmicc::invoke(*static_cast<F *>(object), std::forward<A>(args)...);
+}
+template <typename F>
+void *copy_held(const void *object) { return new F(*static_cast<const F *>(object)); }
+template <typename F>
+void destroy_held(void *object) { delete static_cast<F *>(object); }
+
+template <typename F, typename R, typename... A>
+inline constexpr held_actions<R, A...> actions_of = {
+    call_held<F, R, A...>, fits_inside<F> ? nullptr : copy_held<F>, fits_inside<F> ? nullptr : destroy_held<F>};
+
+template <typename F>
+bool is_null(const F &) { return false; }
+template <typename F>
+bool is_null(F *f) { return f == nullptr; }
+template <typename M, typename C>
+bool is_null(M C::*f) { return f == nullptr; }
+template <typename Signature>
+bool is_null(const std::function<Signature> &f) { return !f; }
+
+template <typename Signature>
+struct call_types {};
+template <typename R, typename A>
+struct call_types<R(A)> : unary_types<A, R> {};
+template <typename R, typename A, typename B>
+struct call_types<R(A, B)> : binary_types<A, B, R> {};
+
+/* The signature of a call operator, without its class and qualifiers. */
+template <typename M>
+struct call_signature {};
+#define __WASMICC_CALL_SIGNATURE(qualifiers) \
+    template <typename R, typename C, typename... A> \
+    struct call_signature<R (C::*)(A...) qualifiers> { using type = R(A...); };
+__WASMICC_CALL_SIGNATURE()
+__WASMICC_CALL_SIGNATURE(const)
+__WASMICC_CALL_SIGNATURE(&)
+__WASMICC_CALL_SIGNATURE(const &)
+#ifdef __cpp_noexcept_function_type
+__WASMICC_CALL_SIGNATURE(noexcept)
+__WASMICC_CALL_SIGNATURE(const noexcept)
+__WASMICC_CALL_SIGNATURE(& noexcept)
+__WASMICC_CALL_SIGNATURE(const & noexcept)
+#endif
+#undef __WASMICC_CALL_SIGNATURE
+}
+
+namespace std {
+template <typename R, typename... A>
+class function<R(A...)> : public __wasmicc::call_types<R(A...)> {
+    alignas(8) mutable unsigned char inside_[16]; /* the object, or a pointer to it */
+    const __wasmicc::held_actions<R, A...> *actions_ = nullptr;
+
+    void *outside() const noexcept {
+        void *object;
+        memcpy(&object, inside_, sizeof(object));
+        return object;
+    }
+    void set_outside(void *object) noexcept { memcpy(inside_, &object, sizeof(object)); }
+    void clear() noexcept {
+        const __wasmicc::held_actions<R, A...> *actions = actions_;
+        actions_ = nullptr;
+        if (actions != nullptr && actions->destroy != nullptr) actions->destroy(outside());
+    }
+    void take(function &o) noexcept {
+        memcpy(inside_, o.inside_, sizeof(inside_));
+        actions_ = o.actions_;
+        if (actions_ != nullptr && actions_->destroy != nullptr) o.actions_ = nullptr;
+    }
+    template <typename F>
+    using if_callable = enable_if_t<conjunction<negation<is_same<remove_cv_t<remove_reference_t<F>>, function>>,
+                                                is_invocable_r<R, F &, A...>>::value>;
 public:
     using result_type = R;
 
-    function() noexcept : impl_(nullptr) {}
-    function(nullptr_t) noexcept : impl_(nullptr) {}
-    function(const function &o) : impl_(o.impl_ != nullptr ? o.impl_->clone() : nullptr) {}
-    function(function &&o) noexcept : impl_(o.impl_) { o.impl_ = nullptr; }
-
-    template <typename F,
-              typename = typename enable_if<
-                  !is_same<typename decay<F>::type, function>::value &&
-                  !is_same<typename decay<F>::type, nullptr_t>::value>::type>
-    function(F &&f)
-        : impl_(new __detail::fn_model<typename decay<F>::type, R, Args...>(static_cast<F &&>(f))) {}
-
-    ~function() {
-        if (impl_ != nullptr) delete impl_;
+    function() noexcept {}
+    function(nullptr_t) noexcept {}
+    function(const function &o) : actions_(o.actions_) {
+        if (actions_ != nullptr && actions_->copy != nullptr) set_outside(actions_->copy(o.outside()));
+        else memcpy(inside_, o.inside_, sizeof(inside_));
     }
-
-    function &operator=(nullptr_t) noexcept {
-        if (impl_ != nullptr) { delete impl_; impl_ = nullptr; }
-        return *this;
+    function(function &&o) noexcept { take(o); }
+    template <typename F, typename = if_callable<F>>
+    function(F f) {
+        if (__wasmicc::is_null(f)) return;
+        if constexpr (__wasmicc::fits_inside<F>) ::new (static_cast<void *>(inside_)) F(std::move(f));
+        else set_outside(new F(std::move(f)));
+        actions_ = &__wasmicc::actions_of<F, R, A...>;
     }
+    ~function() { clear(); }
+
     function &operator=(const function &o) {
-        if (this != &o) {
-            __detail::fn_base<R, Args...> *ni = (o.impl_ != nullptr) ? o.impl_->clone() : nullptr;
-            if (impl_ != nullptr) delete impl_;
-            impl_ = ni;
-        }
+        function(o).swap(*this);
         return *this;
     }
     function &operator=(function &&o) noexcept {
         if (this != &o) {
-            if (impl_ != nullptr) delete impl_;
-            impl_ = o.impl_;
-            o.impl_ = nullptr;
+            clear();
+            take(o);
         }
         return *this;
     }
-    template <typename F,
-              typename = typename enable_if<
-                  !is_same<typename decay<F>::type, function>::value>::type>
+    function &operator=(nullptr_t) noexcept {
+        clear();
+        return *this;
+    }
+    template <typename F, typename = if_callable<decay_t<F>>>
     function &operator=(F &&f) {
-        function tmp(static_cast<F &&>(f));
-        swap(tmp);
+        function(std::forward<F>(f)).swap(*this);
         return *this;
     }
 
     void swap(function &o) noexcept {
-        std::swap(impl_, o.impl_);
+        std::swap(inside_, o.inside_);
+        std::swap(actions_, o.actions_);
+    }
+    explicit operator bool() const noexcept { return actions_ != nullptr; }
+    R operator()(A... args) const {
+        if (actions_ == nullptr) __wasmicc::fail("function", "it is empty, so it cannot be called");
+        return actions_->call(actions_->copy != nullptr ? outside() : inside_, std::forward<A>(args)...);
     }
 
-    explicit operator bool() const noexcept { return impl_ != nullptr; }
+    template <typename Other>
+    bool operator==(const function<Other> &) const = delete;
+    template <typename Other>
+    bool operator!=(const function<Other> &) const = delete;
+};
+template <typename R, typename... A>
+function(R (*)(A...)) -> function<R(A...)>;
+template <typename F, typename Signature = typename __wasmicc::call_signature<decltype(&F::operator())>::type>
+function(F) -> function<Signature>;
 
-    R operator()(Args... args) const {
-        if (impl_ == nullptr) __builtin_trap();
-        return impl_->call(static_cast<Args &&>(args)...);
+template <typename R, typename... A>
+bool operator==(const function<R(A...)> &f, nullptr_t) noexcept { return !f; }
+template <typename R, typename... A>
+bool operator==(nullptr_t, const function<R(A...)> &f) noexcept { return !f; }
+template <typename R, typename... A>
+bool operator!=(const function<R(A...)> &f, nullptr_t) noexcept { return static_cast<bool>(f); }
+template <typename R, typename... A>
+bool operator!=(nullptr_t, const function<R(A...)> &f) noexcept { return static_cast<bool>(f); }
+template <typename R, typename... A>
+void swap(function<R(A...)> &a, function<R(A...)> &b) noexcept { a.swap(b); }
+}
+
+/* ---------- Searchers ---------- */
+
+namespace __wasmicc {
+/* Remembers the last place of each value in the first n elements of a pattern. */
+template <typename Pat, typename Hash, typename Pred>
+class last_places {
+    std::vector<std::ptrdiff_t> heads_; /* for each hash, the last place that has it, or -1 */
+    std::vector<std::ptrdiff_t> earlier_; /* for each place, the one before it with the same hash, or -1 */
+    Hash hash_;
+public:
+    last_places(Pat pat, std::ptrdiff_t n, const Hash &hash) : heads_(n + 1, -1), earlier_(n, -1), hash_(hash) {
+        for (std::ptrdiff_t k = 0; k < n; ++k) {
+            std::ptrdiff_t &head = heads_[hash_(pat[k]) % heads_.size()];
+            earlier_[k] = head;
+            head = k;
+        }
+    }
+    template <typename T>
+    std::ptrdiff_t find(Pat pat, const T &value, const Pred &pred) const {
+        std::ptrdiff_t k = heads_[hash_(value) % heads_.size()];
+        while (k >= 0 && !pred(value, pat[k])) k = earlier_[k];
+        return k;
+    }
+};
+template <typename It>
+using hash_of = std::hash<typename std::iterator_traits<It>::value_type>;
+}
+
+namespace std {
+template <typename Pat, typename Pred = equal_to<>>
+class default_searcher {
+    Pat first_, last_;
+    Pred pred_;
+public:
+    default_searcher(Pat first, Pat last, Pred pred = Pred()) : first_(first), last_(last), pred_(pred) {}
+    template <typename It>
+    pair<It, It> operator()(It first, It last) const {
+        It end = last;
+        It found = __wasmicc::find_run(first, last, first_, last_, pred_, end);
+        return pair<It, It>(found, end);
+    }
+};
+
+template <typename Pat, typename Hash = __wasmicc::hash_of<Pat>, typename Pred = equal_to<>>
+class boyer_moore_searcher {
+    Pat first_;
+    ptrdiff_t size_;
+    Pred pred_;
+    __wasmicc::last_places<Pat, Hash, Pred> places_;
+    vector<ptrdiff_t> shifts_; /* how far to go when only the elements from k on are the same */
+
+    void find_shifts() {
+        vector<ptrdiff_t> border(size_ + 1); /* the start of the longest later end that repeats the end from k */
+        ptrdiff_t next = size_ + 1;
+        border[size_] = next;
+        for (ptrdiff_t k = size_; k > 0;) {
+            while (next <= size_ && !pred_(first_[k - 1], first_[next - 1])) {
+                if (shifts_[next] == 0) shifts_[next] = next - k;
+                next = border[next];
+            }
+            border[--k] = --next;
+        }
+        for (ptrdiff_t k = 0; k <= size_; ++k) {
+            if (shifts_[k] == 0) shifts_[k] = next;
+            if (k == next) next = border[next];
+        }
+    }
+public:
+    boyer_moore_searcher(Pat first, Pat last, Hash hash = Hash(), Pred pred = Pred())
+        : first_(first), size_(last - first), pred_(pred), places_(first, size_, hash), shifts_(size_ + 1) {
+        if (size_ > 0) find_shifts();
+    }
+    template <typename It>
+    pair<It, It> operator()(It first, It last) const {
+        while (last - first >= size_) {
+            ptrdiff_t k = size_;
+            while (k > 0 && pred_(first[k - 1], first_[k - 1])) --k;
+            if (k == 0) return pair<It, It>(first, first + size_);
+            const ptrdiff_t by_value = k - 1 - places_.find(first_, first[k - 1], pred_);
+            first += by_value > shifts_[k] ? by_value : shifts_[k];
+        }
+        return pair<It, It>(last, last);
+    }
+};
+
+template <typename Pat, typename Hash = __wasmicc::hash_of<Pat>, typename Pred = equal_to<>>
+class boyer_moore_horspool_searcher {
+    Pat first_;
+    ptrdiff_t size_;
+    Pred pred_;
+    __wasmicc::last_places<Pat, Hash, Pred> places_;
+public:
+    boyer_moore_horspool_searcher(Pat first, Pat last, Hash hash = Hash(), Pred pred = Pred())
+        : first_(first), size_(last - first), pred_(pred), places_(first, size_ > 0 ? size_ - 1 : 0, hash) {}
+    template <typename It>
+    pair<It, It> operator()(It first, It last) const {
+        while (last - first >= size_) {
+            ptrdiff_t k = size_;
+            while (k > 0 && pred_(first[k - 1], first_[k - 1])) --k;
+            if (k == 0) return pair<It, It>(first, first + size_);
+            first += size_ - 1 - places_.find(first_, first[size_ - 1], pred_);
+        }
+        return pair<It, It>(last, last);
     }
 };
 }

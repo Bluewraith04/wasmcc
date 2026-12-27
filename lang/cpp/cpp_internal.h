@@ -329,6 +329,7 @@ typedef struct cx_declarator {
     wasmicc_cx_expr **default_args;
     size_t param_count;
     int has_trailing_ret;
+    int ref_qual; /* 1 for "&" and 2 for "&&" before a trailing return type */
     int pack_param_idx;
     const char *pack_param_name;
     const char *ppack_name;
@@ -762,6 +763,8 @@ int cx_is_static_init_const(const wasmicc_cx_expr *e);
 
 /* cpp_outside.c */
 int cx_at_outside_name(const cx_parser *p, size_t *end);
+int cx_at_member_star(const cx_parser *p, size_t pos, size_t *end);
+const wasmicc_cx_type *cx_qualifier_class(cx_parser *p, size_t end);
 void cx_save_place(const cx_parser *p, cx_place *pl);
 void cx_restore_place(cx_parser *p, const cx_place *pl);
 void cx_enter_place(cx_parser *p, cx_namespace *ns, wasmicc_cx_type *rec);

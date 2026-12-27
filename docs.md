@@ -414,8 +414,8 @@ C files. The language checks pass; some standard library checks do not.
 - global objects, C headers and `extern "C"`.
 
 **Working library parts:** `<utility>`, `<initializer_list>`, `<new>`, `<type_traits>`, `<limits>`, `<memory>`,
-`<string>`, `<string_view>`, `<vector>`, `<array>`, `<span>`, `<iterator>`, `<algorithm>`, `<numeric>`, `<complex>`, all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest),
-`std::cout`, `std::function`, and the basic uses of `std::map`.
+`<string>`, `<string_view>`, `<vector>`, `<array>`, `<span>`, `<iterator>`, `<algorithm>`, `<numeric>`, `<functional>`, `<complex>`, all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest),
+`std::cout`, and the basic uses of `std::map`.
 
 - `long double`, `wchar_t`, `char16_t` and `char32_t` are types of their own, as C++ requires.
   `long double` still has the size and precision of `double`, and `std::numeric_limits` reports that.
@@ -433,6 +433,9 @@ C files. The language checks pass; some standard library checks do not.
 - `<algorithm>` and `<numeric>` have every C++17 function except the forms that take an execution policy. `sort`, `nth_element`
   and the heap functions leave equal elements in the same order as libc++, and `shuffle` and `sample` pick the
   same elements.
+- `<functional>` leaves out `bind` and its placeholders for now, `bad_function_call` (exceptions), and `target` and
+  `target_type` (RTTI). Calling an empty `std::function` prints `function: it is empty, so it cannot be called`
+  and stops the program.
 - `<iterator>` leaves out the stream iterators, such as `istream_iterator`, for now.
 - `<span>` is a C++20 header that `wasmicc++` also offers in C++17 mode.
 - `std::numeric_limits<float>::signaling_NaN()` gives a quiet NaN.
@@ -761,7 +764,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 61.7 KB (170,212 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 246.1 KB (875,057 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 249.2 KB (886,594 bytes raw) |
 | `libc` pack | 45.1 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |

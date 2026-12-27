@@ -1573,8 +1573,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_std_function", stage: 11, title: "T68: std::function, function objects, std::hash and std::ref",
-        note: "does not compile yet (use of undeclared identifier)",
+        id: "t_std_function", stage: 11, status: "supported", title: "T68: std::function, function objects, std::hash and std::ref",
         code: c`#include <cstdio>
 #include <functional>
 #include <string>
@@ -7327,6 +7326,509 @@ int main() {
     std::printf("%d\n", std::accumulate(Reader{&from}, Reader{&to}, 0));
     from = 1;
     std::printf("%d\n", std::reduce(Reader{&from}, Reader{&to}));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_functional_objects", stage: 11, status: "supported", title: "T166: Operator objects, invoke, mem_fn, not_fn and reference wrappers",
+        code: c`#include <algorithm>
+#include <cstdio>
+#include <functional>
+#include <string>
+#include <type_traits>
+#include <vector>
+static_assert(std::plus<int>()(2, 3) == 5 && std::minus<>()(7, 2.5) == 4.5 && std::multiplies<long>()(4, 5) == 20, "numbers");
+static_assert(std::divides<>()(7, 2) == 3 && std::modulus<int>()(7, 4) == 3 && std::negate<>()(3) == -3, "numbers");
+static_assert(std::equal_to<>()(1, 1.0) && std::not_equal_to<int>()(1, 2) && std::less<>()(1, 2L), "order");
+static_assert(std::greater<int>()(2, 1) && std::less_equal<>()(2, 2) && !std::greater_equal<>()(1, 2), "order");
+static_assert(std::logical_and<bool>()(true, true) && std::logical_or<>()(0, 4) && std::logical_not<>()(0), "logic");
+static_assert(std::bit_and<int>()(6, 3) == 2 && std::bit_or<>()(6, 3) == 7 && std::bit_xor<>()(6, 3) == 5, "bits");
+static_assert(std::bit_not<>()(0) == -1 && std::bit_not<int>()(5) == -6, "bits");
+static_assert(std::is_same<decltype(std::plus<>()(1, 2.0)), double>::value, "result");
+static_assert(std::is_same<std::less<int>::first_argument_type, int>::value, "types");
+static_assert(std::is_same<std::less<int>::result_type, bool>::value && std::is_same<std::negate<char>::argument_type, char>::value, "types");
+static_assert(std::is_same<std::plus<>::is_transparent, void>::value, "transparent");
+static_assert(std::is_invocable<std::plus<>, int, int>::value && !std::is_invocable<std::plus<>, int, std::string>::value, "fits");
+struct Point {
+    int x, y;
+    int sum(int k) const { return x + y + k; }
+    int &first() & { return x; }
+    void move(int d) { x += d; }
+    virtual int kind() const { return 1; }
+    Point(int a, int b) : x(a), y(b) {}
+};
+struct Point3 : Point {
+    Point3() : Point(8, 9) {}
+    int kind() const override { return 3; }
+};
+struct Even {
+    using argument_type = int;
+    bool operator()(int n) const { return n % 2 == 0; }
+};
+struct Kind {
+    const char *operator()(int) & { return "&"; }
+    const char *operator()(int) const & { return "const &"; }
+    const char *operator()(int) && { return "&&"; }
+};
+struct Flag {
+    bool operator()() & { std::printf("lvalue "); return true; }
+    bool operator()() const & { std::printf("const "); return true; }
+    bool operator()() && { std::printf("rvalue "); return true; }
+};
+static int add(int a, int b) { return a + b; }
+template <typename T> void grow(T n) { ++n; }
+int main() {
+    Point p(3, 4);
+    Point3 q;
+    const Point c(1, 2);
+    std::printf("%d %d %d %d\n", std::invoke(add, 1, 2), std::invoke(&add, 3, 4), std::invoke(&Point::sum, p, 10), std::invoke(&Point::sum, &p, 20));
+    std::invoke(&Point::x, p) = 30;
+    std::invoke(&Point::move, std::ref(p), 5);
+    std::printf("%d %d %d %d\n", p.x, std::invoke(&Point::y, &c), std::invoke(&Point::kind, q), std::invoke(&Point::x, q));
+    Kind k;
+    std::printf("%s %s %s\n", std::invoke(k, 1), std::invoke(static_cast<const Kind &>(k), 1), std::invoke(Kind(), 1));
+    auto sum = std::mem_fn(&Point::sum);
+    auto y = std::mem_fn(&Point::y);
+    auto kind = std::mem_fn(&Point::kind);
+    y(p) = 44;
+    std::printf("%d %d %d %d %d\n", sum(p, 1), sum(&q, 2), y(c), kind(q), kind(std::cref(static_cast<const Point &>(q))));
+    std::vector<std::string> words = {"one", "", "three", ""};
+    std::printf("%d\n", (int)std::count_if(words.begin(), words.end(), std::mem_fn(&std::string::empty)));
+    std::vector<int> v = {5, 2, 8, 1, 4};
+    std::sort(v.begin(), v.end(), std::greater<>());
+    for (int n : v) std::printf("%d ", n);
+    std::printf("%d %d\n", (int)std::count_if(v.begin(), v.end(), std::not_fn(Even())), (int)std::count_if(v.begin(), v.end(), std::not1(Even())));
+    std::printf("%d\n", (int)std::not2(std::less<int>())(1, 2));
+    auto no = std::not_fn(Flag());
+    const auto &cno = no;
+    std::printf("%d ", (int)no());
+    std::printf("%d ", (int)cno());
+    std::printf("%d\n", (int)std::move(no)());
+    std::printf("%d %d\n", (int)std::not_fn(add)(0, 0), (int)std::not_fn(&Point::x)(c));
+    int a = 1, b = 2;
+    std::reference_wrapper<int> r = a;
+    r.get() = 5;
+    int &plain = r;
+    r = b;
+    ++r;
+    std::printf("%d %d %d %d\n", a, b, plain, r + 0);
+    grow(std::ref(a)); grow(std::ref(r)); grow(a);
+    std::printf("%d %d\n", a, b);
+    std::vector<std::reference_wrapper<int>> refs = {a, b, a};
+    for (int &n : refs) n *= 2;
+    std::printf("%d %d %d\n", a, b, std::ref(add)(5, 6));
+    std::reference_wrapper guess(p);
+    guess.get().x = 1;
+    static_assert(std::is_same<decltype(guess), std::reference_wrapper<Point>>::value, "guide");
+    static_assert(std::is_same<decltype(std::cref(a)), std::reference_wrapper<const int>>::value, "cref");
+    static_assert(std::is_same<decltype(std::cref(r)), std::reference_wrapper<const int>>::value, "cref of ref");
+    static_assert(std::is_same<std::reference_wrapper<Point>::type, Point>::value, "type");
+    static_assert(!std::is_constructible<std::reference_wrapper<int>, int>::value, "no temporary");
+    static_assert(!std::is_default_constructible<std::reference_wrapper<int>>::value, "no default");
+    std::printf("%d %d %d\n", p.x, std::ref(sum)(p, 0), (int)std::is_trivially_copyable<std::reference_wrapper<int>>::value);
+    std::printf("%d %d\n", (int)(std::hash<int>()(7) == 7), (int)(std::hash<double>()(0.0) == std::hash<double>()(-0.0)));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_function_all", stage: 11, status: "supported", title: "T167: std::function: copies, moves, allocations, signatures and deduction guides",
+        code: c`#include <cstdio>
+#include <cstdlib>
+#include <functional>
+#include <memory>
+#include <new>
+#include <string>
+#include <type_traits>
+#include <utility>
+static int news = 0, alive = 0;
+void *operator new(std::size_t n) { ++news; return std::malloc(n); }
+void operator delete(void *p) noexcept { std::free(p); }
+void operator delete(void *p, std::size_t) noexcept { std::free(p); }
+/* Says what happens to it. */
+struct Loud {
+    int n;
+    explicit Loud(int k) : n(k) { ++alive; }
+    Loud(const Loud &o) : n(o.n) { ++alive; std::printf("copy "); }
+    Loud(Loud &&o) : n(o.n) { ++alive; o.n = -1; std::printf("move "); }
+    ~Loud() { --alive; }
+    int operator()(int k) { return n += k; }
+};
+struct Base { virtual ~Base() {} virtual int id() const { return 1; } };
+struct Derived : Base { int id() const override { return 2; } };
+struct Counter { int n = 0; int next(int k) { return n += k; } };
+static int twice(int n) { return 2 * n; }
+static int over(int) { return 1; }
+static int over(double) { return 2; }
+static void nothing() { std::printf("nothing\n"); }
+static int &pick(int &a, int &b) { return a > b ? a : b; }
+static int which(const std::function<void(int)> &) { return 1; }
+static int which(const std::function<void(const char *)> &) { return 2; }
+using F = std::function<int(int)>;
+static_assert(std::is_same<F::result_type, int>::value && std::is_same<F::argument_type, int>::value, "types");
+static_assert(std::is_same<std::function<char(int, long)>::second_argument_type, long>::value, "types");
+static_assert(!std::is_constructible<F, int>::value && !std::is_constructible<F, void (*)(int)>::value, "must be callable");
+static_assert(std::is_constructible<std::function<void(int)>, int (*)(int)>::value, "result dropped");
+static_assert(!std::is_constructible<F, int (*)(std::string)>::value, "wrong argument");
+static_assert(sizeof(F) == 24, "size");
+int main() {
+    F empty, null = nullptr, from_null = static_cast<int (*)(int)>(nullptr), from_empty = std::function<int(long)>();
+    std::printf("%d %d %d %d %d\n", (int)(bool)empty, (int)(null == nullptr), (int)(nullptr != from_null), (int)(bool)from_empty, (int)(empty != nullptr));
+    int (Counter::*no_member)(int) = nullptr;
+    std::printf("%d\n", (int)(bool)std::function<int(Counter &, int)>(no_member));
+    {
+        F f = Loud(10);
+        std::printf("| made\n");
+        F g = f;
+        std::printf("| copied\n");
+        F h = std::move(f);
+        std::printf("| moved %d\n", (int)(bool)f);
+        std::printf("%d %d %d\n", g(1), h(2), h(3));
+        f = g;
+        std::printf("| assigned %d\n", f(100));
+        f = std::move(h);
+        std::printf("| move assigned %d %d\n", f(0), (int)(bool)h);
+        f.swap(g);
+        std::swap(f, h);
+        std::printf("| swapped %d %d %d\n", g(0), h(0), (int)(bool)f);
+        g = nullptr;
+        Loud l(7);
+        g = l;
+        std::printf("| from lvalue\n");
+        g = std::ref(l);
+        g(3);
+        std::printf("| by reference %d\n", l.n);
+        h = *&h;
+        std::printf("| self %d\n", h(0));
+        std::printf("%d\n", alive);
+    }
+    std::printf("%d\n", alive);
+    int a = 1, b = 2, c = 3, before = news;
+    F small = [&a, &b, &c](int k) { return a + b + c + k; };
+    F again = small, pointer = twice;
+    F shared = std::move(small);
+    std::printf("%d %d %d %d %d\n", again(1), pointer(4), shared(2), (int)(bool)small, news - before);
+    int big[10] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
+    before = news;
+    F large = [big](int k) { return big[k]; };
+    std::printf("%d %d\n", large(9), news - before);
+    std::function<int(double)> converts = twice;
+    std::function<void(int)> drops = twice;
+    std::function<const Base *()> covariant = []() { static Derived d; return &d; };
+    std::function<int &(int &, int &)> reference = pick;
+    drops(1);
+    reference(a, b) = 50;
+    std::printf("%d %d %d\n", converts(2.9), covariant()->id(), b);
+    std::function<void()> f0 = nothing;
+    f0();
+    std::function<int(std::unique_ptr<int>, std::string &&, const std::string &)> forwards =
+        [](std::unique_ptr<int> p, std::string s, const std::string &t) { return *p + (int)s.size() * 10 + (int)t.size() * 100; };
+    std::printf("%d\n", forwards(std::unique_ptr<int>(new int(5)), "abc", std::string("wxyz")));
+    Counter counter;
+    std::function<int(Counter &, int)> method = &Counter::next;
+    std::function<int(Counter *, int)> by_pointer = &Counter::next;
+    std::function<int(const Counter &)> field = &Counter::n;
+    method(counter, 5); by_pointer(&counter, 6);
+    std::printf("%d\n", field(counter));
+    std::function<int(int)> chosen = static_cast<int (*)(int)>(over);
+    std::function<int(double)> other = static_cast<int (*)(double)>(over);
+    std::printf("%d %d %d %d\n", chosen(1), other(1), which([](int) {}), which([](const char *) {}));
+    std::function g1 = twice;
+    std::function g2 = [](int x, double y) { return x * y; };
+    std::function g3 = [n = 0]() mutable { return ++n; };
+    std::function g4 = std::plus<int>();
+    static_assert(std::is_same<decltype(g1), F>::value && std::is_same<decltype(g2), std::function<double(int, double)>>::value, "guides");
+    static_assert(std::is_same<decltype(g3), std::function<int()>>::value, "guides");
+    static_assert(std::is_same<decltype(g4), std::function<int(const int &, const int &)>>::value, "guides");
+    g3();
+    std::printf("%d %g %d %d\n", g1(3), g2(3, 0.5), g3(), g4(1, 2));
+    std::function<int(int)> fib = [&fib](int n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); };
+    std::function<std::function<int(int)>(int)> adder = [](int n) { return [n](int k) { return n + k; }; };
+    std::printf("%d %d\n", fib(15), adder(3)(4));
+    std::string text = "captured text that is long";
+    std::function<std::string()> get = [text] { return text; };
+    std::function<std::string()> get2 = get;
+    get = nullptr;
+    std::printf("%s\n", get2().c_str());
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_functional_searchers", stage: 11, status: "supported", title: "T168: default_searcher, boyer_moore_searcher and boyer_moore_horspool_searcher",
+        code: c`#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <functional>
+#include <string>
+#include <vector>
+struct SameLetter {
+    bool operator()(char a, char b) const { return std::tolower((unsigned char)a) == std::tolower((unsigned char)b); }
+};
+struct LetterHash {
+    std::size_t operator()(char c) const { return (std::size_t)std::tolower((unsigned char)c) % 5; }
+};
+template <typename S>
+void find_all(const char *name, const std::string &text, const S &searcher) {
+    std::printf("%s:", name);
+    auto it = text.begin();
+    for (;;) {
+        auto hit = searcher(it, text.end());
+        if (hit.first == text.end()) break;
+        std::printf(" %d-%d", (int)(hit.first - text.begin()), (int)(hit.second - text.begin()));
+        it = hit.first + 1;
+    }
+    std::printf(" %d\n", (int)(std::search(text.begin(), text.end(), searcher) - text.begin()));
+}
+int main() {
+    const std::string text = "abracadabra ABRA cabra abababab";
+    for (const char *p : {"abra", "a", "abab", "bra ", "xyz", "abababab", "ABRA", "abracadabra ABRA cabra abababab and more"}) {
+        const std::string pattern = p;
+        find_all("default", text, std::default_searcher(pattern.begin(), pattern.end()));
+        find_all("boyer_moore", text, std::boyer_moore_searcher(pattern.begin(), pattern.end()));
+        find_all("horspool", text, std::boyer_moore_horspool_searcher(pattern.begin(), pattern.end()));
+        find_all("default same", text, std::default_searcher(pattern.begin(), pattern.end(), SameLetter()));
+        find_all("boyer same", text, std::boyer_moore_searcher(pattern.begin(), pattern.end(), LetterHash(), SameLetter()));
+        find_all("horspool same", text, std::boyer_moore_horspool_searcher(pattern.begin(), pattern.end(), LetterHash(), SameLetter()));
+    }
+    const std::string none;
+    auto hit = std::boyer_moore_searcher(none.begin(), none.end())(text.begin(), text.end());
+    auto hit2 = std::boyer_moore_horspool_searcher(none.begin(), none.end())(text.begin(), text.end());
+    std::printf("%d %d %d %d\n", (int)(hit.first == text.begin()), (int)(hit.second == text.begin()),
+                (int)(hit2.first == text.begin()), (int)(hit2.second == text.begin()));
+    /* every short pattern over two letters, in a long text */
+    std::vector<int> digits;
+    unsigned seed = 5;
+    for (int i = 0; i < 2000; ++i) { seed = seed * 1103515245u + 12345u; digits.push_back((seed >> 20) & 1 ? 1000 : -7); }
+    long total = 0;
+    int wrong = 0;
+    for (int size = 1; size <= 9; ++size) {
+        for (int bits = 0; bits < (1 << size); ++bits) {
+            std::vector<int> pattern;
+            for (int i = 0; i < size; ++i) pattern.push_back(bits >> i & 1 ? 1000 : -7);
+            auto plain = std::search(digits.begin(), digits.end(), pattern.begin(), pattern.end());
+            std::boyer_moore_searcher moore(pattern.begin(), pattern.end());
+            auto copy = moore;
+            auto a = copy(digits.begin(), digits.end());
+            auto b = std::boyer_moore_horspool_searcher(pattern.begin(), pattern.end())(digits.begin(), digits.end());
+            wrong += a.first != plain || b.first != plain;
+            total += plain - digits.begin();
+        }
+    }
+    std::printf("%ld %d\n", total, wrong);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_class_to_function", stage: 11, status: "supported", title: "T169: Classes that convert to a function or an object, and function type arguments",
+        code: c`#include <cstdio>
+#include <string>
+template <typename S> struct Sig;
+template <typename R, typename... A> struct Sig<R(A...)> { static constexpr int count = sizeof...(A); };
+struct Base { int n = 1; };
+template <typename M, typename C> int shape(M C::*) { return sizeof(C); }
+template <typename T> struct Hold {
+    T *at;
+    static T &lvalue(T &x) { return x; }
+    static void lvalue(T &&) = delete;
+    template <typename U, typename = decltype(lvalue(std::declval<U>()))> Hold(U &&x) : at(std::addressof(lvalue(std::forward<U>(x)))) {}
+    operator T &() const { return *at; }
+};
+static int add(int a, int b) { return a + b; }
+template <typename T> Hold<T> hold(T &x) { return Hold<T>(x); }
+int main() {
+    std::printf("%d %d %d\n", Sig<const Base *()>::count, Sig<int &(int &, int &)>::count, Sig<const char *(const Base &)>::count);
+    std::printf("%d\n", Sig<unsigned long()>::count + Sig<Base()>::count + Sig<Base *(*(int))>::count);
+    std::printf("%d\n", (int)(shape(&std::string::empty) == sizeof(std::string)));
+    int a = 1;
+    Hold<int> h = hold(a);
+    ++h; h++; --h; +h;
+    std::printf("%d %d\n", a, h--);
+    std::printf("%d %d\n", a, (*hold(add).at)(3, 4));
+    std::printf("%d\n", hold(add)(5, 6));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_member_pointer_names", stage: 11, status: "supported", title: "T170: Member pointers of nested, templated and later defined classes",
+        code: c`#include <cstdio>
+#include <string>
+#include <vector>
+namespace shop {
+struct Item {
+    int price = 5;
+    static int sold;
+    static int table[3];
+    static int twice(int x) { return 2 * x; }
+    int with_tax(int t) const { return price + t; }
+    struct Tag { int code = 9; int next() { return ++code; } };
+};
+int Item::sold = 7;
+int Item::table[3] = { 1, 2, 3 };
+template <typename T> struct Crate { T held; T get() const { return held; } struct Lid { T mark; }; };
+}
+struct Later;
+int Later::*pending = nullptr;
+struct Later { int a = 1, b = 2; };
+template <typename T> int read(const T &t, int T::Tag::*m) { typename T::Tag tag; (void)t; return tag.*m; }
+template <typename T> T held_of(const shop::Crate<T> &c, T shop::Crate<T>::*m) { return c.*m; }
+template <typename R, typename C> R ask(const C &c, R (C::*f)() const) { return (c.*f)(); }
+struct Ref {
+    int &r;
+    operator int &() const { return r; }
+};
+struct Name { std::string s; Name(std::string (*make)(std::string)) : s(make("x")) {} };
+static std::string twice(std::string s) { return s + s; }
+int main() {
+    shop::Item item;
+    int shop::Item::*price = &shop::Item::price;
+    int (shop::Item::*tax)(int) const = &shop::Item::with_tax;
+    std::printf("%d %d\n", item.*price, (item.*tax)(3));
+    int *sold = &shop::Item::sold;
+    int *second = &shop::Item::table[1];
+    int (*fn)(int) = &shop::Item::twice;
+    std::printf("%d %d %d\n", *sold, *second, fn(21));
+    int shop::Item::Tag::*code = &shop::Item::Tag::code;
+    int (shop::Item::Tag::*next)() = &shop::Item::Tag::next;
+    shop::Item::Tag tag;
+    std::printf("%d %d %d\n", tag.*code, (tag.*next)(), read(item, &shop::Item::Tag::code));
+    shop::Crate<int> crate{ 4 };
+    int shop::Crate<int>::*held = &shop::Crate<int>::held;
+    int (shop::Crate<int>::*get)() const = &shop::Crate<int>::get;
+    double shop::Crate<double>::Lid::*mark = &shop::Crate<double>::Lid::mark;
+    shop::Crate<double>::Lid lid{ 2.5 };
+    std::printf("%d %d %d %.1f\n", crate.*held, (crate.*get)(), held_of(crate, held), lid.*mark);
+    pending = &Later::b;
+    Later later;
+    std::printf("%d\n", later.*pending);
+    std::string s = "four";
+    std::vector<int> v = { 1, 2, 3 };
+    std::printf("%d %d %d\n", (int)ask(s, &std::string::size), (int)ask(v, &std::vector<int>::empty), (int)ask(v, &std::vector<int>::size));
+    int n = 10;
+    Ref r{ n };
+    r += 5; r -= 1; r *= 2; r <<= 1;
+    int before = r++;
+    int after = ++r;
+    std::printf("%d %d %d\n", before, after, n);
+    std::printf("%s\n", Name(twice).s.c_str());
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_ref_qualified_operator_templates", stage: 11, status: "supported", title: "T171: Member templates with & and &&, and function template instances in ?:",
+        code: c`#include <cstdio>
+#include <utility>
+struct Which {
+    template <typename... A> const char *operator()(A &&...) & { return "&"; }
+    template <typename... A> const char *operator()(A &&...) const & { return "const &"; }
+    template <typename... A> const char *operator()(A &&...) && { return "&&"; }
+    template <typename... A> const char *operator()(A &&...) const && { return "const &&"; }
+    template <typename T> auto name(T) & -> decltype(T()) { std::printf("[&]"); return T(); }
+    template <typename T> auto name(T) const & -> decltype(T()) { std::printf("[const &]"); return T(); }
+    template <typename T> auto name(T) && -> decltype(T()) { std::printf("[&&]"); return T(); }
+};
+template <typename T> T *clone(const T *p) { return new T(*p); }
+template <typename T> int size_of(int n) { return n * (int)sizeof(T); }
+template <typename T, bool Small> constexpr int (*pick)(int) = Small ? nullptr : size_of<T>;
+template <typename T, bool Small> constexpr int (*kcip)(int) = Small ? size_of<T> : nullptr;
+int main() {
+    Which w;
+    const Which c;
+    std::printf("%s %s %s %s\n", w(), c(), std::move(w)(), std::move(c)());
+    std::printf("%s %s %s %s\n", w(1), c(1, 2), Which()(3), static_cast<const Which &&>(c)(4));
+    w.name(1); c.name(1); Which().name(1);
+    std::printf("\n");
+    std::printf("%d %d\n", pick<char, true> == nullptr, pick<int, false>(3));
+    std::printf("%d %d\n", kcip<char, false> == nullptr, kcip<short, true>(3));
+    int n = 5;
+    int *(*f)(const int *) = n > 4 ? clone<int> : nullptr;
+    int *q = f(&n);
+    std::printf("%d\n", *q);
+    delete q;
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_lambda_array_capture", stage: 11, status: "supported", title: "T172: Arrays captured by value in lambdas that are copied and moved",
+        code: c`#include <cstdio>
+#include <new>
+#include <utility>
+template <typename F> F *keep(F f) { return new F(std::move(f)); }
+template <typename F> F *keep_copy(const F &f) { return new F(f); }
+template <typename F> int run(F f, int k) { return f(k); }
+struct Row { int v[4]; int operator()(int k) const { return v[k]; } };
+int main() {
+    int big[10] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
+    auto f = [big](int k) { return big[k]; };
+    std::printf("%d\n", f(9));
+    auto g = f;
+    std::printf("%d\n", g(8));
+    auto h = std::move(g);
+    std::printf("%d\n", h(7));
+    std::printf("%d\n", run(f, 6));
+    std::printf("%d\n", (*keep_copy(f))(5));
+    std::printf("%d\n", (*keep(f))(4));
+    std::printf("%d\n", (*keep([big](int k) { return big[k]; }))(9));
+    Row r{ { 1, 2, 3, 4 } };
+    std::printf("%d %d\n", (*keep(r))(3), (*keep_copy(r))(2));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_trailing_result_quals", stage: 11, status: "supported", title: "T173: Qualifiers before a trailing return type, and array variable templates",
+        code: c`#include <cstdio>
+#include <string>
+#include <utility>
+struct Loud {
+    int id;
+    Loud(int i = 0) : id(i) {}
+    Loud(const Loud &o) : id(o.id + 100) {}
+    ~Loud() { std::printf("~%d ", id); }
+};
+struct Box {
+    std::string s = "abc";
+    auto get() & -> std::string & { std::printf("& "); return s; }
+    auto get() const & -> const std::string & { std::printf("const& "); return s; }
+    auto get() && -> std::string && { std::printf("&& "); return std::move(s); }
+    auto size() const noexcept -> int;
+    auto twice() && noexcept(true) -> int;
+    auto twice() & noexcept(true) -> int;
+};
+auto Box::size() const noexcept -> int { return (int)s.size(); }
+auto Box::twice() && noexcept(true) -> int { return 2; }
+auto Box::twice() & noexcept(true) -> int { return 1; }
+auto plain(int x) noexcept -> long { return x; }
+template <typename T> auto half(T x) noexcept(sizeof(T) > 2) -> decltype(x / 2) { return x / 2; }
+template <typename T> constexpr T table[3] = { T(1), T(2), T(3) };
+template <typename T> T grid[2][2] = { { T(1), T(2) }, { T(3), T(4) } };
+template <typename T> int (*const handler)(T) = nullptr;
+template <typename T> const int (&row)[3] = table<int>;
+int main() {
+    Box b;
+    const Box c;
+    b.get(); c.get(); Box().get();
+    std::printf("%d %d %d %ld %g\n", c.size(), Box().twice(), b.twice(), plain(4), half(5.0));
+    std::printf("%g %d %d\n", table<double>[2], grid<int>[1][0], (int)(handler<int> == nullptr));
+    std::printf("%d\n", row<char>[1]);
+    {
+        Loud two[2] = { 1, 2 };
+        std::string names[2] = { "a long enough string to need memory", "b" };
+        const char word[] = "word";
+        int grid2[2][3] = { { 1, 2, 3 }, { 4, 5, 6 } };
+        auto f = [two, names, word, grid2](int k) { return two[k].id + (int)names[k].size() + word[k] + grid2[k][2]; };
+        std::printf("%d %d\n", f(0), f(1));
+        auto g = [=]() mutable { grid2[1][1] = 50; return grid2[1][1] + (int)sizeof(word); };
+        std::printf("%d %d\n", g(), grid2[1][1]);
+        auto r = [&two] { return two[1].id; };
+        std::printf("%d\n", r());
+    }
+    std::printf("\n");
     return 0;
 }
 `,

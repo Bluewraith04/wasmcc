@@ -929,6 +929,7 @@ void cx_parse_tmpl_signature(
             cx_parse_decl_specs(p, ds);
         }
         cx_parse_declarator(p, ds->type, 0, decl);
+        rq = decl->ref_qual;
         if (decl->type != NULL && decl->type->is_const) {
             is_const_m = 1; /* "const" before a trailing return type */
             decl->type = wasmicc_cx_type_unqual(p->arena, decl->type);
@@ -1724,6 +1725,31 @@ static void define_member_template(cx_parser *p, cx_template_def *td, wasmicc_sp
     holder->outside = td;
 }
 
+/* Gives the place of the name that the variable declarator from start to end declares, as in "T (*f)(int)", else 0. */
+static size_t variable_name_at(const cx_parser *p, size_t start, size_t end)
+{
+    size_t k, inner = 0u;
+    int depth = 0;
+    for (k = end; k > start; --k) {
+        const wasmicc_tok *t = &p->toks[k - 1u];
+        if (t->kind == WASMICC_TOK_PUNCT && (t->subkind == WASMICC_CPPPUNCT_RBRACKET || t->subkind == WASMICC_CPPPUNCT_RPAREN)) {
+            depth++;
+            inner = k - 1u;
+        } else if (t->kind == WASMICC_TOK_PUNCT && t->subkind == WASMICC_CPPPUNCT_LBRACKET) {
+            depth--;
+        } else if (t->kind == WASMICC_TOK_PUNCT && t->subkind == WASMICC_CPPPUNCT_LPAREN) {
+            depth--;
+            if (depth == 0 && p->toks[k].kind == WASMICC_TOK_PUNCT &&
+                (p->toks[k].subkind == WASMICC_CPPPUNCT_STAR || p->toks[k].subkind == WASMICC_CPPPUNCT_AMP)) {
+                return variable_name_at(p, k, inner);
+            }
+        } else if (depth == 0) {
+            return t->kind == WASMICC_TOK_IDENT ? k - 1u : 0u;
+        }
+    }
+    return 0u;
+}
+
 static void parse_template_decl_in(
     cx_parser *p, wasmicc_cx_tu *tu, size_t *tu_cap,
     wasmicc_cx_type *enclosing_rec, wasmicc_cx_access access)
@@ -1873,7 +1899,7 @@ static void parse_template_decl_in(
         cx_outside_name on;
         int outside = enclosing_rec == NULL && friend_of == NULL && cx_find_outside_name(p, sig_start, &on);
         int is_static_oom = 0, is_ctor;
-        size_t first_eq_pos = 0u;
+        size_t first_eq_pos = 0u, var_at;
         size_t stop_pos = 0u;
 
         if (outside && p->toks[on.end].kind == WASMICC_TOK_IDENT) fn_name = p->toks[on.end].text;
@@ -1983,11 +2009,11 @@ static void parse_template_decl_in(
             first_eq_pos = stop_pos; /* a variable without an initialiser */
         }
 
-        if (fn_name == NULL && first_eq_pos > sig_start &&
-            p->toks[first_eq_pos - 1u].kind == WASMICC_TOK_IDENT) {
+        var_at = fn_name == NULL && first_eq_pos > sig_start ? variable_name_at(p, sig_start, first_eq_pos) : 0u;
+        if (var_at > 0u) {
             cx_template_def *vtd = (cx_template_def *)wasmicc_arena_calloc(p->arena, 1u, sizeof(cx_template_def));
             vtd->kind = CXTMPL_VAR;
-            vtd->name = p->toks[first_eq_pos - 1u].text;
+            vtd->name = p->toks[var_at].text;
             vtd->params = params;
             vtd->param_count = pcnt;
             vtd->def_ns = p->cur_ns;
