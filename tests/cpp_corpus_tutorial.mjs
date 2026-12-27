@@ -8376,8 +8376,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_map_basics", stage: 12, title: "T187: std::map: insert, find, erase and ordered loops",
-        note: "<map> is not complete yet",
+        id: "t_map_basics", stage: 12, status: "supported", title: "T187: std::map: insert, find, erase and ordered loops",
         code: c`#include <cstdio>
 #include <functional>
 #include <map>
@@ -8420,8 +8419,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_multimap_basics", stage: 12, title: "T188: std::multimap: several values for one key",
-        note: "<map> is not complete yet",
+        id: "t_multimap_basics", stage: 12, status: "supported", title: "T188: std::multimap: several values for one key",
         code: c`#include <cstdio>
 #include <map>
 #include <string>
@@ -8450,8 +8448,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_set_basics", stage: 12, title: "T189: std::set and std::multiset",
-        note: "<set> is not complete yet",
+        id: "t_set_basics", stage: 12, status: "supported", title: "T189: std::set and std::multiset",
         code: c`#include <algorithm>
 #include <cstdio>
 #include <functional>
@@ -8785,8 +8782,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_tuple_basics", stage: 12, title: "T197: std::tuple, tie, apply and structured bindings",
-        note: "<tuple> is not complete yet",
+        id: "t_tuple_basics", stage: 12, status: "supported", title: "T197: std::tuple, tie, apply and structured bindings",
         code: c`#include <cstdio>
 #include <functional>
 #include <string>
@@ -11038,6 +11034,1308 @@ int main() {
     Kept k = Kept::make();
     (void)k;
     return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_tuple_in_depth", stage: 12, status: "supported", title: "T218: std::tuple: every constructor, comparison, tuple_cat, apply and piecewise pairs",
+        code: c`#include <array>
+#include <cstdio>
+#include <functional>
+#include <memory>
+#include <string>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+#include <vector>
+/* std::tuple: every constructor, assignment, access function and helper. */
+struct Loud {
+    int n;
+    Loud(int v = 0) : n(v) { std::printf("+%d ", n); }
+    Loud(const Loud &o) : n(o.n) { std::printf("c%d ", n); }
+    Loud(Loud &&o) : n(o.n) { o.n = -1; std::printf("m%d ", n); }
+    Loud &operator=(const Loud &o) { n = o.n; std::printf("=c%d ", n); return *this; }
+    Loud &operator=(Loud &&o) { n = o.n; o.n = -2; std::printf("=m%d ", n); return *this; }
+    ~Loud() { std::printf("~%d ", n); }
+};
+struct Only { explicit Only(int v) : v(v) {} int v; };
+struct Lazy { explicit Lazy() {} };
+struct Whole { int size; template <typename... T> Whole(const std::tuple<T...> &) : size((int)sizeof...(T)) {} };
+
+/* An allocator-aware element, one with the allocator first and one with it last. */
+struct Tag { using value_type = int; int id = 0; };
+struct First {
+    using allocator_type = Tag;
+    int id, v;
+    First(int v = 1) : id(-1), v(v) {}
+    First(std::allocator_arg_t, const Tag &a, int v = 2) : id(a.id), v(v) {}
+};
+struct Last {
+    using allocator_type = Tag;
+    int id, v;
+    Last(int v = 3) : id(-1), v(v) {}
+    Last(const Tag &a) : id(a.id), v(4) {}
+    Last(int v, const Tag &a) : id(a.id), v(v) {}
+};
+
+template <typename T, typename U> constexpr bool same = std::is_same_v<T, U>;
+using Three = std::tuple<int, char, std::string>;
+static_assert(std::tuple_size_v<Three> == 3 && std::tuple_size_v<const Three> == 3 && std::tuple_size_v<std::tuple<>> == 0);
+static_assert(same<std::tuple_element_t<1, Three>, char> && same<std::tuple_element_t<2, const Three>, const std::string>);
+static_assert(same<decltype(std::get<0>(std::declval<Three &>())), int &>);
+static_assert(same<decltype(std::get<0>(std::declval<const Three &>())), const int &>);
+static_assert(same<decltype(std::get<0>(std::declval<Three>())), int &&>);
+static_assert(same<decltype(std::get<0>(std::declval<const Three>())), const int &&>);
+static_assert(same<decltype(std::get<0>(std::declval<std::tuple<int &>>())), int &>);
+static_assert(std::is_convertible_v<int, std::tuple<int>> && !std::is_convertible_v<int, std::tuple<Only>>);
+static_assert(std::is_constructible_v<std::tuple<Only>, int> && !std::is_constructible_v<Three, int, char>);
+static_assert(std::is_default_constructible_v<std::tuple<Lazy>> && !std::is_default_constructible_v<std::tuple<int, Only>>);
+static_assert(!std::is_copy_constructible_v<std::tuple<std::unique_ptr<int>>>);
+static_assert(std::is_move_constructible_v<std::tuple<std::unique_ptr<int>>>);
+static_assert(!std::is_copy_assignable_v<std::tuple<const int>> && std::is_copy_assignable_v<std::tuple<int &>>);
+static_assert(std::is_constructible_v<Three, std::tuple<short, char, const char *>>);
+static_assert(std::is_assignable_v<Three &, std::tuple<short, char, const char *>> && !std::is_assignable_v<Three &, std::tuple<int>>);
+static_assert(std::uses_allocator_v<std::tuple<int>, Tag>);
+static_assert(same<decltype(std::make_tuple(1, "ab", std::ref(std::declval<int &>()))), std::tuple<int, const char *, int &>>);
+static_assert(same<decltype(std::forward_as_tuple(1, std::declval<int &>())), std::tuple<int &&, int &>>);
+static_assert(same<decltype(std::tuple_cat(std::tuple<int, char &>(1, std::declval<char &>()), std::pair<long, int>(), std::array<short, 2>())),
+                   std::tuple<int, char &, long, int, short, short>>);
+static_assert(same<decltype(std::tuple(1, 'a')), std::tuple<int, char>>);
+static_assert(same<decltype(std::tuple(std::pair(1, 2.0))), std::tuple<int, double>>);
+static_assert(same<decltype(std::tuple(std::allocator_arg, Tag(), 1, 2)), std::tuple<int, int>>);
+
+constexpr int sum(int a, int b, int c) { return a * 100 + b * 10 + c; }
+constexpr std::tuple<int, int, int> digits(1, 2, 3);
+static_assert(std::apply(sum, digits) == 123 && std::get<1>(digits) == 2);
+static_assert(digits == std::make_tuple(1, 2, 3L) && digits < std::tuple(1, 2, 4) && !(digits < digits) && digits >= digits);
+static_assert(std::get<2>(std::tuple_cat(digits, std::tuple(4))) == 3 && std::get<char>(std::tuple(1, 'x', 2.0)) == 'x');
+static_assert(std::tuple<>() == std::tuple<>() && !(std::tuple<>() < std::tuple<>()));
+
+struct Point {
+    int x, y;
+    Point(int x, int y) : x(x), y(y) {}
+    int shifted(int by) const { return x + y + by; }
+};
+
+int main() {
+    Three a, b(1, 'b', "two"), c{3, 'c', std::string("four")}, d = b;
+    std::printf("[%d %d %s] %d %c %s\n", std::get<0>(a), std::get<1>(a), std::get<2>(a).c_str(), std::get<int>(b), std::get<char>(b), std::get<2>(b).c_str());
+    d = c;
+    std::get<2>(d) += "!";
+    auto &[i, ch, s] = d;
+    i += 10;
+    std::printf("%d %c %s %d\n", i, ch, s.c_str(), std::get<0>(d));
+    std::swap(a, d);
+    a.swap(b);
+    std::printf("%s|%s|%s\n", std::get<2>(a).c_str(), std::get<2>(b).c_str(), std::get<2>(d).c_str());
+    {
+        std::printf("make: ");
+        std::tuple<Loud, Loud> x(1, 2);
+        std::printf("\ncopy: ");
+        std::tuple<Loud, Loud> y(x), z(std::move(x));
+        std::printf("\nassign: ");
+        y = z;
+        y = std::move(z);
+        std::printf("\nconvert: ");
+        std::tuple<int, int> plain(7, 8);
+        std::tuple<Loud, Loud> w(plain), v(std::pair<int, Loud>(5, 6));
+        w = plain;
+        w = std::make_pair(3, 4);
+        std::printf("\ncat: ");
+        auto all = std::tuple_cat(std::move(w), std::tie(std::get<0>(v)), std::tuple<>(), std::make_tuple(9));
+        std::printf("\napply: ");
+        std::printf("(%d) ", std::apply([](const Loud &p, Loud q, Loud &r, int t) { return p.n + q.n * 10 + r.n * 100 + t * 1000; }, all));
+        std::printf("\nend: ");
+    }
+    std::printf("\n");
+    int n = 0;
+    std::string word;
+    std::tie(n, std::ignore, word) = b;
+    std::printf("%d %s\n", n, word.c_str());
+    std::tie(n, word) = std::make_pair(77, "pair");
+    std::printf("%d %s\n", n, word.c_str());
+    int p = 1, q = 2;
+    std::tie(p, q) = std::make_tuple(q, p);
+    std::printf("%d %d\n", p, q);
+
+    Tag tag{5};
+    std::tuple<First, int, Last> m, m0(std::allocator_arg, tag), m1(std::allocator_arg, tag, 6, 7, 8), m2(std::allocator_arg, tag, std::make_tuple(1, 2, 3));
+    for (auto *t : {&m, &m0, &m1, &m2}) {
+        std::printf("%d/%d %d %d/%d\n", std::get<0>(*t).id, std::get<0>(*t).v, std::get<1>(*t), std::get<2>(*t).id, std::get<2>(*t).v);
+    }
+    std::tuple<First, Last> m3(std::allocator_arg, tag, std::pair(4, 5));
+    std::printf("%d %d\n", std::get<0>(m3).id, std::get<Last>(m3).v);
+
+    std::tuple<std::unique_ptr<int>, std::vector<int>> own(std::make_unique<int>(4), std::vector<int>{1, 2, 3});
+    std::tuple<std::vector<int>, int> braces({4, 5}, 6);
+    std::printf("%zu\n", std::get<0>(braces).size());
+    auto moved = std::move(own);
+    std::printf("%d %zu %d\n", *std::get<0>(moved), std::get<1>(moved).size(), std::get<0>(own) == nullptr);
+    std::tuple<Whole> whole(std::tuple<int, int, int>(1, 2, 3));
+    std::tuple<std::tuple<int>> nested(std::tuple<int>(9));
+    std::printf("%d %d\n", std::get<0>(whole).size, std::get<0>(std::get<0>(nested)));
+    Point at = std::make_from_tuple<Point>(std::make_tuple(3, 4));
+    std::printf("%d %d %d\n", at.x, at.y, std::apply(&Point::shifted, std::make_tuple(at, 100)));
+    std::printf("%d %d\n", std::apply(sum, std::array<int, 3>{4, 5, 6}), std::apply([](auto... v) { return (0 + ... + v); }, std::pair(8, 9)));
+    int calls = 0;
+    std::apply([&calls](auto &&...v) { ((calls += (int)sizeof(v)), ...); }, std::forward_as_tuple(1, 'c', 2.0));
+    std::printf("%d\n", calls);
+    std::tuple<int, std::string> k1(1, "b"), k2(1, "c"), k3(2, "a");
+    std::printf("%d%d%d%d%d%d\n", k1 < k2, k2 < k3, k3 > k1, k1 == k2, k1 != k2, k3 <= k2);
+    std::pair<std::string, std::vector<int>> pc(std::piecewise_construct, std::forward_as_tuple(3, 'z'), std::forward_as_tuple(2, 5));
+    std::pair<Loud, std::string> pd(std::piecewise_construct, std::forward_as_tuple(6), std::tuple<>());
+    std::printf("%s %zu %d %zu\n", pc.first.c_str(), pc.second.size(), pc.second[1], pd.second.size());
+    std::printf("%zu %zu %zu\n", sizeof(std::tuple<int, char, char>), sizeof(std::tuple<char, int, char>), sizeof(std::tuple<char, double, char, short>));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_set_in_depth", stage: 12, status: "supported", title: "T219: std::set under load: order, and how often keys are compared, copied and moved",
+        code: c`/* Sets under load: contents, order, and how often keys are compared, copied and moved. */
+#include <cstdio>
+#include <iterator>
+#include <set>
+#include <utility>
+#include <vector>
+
+struct Tally {
+    int made = 0, copied = 0, moved = 0, dead = 0, compared = 0;
+};
+static Tally tally;
+
+struct Key {
+    int v;
+    Key(int v) : v(v) { ++tally.made; }
+    Key(const Key &o) : v(o.v) { ++tally.copied; }
+    Key(Key &&o) noexcept : v(o.v) { o.v = -1; ++tally.moved; }
+    Key &operator=(const Key &o) { v = o.v; ++tally.copied; return *this; }
+    Key &operator=(Key &&o) noexcept { v = o.v; o.v = -1; ++tally.moved; return *this; }
+    ~Key() { ++tally.dead; }
+};
+struct ByValue {
+    bool operator()(const Key &a, const Key &b) const { ++tally.compared; return a.v < b.v; }
+};
+using Set = std::set<Key, ByValue>;
+using Many = std::multiset<Key, ByValue>;
+
+static void report(const char *what) {
+    std::printf("%s: made %d copied %d moved %d dead %d compared %d\n", what, tally.made, tally.copied, tally.moved,
+                tally.dead, tally.compared);
+    tally = Tally();
+}
+template <typename C>
+static unsigned sum(const C &c) {
+    unsigned h = 17;
+    for (const Key &k : c) h = h * 31 + static_cast<unsigned>(k.v);
+    unsigned back = 17;
+    for (auto it = c.rbegin(); it != c.rend(); ++it) back = back * 37 + static_cast<unsigned>(it->v);
+    return h ^ back;
+}
+static unsigned state = 12345;
+static int next(int below) {
+    state = state * 1103515245u + 12345u;
+    return static_cast<int>((state >> 16) % static_cast<unsigned>(below));
+}
+
+template <typename C>
+static void stress(const char *name, int range) {
+    C c;
+    unsigned h = 0;
+    for (int round = 0; round < 4000; ++round) {
+        const int what = next(10), v = next(range);
+        if (what < 5) c.insert(Key(v));
+        else if (what < 7) h = h * 7 + static_cast<unsigned>(c.erase(Key(v)));
+        else if (what == 7) { auto it = c.lower_bound(Key(v)); if (it != c.end()) h = h * 7 + static_cast<unsigned>(c.erase(it) == c.end()); }
+        else if (what == 8) h = h * 7 + static_cast<unsigned>(c.count(Key(v)));
+        else { auto r = c.equal_range(Key(v)); h = h * 7 + static_cast<unsigned>(std::distance(r.first, r.second)); }
+        if (round % 1000 == 999) std::printf("%s %d: %u %x %x\n", name, round, static_cast<unsigned>(c.size()), sum(c), h);
+    }
+    report(name);
+}
+
+int main() {
+    stress<Set>("set", 300);
+    stress<Many>("multiset", 120);
+
+    std::vector<int> up, down, mixed;
+    for (int i = 0; i < 200; ++i) { up.push_back(i); down.push_back(200 - i); mixed.push_back(next(100)); }
+    { Set s(up.begin(), up.end()); std::printf("%u %x\n", static_cast<unsigned>(s.size()), sum(s)); }
+    report("rising range");
+    { Set s(down.begin(), down.end()); std::printf("%u %x\n", static_cast<unsigned>(s.size()), sum(s)); }
+    report("falling range");
+    { Set s(mixed.begin(), mixed.end()); std::printf("%u %x\n", static_cast<unsigned>(s.size()), sum(s)); }
+    report("mixed range");
+    { Many s(mixed.begin(), mixed.end()); std::printf("%u %x\n", static_cast<unsigned>(s.size()), sum(s)); }
+    report("mixed range, multi");
+    {
+        std::vector<Key> keys(mixed.begin(), mixed.end());
+        report("keys");
+        Set s(keys.begin(), keys.end());
+        report("from keys");
+        s.insert(keys.begin(), keys.begin() + 50);
+        report("again");
+        Many m(std::make_move_iterator(keys.begin()), std::make_move_iterator(keys.end()));
+        report("moved from keys");
+        std::printf("%x %x %d\n", sum(s), sum(m), keys[7].v);
+    }
+    report("end of keys");
+    {
+        Set s{5, 1, 4, 1, 3};
+        report("list");
+        for (int hint = 0; hint < 6; ++hint) {
+            for (int v = 0; v < 8; ++v) {
+                Set t(s);
+                tally = Tally();
+                auto at = t.begin();
+                std::advance(at, hint < 5 ? (hint < static_cast<int>(t.size()) ? hint : static_cast<int>(t.size())) : 0);
+                auto got = t.insert(at, Key(v));
+                std::printf("%d%c", tally.compared, got->v == v ? ' ' : '!');
+                got = t.emplace_hint(at, v);
+                std::printf("%d/%u ", tally.compared, static_cast<unsigned>(t.size()));
+            }
+        }
+        std::printf("\n");
+        Many m{5, 1, 4, 1, 3, 4, 4};
+        for (int hint = 0; hint < 8; ++hint) {
+            for (int v = 0; v < 7; ++v) {
+                Many t(m);
+                tally = Tally();
+                auto at = t.begin();
+                std::advance(at, hint);
+                if (hint == 7) at = t.end();
+                auto got = t.insert(at, Key(v));
+                std::printf("%d@%d ", tally.compared, static_cast<int>(std::distance(t.begin(), got)));
+            }
+        }
+        std::printf("\n");
+    }
+    tally = Tally();
+    {
+        Set a{1, 2, 3, 4, 5, 6, 7}, b{9, 8}, none;
+        tally = Tally();
+        Set c(a);
+        report("copy");
+        c = b;
+        report("assign smaller");
+        c = a;
+        report("assign larger");
+        c = none;
+        report("assign empty");
+        c = std::move(a);
+        report("move assign");
+        std::printf("%u %u\n", static_cast<unsigned>(a.size()), static_cast<unsigned>(c.size()));
+        Set d(std::move(c));
+        report("move");
+        d = {4, 2, 2};
+        report("assign list");
+        swap(d, b);
+        std::printf("%x %x\n", sum(d), sum(b));
+        d.clear();
+        std::printf("%d %d\n", d.empty(), d.begin() == d.end());
+        d.insert(3);
+        d.insert({6, 1, 3});
+        std::printf("%x\n", sum(d));
+        report("rest");
+    }
+    report("end");
+    {
+        const Set s{10, 20, 30, 40, 50, 60, 70, 80};
+        tally = Tally();
+        for (int v = 5; v <= 85; v += 5) {
+            const Key k(v);
+            tally.compared = 0;
+            auto f = s.find(k);
+            const int a = tally.compared;
+            auto l = s.lower_bound(k);
+            const int b = tally.compared;
+            auto u = s.upper_bound(k);
+            const int c = tally.compared;
+            auto r = s.equal_range(k);
+            const int d = tally.compared;
+            const int n = static_cast<int>(s.count(k));
+            std::printf("%d[%d %d %d %d %d]%d%d%d%d%d ", v, a, b, c, d, tally.compared, f == s.end(),
+                        l == s.end() ? 0 : l->v, u == s.end() ? 0 : u->v, r.first == l && r.second == u, n);
+        }
+        std::printf("\n");
+        const Many m{10, 20, 20, 20, 30, 30, 40, 40, 40, 40, 50};
+        for (int v = 5; v <= 55; v += 5) {
+            const Key k(v);
+            tally.compared = 0;
+            auto f = m.find(k);
+            const int a = tally.compared, at = static_cast<int>(std::distance(m.begin(), f));
+            auto l = m.lower_bound(k);
+            const int b = tally.compared;
+            auto u = m.upper_bound(k);
+            const int c = tally.compared;
+            auto r = m.equal_range(k);
+            const int d = tally.compared;
+            const int n = static_cast<int>(m.count(k));
+            std::printf("%d[%d %d %d %d %d]%d %d %d ", v, a, b, c, d, tally.compared, at, r.first == l && r.second == u, n);
+        }
+        std::printf("\n");
+    }
+}
+`,
+    }),
+    tut({
+        id: "t_map_in_depth", stage: 12, status: "supported", title: "T220: std::map: every way to add, change, find and remove an element",
+        code: c`/* std::map: every way to add, change, find and remove an element. */
+#include <cstdio>
+#include <map>
+#include <memory>
+#include <string>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+struct Loud {
+    int v;
+    Loud() : v(0) { std::printf("L() "); }
+    Loud(int v) : v(v) { std::printf("L(%d) ", v); }
+    Loud(int a, int b) : v(a * b) { std::printf("L(%d,%d) ", a, b); }
+    Loud(const Loud &o) : v(o.v) { std::printf("copy %d ", v); }
+    Loud(Loud &&o) noexcept : v(o.v) { o.v = -1; std::printf("move %d ", v); }
+    Loud &operator=(const Loud &o) { v = o.v; std::printf("=copy %d ", v); return *this; }
+    Loud &operator=(Loud &&o) noexcept { v = o.v; o.v = -1; std::printf("=move %d ", v); return *this; }
+    ~Loud() { std::printf("~%d ", v); }
+    bool operator<(const Loud &o) const { return v < o.v; }
+    bool operator==(const Loud &o) const { return v == o.v; }
+};
+using Map = std::map<Loud, Loud>;
+
+static void show(const char *what, const Map &m) {
+    std::printf("| %s:", what);
+    for (const auto &[k, v] : m) std::printf(" %d=%d", k.v, v.v);
+    std::printf("\n");
+}
+
+int main() {
+    {
+        Map m;
+        const Loud one(1);
+        m[one] = 10;
+        show("[] const", m);
+        m[Loud(2)].v = 20;
+        show("[] moved", m);
+        m[one].v = 11;
+        show("[] present", m);
+        auto r = m.insert(std::pair<const Loud, Loud>(3, 30));
+        show("insert moved", m);
+        std::printf("%d %d\n", r.first->first.v, r.second);
+        r = m.insert({3, 31});
+        show("insert braces, present", m);
+        std::printf("%d %d\n", r.first->second.v, r.second);
+        r = m.insert(std::make_pair(4, 40));
+        show("insert pair of int", m);
+        const std::pair<Loud, Loud> p(5, 50);
+        m.insert(p);
+        show("insert other pair", m);
+        m.insert(p);
+        show("insert other pair, present", m);
+        m.emplace(6, 60);
+        show("emplace ints", m);
+        m.emplace(6, 61);
+        show("emplace ints, present", m);
+        m.emplace(one, 12);
+        show("emplace key, present", m);
+        m.emplace(std::piecewise_construct, std::forward_as_tuple(7), std::forward_as_tuple(7, 10));
+        show("emplace piecewise", m);
+        m.emplace(std::piecewise_construct, std::forward_as_tuple(one), std::forward_as_tuple(7, 10));
+        show("emplace piecewise, present", m);
+        Loud key(8), value(80);
+        m.try_emplace(key, 8, 10);
+        show("try_emplace", m);
+        m.try_emplace(std::move(key), std::move(value));
+        std::printf("%d %d ", key.v, value.v);
+        show("try_emplace, present", m);
+        key.v = 9;
+        m.try_emplace(std::move(key), std::move(value));
+        std::printf("%d %d ", key.v, value.v);
+        show("try_emplace, moved", m);
+        auto it = m.try_emplace(m.end(), 10);
+        std::printf("%d ", it->second.v);
+        show("try_emplace, hint", m);
+        value.v = 15;
+        auto [at, fresh] = m.insert_or_assign(one, value);
+        std::printf("%d %d ", at->second.v, fresh);
+        show("insert_or_assign, present", m);
+        auto again = m.insert_or_assign(Loud(11), std::move(value));
+        std::printf("%d %d ", again.second, value.v);
+        show("insert_or_assign, moved", m);
+        it = m.insert_or_assign(m.begin(), one, 16);
+        std::printf("%d ", it->second.v);
+        show("insert_or_assign, hint", m);
+        m.emplace_hint(m.begin(), 0, 1);
+        show("emplace_hint", m);
+        m.insert(m.end(), std::make_pair(12, 120));
+        show("insert, hint", m);
+
+        std::printf("%d %d ", m.at(4).v, static_cast<const Map &>(m).at(5).v);
+        m.at(4) = Loud(44);
+        show("at", m);
+        std::printf("%d %d ", static_cast<int>(m.erase(4)), static_cast<int>(m.erase(99)));
+        show("erase key", m);
+        it = m.erase(m.find(5));
+        std::printf("%d ", it->first.v);
+        show("erase at", m);
+        const Map::const_iterator c = m.find(6);
+        it = m.erase(c);
+        std::printf("%d ", it->first.v);
+        show("erase const", m);
+        it = m.erase(m.lower_bound(7), m.upper_bound(9));
+        std::printf("%d ", it->first.v);
+        show("erase range", m);
+        for (auto i = m.begin(); i != m.end();) {
+            if (i->first.v % 2 == 1) i = m.erase(i);
+            else ++i;
+        }
+        show("erase while going", m);
+        const Map copy(m);
+        show("copy", copy);
+        m[1].v = 5;
+        m = copy;
+        show("copy assigned", m);
+        std::printf("%d %d %d %d %d %d\n", m == copy, m != copy, m < copy, m <= copy, m > copy, m >= copy);
+        m[2].v++;
+        std::printf("%d %d %d %d %d %d\n", m == copy, m != copy, m < copy, m <= copy, m > copy, m >= copy);
+    }
+    std::printf("\n");
+    {
+        std::map<std::string, std::vector<int>> index;
+        const char *words[] = {"the", "cat", "and", "the", "dog", "and", "the", "end"};
+        int at = 0;
+        for (const char *w : words) index[w].push_back(at++);
+        for (const auto &[w, places] : index) {
+            std::printf("%s:", w.c_str());
+            for (int p : places) std::printf(" %d", p);
+            std::printf(", ");
+        }
+        std::printf("\n");
+        std::map<int, std::unique_ptr<std::string>> owners;
+        owners[2] = std::make_unique<std::string>("two");
+        owners.emplace(1, std::make_unique<std::string>("one"));
+        owners.try_emplace(3, new std::string("three"));
+        owners.insert(std::make_pair(4, std::make_unique<std::string>("four")));
+        auto moved = std::move(owners);
+        for (auto &e : moved) std::printf("%d %s ", e.first, e.second->c_str());
+        std::printf("%u\n", static_cast<unsigned>(owners.size()));
+        auto by = moved.value_comp();
+        std::printf("%d %d %d\n", by(*moved.begin(), *moved.rbegin()), by(*moved.rbegin(), *moved.begin()),
+                    moved.key_comp()(1, 2));
+        std::map<int, int, std::greater<int>> back{{1, 10}, {3, 30}, {2, 20}, {3, 31}};
+        for (auto &e : back) std::printf("%d-%d ", e.first, e.second);
+        bool (*odd_first)(int, int) = [](int a, int b) { return a % 2 != b % 2 ? a % 2 > b % 2 : a < b; };
+        std::map<int, char, bool (*)(int, int)> odd(odd_first);
+        for (int i = 0; i < 8; ++i) odd[i] = static_cast<char>('a' + i);
+        for (auto &e : odd) std::printf("%d%c ", e.first, e.second);
+        std::printf("\n");
+    }
+}
+`,
+    }),
+    tut({
+        id: "t_node_handles", stage: 12, status: "supported", title: "T221: Node handles, merge, allocators that differ and transparent lookup",
+        code: c`/* Node handles, merging, allocators that differ, and searching for other types than the key. */
+#include <cstdio>
+#include <functional>
+#include <map>
+#include <memory>
+#include <set>
+#include <string>
+#include <type_traits>
+#include <utility>
+
+static int blocks = 0, total = 0;
+template <typename T, bool Follow>
+struct Arena {
+    using value_type = T;
+    using propagate_on_container_copy_assignment = std::bool_constant<Follow>;
+    using propagate_on_container_move_assignment = std::bool_constant<Follow>;
+    using propagate_on_container_swap = std::bool_constant<Follow>;
+    template <typename U>
+    struct rebind { using other = Arena<U, Follow>; };
+    int id;
+    explicit Arena(int id = 0) : id(id) {}
+    template <typename U>
+    Arena(const Arena<U, Follow> &o) : id(o.id) {}
+    T *allocate(std::size_t n) { ++blocks; ++total; return std::allocator<T>().allocate(n); }
+    void deallocate(T *p, std::size_t n) { --blocks; std::allocator<T>().deallocate(p, n); }
+    Arena select_on_container_copy_construction() const { return Arena(id + 100); }
+};
+template <typename T, typename U, bool F>
+bool operator==(const Arena<T, F> &a, const Arena<U, F> &b) { return a.id == b.id; }
+template <typename T, typename U, bool F>
+bool operator!=(const Arena<T, F> &a, const Arena<U, F> &b) { return a.id != b.id; }
+
+template <typename C>
+static void show(const char *what, const C &c) {
+    std::printf("%s:", what);
+    for (const auto &e : c) {
+        if constexpr (std::is_same<typename C::value_type, typename C::key_type>::value) std::printf(" %s", e.c_str());
+        else std::printf(" %s=%d", e.first.c_str(), e.second);
+    }
+    std::printf(" (%u)\n", static_cast<unsigned>(c.size()));
+}
+
+template <bool Follow>
+static void allocators() {
+    using A = Arena<std::pair<const std::string, int>, Follow>;
+    using M = std::map<std::string, int, std::less<std::string>, A>;
+    M a({{"one", 1}, {"two", 2}, {"three", 3}}, A(1)), b({{"four", 4}, {"five", 5}}, A(2));
+    std::printf("%d %d | ", blocks, total);
+    M c(a), d(a, A(3)), e(std::move(b), A(2)), f(std::move(a), A(4));
+    std::printf("%d %d %d %d | %d %d | ", c.get_allocator().id, d.get_allocator().id, e.get_allocator().id,
+                f.get_allocator().id, blocks, total);
+    show("moved from", a);
+    c = e;
+    std::printf("%d %d %d ", c.get_allocator().id, blocks, total);
+    show("copied", c);
+    d = std::move(e);
+    std::printf("%d %d %d ", d.get_allocator().id, blocks, total);
+    show("moved", d);
+    M g(f.get_allocator());
+    g["zero"] = 0;
+    swap(g, f);
+    show("swapped", g);
+    M h(A(7));
+    if (Follow) swap(h, g);
+    std::printf("%d %d %d %d\n", h.get_allocator().id, g.get_allocator().id, blocks, total);
+}
+
+struct Near {
+    int v;
+};
+static int calls = 0;
+struct Loose {
+    using is_transparent = int;
+    bool operator()(int a, int b) const { ++calls; return a < b; }
+    bool operator()(int a, Near b) const { ++calls; return a < b.v - 1; }
+    bool operator()(Near a, int b) const { ++calls; return a.v + 1 < b; }
+};
+
+int main() {
+    {
+        std::map<std::string, int> a{{"b", 2}, {"d", 4}, {"a", 1}, {"c", 3}}, b{{"c", 33}, {"e", 55}};
+        auto node = a.extract("b");
+        std::printf("%d %d %s %d\n", node.empty(), static_cast<bool>(node), node.key().c_str(), node.mapped());
+        node.key() = "z";
+        node.mapped() = 26;
+        auto r = b.insert(std::move(node));
+        std::printf("%d %d %s\n", r.inserted, r.node.empty(), r.position->first.c_str());
+        std::printf("%d\n", node.empty());
+        auto taken = b.insert(a.extract(a.find("c")));
+        std::printf("%d %d %d %s\n", taken.inserted, taken.position->second, taken.node.mapped(), taken.node.key().c_str());
+        auto none = b.insert(a.extract("nothing"));
+        std::printf("%d %d %d\n", none.inserted, none.position == b.end(), none.node.empty());
+        a.insert(a.begin(), std::move(taken.node));
+        show("a", a);
+        show("b", b);
+        b.merge(a);
+        show("a", a);
+        show("b", b);
+        std::multimap<std::string, int> m{{"b", 0}, {"a", 9}, {"b", 1}};
+        m.merge(a);
+        m.merge(std::map<std::string, int>{{"b", 7}, {"0", 8}});
+        show("m", m);
+        std::map<std::string, int, std::greater<std::string>> down{{"q", 1}, {"b", 100}};
+        down.merge(m);
+        show("down", down);
+        show("m", m);
+        auto x = m.extract("b"), y = down.begin() == down.end() ? decltype(x)() : decltype(x)();
+        x.swap(y);
+        std::printf("%d %d %d\n", x.empty(), y.empty(), y.mapped());
+        swap(x, y);
+        y = std::move(x);
+        std::printf("%d %d %d\n", x.empty(), y.empty(), y.mapped());
+        auto it = m.insert(std::move(y));
+        std::printf("%s %d\n", it->first.c_str(), it->second);
+        static_assert(std::is_same<decltype(m)::node_type, decltype(a)::node_type>::value, "");
+    }
+    {
+        std::set<std::string> s{"pear", "fig", "apple"};
+        std::multiset<std::string, std::greater<std::string>> m{"fig", "fig", "kiwi"};
+        auto node = s.extract(s.begin());
+        node.value() += "s";
+        m.insert(std::move(node));
+        m.insert(m.begin(), s.extract("pear"));
+        s.merge(m);
+        show("s", s);
+        show("m", m);
+        const auto left = s.extract("fig");
+        std::printf("%s\n", left.value().c_str());
+    }
+    allocators<false>();
+    allocators<true>();
+    std::printf("left %d of %d\n", blocks, total);
+    {
+        std::set<std::string, std::less<>> names{"ann", "bob", "cy"};
+        std::printf("%d %d %s %s\n", names.find("bob") != names.end(), static_cast<int>(names.count("dan")),
+                    names.lower_bound("b")->c_str(), names.upper_bound("bob")->c_str());
+        const std::set<int, Loose> s{1, 2, 3, 5, 6, 7, 9};
+        for (int v = 0; v < 12; ++v) {
+            calls = 0;
+            const auto r = s.equal_range(Near{v});
+            const int a = calls;
+            const int n = static_cast<int>(s.count(Near{v}));
+            const int b = calls;
+            const bool same = r.first == s.lower_bound(Near{v}) && r.second == s.upper_bound(Near{v});
+            const int c = calls;
+            const bool found = s.find(Near{v}) != s.end();
+            std::printf("%d:%d,%d,%d,%d,%d,%d,%d ", v, n, same, found, a, b, c, calls);
+        }
+        std::printf("\n");
+        std::multimap<int, char, Loose> m{{1, 'a'}, {2, 'b'}, {2, 'c'}, {4, 'd'}, {5, 'e'}};
+        for (auto r = m.equal_range(Near{2}); r.first != r.second; ++r.first) std::printf("%c", r.first->second);
+        std::printf(" %d\n", static_cast<int>(m.count(Near{4})));
+    }
+}
+`,
+    }),
+    tut({
+        id: "t_map_types", stage: 12, status: "supported", title: "T222: Types of map and set, class deduction, multimap and maps of an incomplete type",
+        code: c`/* The types of map and set, class deduction, multimap, and algorithms on them. */
+#include <algorithm>
+#include <cstdio>
+#include <functional>
+#include <iterator>
+#include <map>
+#include <memory>
+#include <numeric>
+#include <set>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+template <typename A, typename B>
+constexpr bool same = std::is_same<A, B>::value;
+
+using M = std::map<int, char>;
+static_assert(same<M::key_type, int> && same<M::mapped_type, char> && same<M::value_type, std::pair<const int, char>>, "");
+static_assert(same<M::key_compare, std::less<int>> && same<M::allocator_type, std::allocator<std::pair<const int, char>>>, "");
+static_assert(same<M::reference, M::value_type &> && same<M::const_pointer, const M::value_type *>, "");
+static_assert(same<M::iterator::reference, M::value_type &> && same<M::const_iterator::reference, const M::value_type &>, "");
+static_assert(same<M::size_type, std::size_t> && same<M::difference_type, std::ptrdiff_t>, "");
+static_assert(std::is_convertible<M::iterator, M::const_iterator>::value && !std::is_convertible<M::const_iterator, M::iterator>::value, "");
+static_assert(same<std::iterator_traits<M::iterator>::iterator_category, std::bidirectional_iterator_tag>, "");
+using S = std::set<int>;
+static_assert(same<S::value_type, int> && same<S::iterator::reference, const int &> && same<S::value_compare, std::less<int>>, "");
+static_assert(same<S::node_type, std::multiset<int, std::greater<int>>::node_type>, "");
+static_assert(same<S::node_type::value_type, int> && same<M::node_type::mapped_type, char>, "");
+static_assert(!std::is_copy_constructible<M::node_type>::value && std::is_move_constructible<M::node_type>::value, "");
+static_assert(!std::is_convertible<std::less<int>, S>::value && std::is_constructible<S, std::less<int>>::value, "");
+static_assert(!std::is_constructible<S, std::multiset<int>>::value, "");
+static_assert(sizeof(M) == 12 && sizeof(S) == 12 && sizeof(M::node_type) == 8 && sizeof(M::iterator) == 4, "");
+
+struct Point {
+    int x, y;
+    friend bool operator<(const Point &a, const Point &b) { return a.x != b.x ? a.x < b.x : a.y < b.y; }
+};
+struct Tree {
+    std::string name;
+    std::map<std::string, Tree> parts;
+};
+static int depth(const Tree &t) {
+    int most = 0;
+    for (const auto &p : t.parts) most = std::max(most, depth(p.second));
+    return most + 1;
+}
+
+int main() {
+    {
+        std::vector<int> v{3, 1, 2, 3};
+        std::set a(v.begin(), v.end());
+        std::set b{3, 1, 2};
+        std::set c(v.begin(), v.end(), std::greater<int>());
+        std::set d({5, 4}, std::greater<>());
+        std::set e(v.begin(), v.end(), std::allocator<int>());
+        std::set f({1.5, 0.5}, std::allocator<double>());
+        std::multiset g(v.begin(), v.end());
+        std::multiset h{std::string("x"), std::string("x")};
+        std::set i(a);
+        static_assert(same<decltype(a), S> && same<decltype(b), S> && same<decltype(e), S> && same<decltype(i), S>, "");
+        static_assert(same<decltype(c), std::set<int, std::greater<int>>> && same<decltype(d), std::set<int, std::greater<>>>, "");
+        static_assert(same<decltype(f), std::set<double>> && same<decltype(g), std::multiset<int>>, "");
+        static_assert(same<decltype(h), std::multiset<std::string>>, "");
+        std::printf("%d %d %d %d %d %d %d %d\n", *a.begin(), *b.rbegin(), *c.begin(), *d.begin(), static_cast<int>(e.size()),
+                    static_cast<int>(f.size()), static_cast<int>(g.count(3)), static_cast<int>(h.size()));
+        std::vector<std::pair<int, char>> p{{2, 'b'}, {1, 'a'}, {2, 'c'}};
+        std::map j(p.begin(), p.end());
+        std::map k{std::pair<int, char>{2, 'x'}, {1, 'y'}};
+        std::map l(p.begin(), p.end(), std::greater<int>());
+        std::multimap m(p.begin(), p.end());
+        std::multimap n(k.begin(), k.end());
+        static_assert(same<decltype(j), M> && same<decltype(k), M> && same<decltype(l), std::map<int, char, std::greater<int>>>, "");
+        static_assert(same<decltype(m), std::multimap<int, char>> && same<decltype(n), std::multimap<int, char>>, "");
+        std::printf("%c%c%c%d%d\n", j[2], k[2], l.begin()->second, static_cast<int>(m.size()), static_cast<int>(n.size()));
+    }
+    {
+        std::multimap<std::string, int> m;
+        m.insert({"b", 1});
+        m.emplace("a", 2);
+        m.insert(std::make_pair("b", 3));
+        m.insert(m.lower_bound("b"), {"b", 4});
+        m.emplace_hint(m.end(), "b", 5);
+        m.insert({{"c", 6}, {"a", 7}});
+        for (auto &e : m) std::printf("%s%d ", e.first.c_str(), e.second);
+        auto r = m.equal_range("b");
+        std::printf("| %d %d ", static_cast<int>(std::distance(r.first, r.second)), static_cast<int>(m.count("a")));
+        r.first->second = 40;
+        m.erase(r.first);
+        std::printf("| %d ", static_cast<int>(m.erase("b")));
+        for (auto &e : m) std::printf("%s%d ", e.first.c_str(), e.second);
+        std::multimap<std::string, int> o{{"a", 2}, {"a", 7}, {"c", 6}}, q{{"a", 7}, {"a", 2}, {"c", 6}};
+        std::printf("| %d %d %d\n", m == o, m == q, m < q);
+    }
+    {
+        std::map<Point, int> grid;
+        for (int x = 0; x < 3; ++x)
+            for (int y = 0; y < 3; ++y) grid[{x, y}] = x * y;
+        std::printf("%d %d %d\n", grid.at({2, 2}), static_cast<int>(grid.count({3, 0})), static_cast<int>(grid.size()));
+        Tree t{"root", {}};
+        t.parts["a"].parts["b"].parts["c"].name = "leaf";
+        t.parts["d"];
+        Tree copy = t;
+        copy.parts["a"].parts.clear();
+        std::printf("%d %d %d\n", depth(t), depth(copy), static_cast<int>(copy.parts.size()));
+    }
+    {
+        std::set<int> a{1, 2, 3, 4, 5}, b{4, 5, 6}, both, either;
+        std::set_intersection(a.begin(), a.end(), b.begin(), b.end(), std::inserter(both, both.begin()));
+        std::set_union(a.begin(), a.end(), b.begin(), b.end(), std::inserter(either, either.end()));
+        std::printf("%d %d %d %d %d\n", static_cast<int>(both.size()), std::accumulate(either.begin(), either.end(), 0),
+                    *std::find_if(a.begin(), a.end(), [](int x) { return x > 2; }), *std::prev(a.end()), *std::next(a.begin(), 3));
+        std::map<int, int> squares;
+        std::transform(a.begin(), a.end(), std::inserter(squares, squares.end()), [](int x) { return std::make_pair(x, x * x); });
+        int sum = 0;
+        for (auto it = squares.crbegin(); it != squares.crend(); ++it) sum = sum * 10 + it->second % 10;
+        std::printf("%d %d %d\n", sum, static_cast<int>(squares.max_size() > 1000), a > b);
+        std::map<int, int>::iterator i = squares.begin();
+        std::map<int, int>::const_iterator j = i;
+        std::printf("%d %d %d\n", i == j, j != i, (i++)->second + (*++i).second + (--i)->second);
+        int limit = 3;
+        auto near = [&limit](int x, int y) { return x % limit < y % limit; };
+        std::set<int, decltype(near)> rest(near);
+        for (int x = 0; x < 9; ++x) rest.insert(x + 4);
+        for (int x : rest) std::printf("%d ", x);
+        std::printf("\n");
+    }
+}
+`,
+    }),
+    tut({
+        id: "t_fold_operators", stage: 12, status: "supported", title: "T223: Fold expressions with every kind of operator",
+        code: c`#include <cstdio>
+#include <string>
+/* Fold expressions with every kind of operator. */
+struct Log { std::string s; Log &operator,(int v) { s += std::to_string(v) + ";"; return *this; } };
+struct Node { int v; Node *next; };
+template <typename... T> int last(T... v) { return (v, ...); }
+template <typename... T> int first_last(T... v) { return (0, ..., v); }
+template <typename... T> int minus_l(T... v) { return (... - v); }
+template <typename... T> int minus_r(T... v) { return (v - ...); }
+template <typename... T> int minus_i(T... v) { return (100 - ... - v); }
+template <typename... T> int minus_j(T... v) { return (v - ... - 100); }
+template <typename... T> bool any(T... v) { return (v || ...); }
+template <typename... T> bool all(T... v) { return (... and v); }
+template <typename... T> void assign_all(int x, T &...v) { (v = ... = x); }
+template <typename... T> int add_to(int &x, T... v) { return (x += ... += v); }
+template <typename... T> int shift(T... v) { return (1 << ... << v); }
+template <typename... T> bool same(T... v) { return (... & v); }
+template <typename... P> int walk(Node *n, P... p) { return (n->*...->*p)->v; }
+template <typename... T> void log(Log &l, T... v) { (l, ..., v); }
+template <int... N> struct Sum { static constexpr int value = (N + ...); };
+template <int... N> struct Max { static constexpr bool falling = (... >> N); };
+template <typename F, typename... T> void each(F f, T &&...v) { (f(v), ...); }
+template <typename F, typename... T> void each_back(F f, T &&...v) { int d; (d = ... = (f(v), 0)); }
+struct Loud { int n; ~Loud() { std::printf("~%d ", n); } };
+template <typename... T> int temps(T... v) { return (Loud{v}.n + ... + 0); }
+int main() {
+    int a = 1, b = 2, c = 3, t = 1;
+    std::printf("%d %d %d %d %d %d\n", last(1, 2, 3), first_last(4, 5), minus_l(10, 3, 2), minus_r(10, 3, 2), minus_i(1, 2), minus_j(1, 2));
+    std::printf("%d %d %d %d\n", any(0, 0, 1), any(), all(1, 0), all());
+    assign_all(9, a, b, c);
+    std::printf("%d %d %d\n", a, b, c);
+    (void)add_to(t, a);
+    std::printf("%d %d %d\n", t, shift(1, 2), same(3, 3));
+    Node n3{3, nullptr}, n2{2, &n3}, n1{1, &n2};
+    std::printf("%d\n", walk(&n1, &Node::next, &Node::next));
+    Log l;
+    log(l, 1, 2, 3);
+    std::printf("%s %d %d\n", l.s.c_str(), Sum<1, 2, 3>::value, Max<9, 0>::falling);
+    each([](auto v) { std::printf("[%d]", (int)v); }, 1, 'a', 2.5);
+    each([](auto v) { std::printf("[%d]", (int)v); });
+    each_back([](auto v) { std::printf("<%d>", (int)v); }, 1, 2, 3);
+    std::printf("\n%d\n", temps(1, 2, 3));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_assignment_order", stage: 12, status: "supported", title: "T224: The right side of an assignment is evaluated first",
+        code: c`#include <cstdio>
+#include <string>
+#include <vector>
+/* C++17 evaluates the right side of an assignment before its left side. */
+int put(int n) { std::printf("%d ", n); return n; }
+int slots[8];
+int &slot(int n) { std::printf("slot%d ", n); return slots[n]; }
+struct Big { int v[4]; };
+Big bigs[3];
+Big &big(int n) { std::printf("big%d ", n); return bigs[n]; }
+Big make(int n) { std::printf("make%d ", n); return Big{{n, n, n, n}}; }
+struct Loud {
+    int n;
+    Loud(int n = 0) : n(n) { std::printf("+%d ", n); }
+    Loud(const Loud &o) : n(o.n) { std::printf("c%d ", n); }
+    Loud &operator=(const Loud &o) { n = o.n; std::printf("=%d ", n); return *this; }
+    Loud &operator+=(int k) { n += k; std::printf("+=%d ", n); return *this; }
+    ~Loud() { std::printf("~%d ", n); }
+};
+Loud louds[3];
+Loud &loud(int n) { std::printf("loud%d ", n); return louds[n]; }
+struct Grow {
+    std::vector<int> v;
+    int &operator[](int) { v.push_back(-1); return v.back(); }
+    int size() const { return (int)v.size(); }
+};
+struct ByValue { int n; ByValue &operator=(ByValue o) { n = o.n; return *this; } };
+ByValue bv[2];
+ByValue &byval(int n) { std::printf("bv%d ", n); return bv[n]; }
+struct Bits { unsigned a : 3, b : 5; } bits;
+Bits &fields() { std::printf("bits "); return bits; }
+int counter;
+int bump() { counter += 10; return 1; }
+constexpr int at_compile_time() {
+    int a[3] = {0, 0, 0}, i = 0;
+    a[i] = ++i;
+    a[++i] += i;
+    return a[1] * 10 + a[2];
+}
+static_assert(at_compile_time() == 11);
+struct Flags { static constexpr bool on = 9; static const bool also = 8; bool x; int y; static constexpr unsigned char low = 0x101 - 0x100 * 0; };
+bool plain = 256, half = 0.5, arr[3] = {true, 0, 1};
+Flags flags = {1, 1};
+int main() {
+    slot(1) = put(5);
+    slot(2) += put(6);
+    (slot(3) = put(1)) = put(2);
+    slot(4) = slot(5) = put(9);
+    std::printf("\n%d %d %d %d\n", slots[1], slots[2], slots[3], slots[4]);
+    big(1) = make(4);
+    big(2) = big(1);
+    std::printf("%d %d\n", bigs[1].v[3], bigs[2].v[0]);
+    loud(1) = loud(2);
+    loud(2) = Loud(put(7));
+    loud(0) += put(8);
+    std::printf("\n");
+    Grow g;
+    g[0] = g.size();
+    g[0] = g.size();
+    g[0] += g.size();
+    std::printf("%d %d %d\n", g.v[0], g.v[1], g.v[2]);
+    byval(0) = ByValue{put(3)};
+    fields().b = put(17);
+    std::printf("%d %d\n", bv[0].n, bits.b);
+    counter += bump();
+    int i = 0, a[4] = {0, 0, 0, 0};
+    a[i] = i++;
+    a[i] = ++i;
+    int *p = a;
+    *p++ = *p + 5;
+    std::printf("%d %d: %d %d %d %d %d\n", counter, i, a[0], a[1], a[2], a[3], (int)(p - a));
+    std::string s = "ab";
+    s[0] = (s += "cd")[3];
+    std::printf("%s %d%d%d%d%d%d%d%d\n", s.c_str(), Flags::on, Flags::also, plain, half, arr[0], arr[1], arr[2], flags.x);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_assignment_temporaries", stage: 12, status: "supported", title: "T225: Temporaries made by both sides of an assignment",
+        code: c`/* Temporaries of an assignment: the right side is made first, so it dies last. */
+#include <cstdio>
+struct T {
+    int v;
+    T(int v) : v(v) { std::printf("+%d ", v); }
+    T(const T &o) : v(o.v + 100) { std::printf("c%d ", v); }
+    ~T() { std::printf("~%d ", v); }
+    T &operator=(const T &o) { v = o.v; std::printf("= "); return *this; }
+    T &operator+=(const T &o) { v += o.v; std::printf("+= "); return *this; }
+    T operator+(const T &o) const { return T(v + o.v); }
+    T &at(const T &i) { std::printf("[%d] ", i.v); return *this; }
+};
+static int cell[4];
+static int &slot(const T &t) { return cell[t.v]; }
+static int value(const T &t) { return t.v * 10; }
+int main() {
+    T a(1), b(2);
+    std::printf("\n");
+    a.at(3) = T(4);
+    std::printf("\n");
+    a.at(5) = b.at(6) = T(7);
+    std::printf("\n");
+    (a.at(8) = T(9)) = T(10);
+    std::printf("\n");
+    slot(T(1)) = value(T(2));
+    std::printf("\n");
+    slot(T(1)) += value(T(2)) + value(T(3));
+    std::printf("\n");
+    slot(T(1)) = slot(T(2)) = value(T(3));
+    std::printf("\n");
+    a.at(T(1) + T(2)) += T(3) + T(4);
+    std::printf("\n");
+    T(5) = T(6);
+    std::printf("\n");
+    a.at(1) = 2, b.at(3) = 4;
+    std::printf("\n%d %d %d\n", a.v, b.v, cell[1] + cell[2]);
+}
+`,
+    }),
+    tut({
+        id: "t_generic_lambda_packs", stage: 12, status: "supported", title: "T226: Generic lambdas and calls with parameter packs",
+        code: c`#include <cstdio>
+template <typename F, typename... A> decltype(auto) call(F &&f, A &&...a) { return f(static_cast<A &&>(a)...); }
+int main() {
+    int calls = 0;
+    auto sum = [](auto... v) { return (0 + ... + v); };
+    std::printf("%d %d %d\n", sum(), sum(1), sum(1, 2, 3));
+    std::printf("%d\n", call([](auto... v) { return (0 + ... + v); }, 8, 9));
+    call([&calls](auto &&...v) { ((calls += (int)sizeof(v)), ...); }, 1, 'c', 2.0);
+    auto mixed = [&](int first, const auto &...rest) { calls = first; ((calls = calls * 10 + (int)rest), ...); return sizeof...(rest); };
+    std::printf("%d ", calls);
+    int n = (int)mixed(4, 5, 6L, 'a' - 90);
+    std::printf("%d %d\n", n, calls);
+    auto forward = [&sum](auto &&...v) { return sum(static_cast<decltype(v)>(v)...); };
+    std::printf("%d\n", forward(1, 2, calls));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_bool_constants", stage: 12, status: "supported", title: "T227: Constant bool values made from numbers and pointers",
+        code: c`#include <cstdio>
+bool a = 0.5;
+const bool b = 0.25;
+constexpr bool c = 0.125;
+float f = 0.5f;
+bool d = f, e = -0.0, g = "x", h = nullptr != &f;
+int main() {
+    static bool s = 0.5;
+    bool l = 0.5;
+    std::printf("%d%d%d%d%d%d%d%d%d\n", a, b, c, d, e, g, h, s, l);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_pack_values_and_types", stage: 12, status: "supported", title: "T228: Packs of values and packs of types side by side",
+        code: c`#include <cstdio>
+#include <utility>
+namespace n { template <std::size_t I, typename T> struct E { using type = T; }; template <std::size_t I, typename T> using el = typename E<I, T>::type;
+template <std::size_t I, typename T> T &nth(T &a) { return a; } }
+using namespace n;
+template <typename A, std::size_t... I> int g1(A &a, std::index_sequence<I...>) {
+    int all[] = {(int)std::forward<el<I, A>>(a)...};
+    return all[0] * 10 + all[1];
+}
+template <typename A, std::size_t... I> int g2(A &a, std::index_sequence<I...>) {
+    int all[] = {(int)std::forward<n::el<I, A>>(a)...};
+    return all[0] * 10 + all[1];
+}
+template <typename A, std::size_t... I> int g3(A &a, std::index_sequence<I...>) {
+    int all[] = {(int)static_cast<n::el<I, A>>(a)...};
+    return all[0] * 10 + all[1];
+}
+template <typename A, std::size_t... I> int g4(A &a, std::index_sequence<I...>) {
+    int all[] = {(int)std::forward<n::el<0, A>>(n::nth<I>(a))...};
+    return all[0] * 10 + all[1];
+}
+int main() {
+    int t = 4;
+    std::printf("%d\n", g1(t, std::make_index_sequence<2>()));
+    std::printf("%d\n", g2(t, std::make_index_sequence<2>()));
+    std::printf("%d\n", g3(t, std::make_index_sequence<2>()));
+    std::printf("%d\n", g4(t, std::make_index_sequence<2>()));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_nearer_base", stage: 12, status: "supported", title: "T229: Overloads prefer the nearer base class, and constructors take the base part",
+        code: c`#include <cstdio>
+template <typename A>
+struct Low {
+    Low() { std::printf("Low() "); }
+    Low(const Low &) { std::printf("Low copy "); }
+    Low(const Low &, const A &) { std::printf("Low copy, a "); }
+    Low(Low &&, const A &) { std::printf("Low move, a "); }
+};
+template <typename A>
+struct Mid : Low<A> {
+    using Low<A>::Low;
+    Mid() {}
+    Mid(const Mid &) = default;
+    Mid(const Mid &o, const A &a) : Low<A>(o, a) { std::printf("Mid copy, a "); }
+    Mid(Mid &&o, const A &a) : Low<A>(static_cast<Mid &&>(o), a) { std::printf("Mid move, a "); }
+};
+template <typename A>
+struct Top : Mid<A> {
+    using Mid<A>::Mid;
+    Top() {}
+    Top(const Top &) = default;
+    Top(const Top &o, const A &a) : Mid<A>(o, a) { std::printf("Top copy, a "); }
+    Top(Top &&o, const A &a) : Mid<A>(static_cast<Top &&>(o), a) { std::printf("Top move, a "); }
+};
+struct A1 {};
+struct A2 : A1 {};
+struct A3 : A2 {};
+static int which(const A1 &) { return 1; }
+static int which(const A2 &) { return 2; }
+static int whichp(const A1 *) { return 1; }
+static int whichp(const A2 *) { return 2; }
+static int whichp(const void *) { return 3; }
+static int whichv(A1) { return 1; }
+static int whichv(A2) { return 2; }
+static int both(const A1 &, int) { return 1; }
+static int both(const A2 &, const int &) { return 2; }
+static int moved(A1 &&) { return 1; }
+static int moved(const A2 &) { return 2; }
+int main() {
+    A3 a;
+    std::printf("%d %d %d %d %d\n", which(a), whichp(&a), whichv(a), both(a, 1), moved(A3()));
+    Top<int> t;
+    Top<int> u(t, 1);
+    Top<int> v(static_cast<Top<int> &&>(t), 1);
+    std::printf("\n");
+}
+`,
+    }),
+    tut({
+        id: "t_implicit_moves_friends", stage: 12, status: "supported", title: "T230: Implicit moves, friend classes and the type of a conditional",
+        code: c`#include <cstdio>
+#include <type_traits>
+#include <utility>
+struct Ref { int &&r; };
+struct Own { Own() = default; Own(Own &&) = default; Own &operator=(Own &&) = default; int v = 3; };
+struct Box { Own o; int n = 1; };
+struct Fixed { const int c = 2; int n = 5; };
+struct Deep : Box { int k = 9; };
+struct A1 { int a = 1; int f() { return 1; } };
+struct A2 : A1 { int g() { return 2; } };
+struct A3 : A2 {};
+static int which(int (A2::*)()) { return 2; }
+static int which(int (A3::*)()) { return 3; }
+static int null(A1 *) { return 1; }
+static int null(...) { return 0; }
+class Outer {
+    class First { int v = 7; friend class Second; friend class Outer; };
+    class Second { public: int see(const First &f) const { return f.v; } };
+public:
+    int run() const { return First().v; }
+};
+template <typename T>
+class Holder {
+public:
+    class Part { friend class Holder; T v; explicit Part(T v) : v(v) {} };
+    static T out(T v) { return Part(v).v; }
+};
+template <typename T>
+const char *name(T) {
+    if (std::is_same<T, char>::value) return "char";
+    if (std::is_same<T, bool>::value) return "bool";
+    if (std::is_same<T, short>::value) return "short";
+    if (std::is_same<T, int>::value) return "int";
+    return "other";
+}
+int main(int argc, char **) {
+    int n = 4;
+    Ref r{std::move(n)};
+    Ref s(std::move(r));
+    std::printf("%d\n", s.r);
+    std::printf("%d %d %d %d\n", std::is_copy_constructible<Ref>::value, std::is_move_constructible<Ref>::value,
+                std::is_copy_assignable<Ref>::value, std::is_move_assignable<Ref>::value);
+    std::printf("%d %d %d %d\n", std::is_copy_constructible<Deep>::value, std::is_move_constructible<Deep>::value,
+                std::is_copy_assignable<Deep>::value, std::is_move_assignable<Deep>::value);
+    std::printf("%d %d %d %d\n", std::is_copy_constructible<Fixed>::value, std::is_move_constructible<Fixed>::value,
+                std::is_copy_assignable<Fixed>::value, std::is_move_assignable<Fixed>::value);
+    Deep d, e(std::move(d));
+    d = std::move(e);
+    std::printf("%d %d %d\n", d.o.v, d.n, d.k);
+    std::printf("%d %d %d\n", which(&A1::f), null(nullptr), Outer().run() + Holder<int>::out(3));
+    const bool t = argc >= 0;
+    const char c = 'a';
+    const short h = 2;
+    std::printf("%s %s %s %s %s\n", name(t ? 'a' : c), name(t ? argc > 5 : argc > 6), name(t ? h : static_cast<short>(3)),
+                name(t ? h : c), name(t ? 'a' : 1));
+    std::printf("%d %d\n", static_cast<int>(sizeof(t ? 'a' : 'b')), (t ? static_cast<unsigned char>(200) : static_cast<unsigned char>(1)) + 100);
+}
+`,
+    }),
+    tut({
+        id: "t_named_only_classes", stage: 12, status: "supported", title: "T231: Class templates that a declaration only names",
+        code: c`/* A class template that is only named, as in a member's return type, needs no complete arguments. */
+#include <cstdio>
+#include <type_traits>
+#include <utility>
+template <typename P>
+struct Handle {
+    using second = typename P::second_type;
+    P *at = nullptr;
+};
+template <typename It, typename H>
+struct Result {
+    It position;
+    bool inserted;
+    H node;
+};
+template <typename K, typename V, bool Many>
+struct Table {
+    using value = std::pair<const K, V>;
+    using added = Result<value *, Handle<value>>;
+    value *first = nullptr;
+    added one() { return added{first, true, Handle<value>()}; }
+    std::conditional_t<Many, value *, added> two(added &&) { return one(); }
+    std::conditional_t<Many, value *, added> three() { return one(); }
+    added four(added a) { return a; }
+};
+struct Tree {
+    Table<int, Tree, false> parts;
+    int n = 3;
+};
+template <typename T>
+struct Later { T value; };
+struct Early {
+    Later<Early> make(int n);
+    static int count(Later<Early> e);
+    int n = 0;
+};
+Later<Early> Early::make(int k) { Later<Early> r; r.value.n = n + k; return r; }
+int Early::count(Later<Early> e) { return e.value.n; }
+int main() {
+    Tree t;
+    std::printf("%d %d %d\n", t.n, t.parts.three().inserted, t.parts.four(t.parts.one()).node.at == nullptr);
+    Early e;
+    std::printf("%d\n", Early::count(e.make(4)));
+}
+`,
+    }),
+    tut({
+        id: "t_access_overloads", stage: 12, status: "supported", title: "T232: Access is checked on the overload that a call picks",
+        code: c`/* Access is checked on the function that a call picks, not on the first one with that name. */
+#include <cstdio>
+#include <functional>
+class Shelf {
+    static int put(int a, int b) { return a * 10 + b; }
+    int get(int, int) const { return n; }
+    template <typename T> int show(T *) const { return -1; }
+    int n = 7;
+    static int secret() { return 42; }
+    struct Inner {
+        int peek(const Shelf &s) { return s.get(1, 2) + secret() + s.n; }
+    };
+    Shelf &operator+=(const char *) { return *this; }
+protected:
+    int kept(int a) { return a + n; }
+public:
+    int put(int a) { return put(a, 1); }
+    int get(int) const { return get(0, 0) + 1; }
+    template <typename T> int show(T v) const { return (int)v + show(&v); }
+    int inner() { Inner i; return i.peek(*this); }
+    int by_lambda() {
+        auto f = [this](int k) { return get(k, k) + secret() + n; };
+        auto g = [](const Shelf &s) { return s.get(1, 1) + secret(); };
+        return f(1) + g(*this);
+    }
+    Shelf &operator+=(int k) { n += k; return *this; }
+    int kept(int a, int b) { return kept(a) + b; }
+    friend int outside(const Shelf &s);
+};
+int outside(const Shelf &s) { return s.get(3, 3) + Shelf::secret(); }
+class Wide : public Shelf {
+public:
+    using Shelf::kept;
+    int twice(int a) { return kept(a) + Shelf::kept(a, 1); }
+};
+int main() {
+    Shelf s;
+    std::printf("%d %d %d\n", s.put(4), s.get(1), s.show(5));
+    std::printf("%d %d\n", s.inner(), s.by_lambda());
+    s += 3;
+    std::printf("%d %d %d\n", s.get(2), s.kept(1, 2), outside(s));
+    Wide w;
+    std::printf("%d %d\n", w.twice(2), w.kept(5));
+}
+`,
+    }),
+    tut({
+        id: "t_nested_class_access", stage: 12, status: "supported", title: "T233: Nested classes use the members of the classes around them",
+        code: c`/* Functions of nested classes may use everything in the classes around them. */
+#include <cstdio>
+#include <string>
+#include <vector>
+class Bank {
+    class Account {
+    public:
+        explicit Account(Bank &b) : bank(b), id(b.next_id++) { b.log("open", id); }
+        ~Account() { bank.log("close", id); }
+        int fee() const { return bank.rate * limit + twice(id); }
+        struct Note {
+            int size(const Bank &b) const { return (int)b.lines.size() * factor() + limit; }
+            static int factor() { return Bank::base; }
+        };
+        friend int peek(const Account &a) { return a.id + a.bank.rate; }
+    private:
+        Bank &bank;
+        int id;
+    };
+    static int twice(int v) { return v * 2; }
+    void log(const char *what, int id) { lines.push_back(std::string(what) + std::to_string(id)); }
+    static constexpr int limit = 5;
+    enum { base = 3 };
+    std::vector<std::string> lines;
+    int rate = 4, next_id = 1;
+public:
+    int run() {
+        int sum = 0;
+        { Account a(*this), b(*this); sum = a.fee() * 100 + b.fee() + peek(b); }
+        return sum;
+    }
+    int note() const { return Account::Note().size(*this); }
+    const std::vector<std::string> &all() const { return lines; }
+};
+template <typename T>
+class Stack {
+    struct Cell;
+    Cell *top = nullptr;
+    struct Cell {
+        T value;
+        Cell *below;
+        int depth(const Stack &s) const { return s.start + (below ? below->depth(s) + 1 : 0); }
+    };
+    int start = 1;
+public:
+    ~Stack() { while (top) { Cell *c = top; top = c->below; delete c; } }
+    void push(T v) { top = new Cell{v, top}; }
+    int depth() const { return top ? top->depth(*this) : 0; }
+};
+class Tag {
+    int v = 6;
+    struct Reader;
+public:
+    int read() const;
+};
+struct Tag::Reader { static int get(const Tag &t) { return t.v; } };
+int Tag::read() const { return Reader::get(*this); }
+int main() {
+    Bank b;
+    std::printf("%d %d\n", b.run(), b.note());
+    for (const auto &l : b.all()) std::printf("%s ", l.c_str());
+    Stack<double> s;
+    s.push(1.5);
+    s.push(2.5);
+    std::printf("\n%d %d\n", s.depth(), Tag().read());
 }
 `,
     }),

@@ -11,7 +11,7 @@
 int wasmicc_cx_parse(
     wasmicc_arena *arena,
     wasmicc_diag_list *diags,
-    const wasmicc_tok *toks,
+    wasmicc_tok *toks,
     size_t tok_count,
     wasmicc_cx_tu *out_tu
 );

@@ -1,56 +1,87 @@
 #ifndef WASMICC_CPP_SET
 #define WASMICC_CPP_SET
+#include <__wasmicc_element_iterator>
+#include <__wasmicc_tree>
 #include <cstddef>
-#include <vector>
+#include <functional>
+#include <initializer_list>
+#include <iterator>
+#include <memory>
+#include <type_traits>
+#include <utility>
+
 namespace std {
-template <typename K>
-class set {
-    vector<K> data_;
-    size_t lower_idx(const K &k) const {
-        size_t lo = 0, hi = data_.size();
-        while (lo < hi) {
-            size_t mid = lo + (hi - lo) / 2;
-            if (data_[mid] < k) lo = mid + 1;
-            else hi = mid;
-        }
-        return lo;
-    }
+template <typename K, typename Less = less<K>, typename A = allocator<K>>
+class set : public __wasmicc::tree<__wasmicc::set_rules<K>, Less, A, false> {
+    using base = __wasmicc::tree<__wasmicc::set_rules<K>, Less, A, false>;
 public:
-    size_t size() const { return data_.size(); }
-    bool empty() const { return data_.empty(); }
-    void clear() { data_.clear(); }
-    const K *begin() const { return data_.data(); }
-    const K *end() const { return data_.data() + data_.size(); }
-    bool insert(const K &k) {
-        size_t i = lower_idx(k);
-        if (i < data_.size() && !(k < data_[i]) && !(data_[i] < k)) return false;
-        data_.push_back(k);
-        for (size_t j = data_.size() - 1; j > i; --j) {
-            data_[j] = data_[j - 1];
-        }
-        data_[i] = k;
-        return true;
+    using value_compare = Less;
+    using insert_return_type = typename base::node_added;
+
+    using base::base;
+    set() {}
+    set(const set &) = default;
+    set(set &&) = default;
+    set(const set &other, const A &a) : base(other, a) {}
+    set(set &&other, const A &a) : base(std::move(other), a) {}
+    set &operator=(const set &) = default;
+    set &operator=(set &&) = default;
+    set &operator=(initializer_list<K> values) {
+        this->assign(values);
+        return *this;
     }
-    size_t count(const K &k) const {
-        size_t i = lower_idx(k);
-        return (i < data_.size() && !(k < data_[i]) && !(data_[i] < k)) ? 1 : 0;
-    }
-    const K *find(const K &k) const {
-        size_t i = lower_idx(k);
-        if (i < data_.size() && !(k < data_[i]) && !(data_[i] < k)) {
-            return data_.data() + i;
-        }
-        return data_.data() + data_.size();
-    }
-    void erase(const K &k) {
-        size_t i = lower_idx(k);
-        if (i < data_.size() && !(k < data_[i]) && !(data_[i] < k)) {
-            for (size_t j = i; j + 1 < data_.size(); ++j) {
-                data_[j] = data_[j + 1];
-            }
-            data_.pop_back();
-        }
-    }
+    value_compare value_comp() const { return this->key_comp(); }
 };
+
+template <typename K, typename Less = less<K>, typename A = allocator<K>>
+class multiset : public __wasmicc::tree<__wasmicc::set_rules<K>, Less, A, true> {
+    using base = __wasmicc::tree<__wasmicc::set_rules<K>, Less, A, true>;
+public:
+    using value_compare = Less;
+
+    using base::base;
+    multiset() {}
+    multiset(const multiset &) = default;
+    multiset(multiset &&) = default;
+    multiset(const multiset &other, const A &a) : base(other, a) {}
+    multiset(multiset &&other, const A &a) : base(std::move(other), a) {}
+    multiset &operator=(const multiset &) = default;
+    multiset &operator=(multiset &&) = default;
+    multiset &operator=(initializer_list<K> values) {
+        this->assign(values);
+        return *this;
+    }
+    value_compare value_comp() const { return this->key_comp(); }
+};
+
+template <typename It, typename Less = less<typename iterator_traits<It>::value_type>,
+          typename A = allocator<typename iterator_traits<It>::value_type>, typename = __wasmicc::need_iterator<It>,
+          typename = __wasmicc::need_no_allocator<Less>, typename = __wasmicc::need_allocator<A>>
+set(It, It, Less = Less(), A = A()) -> set<typename iterator_traits<It>::value_type, Less, A>;
+template <typename K, typename Less = less<K>, typename A = allocator<K>,
+          typename = __wasmicc::need_no_allocator<Less>, typename = __wasmicc::need_allocator<A>>
+set(initializer_list<K>, Less = Less(), A = A()) -> set<K, Less, A>;
+template <typename It, typename A, typename = __wasmicc::need_iterator<It>, typename = __wasmicc::need_allocator<A>>
+set(It, It, A) -> set<typename iterator_traits<It>::value_type, less<typename iterator_traits<It>::value_type>, A>;
+template <typename K, typename A, typename = __wasmicc::need_allocator<A>>
+set(initializer_list<K>, A) -> set<K, less<K>, A>;
+
+template <typename It, typename Less = less<typename iterator_traits<It>::value_type>,
+          typename A = allocator<typename iterator_traits<It>::value_type>, typename = __wasmicc::need_iterator<It>,
+          typename = __wasmicc::need_no_allocator<Less>, typename = __wasmicc::need_allocator<A>>
+multiset(It, It, Less = Less(), A = A()) -> multiset<typename iterator_traits<It>::value_type, Less, A>;
+template <typename K, typename Less = less<K>, typename A = allocator<K>,
+          typename = __wasmicc::need_no_allocator<Less>, typename = __wasmicc::need_allocator<A>>
+multiset(initializer_list<K>, Less = Less(), A = A()) -> multiset<K, Less, A>;
+template <typename It, typename A, typename = __wasmicc::need_iterator<It>, typename = __wasmicc::need_allocator<A>>
+multiset(It, It, A)
+    -> multiset<typename iterator_traits<It>::value_type, less<typename iterator_traits<It>::value_type>, A>;
+template <typename K, typename A, typename = __wasmicc::need_allocator<A>>
+multiset(initializer_list<K>, A) -> multiset<K, less<K>, A>;
+
+template <typename K, typename Less, typename A>
+inline void swap(set<K, Less, A> &a, set<K, Less, A> &b) noexcept { a.swap(b); }
+template <typename K, typename Less, typename A>
+inline void swap(multiset<K, Less, A> &a, multiset<K, Less, A> &b) noexcept { a.swap(b); }
 }
 #endif

@@ -415,8 +415,8 @@ C files. The language checks pass; some standard library checks do not.
 - global objects, C headers and `extern "C"`.
 
 **Working library parts:** `<utility>`, `<initializer_list>`, `<new>`, `<type_traits>`, `<limits>`, `<memory>`,
-`<string>`, `<string_view>`, `<vector>`, `<array>`, `<deque>`, `<list>`, `<forward_list>`, `<stack>`, `<queue>`, `<span>`, `<iterator>`, `<algorithm>`, `<numeric>`, `<functional>`, `<complex>`, all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest),
-`std::cout`, and the basic uses of `std::map`.
+`<string>`, `<string_view>`, `<vector>`, `<array>`, `<deque>`, `<list>`, `<forward_list>`, `<stack>`, `<queue>`, `<map>`, `<set>`, `<tuple>`, `<span>`, `<iterator>`, `<algorithm>`, `<numeric>`, `<functional>`, `<complex>`, all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest),
+and `std::cout`.
 
 - `long double`, `wchar_t`, `char16_t` and `char32_t` are types of their own, as C++ requires.
   `long double` still has the size and precision of `double`, and `std::numeric_limits` reports that.
@@ -434,6 +434,10 @@ C files. The language checks pass; some standard library checks do not.
 - `<deque>`, `<list>` and `<forward_list>` have every C++17 member. `at` of a deque with a bad index prints a
   message and stops the program. Sorting and merging lists compares elements in the same order as libc++.
 - `<stack>` and `<queue>` have every C++17 member. `priority_queue` returns equal elements in the same order as libc++.
+- `<map>` and `<set>`, with `multimap` and `multiset`, have every C++17 member, including node handles, `merge` and
+  lookup with other types than the key. They compare keys as often as libc++. `at` with a missing key prints
+  `map at: the key is not in the map` and stops the program.
+- `<tuple>` has every C++17 name.
 - `<algorithm>` and `<numeric>` have every C++17 function except the forms that take an execution policy. `sort`, `nth_element`
   and the heap functions leave equal elements in the same order as libc++, and `shuffle` and `sample` pick the
   same elements.
@@ -445,7 +449,7 @@ C files. The language checks pass; some standard library checks do not.
 - `std::numeric_limits<float>::signaling_NaN()` gives a quiet NaN.
 - Classes have the same size and layout as with Clang, including empty bases and reused padding.
 - A class template is read only when a complete class is needed, so naming `C<int>` as a template
-  argument, or declaring a pointer or reference to it, is not an error by itself.
+  argument, in a function declaration, or behind a pointer or reference, is not an error by itself.
 - When there is no memory left, `new` prints `operator new: out of memory` and stops the program, unless a
   new-handler is set or the `std::nothrow` form is used.
 - A local variable cannot be aligned to more than 16 bytes; globals and `new` objects can.
@@ -456,7 +460,7 @@ C files. The language checks pass; some standard library checks do not.
   output (`wprintf`, `wscanf`, `fgetws` and the rest), and the less common `wcs*` functions.
 - `printf`, `scanf` and `strftime` come from the C library ([section 5](#5-c-library)).
 
-**Not working yet:** the other containers beyond basic `map`,
+**Not working yet:** `<unordered_map>`, `<unordered_set>`, `<bitset>`, `<optional>`, `<variant>`, `<any>`,
 string streams, `<chrono>`, `<random>` and the other library headers. The headers are built into
 `wasmicc++`, but programs that use them fail to compile, crash or print wrong results.
 
@@ -767,7 +771,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 61.9 KB (170,925 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 263.0 KB (965,526 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 276.2 KB (1,040,118 bytes raw) |
 | `libc` pack | 48.7 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |

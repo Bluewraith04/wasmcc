@@ -1,20 +1,456 @@
 #ifndef WASMICC_CPP_TUPLE
 #define WASMICC_CPP_TUPLE
+#include <cstddef>
+#include <memory>
+#include <type_traits>
 #include <utility>
-namespace std {
-template <typename T0, typename T1>
-struct tuple {
-    T0 first;
-    T1 second;
-    tuple() : first(), second() {}
+
+namespace __wasmicc {
+template <typename... T>
+struct types {};
+
+/* The argument at position I. */
+template <std::size_t I, typename A, typename... Rest>
+constexpr decltype(auto) nth(A &&a, Rest &&...rest) noexcept {
+    if constexpr (I == 0) return static_cast<A &&>(a);
+    else return __wasmicc::nth<I - 1>(static_cast<Rest &&>(rest)...);
+}
+
+/* Makes a T from args, and passes on allocator a if T takes one. */
+template <typename T, typename A, typename... Args>
+constexpr T make_with(const A &a, Args &&...args) {
+    if constexpr (!std::uses_allocator<std::remove_cv_t<T>, A>::value) {
+        return T(std::forward<Args>(args)...);
+    } else if constexpr (std::is_constructible<T, std::allocator_arg_t, const A &, Args...>::value) {
+        return T(std::allocator_arg, a, std::forward<Args>(args)...);
+    } else {
+        return T(std::forward<Args>(args)..., a);
+    }
+}
+
+/* ---------- Storage: each element is a class level on top of the ones before it ---------- */
+
+struct tuple_values {};
+struct tuple_allocated {};
+struct tuple_copied {};
+
+struct tuple_start {
+    static constexpr std::size_t count = 0;
+    constexpr tuple_start() noexcept {}
+    template <typename... Args>
+    constexpr explicit tuple_start(tuple_values, Args &&...) noexcept {}
+    template <typename... Args>
+    constexpr explicit tuple_start(tuple_allocated, Args &&...) noexcept {}
+};
+template <typename Before, typename T>
+struct tuple_level : Before {
+    static constexpr std::size_t count = Before::count + 1;
+    T value;
+
+    constexpr tuple_level() : Before(), value() {}
+    template <typename... Args>
+    constexpr explicit tuple_level(tuple_values tag, Args &&...args)
+        : Before(tag, std::forward<Args>(args)...), value(__wasmicc::nth<Before::count>(std::forward<Args>(args)...)) {}
+    template <typename A>
+    constexpr explicit tuple_level(tuple_allocated tag, const A &a) : Before(tag, a), value(__wasmicc::make_with<T>(a)) {}
+    template <typename A, typename First, typename... Args>
+    constexpr explicit tuple_level(tuple_allocated tag, const A &a, First &&first, Args &&...args)
+        : Before(tag, a, std::forward<First>(first), std::forward<Args>(args)...),
+          value(__wasmicc::make_with<T>(
+              a, __wasmicc::nth<Before::count>(std::forward<First>(first), std::forward<Args>(args)...))) {}
 };
 
-template <typename T0, typename T1>
-inline tuple<T0, T1> make_tuple(const T0 &a, const T1 &b) {
-    tuple<T0, T1> t;
-    t.first = a;
-    t.second = b;
-    return t;
+/* The level of element I, and the type of that element. */
+template <std::size_t I, typename Before, typename... T>
+struct tuple_at {
+    static_assert(I != I, "the index is out of range for this tuple");
+};
+template <typename Before, typename T, typename... Rest>
+struct tuple_at<0, Before, T, Rest...> {
+    using level = tuple_level<Before, T>;
+    using element = T;
+};
+template <std::size_t I, typename Before, typename T, typename... Rest>
+struct tuple_at<I, Before, T, Rest...> : tuple_at<I - 1, tuple_level<Before, T>, Rest...> {};
+
+struct tuple_access {
+    template <typename Tuple>
+    static constexpr auto &parts(Tuple &t) noexcept { return t.parts_; }
+};
+
+/* ---------- Which constructors take part ---------- */
+
+/* How elements of types T can be made from values of types U: 0 not, 1 explicitly, 2 implicitly. */
+template <typename To, typename From, bool = false>
+struct elements_fit { static constexpr int value = 0; };
+template <typename... T, typename... U>
+struct elements_fit<types<T...>, types<U...>, true> {
+    static constexpr int value = !(std::is_constructible<T, U>::value && ...) ? 0 : (std::is_convertible<U, T>::value && ...) ? 2 : 1;
+};
+template <typename To, typename From>
+struct fit;
+template <typename... T, typename... U>
+struct fit<types<T...>, types<U...>> : elements_fit<types<T...>, types<U...>, sizeof...(T) == sizeof...(U) && sizeof...(T) != 0> {};
+
+/* A tuple of one element made from a value: not when the value is that tuple itself. */
+template <typename Self, typename... U>
+struct is_only : std::false_type {};
+template <typename Self, typename U>
+struct is_only<Self, U> : std::is_same<std::remove_cv_t<std::remove_reference_t<U>>, Self> {};
+template <typename Self, typename To, typename... U>
+struct values_fit { static constexpr int value = is_only<Self, U...>::value ? 0 : fit<To, types<U...>>::value; };
+
+/* A tuple made from tuple type Other: when both have one element, the element may want the whole tuple. */
+template <typename To, typename From, typename Other>
+struct tuple_fit : fit<To, From> {};
+template <typename T, typename U, typename Other>
+struct tuple_fit<types<T>, types<U>, Other> {
+    static constexpr int value =
+        std::is_same<T, std::remove_cv_t<std::remove_reference_t<U>>>::value || std::is_convertible<Other, T>::value ||
+        std::is_constructible<T, Other>::value ? 0 : fit<types<T>, types<U>>::value;
+};
+
+template <typename To, typename From, bool = false>
+struct elements_assign : std::false_type {};
+template <typename... T, typename... U>
+struct elements_assign<types<T...>, types<U...>, true> : std::bool_constant<(std::is_assignable<T &, U>::value && ...)> {};
+template <typename To, typename From>
+struct can_assign;
+template <typename... T, typename... U>
+struct can_assign<types<T...>, types<U...>> : elements_assign<types<T...>, types<U...>, sizeof...(T) == sizeof...(U)> {};
+
+template <bool Wanted>
+using when = std::enable_if_t<Wanted, int>;
+
+/* The position of T among U, where it must stand exactly once. */
+template <typename T, typename... U>
+constexpr std::size_t index_of() {
+    static_assert((static_cast<std::size_t>(std::is_same<T, U>::value) + ... + 0) == 1, "get<T> needs exactly one element of type T");
+    const bool same[] = {std::is_same<T, U>::value...};
+    std::size_t i = 0;
+    while (!same[i]) ++i;
+    return i;
 }
+}
+
+namespace std {
+template <typename... T>
+struct tuple_size<tuple<T...>> : integral_constant<size_t, sizeof...(T)> {};
+template <size_t I, typename... T>
+struct tuple_element<I, tuple<T...>> { using type = typename __wasmicc::tuple_at<I, __wasmicc::tuple_start, T...>::element; };
+
+/* ---------- Element access ---------- */
+
+template <size_t I, typename... T>
+constexpr tuple_element_t<I, tuple<T...>> &get(tuple<T...> &t) noexcept {
+    using level = typename __wasmicc::tuple_at<I, __wasmicc::tuple_start, T...>::level;
+    return static_cast<level &>(__wasmicc::tuple_access::parts(t)).value;
+}
+template <size_t I, typename... T>
+constexpr const tuple_element_t<I, tuple<T...>> &get(const tuple<T...> &t) noexcept {
+    using level = typename __wasmicc::tuple_at<I, __wasmicc::tuple_start, T...>::level;
+    return static_cast<const level &>(__wasmicc::tuple_access::parts(t)).value;
+}
+template <size_t I, typename... T>
+constexpr tuple_element_t<I, tuple<T...>> &&get(tuple<T...> &&t) noexcept {
+    return static_cast<tuple_element_t<I, tuple<T...>> &&>(std::get<I>(t));
+}
+template <size_t I, typename... T>
+constexpr const tuple_element_t<I, tuple<T...>> &&get(const tuple<T...> &&t) noexcept {
+    return static_cast<const tuple_element_t<I, tuple<T...>> &&>(std::get<I>(t));
+}
+
+template <typename T, typename... U>
+constexpr T &get(tuple<U...> &t) noexcept { return std::get<__wasmicc::index_of<T, U...>()>(t); }
+template <typename T, typename... U>
+constexpr const T &get(const tuple<U...> &t) noexcept { return std::get<__wasmicc::index_of<T, U...>()>(t); }
+template <typename T, typename... U>
+constexpr T &&get(tuple<U...> &&t) noexcept { return std::get<__wasmicc::index_of<T, U...>()>(std::move(t)); }
+template <typename T, typename... U>
+constexpr const T &&get(const tuple<U...> &&t) noexcept { return std::get<__wasmicc::index_of<T, U...>()>(std::move(t)); }
+
+/* ---------- tuple ---------- */
+
+template <typename... T>
+class tuple {
+    using own = __wasmicc::types<T...>;
+    using indices = index_sequence_for<T...>;
+    friend struct __wasmicc::tuple_access;
+
+    typename __wasmicc::tuple_at<sizeof...(T) - 1, __wasmicc::tuple_start, T...>::level parts_;
+
+    template <typename Other, size_t... I>
+    constexpr tuple(__wasmicc::tuple_copied, Other &&other, index_sequence<I...>)
+        : parts_(__wasmicc::tuple_values{}, std::get<I>(std::forward<Other>(other))...) {}
+    template <typename A, typename Other, size_t... I>
+    constexpr tuple(__wasmicc::tuple_copied, const A &a, Other &&other, index_sequence<I...>)
+        : parts_(__wasmicc::tuple_allocated{}, a, std::get<I>(std::forward<Other>(other))...) {}
+
+    template <typename Other, size_t... I>
+    void assign(Other &&other, index_sequence<I...>) {
+        ((void)(std::get<I>(*this) = std::get<I>(std::forward<Other>(other))), ...);
+    }
+    template <typename U>
+    static void swap_one(U &a, U &b) {
+        using std::swap;
+        swap(a, b);
+    }
+    template <size_t... I>
+    void swap_all(tuple &other, index_sequence<I...>) { (swap_one(std::get<I>(*this), std::get<I>(other)), ...); }
+
+    static constexpr bool can_default = (is_default_constructible<T>::value && ...);
+    static constexpr bool has_plain_default = (__wasmicc::has_plain_default<T>::value && ...);
+
+public:
+    tuple(const tuple &) = default;
+    tuple(tuple &&) = default;
+
+    template <bool B = can_default, __wasmicc::when<B && has_plain_default> = 0>
+    constexpr tuple() : parts_() {}
+    template <bool B = can_default, __wasmicc::when<B && !has_plain_default> = 0>
+    explicit constexpr tuple() : parts_() {}
+
+    template <typename From = __wasmicc::types<const T &...>, __wasmicc::when<__wasmicc::fit<own, From>::value == 2> = 0>
+    constexpr tuple(const T &...values) : parts_(__wasmicc::tuple_values{}, values...) {}
+    template <typename From = __wasmicc::types<const T &...>, __wasmicc::when<__wasmicc::fit<own, From>::value == 1> = 0>
+    explicit constexpr tuple(const T &...values) : parts_(__wasmicc::tuple_values{}, values...) {}
+
+    template <typename... U, __wasmicc::when<__wasmicc::values_fit<tuple, own, U...>::value == 2> = 0>
+    constexpr tuple(U &&...values) : parts_(__wasmicc::tuple_values{}, std::forward<U>(values)...) {}
+    template <typename... U, __wasmicc::when<__wasmicc::values_fit<tuple, own, U...>::value == 1> = 0>
+    explicit constexpr tuple(U &&...values) : parts_(__wasmicc::tuple_values{}, std::forward<U>(values)...) {}
+
+    template <typename... U, __wasmicc::when<
+        __wasmicc::tuple_fit<own, __wasmicc::types<const U &...>, const tuple<U...> &>::value == 2> = 0>
+    constexpr tuple(const tuple<U...> &other) : tuple(__wasmicc::tuple_copied{}, other, indices{}) {}
+    template <typename... U, __wasmicc::when<
+        __wasmicc::tuple_fit<own, __wasmicc::types<const U &...>, const tuple<U...> &>::value == 1> = 0>
+    explicit constexpr tuple(const tuple<U...> &other) : tuple(__wasmicc::tuple_copied{}, other, indices{}) {}
+    template <typename... U, __wasmicc::when<__wasmicc::tuple_fit<own, __wasmicc::types<U...>, tuple<U...>>::value == 2> = 0>
+    constexpr tuple(tuple<U...> &&other) : tuple(__wasmicc::tuple_copied{}, std::move(other), indices{}) {}
+    template <typename... U, __wasmicc::when<__wasmicc::tuple_fit<own, __wasmicc::types<U...>, tuple<U...>>::value == 1> = 0>
+    explicit constexpr tuple(tuple<U...> &&other) : tuple(__wasmicc::tuple_copied{}, std::move(other), indices{}) {}
+
+    template <typename U, typename V, __wasmicc::when<__wasmicc::fit<own, __wasmicc::types<const U &, const V &>>::value == 2> = 0>
+    constexpr tuple(const pair<U, V> &p) : parts_(__wasmicc::tuple_values{}, p.first, p.second) {}
+    template <typename U, typename V, __wasmicc::when<__wasmicc::fit<own, __wasmicc::types<const U &, const V &>>::value == 1> = 0>
+    explicit constexpr tuple(const pair<U, V> &p) : parts_(__wasmicc::tuple_values{}, p.first, p.second) {}
+    template <typename U, typename V, __wasmicc::when<__wasmicc::fit<own, __wasmicc::types<U, V>>::value == 2> = 0>
+    constexpr tuple(pair<U, V> &&p)
+        : parts_(__wasmicc::tuple_values{}, std::forward<U>(p.first), std::forward<V>(p.second)) {}
+    template <typename U, typename V, __wasmicc::when<__wasmicc::fit<own, __wasmicc::types<U, V>>::value == 1> = 0>
+    explicit constexpr tuple(pair<U, V> &&p)
+        : parts_(__wasmicc::tuple_values{}, std::forward<U>(p.first), std::forward<V>(p.second)) {}
+
+    /* The same with an allocator for the elements that take one. */
+    template <typename A, bool B = can_default, __wasmicc::when<B> = 0>
+    tuple(allocator_arg_t, const A &a) : parts_(__wasmicc::tuple_allocated{}, a) {}
+    template <typename A, typename From = __wasmicc::types<const T &...>, __wasmicc::when<__wasmicc::fit<own, From>::value != 0> = 0>
+    tuple(allocator_arg_t, const A &a, const T &...values) : parts_(__wasmicc::tuple_allocated{}, a, values...) {}
+    template <typename A, typename... U, __wasmicc::when<__wasmicc::values_fit<tuple, own, U...>::value != 0> = 0>
+    tuple(allocator_arg_t, const A &a, U &&...values) : parts_(__wasmicc::tuple_allocated{}, a, std::forward<U>(values)...) {}
+    template <typename A>
+    tuple(allocator_arg_t, const A &a, const tuple &other) : tuple(__wasmicc::tuple_copied{}, a, other, indices{}) {}
+    template <typename A>
+    tuple(allocator_arg_t, const A &a, tuple &&other) : tuple(__wasmicc::tuple_copied{}, a, std::move(other), indices{}) {}
+    template <typename A, typename... U, __wasmicc::when<
+        __wasmicc::tuple_fit<own, __wasmicc::types<const U &...>, const tuple<U...> &>::value != 0> = 0>
+    tuple(allocator_arg_t, const A &a, const tuple<U...> &other) : tuple(__wasmicc::tuple_copied{}, a, other, indices{}) {}
+    template <typename A, typename... U, __wasmicc::when<
+        __wasmicc::tuple_fit<own, __wasmicc::types<U...>, tuple<U...>>::value != 0> = 0>
+    tuple(allocator_arg_t, const A &a, tuple<U...> &&other)
+        : tuple(__wasmicc::tuple_copied{}, a, std::move(other), indices{}) {}
+    template <typename A, typename U, typename V,
+              __wasmicc::when<__wasmicc::fit<own, __wasmicc::types<const U &, const V &>>::value != 0> = 0>
+    tuple(allocator_arg_t, const A &a, const pair<U, V> &p) : parts_(__wasmicc::tuple_allocated{}, a, p.first, p.second) {}
+    template <typename A, typename U, typename V, __wasmicc::when<__wasmicc::fit<own, __wasmicc::types<U, V>>::value != 0> = 0>
+    tuple(allocator_arg_t, const A &a, pair<U, V> &&p)
+        : parts_(__wasmicc::tuple_allocated{}, a, std::forward<U>(p.first), std::forward<V>(p.second)) {}
+
+    tuple &operator=(conditional_t<(is_copy_assignable<T>::value && ...), tuple, __wasmicc::unusable> const &other) {
+        assign(other, indices{});
+        return *this;
+    }
+    tuple &operator=(conditional_t<(is_move_assignable<T>::value && ...), tuple, __wasmicc::unusable> &&other) {
+        assign(std::move(other), indices{});
+        return *this;
+    }
+    template <typename... U, __wasmicc::when<__wasmicc::can_assign<own, __wasmicc::types<const U &...>>::value> = 0>
+    tuple &operator=(const tuple<U...> &other) {
+        assign(other, indices{});
+        return *this;
+    }
+    template <typename... U, __wasmicc::when<__wasmicc::can_assign<own, __wasmicc::types<U...>>::value> = 0>
+    tuple &operator=(tuple<U...> &&other) {
+        assign(std::move(other), indices{});
+        return *this;
+    }
+    template <typename U, typename V, __wasmicc::when<__wasmicc::can_assign<own, __wasmicc::types<const U &, const V &>>::value> = 0>
+    tuple &operator=(const pair<U, V> &p) {
+        std::get<0>(*this) = p.first;
+        std::get<1>(*this) = p.second;
+        return *this;
+    }
+    template <typename U, typename V, __wasmicc::when<__wasmicc::can_assign<own, __wasmicc::types<U, V>>::value> = 0>
+    tuple &operator=(pair<U, V> &&p) {
+        std::get<0>(*this) = std::forward<U>(p.first);
+        std::get<1>(*this) = std::forward<V>(p.second);
+        return *this;
+    }
+
+    void swap(tuple &other) { swap_all(other, indices{}); }
+};
+
+template <>
+class tuple<> {
+public:
+    constexpr tuple() noexcept = default;
+    template <typename A>
+    tuple(allocator_arg_t, const A &) noexcept {}
+    template <typename A>
+    tuple(allocator_arg_t, const A &, const tuple &) noexcept {}
+    void swap(tuple &) noexcept {}
+};
+
+template <typename... T>
+tuple(T...) -> tuple<T...>;
+template <typename T, typename U>
+tuple(pair<T, U>) -> tuple<T, U>;
+template <typename A, typename... T>
+tuple(allocator_arg_t, A, T...) -> tuple<T...>;
+template <typename A, typename T, typename U>
+tuple(allocator_arg_t, A, pair<T, U>) -> tuple<T, U>;
+template <typename A, typename... T>
+tuple(allocator_arg_t, A, tuple<T...>) -> tuple<T...>;
+
+template <typename... T, typename A>
+struct uses_allocator<tuple<T...>, A> : true_type {};
+
+template <typename... T, enable_if_t<(is_swappable<T>::value && ...), int> = 0>
+inline void swap(tuple<T...> &a, tuple<T...> &b) { a.swap(b); }
+
+/* ---------- Making tuples ---------- */
+
+template <typename... T>
+constexpr tuple<__wasmicc::stored_t<T>...> make_tuple(T &&...values) {
+    return tuple<__wasmicc::stored_t<T>...>(std::forward<T>(values)...);
+}
+template <typename... T>
+constexpr tuple<T &&...> forward_as_tuple(T &&...values) noexcept { return tuple<T &&...>(std::forward<T>(values)...); }
+template <typename... T>
+constexpr tuple<T &...> tie(T &...values) noexcept { return tuple<T &...>(values...); }
+}
+
+namespace __wasmicc {
+/* What a value assigned to std::ignore goes to: nowhere. */
+struct ignored {
+    template <typename T>
+    constexpr const ignored &operator=(const T &) const noexcept { return *this; }
+};
+
+template <typename Tuple>
+using plain = std::remove_cv_t<std::remove_reference_t<Tuple>>;
+template <typename Tuple>
+using indices_of = std::make_index_sequence<std::tuple_size<plain<Tuple>>::value>;
+
+/* The type of a tuple with the elements of all the given tuples. */
+template <typename Done, typename Indices, typename... Tuples>
+struct joined;
+template <typename... T>
+struct joined<std::tuple<T...>, void> { using type = std::tuple<T...>; };
+template <typename... T, typename Next, typename... Rest>
+struct joined<std::tuple<T...>, void, Next, Rest...> : joined<std::tuple<T...>, indices_of<Next>, Next, Rest...> {};
+template <typename... T, std::size_t... I, typename Next, typename... Rest>
+struct joined<std::tuple<T...>, std::index_sequence<I...>, Next, Rest...>
+    : joined<std::tuple<T..., std::tuple_element_t<I, Next>...>, void, Rest...> {};
+
+/* Joins tuples by collecting references to their elements in done. */
+template <typename R, typename Done, std::size_t... I>
+constexpr R join_tuples(Done &&done, std::index_sequence<I...>) { return R(std::get<I>(std::move(done))...); }
+template <typename R, typename... D, std::size_t... I, typename Next, std::size_t... J, typename... Rest>
+constexpr R join_tuples(std::tuple<D...> &&done, std::index_sequence<I...>, Next &&next, std::index_sequence<J...>, Rest &&...rest);
+template <typename R, typename... D, typename Next, typename... Rest>
+constexpr R join_next(std::tuple<D...> &&done, Next &&next, Rest &&...rest) {
+    return __wasmicc::join_tuples<R>(std::move(done), std::index_sequence_for<D...>{}, std::forward<Next>(next),
+                                     indices_of<Next>{}, std::forward<Rest>(rest)...);
+}
+template <typename R, typename... D>
+constexpr R join_next(std::tuple<D...> &&done) {
+    return __wasmicc::join_tuples<R>(std::move(done), std::index_sequence_for<D...>{});
+}
+template <typename R, typename... D, std::size_t... I, typename Next, std::size_t... J, typename... Rest>
+constexpr R join_tuples(std::tuple<D...> &&done, std::index_sequence<I...>, Next &&next, std::index_sequence<J...>, Rest &&...rest) {
+    (void)next;
+    using More = std::tuple<D..., decltype(std::get<J>(std::forward<Next>(next)))...>;
+    return __wasmicc::join_next<R>(More(std::get<I>(std::move(done))..., std::get<J>(std::forward<Next>(next))...),
+                                   std::forward<Rest>(rest)...);
+}
+
+template <typename F, typename Tuple, std::size_t... I>
+constexpr decltype(auto) apply_to(F &&f, Tuple &&t, std::index_sequence<I...>) {
+    (void)t;
+    return __wasmicc::invoke(std::forward<F>(f), std::get<I>(std::forward<Tuple>(t))...);
+}
+template <typename T, typename Tuple, std::size_t... I>
+constexpr T make_from(Tuple &&t, std::index_sequence<I...>) {
+    (void)t;
+    return T(std::get<I>(std::forward<Tuple>(t))...);
+}
+
+template <std::size_t I, typename A, typename B>
+constexpr bool tuples_equal(const A &a, const B &b) {
+    if constexpr (I == std::tuple_size<A>::value) return true;
+    else return static_cast<bool>(std::get<I>(a) == std::get<I>(b)) && __wasmicc::tuples_equal<I + 1>(a, b);
+}
+template <std::size_t I, typename A, typename B>
+constexpr bool tuples_less(const A &a, const B &b) {
+    if constexpr (I == std::tuple_size<A>::value) {
+        return false;
+    } else {
+        if (std::get<I>(a) < std::get<I>(b)) return true;
+        if (std::get<I>(b) < std::get<I>(a)) return false;
+        return __wasmicc::tuples_less<I + 1>(a, b);
+    }
+}
+}
+
+namespace std {
+inline constexpr __wasmicc::ignored ignore{};
+
+template <typename... Tuples>
+constexpr typename __wasmicc::joined<tuple<>, void, __wasmicc::plain<Tuples>...>::type tuple_cat(Tuples &&...tuples) {
+    return __wasmicc::join_next<typename __wasmicc::joined<tuple<>, void, __wasmicc::plain<Tuples>...>::type>(
+        tuple<>(), std::forward<Tuples>(tuples)...);
+}
+
+template <typename F, typename Tuple>
+constexpr decltype(auto) apply(F &&f, Tuple &&t) {
+    return __wasmicc::apply_to(std::forward<F>(f), std::forward<Tuple>(t), __wasmicc::indices_of<Tuple>{});
+}
+template <typename T, typename Tuple>
+constexpr T make_from_tuple(Tuple &&t) {
+    return __wasmicc::make_from<T>(std::forward<Tuple>(t), __wasmicc::indices_of<Tuple>{});
+}
+
+/* ---------- Comparison ---------- */
+
+template <typename... T, typename... U>
+constexpr bool operator==(const tuple<T...> &a, const tuple<U...> &b) {
+    static_assert(sizeof...(T) == sizeof...(U), "the tuples must have the same number of elements");
+    return __wasmicc::tuples_equal<0>(a, b);
+}
+template <typename... T, typename... U>
+constexpr bool operator!=(const tuple<T...> &a, const tuple<U...> &b) { return !(a == b); }
+template <typename... T, typename... U>
+constexpr bool operator<(const tuple<T...> &a, const tuple<U...> &b) {
+    static_assert(sizeof...(T) == sizeof...(U), "the tuples must have the same number of elements");
+    return __wasmicc::tuples_less<0>(a, b);
+}
+template <typename... T, typename... U>
+constexpr bool operator>(const tuple<T...> &a, const tuple<U...> &b) { return b < a; }
+template <typename... T, typename... U>
+constexpr bool operator<=(const tuple<T...> &a, const tuple<U...> &b) { return !(b < a); }
+template <typename... T, typename... U>
+constexpr bool operator>=(const tuple<T...> &a, const tuple<U...> &b) { return !(a < b); }
 }
 #endif

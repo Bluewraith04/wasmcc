@@ -1,63 +1,181 @@
 #ifndef WASMICC_CPP_MAP
 #define WASMICC_CPP_MAP
+#include <__wasmicc_element_iterator>
+#include <__wasmicc_fail>
+#include <__wasmicc_tree>
 #include <cstddef>
+#include <functional>
+#include <initializer_list>
+#include <iterator>
+#include <memory>
+#include <tuple>
+#include <type_traits>
 #include <utility>
-#include <vector>
+
+namespace __wasmicc {
+/* What map and multimap add to a tree. */
+template <typename K, typename V, typename Less, typename A, bool Many>
+class map_tree : public tree<map_rules<K, V>, Less, A, Many> {
+    using base = tree<map_rules<K, V>, Less, A, Many>;
+public:
+    using mapped_type = V;
+    using typename base::value_type;
+    using typename base::iterator;
+
+    class value_compare {
+        friend class map_tree;
+    protected:
+        Less comp;
+        value_compare(Less less) : comp(less) {}
+    public:
+        bool operator()(const value_type &a, const value_type &b) const { return comp(a.first, b.first); }
+    };
+
+    using base::base;
+    map_tree() {}
+    map_tree(const map_tree &) = default;
+    map_tree(map_tree &&) = default;
+    map_tree(const map_tree &other, const A &a) : base(other, a) {}
+    map_tree(map_tree &&other, const A &a) : base(std::move(other), a) {}
+    map_tree &operator=(const map_tree &) = default;
+    map_tree &operator=(map_tree &&) = default;
+
+    value_compare value_comp() const { return value_compare(this->key_comp()); }
+
+    using base::erase;
+    iterator erase(iterator at) { return base::erase(typename base::const_iterator(at)); }
+};
+
+/* The key and the value type of the pairs an iterator gives. */
+template <typename It>
+using key_of_pairs = std::remove_const_t<typename std::iterator_traits<It>::value_type::first_type>;
+template <typename It>
+using mapped_of_pairs = typename std::iterator_traits<It>::value_type::second_type;
+template <typename It>
+using pair_allocator = std::allocator<std::pair<const key_of_pairs<It>, mapped_of_pairs<It>>>;
+}
+
 namespace std {
-template <typename K, typename V>
-class map {
-    vector<pair<K, V> > data_;
-    size_t lower_idx(const K &k) const {
-        size_t lo = 0, hi = data_.size();
-        while (lo < hi) {
-            size_t mid = lo + (hi - lo) / 2;
-            if (data_[mid].first < k) lo = mid + 1;
-            else hi = mid;
-        }
-        return lo;
+template <typename K, typename V, typename Less = less<K>, typename A = allocator<pair<const K, V>>>
+class map : public __wasmicc::map_tree<K, V, Less, A, false> {
+    using base = __wasmicc::map_tree<K, V, Less, A, false>;
+    using added = typename base::added;
+
+    template <typename Key, typename... Args>
+    added try_add(__wasmicc::tree_end *hint, Key &&key, Args &&...args) {
+        return this->add(hint, piecewise_construct, forward_as_tuple(std::forward<Key>(key)),
+                         forward_as_tuple(std::forward<Args>(args)...));
+    }
+    template <typename Key, typename U>
+    added set_value(__wasmicc::tree_end *hint, Key &&key, U &&value) {
+        added result = this->add(hint, std::forward<Key>(key), std::forward<U>(value));
+        if (!result.second) result.first->second = std::forward<U>(value);
+        return result;
     }
 public:
-    size_t size() const { return data_.size(); }
-    bool empty() const { return data_.empty(); }
-    void clear() { data_.clear(); }
-    pair<K, V> *begin() { return data_.data(); }
-    pair<K, V> *end() { return data_.data() + data_.size(); }
-    const pair<K, V> *begin() const { return data_.data(); }
-    const pair<K, V> *end() const { return data_.data() + data_.size(); }
-    pair<K, V> *find(const K &k) {
-        size_t i = lower_idx(k);
-        if (i < data_.size() && !(k < data_[i].first) && !(data_[i].first < k)) {
-            return data_.data() + i;
-        }
-        return data_.data() + data_.size();
+    using typename base::value_type;
+    using typename base::iterator;
+    using typename base::const_iterator;
+    using insert_return_type = typename base::node_added;
+
+    using base::base;
+    map() {}
+    map(const map &) = default;
+    map(map &&) = default;
+    map(const map &other, const A &a) : base(other, a) {}
+    map(map &&other, const A &a) : base(std::move(other), a) {}
+    map &operator=(const map &) = default;
+    map &operator=(map &&) = default;
+    map &operator=(initializer_list<value_type> values) {
+        this->assign(values);
+        return *this;
     }
-    size_t count(const K &k) const {
-        size_t i = lower_idx(k);
-        return (i < data_.size() && !(k < data_[i].first) && !(data_[i].first < k)) ? 1 : 0;
+
+    V &operator[](const K &key) { return try_add(nullptr, key).first->second; }
+    V &operator[](K &&key) { return try_add(nullptr, std::move(key)).first->second; }
+    V &at(const K &key) {
+        const iterator found = this->find(key);
+        if (found == this->end()) __wasmicc::fail("map at", "the key is not in the map");
+        return found->second;
     }
-    V &operator[](const K &k) {
-        size_t i = lower_idx(k);
-        if (i < data_.size() && !(k < data_[i].first) && !(data_[i].first < k)) {
-            return data_[i].second;
-        }
-        pair<K, V> entry;
-        entry.first = k;
-        data_.push_back(entry);
-        for (size_t j = data_.size() - 1; j > i; --j) {
-            data_[j] = data_[j - 1];
-        }
-        data_[i] = entry;
-        return data_[i].second;
+    const V &at(const K &key) const { return const_cast<map *>(this)->at(key); }
+
+    template <typename... Args>
+    added try_emplace(const K &key, Args &&...args) { return try_add(nullptr, key, std::forward<Args>(args)...); }
+    template <typename... Args>
+    added try_emplace(K &&key, Args &&...args) { return try_add(nullptr, std::move(key), std::forward<Args>(args)...); }
+    template <typename... Args>
+    iterator try_emplace(const_iterator hint, const K &key, Args &&...args) {
+        return try_add(hint.link(), key, std::forward<Args>(args)...).first;
     }
-    void erase(const K &k) {
-        size_t i = lower_idx(k);
-        if (i < data_.size() && !(k < data_[i].first) && !(data_[i].first < k)) {
-            for (size_t j = i; j + 1 < data_.size(); ++j) {
-                data_[j] = data_[j + 1];
-            }
-            data_.pop_back();
-        }
+    template <typename... Args>
+    iterator try_emplace(const_iterator hint, K &&key, Args &&...args) {
+        return try_add(hint.link(), std::move(key), std::forward<Args>(args)...).first;
+    }
+    template <typename U>
+    added insert_or_assign(const K &key, U &&value) { return set_value(nullptr, key, std::forward<U>(value)); }
+    template <typename U>
+    added insert_or_assign(K &&key, U &&value) { return set_value(nullptr, std::move(key), std::forward<U>(value)); }
+    template <typename U>
+    iterator insert_or_assign(const_iterator hint, const K &key, U &&value) {
+        return set_value(hint.link(), key, std::forward<U>(value)).first;
+    }
+    template <typename U>
+    iterator insert_or_assign(const_iterator hint, K &&key, U &&value) {
+        return set_value(hint.link(), std::move(key), std::forward<U>(value)).first;
     }
 };
+
+template <typename K, typename V, typename Less = less<K>, typename A = allocator<pair<const K, V>>>
+class multimap : public __wasmicc::map_tree<K, V, Less, A, true> {
+    using base = __wasmicc::map_tree<K, V, Less, A, true>;
+public:
+    using typename base::value_type;
+
+    using base::base;
+    multimap() {}
+    multimap(const multimap &) = default;
+    multimap(multimap &&) = default;
+    multimap(const multimap &other, const A &a) : base(other, a) {}
+    multimap(multimap &&other, const A &a) : base(std::move(other), a) {}
+    multimap &operator=(const multimap &) = default;
+    multimap &operator=(multimap &&) = default;
+    multimap &operator=(initializer_list<value_type> values) {
+        this->assign(values);
+        return *this;
+    }
+};
+
+template <typename It, typename Less = less<__wasmicc::key_of_pairs<It>>, typename A = __wasmicc::pair_allocator<It>,
+          typename = __wasmicc::need_iterator<It>, typename = __wasmicc::need_no_allocator<Less>,
+          typename = __wasmicc::need_allocator<A>>
+map(It, It, Less = Less(), A = A()) -> map<__wasmicc::key_of_pairs<It>, __wasmicc::mapped_of_pairs<It>, Less, A>;
+template <typename K, typename V, typename Less = less<remove_const_t<K>>, typename A = allocator<pair<const K, V>>,
+          typename = __wasmicc::need_no_allocator<Less>, typename = __wasmicc::need_allocator<A>>
+map(initializer_list<pair<K, V>>, Less = Less(), A = A()) -> map<remove_const_t<K>, V, Less, A>;
+template <typename It, typename A, typename = __wasmicc::need_iterator<It>, typename = __wasmicc::need_allocator<A>>
+map(It, It, A)
+    -> map<__wasmicc::key_of_pairs<It>, __wasmicc::mapped_of_pairs<It>, less<__wasmicc::key_of_pairs<It>>, A>;
+template <typename K, typename V, typename A, typename = __wasmicc::need_allocator<A>>
+map(initializer_list<pair<K, V>>, A) -> map<remove_const_t<K>, V, less<remove_const_t<K>>, A>;
+
+template <typename It, typename Less = less<__wasmicc::key_of_pairs<It>>, typename A = __wasmicc::pair_allocator<It>,
+          typename = __wasmicc::need_iterator<It>, typename = __wasmicc::need_no_allocator<Less>,
+          typename = __wasmicc::need_allocator<A>>
+multimap(It, It, Less = Less(), A = A())
+    -> multimap<__wasmicc::key_of_pairs<It>, __wasmicc::mapped_of_pairs<It>, Less, A>;
+template <typename K, typename V, typename Less = less<remove_const_t<K>>, typename A = allocator<pair<const K, V>>,
+          typename = __wasmicc::need_no_allocator<Less>, typename = __wasmicc::need_allocator<A>>
+multimap(initializer_list<pair<K, V>>, Less = Less(), A = A()) -> multimap<remove_const_t<K>, V, Less, A>;
+template <typename It, typename A, typename = __wasmicc::need_iterator<It>, typename = __wasmicc::need_allocator<A>>
+multimap(It, It, A)
+    -> multimap<__wasmicc::key_of_pairs<It>, __wasmicc::mapped_of_pairs<It>, less<__wasmicc::key_of_pairs<It>>, A>;
+template <typename K, typename V, typename A, typename = __wasmicc::need_allocator<A>>
+multimap(initializer_list<pair<K, V>>, A) -> multimap<remove_const_t<K>, V, less<remove_const_t<K>>, A>;
+
+template <typename K, typename V, typename Less, typename A>
+inline void swap(map<K, V, Less, A> &a, map<K, V, Less, A> &b) noexcept { a.swap(b); }
+template <typename K, typename V, typename Less, typename A>
+inline void swap(multimap<K, V, Less, A> &a, multimap<K, V, Less, A> &b) noexcept { a.swap(b); }
 }
 #endif

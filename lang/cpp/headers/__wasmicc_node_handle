@@ -1,0 +1,150 @@
+#ifndef WASMICC_CPP_NODE_HANDLE
+#define WASMICC_CPP_NODE_HANDLE
+#include <memory>
+#include <new>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+
+namespace __wasmicc {
+template <typename T>
+using bare = std::remove_const_t<std::remove_reference_t<T>>;
+
+/* ---------- What the elements of an associative container are ---------- */
+
+template <typename K>
+struct set_rules {
+    using key_type = K;
+    using value_type = K;
+    using element = const K; /* what an iterator gives */
+    static constexpr bool is_map = false;
+    static const K &key(const K &value) noexcept { return value; }
+};
+template <typename K, typename V>
+struct map_rules {
+    using key_type = K;
+    using value_type = std::pair<const K, V>;
+    using element = value_type;
+    static constexpr bool is_map = true;
+    static const K &key(const value_type &value) noexcept { return value.first; }
+};
+
+/* Finds the key among the arguments that make an element, so that a key already present needs no node. */
+template <typename K, bool IsMap, typename... Args>
+struct key_in : std::false_type {};
+template <typename K>
+struct key_in<K, false, K> : std::true_type {
+    static const K &get(const K &key) noexcept { return key; }
+};
+template <typename K, typename V>
+struct key_in<K, true, std::pair<K, V>> : std::true_type {
+    static const K &get(const std::pair<K, V> &value) noexcept { return value.first; }
+};
+template <typename K, typename V>
+struct key_in<K, true, std::pair<const K, V>> : std::true_type {
+    static const K &get(const std::pair<const K, V> &value) noexcept { return value.first; }
+};
+template <typename K, typename V>
+struct key_in<K, true, K, V> : std::true_type {
+    static const K &get(const K &key, const V &) noexcept { return key; }
+};
+template <typename K, typename A, typename... B>
+struct key_in<K, true, std::piecewise_construct_t, std::tuple<A>, std::tuple<B...>> : std::is_same<bare<A>, K> {
+    static const K &get(std::piecewise_construct_t, const std::tuple<A> &key, const std::tuple<B...> &) noexcept {
+        return std::get<0>(key);
+    }
+};
+
+/* ---------- Node handles ---------- */
+
+/* An element taken out of a container, which another container can take in. */
+template <typename Rules, typename Node, typename A>
+class node_handle_base {
+    using nodes = typename std::allocator_traits<A>::template rebind_traits<Node>;
+    Node *node_;
+    union { A alloc_; }; /* exists while there is a node */
+
+    friend struct node_access;
+
+    void take(node_handle_base &other) noexcept {
+        node_ = other.node_;
+        if (node_ == nullptr) return;
+        ::new (static_cast<void *>(std::addressof(alloc_))) A(std::move(other.alloc_));
+        other.forget();
+    }
+    void forget() noexcept {
+        alloc_.~A();
+        node_ = nullptr;
+    }
+    void drop() noexcept {
+        if (node_ == nullptr) return;
+        typename nodes::allocator_type a(alloc_);
+        nodes::destroy(a, std::addressof(node_->value));
+        nodes::deallocate(a, std::pointer_traits<typename nodes::pointer>::pointer_to(*node_), 1);
+        forget();
+    }
+
+protected:
+    typename Rules::value_type &held() const { return node_->value; }
+
+public:
+    using allocator_type = A;
+
+    node_handle_base() noexcept : node_(nullptr) {}
+    node_handle_base(node_handle_base &&other) noexcept { take(other); }
+    node_handle_base &operator=(node_handle_base &&other) noexcept {
+        if (this == std::addressof(other)) return *this;
+        drop();
+        take(other);
+        return *this;
+    }
+    ~node_handle_base() { drop(); }
+
+    allocator_type get_allocator() const { return alloc_; }
+    explicit operator bool() const noexcept { return node_ != nullptr; }
+    [[nodiscard]] bool empty() const noexcept { return node_ == nullptr; }
+    void swap(node_handle_base &other) noexcept {
+        node_handle_base old(std::move(other));
+        other = std::move(*this);
+        *this = std::move(old);
+    }
+};
+
+template <typename Rules, typename Node, typename A, bool = Rules::is_map>
+class node_handle : public node_handle_base<Rules, Node, A> {
+public:
+    using value_type = typename Rules::value_type;
+    value_type &value() const { return this->held(); }
+    friend void swap(node_handle &a, node_handle &b) noexcept { a.swap(b); }
+};
+template <typename Rules, typename Node, typename A>
+class node_handle<Rules, Node, A, true> : public node_handle_base<Rules, Node, A> {
+public:
+    using key_type = typename Rules::key_type;
+    using mapped_type = typename Rules::value_type::second_type;
+    key_type &key() const { return const_cast<key_type &>(this->held().first); }
+    mapped_type &mapped() const { return this->held().second; }
+    friend void swap(node_handle &a, node_handle &b) noexcept { a.swap(b); }
+};
+
+/* What the containers may do with a handle. */
+struct node_access {
+    template <typename Rules, typename Node, typename A>
+    static Node *node(const node_handle_base<Rules, Node, A> &handle) noexcept { return handle.node_; }
+    template <typename Rules, typename Node, typename A>
+    static void fill(node_handle_base<Rules, Node, A> &handle, Node *node, const A &a) {
+        ::new (static_cast<void *>(std::addressof(handle.alloc_))) A(a);
+        handle.node_ = node;
+    }
+    template <typename Rules, typename Node, typename A>
+    static void forget(node_handle_base<Rules, Node, A> &handle) noexcept { handle.forget(); }
+};
+
+template <typename Iterator, typename Handle>
+struct node_insert_result {
+    Iterator position;
+    bool inserted;
+    Handle node;
+};
+}
+#endif

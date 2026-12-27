@@ -153,6 +153,7 @@ void cx_inst_enter(
     cx_parser *p, cx_inst_ctx *ctx, cx_namespace *ns, const wasmicc_cx_type *cls, cx_soft_mode mode)
 {
     cx_soft_enter(p, &ctx->soft, mode);
+    p->count = p->total;
     ctx->cur_ns = p->cur_ns;
     ctx->in_extern_c = p->in_extern_c;
     ctx->cur_ret_type = p->cur_ret_type;
@@ -164,9 +165,6 @@ void cx_inst_enter(
     ctx->deduce_ret_auto = p->deduce_ret_auto;
     ctx->deduce_ret_shape = p->deduce_ret_shape;
     ctx->deduced_ret_type = p->deduced_ret_type;
-    ctx->auto_param_types = p->auto_param_types;
-    ctx->auto_param_count = p->auto_param_count;
-    ctx->auto_param_cursor = p->auto_param_cursor;
     ctx->inst_depth = p->inst_depth;
     ctx->pack_elem_cursor = p->pack_elem_cursor;
     ctx->in_outside = p->in_outside;
@@ -181,9 +179,6 @@ void cx_inst_enter(
     p->in_unevaluated = 0;
     p->deduce_ret_auto = 0;
     p->deduced_ret_type = NULL;
-    p->auto_param_types = NULL;
-    p->auto_param_count = 0u;
-    p->auto_param_cursor = 0u;
     p->pack_elem_cursor = -1;
     p->pending_gt = 0;
 }
@@ -202,9 +197,6 @@ int cx_inst_leave(cx_parser *p, const cx_inst_ctx *ctx)
     p->deduce_ret_auto = ctx->deduce_ret_auto;
     p->deduce_ret_shape = ctx->deduce_ret_shape;
     p->deduced_ret_type = ctx->deduced_ret_type;
-    p->auto_param_types = ctx->auto_param_types;
-    p->auto_param_count = ctx->auto_param_count;
-    p->auto_param_cursor = ctx->auto_param_cursor;
     p->inst_depth = ctx->inst_depth;
     p->pack_elem_cursor = ctx->pack_elem_cursor;
     p->in_outside = ctx->in_outside;
@@ -240,6 +232,7 @@ static void parse_nontype_tparam(cx_parser *p, cx_tparam *tp)
     tp->ty_start = p->pos;
     tp->ty_dependent = cx_range_is_dependent(p, p->pos, end);
     cx_soft_enter(p, &soft, tp->ty_dependent ? CXSOFT_PLACEHOLDER : p->soft_mode);
+    p->count = p->total;
     p->in_tmpl_args++;
     cx_parse_decl_specs(p, &ds);
     if (cx_match_punct(p, WASMICC_CPPPUNCT_ELLIPSIS)) tp->is_pack = 1;
@@ -495,7 +488,6 @@ static void parse_targ(cx_parser *p, const cx_tparam *tp, size_t end, wasmicc_cx
         parse_nontype_targ(p, tp, end, out);
     } else {
         p->in_tmpl_args++;
-        p->only_names_type = 1;
         out->type = cx_parse_typename(p);
         p->in_tmpl_args--;
     }
@@ -866,7 +858,6 @@ wasmicc_cx_type *cx_parse_and_instantiate_tmpl_type(
         cx_inst_enter(p, &ctx, td->def_ns, td->enclosing_class, dep ? CXSOFT_PLACEHOLDER : p->soft_mode);
         (void)cx_push_tmpl_scope(p, td, td->params, td->param_count, args, acnt, sp);
         p->pos = td->spec_start;
-        p->only_names_type = 1;
         res = (wasmicc_cx_type *)cx_parse_typename(p);
         failed = cx_inst_leave(p, &ctx);
         if (failed) p->soft_failed = 1;
@@ -879,10 +870,9 @@ wasmicc_cx_type *cx_parse_and_instantiate_tmpl_type(
 
 /* ---------- Function templates ---------- */
 
-/* Parses the declaration of a function template; args is NULL while they are unknown. */
+/* Parses the declaration of a function template, whose parameters are in scope. */
 void cx_parse_tmpl_signature(
-    cx_parser *p, const cx_template_def *td, const wasmicc_cx_targ_desc *args,
-    cx_decl_specs *ds, cx_declarator *decl, int *out_const, int *out_rq)
+    cx_parser *p, const cx_template_def *td, cx_decl_specs *ds, cx_declarator *decl, int *out_const, int *out_rq)
 {
     cx_inst_ctx ctx;
     int is_const_m = 0, rq = 0, end_gt, failed;
@@ -892,18 +882,7 @@ void cx_parse_tmpl_signature(
     memset(ds, 0, sizeof(*ds));
     ds->type = wasmicc_cx_type_prim(WASMICC_CX_VOID);
     if (td->is_generic_lambda) {
-        const wasmicc_cx_type **ap = (const wasmicc_cx_type **)wasmicc_arena_alloc(
-            p->arena, (td->param_count + 1u) * sizeof(const wasmicc_cx_type *));
-        size_t ai;
-        for (ai = 0u; ai < td->param_count; ++ai) {
-            ap[ai] = args != NULL && args[ai].kind == 0 && args[ai].type != NULL
-                ? args[ai].type : wasmicc_cx_type_tparam(p->arena, (int)ai, td->params[ai].name);
-        }
-        p->auto_param_types = ap;
-        p->auto_param_count = td->param_count;
         cx_parse_declarator(p, ds->type, 1, decl);
-        p->auto_param_types = NULL;
-        p->auto_param_count = 0u;
         while (cx_match_kw(p, WASMICC_CPPKW_MUTABLE) || cx_match_kw(p, WASMICC_CPPKW_CONSTEXPR)) {}
         if (cx_match_kw(p, WASMICC_CPPKW_NOEXCEPT) && cx_at_punct(p, WASMICC_CPPPUNCT_LPAREN)) {
             cx_skip_balanced_parens(p);
@@ -1013,7 +992,7 @@ wasmicc_cx_sym *cx_declare_func_template(
     b = (cx_fn_body *)wasmicc_arena_calloc(p->arena, 1u, sizeof(cx_fn_body));
     cx_inst_enter(p, &ctx, td->def_ns, rec, CXSOFT_SUBST);
     (void)cx_push_tmpl_scope(p, td, td->params, td->param_count, args, acnt, sp);
-    cx_parse_tmpl_signature(p, td, args, &ds, &decl, &is_const_m, &rq);
+    cx_parse_tmpl_signature(p, td, &ds, &decl, &is_const_m, &rq);
     if (rec != NULL && cx_is_alloc_name(td->name)) ds.is_static = 1;
     b->scope = p->scope;
     b->body_pos = td->is_generic_lambda ? td->spec_start : p->pos;

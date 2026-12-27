@@ -209,7 +209,7 @@ await runLibcTests({ WASMICC, OUT_DIR, FEATURES, fail });
 await runSelfhostTests({ WASMICC, OUT_DIR, FEATURES, fail });
 await runStbTests({ WASMICC, OUT_DIR, FEATURES, fail });
 await runC11C23Tests({ WASMICC, OUT_DIR, FEATURES, fail });
-await runDiagTests({ WASMICC, OUT_DIR, fail });
+await runDiagTests({ WASMICC, WASMICCPP, OUT_DIR, fail });
 await runDebugTests({ WASMICC, WASMICCPP, OUT_DIR, FEATURES, fail });
 await runConformanceTests({ WASMICC, OUT_DIR, FEATURES, fail });
 try {

@@ -159,6 +159,44 @@ async function checkDequeAt({ WASMICCPP, OUT_DIR, fail }) {
     }
 }
 
+const MAP_AT_CPP = `#include <cstdio>
+#include <map>
+int main() {
+    int which = 0, key = 0;
+    if (std::scanf("%d %d", &which, &key) != 2) return 2;
+    std::map<int, int> m{ { 1, 10 }, { 5, 50 } };
+    const std::map<int, int> cm(m);
+    std::printf("%d", which == 0 ? m.at(key) : cm.at(key));
+    return 0;
+}
+`;
+
+/** Checks that map::at stops every build with a message for a missing key. */
+async function checkMapAt({ WASMICCPP, OUT_DIR, fail }) {
+    const src = path.join(OUT_DIR, "dbg_map_at.cpp");
+    const out = path.join(OUT_DIR, "dbg_map_at.wasm");
+    const sysroot = path.join(process.cwd(), "build", "dist", "sysroot");
+    const want = "map at: the key is not in the map\n";
+    fs.writeFileSync(src, MAP_AT_CPP, "utf8");
+    for (const flags of [["-g"], []]) {
+        const name = `map at ${flags.join(" ") || "release"}`;
+        const built = spawnSync(WASMICCPP, [...flags, src, "--sysroot", sysroot, "-lstl_rt", "-lc", "-o", out], { encoding: "utf8" });
+        if (built.status !== 0) {
+            fail(`${name}: compile failed:\n${built.stderr}`);
+            continue;
+        }
+        const bytes = fs.readFileSync(out);
+        for (const which of [0, 1]) {
+            const good = await runHosted(bytes, `${which} 5\n`);
+            if (good.trapped || good.text !== "50") fail(`${name}: expected 50, got ${JSON.stringify(good.text)}`);
+            for (const key of [0, 3, 9]) {
+                const r = await runHosted(bytes, `${which} ${key}\n`);
+                if (!r.trapped || r.text !== want) fail(`${name}: expected a trap with ${JSON.stringify(want)}, got ${JSON.stringify(r.text)}`);
+            }
+        }
+    }
+}
+
 /** Checks code that only broke in large functions or with -g. */
 async function checkDebugLowering({ WASMICC, OUT_DIR, FEATURES, fail }) {
     const src = path.join(OUT_DIR, "dbg_lowering.c");
@@ -194,6 +232,7 @@ WASMICC_EXPORT("through_pointer") int through_pointer(int x) {
 export async function runDebugTests({ WASMICC, WASMICCPP, OUT_DIR, FEATURES, fail }) {
     await checkContainerIndexes({ WASMICCPP, OUT_DIR, fail });
     await checkDequeAt({ WASMICCPP, OUT_DIR, fail });
+    await checkMapAt({ WASMICCPP, OUT_DIR, fail });
     await checkDebugLowering({ WASMICC, OUT_DIR, FEATURES, fail });
     const ROOT = process.cwd();
     const LIBC_INC = path.join(ROOT, "runtime", "libc", "include");

@@ -102,24 +102,112 @@ static int same_object(const wasmicc_cx_expr *a, const wasmicc_cx_expr *b)
     return a->kind == WASMICC_CXEXPR_IDENT && a->as.ident.sym == b->as.ident.sym;
 }
 
+static wasmicc_c_expr *address_of(elab_ctx *ec, wasmicc_c_expr *obj, wasmicc_span sp)
+{
+    const char *err = NULL;
+    return wasmicc_c_build_unary(ec->arena, WASMICC_CUNOP_ADDR, obj, sp, &err);
+}
+
+/* Says whether evaluating e earlier or later than other code makes no difference. */
+static int is_steady(const wasmicc_cx_expr *e, int as_place)
+{
+    switch (e->kind) {
+    case WASMICC_CXEXPR_INT_LIT:
+    case WASMICC_CXEXPR_FLOAT_LIT:
+    case WASMICC_CXEXPR_STR_LIT:
+    case WASMICC_CXEXPR_SIZEOF_TYPE:
+    case WASMICC_CXEXPR_SIZEOF_EXPR:
+        return 1;
+    case WASMICC_CXEXPR_IDENT:
+        return as_place && !wasmicc_cx_type_is_ref(e->type);
+    case WASMICC_CXEXPR_MEMBER:
+        return as_place && !e->as.member.is_arrow && is_steady(e->as.member.base, 1);
+    case WASMICC_CXEXPR_UNARY:
+        return e->as.unary.op == WASMICC_CUNOP_ADDR && is_steady(e->as.unary.operand, 1);
+    case WASMICC_CXEXPR_CAST:
+        return !as_place && is_steady(e->as.cast.expr, 0);
+    default:
+        return 0;
+    }
+}
+
+/* Says whether evaluating e only reads values. */
+static int only_reads(const wasmicc_cx_expr *e)
+{
+    switch (e->kind) {
+    case WASMICC_CXEXPR_INT_LIT:
+    case WASMICC_CXEXPR_FLOAT_LIT:
+    case WASMICC_CXEXPR_STR_LIT:
+    case WASMICC_CXEXPR_SIZEOF_TYPE:
+    case WASMICC_CXEXPR_SIZEOF_EXPR:
+    case WASMICC_CXEXPR_IDENT:
+        return 1;
+    case WASMICC_CXEXPR_MEMBER:
+        return only_reads(e->as.member.base);
+    case WASMICC_CXEXPR_INDEX:
+        return only_reads(e->as.index_op.base) && only_reads(e->as.index_op.index);
+    case WASMICC_CXEXPR_CAST:
+        return only_reads(e->as.cast.expr);
+    case WASMICC_CXEXPR_TERNARY:
+        return only_reads(e->as.ternary.cond) && only_reads(e->as.ternary.then_expr) && only_reads(e->as.ternary.else_expr);
+    case WASMICC_CXEXPR_UNARY:
+        return e->as.unary.op != WASMICC_CUNOP_PRE_INC && e->as.unary.op != WASMICC_CUNOP_PRE_DEC &&
+               e->as.unary.op != WASMICC_CUNOP_POST_INC && e->as.unary.op != WASMICC_CUNOP_POST_DEC &&
+               only_reads(e->as.unary.operand);
+    case WASMICC_CXEXPR_BINARY:
+        return !cx_is_assign(e->as.binary.op) && only_reads(e->as.binary.lhs) && only_reads(e->as.binary.rhs);
+    default:
+        return 0;
+    }
+}
+
+/* Says whether the right side of an assignment has to be kept while the left side is evaluated. */
+static int needs_right_first(const wasmicc_cx_expr *e, const wasmicc_cx_expr *l, const wasmicc_cx_expr *r, int as_place)
+{
+    int reads_left = e->kind == WASMICC_CXEXPR_BINARY && e->as.binary.op != WASMICC_CBIN_ASSIGN;
+    if (!e->right_first || is_steady(r, 0) || (!reads_left && is_steady(l, as_place))) return 0;
+    return !only_reads(l) || !only_reads(r);
+}
+
+/* Moves *io_right into a variable that stmts declares; a class value is kept by its address. */
+static wasmicc_c_stmt **keep_right(elab_ctx *ec, wasmicc_c_expr **io_right, wasmicc_span sp)
+{
+    wasmicc_c_stmt **stmts = (wasmicc_c_stmt **)wasmicc_arena_alloc(ec->arena, sizeof(wasmicc_c_stmt *));
+    wasmicc_c_expr *right = wasmicc_c_decay(ec->arena, *io_right);
+    int by_address = right->type->kind == WASMICC_CTYPE_STRUCT || right->type->kind == WASMICC_CTYPE_UNION;
+    const char *err = NULL;
+    wasmicc_c_sym *kept;
+    if (by_address) right = address_of(ec, right, sp);
+    kept = wasmicc_c_new_sym(ec->arena, "_right", right->type, WASMICC_CSYM_LOCAL, sp);
+    stmts[0] = wasmicc_c_new_stmt(ec->arena, WASMICC_CSTMT_VAR_DECL, sp);
+    stmts[0]->as.var_decl.sym = kept;
+    stmts[0]->as.var_decl.init = right;
+    *io_right = wasmicc_c_build_ident(ec->arena, kept, sp);
+    if (by_address) *io_right = wasmicc_c_build_unary(ec->arena, WASMICC_CUNOP_DEREF, *io_right, sp, &err);
+    return stmts;
+}
+
 /* Builds a call; result is the address where a returned class goes, else NULL. */
 static wasmicc_c_expr *elab_call(elab_ctx *ec, const wasmicc_cx_expr *e, wasmicc_c_expr *result)
 {
     size_t slot = result != NULL ? 1u : 0u, n = e->as.call.arg_count, i;
     wasmicc_c_expr *callee = elab_expr(ec, e->as.call.callee);
     wasmicc_c_expr **args = NULL;
+    if (n == 2u && slot == 0u && needs_right_first(e, e->as.call.args[0], e->as.call.args[1], 0)) {
+        wasmicc_c_stmt **stmts;
+        args = (wasmicc_c_expr **)wasmicc_arena_alloc(ec->arena, 2u * sizeof(wasmicc_c_expr *));
+        args[1] = elab_expr(ec, e->as.call.args[1]);
+        stmts = keep_right(ec, &args[1], e->span);
+        args[0] = elab_expr(ec, e->as.call.args[0]);
+        return wasmicc_c_build_stmt_expr(
+            ec->arena, stmts, 1u, wasmicc_c_build_call(ec->arena, callee, args, 2u, e->span), e->span);
+    }
     if (n + slot > 0u) {
         args = (wasmicc_c_expr **)wasmicc_arena_alloc(ec->arena, (n + slot) * sizeof(wasmicc_c_expr *));
         if (result != NULL) args[0] = result;
         for (i = 0u; i < n; ++i) args[i + slot] = elab_expr(ec, e->as.call.args[i]);
     }
     return wasmicc_c_build_call(ec->arena, callee, args, n + slot, e->span);
-}
-
-static wasmicc_c_expr *address_of(elab_ctx *ec, wasmicc_c_expr *obj, wasmicc_span sp)
-{
-    const char *err = NULL;
-    return wasmicc_c_build_unary(ec->arena, WASMICC_CUNOP_ADDR, obj, sp, &err);
 }
 
 static wasmicc_c_stmt *expr_stmt(elab_ctx *ec, wasmicc_c_expr *e, wasmicc_span sp)
@@ -269,18 +357,29 @@ static wasmicc_c_expr *elab_expr(elab_ctx *ec, const wasmicc_cx_expr *e)
         }
         return res;
     case WASMICC_CXEXPR_BINARY:
+        if (needs_right_first(e, e->as.binary.lhs, e->as.binary.rhs, 1)) {
+            wasmicc_c_expr *right = elab_expr(ec, e->as.binary.rhs);
+            wasmicc_c_stmt **stmts = keep_right(ec, &right, e->span);
+            return wasmicc_c_build_stmt_expr(arena, stmts, 1u, wasmicc_c_build_binary(
+                arena, e->as.binary.op, elab_expr(ec, e->as.binary.lhs), right, e->span), e->span);
+        }
         return wasmicc_c_build_binary(
             arena, e->as.binary.op,
             elab_expr(ec, e->as.binary.lhs),
             elab_expr(ec, e->as.binary.rhs),
             e->span);
     case WASMICC_CXEXPR_TERNARY:
-        return wasmicc_c_build_ternary(
+        res = wasmicc_c_build_ternary(
             arena,
             elab_expr(ec, e->as.ternary.cond),
             elab_expr(ec, e->as.ternary.then_expr),
             elab_expr(ec, e->as.ternary.else_expr),
             e->span);
+        /* In C, small integers become int here; in C++ they keep their type. */
+        if (wasmicc_cx_type_is_int(e->type) && res->type != NULL && res->type->kind != cty->kind) {
+            res = wasmicc_c_build_cast(arena, cty, res, e->span);
+        }
+        return res;
     case WASMICC_CXEXPR_CAST: {
         const wasmicc_c_type *tt = (e->as.cast.target_type != NULL && e->as.cast.target_type->c_type != NULL)
             ? e->as.cast.target_type->c_type : cty;
@@ -686,10 +785,11 @@ static int modifies_and_yields(const wasmicc_cx_expr *e)
 
 wasmicc_cx_expr *cx_make_addr_of(cx_parser *p, wasmicc_cx_expr *lv, wasmicc_span sp)
 {
-    wasmicc_cx_expr *a, *id, *obj, *se;
+    wasmicc_cx_expr *a, *id, *kept, *obj, *se;
     wasmicc_cx_sym *tmp;
     wasmicc_cx_stmt *vd, *es;
     size_t cap = 0u;
+    int keeps_inside;
     if (lv->kind == WASMICC_CXEXPR_STR_LIT) {
         return cx_make_cast(p, wasmicc_cx_type_ptr(p->arena, lv->type), cx_decay(p, lv), sp);
     }
@@ -700,9 +800,10 @@ wasmicc_cx_expr *cx_make_addr_of(cx_parser *p, wasmicc_cx_expr *lv, wasmicc_span
         a->type = wasmicc_cx_type_ptr(p->arena, lv->type);
         return a;
     }
-    /* Take the address first, then change the object through it. */
+    /* Keep the address, and change the object through it. */
     obj = lv->kind == WASMICC_CXEXPR_BINARY ? lv->as.binary.lhs : lv->as.unary.operand;
     a = cx_make_addr_of(p, obj, sp);
+    keeps_inside = lv->right_first && !cx_type_is_record(lv->type); /* the right side comes before the address */
     tmp = (wasmicc_cx_sym *)wasmicc_arena_calloc(p->arena, 1u, sizeof(wasmicc_cx_sym));
     tmp->name = cx_fmt_temp_name(p, "_obj", p->temp_counter++);
     tmp->mangled_name = tmp->name;
@@ -710,13 +811,14 @@ wasmicc_cx_expr *cx_make_addr_of(cx_parser *p, wasmicc_cx_expr *lv, wasmicc_span
     tmp->kind = WASMICC_CXSYM_LOCAL;
     vd = cx_alloc_stmt(p, WASMICC_CXSTMT_VAR_DECL, sp);
     vd->as.var_decl.sym = tmp;
-    vd->as.var_decl.init = a;
+    vd->as.var_decl.init = keeps_inside ? NULL : a;
     id = cx_alloc_expr(p, WASMICC_CXEXPR_IDENT, sp);
     id->as.ident.sym = tmp;
     id->type = tmp->type;
+    kept = keeps_inside ? cx_assign_expr(p, id, a, sp) : id;
     a = cx_alloc_expr(p, WASMICC_CXEXPR_UNARY, sp);
     a->as.unary.op = WASMICC_CUNOP_DEREF;
-    a->as.unary.operand = id;
+    a->as.unary.operand = kept;
     a->type = obj->type;
     obj = cx_alloc_expr(p, lv->kind, sp);
     *obj = *lv;

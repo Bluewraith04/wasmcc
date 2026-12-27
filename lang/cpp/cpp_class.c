@@ -1486,7 +1486,7 @@ void cx_ensure_implicit_special_members(cx_parser *p, wasmicc_cx_type *rec, wasm
     /* 3. Implicit move constructor */
     if (!ci->has_user_move_ctor && !ci->has_user_copy_ctor &&
         !ci->has_user_copy_assign && !ci->has_user_move_assign && !ci->has_user_dtor &&
-        cx_type_needs_copy_move_ctor(rec, 1) && parts_allow(rec, CXOP_MOVE_INIT)) {
+        (cx_type_needs_copy_move_ctor(rec, 1) || !parts_allow(rec, CXOP_COPY_INIT)) && parts_allow(rec, CXOP_MOVE_INIT)) {
         const wasmicc_cx_type *pt = wasmicc_cx_type_rref(p->arena, rec);
         const wasmicc_cx_type *u_fty = wasmicc_cx_type_func(p->arena, wasmicc_cx_type_prim(WASMICC_CX_VOID), &pt, 1u, 0);
         const wasmicc_cx_type *c_ptys[2];
@@ -1549,7 +1549,8 @@ void cx_ensure_implicit_special_members(cx_parser *p, wasmicc_cx_type *rec, wasm
     /* 5. Implicit move assignment */
     if (!ci->has_user_move_assign && !ci->has_user_copy_ctor &&
         !ci->has_user_copy_assign && !ci->has_user_move_ctor && !ci->has_user_dtor &&
-        type_needs_copy_move_assign(rec, 1) && parts_allow(rec, CXOP_MOVE_ASSIGN)) {
+        (type_needs_copy_move_assign(rec, 1) || !parts_allow(rec, CXOP_COPY_ASSIGN)) &&
+        parts_allow(rec, CXOP_MOVE_ASSIGN)) {
         const wasmicc_cx_type *pt = wasmicc_cx_type_rref(p->arena, rec);
         const wasmicc_cx_type *u_fty = wasmicc_cx_type_func(p->arena, ret_lref, &pt, 1u, 0);
         const wasmicc_cx_type *c_ptys[2];

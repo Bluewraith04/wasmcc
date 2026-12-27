@@ -1061,8 +1061,7 @@ int main() { std::printf("%d\n", 5); return 0; }
 `,
     }),
     cpp({
-        id: "lib_map", stage: 12, area: LIB, title: "std::map", status: "limitation",
-        note: "does not compile yet (no member with that name)",
+        id: "lib_map", stage: 12, area: LIB, title: "std::map", status: "supported",
         code: c`#include "tout.h"
 #include <map>
 #include <string>
@@ -1105,8 +1104,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "lib_set", stage: 12, area: LIB, title: "std::set", status: "limitation",
-        note: "does not compile yet (the header has no initializer_list constructor)",
+        id: "lib_set", stage: 12, area: LIB, title: "std::set", status: "supported",
         code: c`#include "tout.h"
 #include <set>
 int main() {
@@ -1120,8 +1118,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "lib_multiset_multimap", stage: 12, area: LIB, title: "std::multiset and std::multimap", status: "limitation",
-        note: "does not compile yet (use of undeclared identifier)",
+        id: "lib_multiset_multimap", stage: 12, area: LIB, title: "std::multiset and std::multimap", status: "supported",
         code: c`#include "tout.h"
 #include <set>
 #include <map>
@@ -1275,8 +1272,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "lib_tuple", stage: 12, area: LIB, title: "std::tuple, std::get, std::tie, tuple_size", status: "limitation",
-        note: "does not compile yet (no matching function for call)",
+        id: "lib_tuple", stage: 12, area: LIB, title: "std::tuple, std::get, std::tie, tuple_size", status: "supported",
         code: c`#include "tout.h"
 #include <tuple>
 #include <string>

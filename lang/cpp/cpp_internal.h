@@ -250,13 +250,15 @@ typedef struct cx_soft_ctx {
     int pending_gt;
     cx_scope *scope;
     size_t full_temp_count;
+    size_t count;
 } cx_soft_ctx;
 
 typedef struct cx_parser {
     wasmicc_arena *arena;
     wasmicc_diag_list *diags;
-    const wasmicc_tok *toks;
-    size_t count;
+    wasmicc_tok *toks;
+    size_t count; /* tokens to read: all of them, or up to the end of a pattern */
+    size_t total;
     size_t pos;
     cx_scope *scope;
     cx_scope *global_scope;
@@ -280,15 +282,11 @@ typedef struct cx_parser {
     uint32_t temp_counter;
     int pending_gt;
     wasmicc_span pending_gt_span;
-    int only_names_type; /* the next type is only named, so its class can stay incomplete */
     int in_tmpl_args;
     int in_unevaluated;
     int deduce_ret_auto;
     const wasmicc_cx_type *deduce_ret_shape; /* the result as declared, such as "const auto &" */
     const wasmicc_cx_type *deduced_ret_type;
-    const wasmicc_cx_type **auto_param_types;
-    size_t auto_param_count;
-    size_t auto_param_cursor;
     cx_inst_frame inst_stack[CX_INST_DEPTH_MAX];
     size_t inst_depth;
     cx_soft_mode soft_mode;
@@ -391,9 +389,6 @@ typedef struct cx_inst_ctx {
     int deduce_ret_auto;
     const wasmicc_cx_type *deduce_ret_shape; /* the result as declared, such as "const auto &" */
     const wasmicc_cx_type *deduced_ret_type;
-    const wasmicc_cx_type **auto_param_types;
-    size_t auto_param_count;
-    size_t auto_param_cursor;
     size_t inst_depth;
     int pack_elem_cursor;
     cx_outside_kind in_outside;
@@ -534,6 +529,8 @@ void cx_check_member_access(
 void cx_check_member_access_combined(
     cx_parser *p, const wasmicc_cx_type *owner, const wasmicc_cx_member *m,
     wasmicc_cx_access comb_acc, wasmicc_span sp);
+void cx_check_fn_access(
+    cx_parser *p, const wasmicc_cx_type *rec, const wasmicc_cx_sym *fn, const cx_template_def *td, wasmicc_span sp);
 int cx_resolve_qualified_mut_ex(
     cx_parser *p, size_t start_pos, size_t *out_end_pos, int *out_end_gt,
     wasmicc_cx_sym **out_sym, const wasmicc_cx_type **out_enum_ty,
@@ -574,6 +571,7 @@ int cx_eval_object(
     wasmicc_cx_stmt *const *stmts, size_t stmt_count);
 int cx_eval_int(const wasmicc_cx_expr *e, int64_t *out);
 wasmicc_c_binop cx_binop_of_assign(wasmicc_c_binop op);
+int cx_is_assign(wasmicc_c_binop op);
 
 /* cpp_overload.c */
 wasmicc_cx_expr *cx_scalar_operand(
@@ -639,8 +637,7 @@ int cx_parse_tmpl_default(
     cx_parser *p, const cx_template_def *td, size_t idx, const wasmicc_cx_targ_desc *args,
     wasmicc_cx_targ_desc *out, wasmicc_span sp);
 void cx_parse_tmpl_signature(
-    cx_parser *p, const cx_template_def *td, const wasmicc_cx_targ_desc *args,
-    cx_decl_specs *ds, cx_declarator *decl, int *out_const, int *out_rq);
+    cx_parser *p, const cx_template_def *td, cx_decl_specs *ds, cx_declarator *decl, int *out_const, int *out_rq);
 void cx_init_class_info(cx_parser *p, wasmicc_cx_type *ty, int is_class);
 void cx_complete_class(cx_parser *p, const wasmicc_cx_type *ty, wasmicc_span sp);
 int cx_require_class(cx_parser *p, const wasmicc_cx_type *ty, wasmicc_span sp);
@@ -820,6 +817,7 @@ wasmicc_cx_expr *cx_stmt_expr(
     cx_parser *p, wasmicc_cx_stmt **stmts, size_t cnt, wasmicc_cx_expr *value, wasmicc_span sp);
 int cx_is_class_prvalue(const wasmicc_cx_expr *e);
 wasmicc_cx_expr *cx_take_prvalue(cx_parser *p, wasmicc_cx_expr *e);
+void cx_swap_temps(cx_parser *p, size_t left, size_t right, size_t end);
 wasmicc_cx_expr *cx_own_result(cx_parser *p, wasmicc_cx_expr *e);
 void cx_finish_temps(cx_parser *p, size_t mark, const cx_stmt_list *out, size_t start, wasmicc_span sp);
 wasmicc_cx_expr *cx_wrap_full_expr_temps(

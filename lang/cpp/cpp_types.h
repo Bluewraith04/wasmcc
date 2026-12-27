@@ -105,6 +105,8 @@ struct wasmicc_cx_class_info {
     wasmicc_cx_sym **vtable_entries;
     wasmicc_cx_member **vtable_members;
     wasmicc_cx_sym *vtable_sym;
+    wasmicc_cx_type **unread; /* nested classes whose function bodies wait for the end of this class */
+    size_t unread_count;
     void *scope;  /* the names declared in the class, for definitions outside it */
     void *def_ns; /* the namespace around it */
 };

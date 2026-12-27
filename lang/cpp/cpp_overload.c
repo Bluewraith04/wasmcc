@@ -90,10 +90,31 @@ static const wasmicc_cx_type *cand_param(const call_cand *c, size_t k)
     return k < c->fty->param_count ? c->fty->params[k] : NULL;
 }
 
+/* Compares conversions of an object, a pointer or a pointer to member to base classes: the nearer class is better. */
+static int cmp_bases(cx_parser *p, const cx_ics *a, const wasmicc_cx_type *da, const cx_ics *b, const wasmicc_cx_type *db)
+{
+    const wasmicc_cx_type *ca = wasmicc_cx_type_strip_ref(da), *cb = wasmicc_cx_type_strip_ref(db);
+    int nearer = -1;
+    if (ca->kind != cb->kind) return 0;
+    if (ca->kind == WASMICC_CX_PTR || ca->kind == WASMICC_CX_MEMPTR) {
+        if (a->sub != 0 || b->sub != 0) return 0; /* a null pointer has no class */
+        if (ca->kind == WASMICC_CX_MEMPTR) nearer = 1;
+        cb = ca->kind == WASMICC_CX_PTR ? cb->pointee : cb->owner_class;
+        ca = ca->kind == WASMICC_CX_PTR ? ca->pointee : ca->owner_class;
+    }
+    if (!cx_type_is_record(ca) || !cx_type_is_record(cb) || wasmicc_cx_type_equal_unqual(ca, cb)) return 0;
+    if (cx_is_derived(p, ca, cb)) return nearer;
+    return cx_is_derived(p, cb, ca) ? -nearer : 0;
+}
+
 /* Negative when conversion a is better than b, positive when it is worse. */
-static int cmp_ics(const cx_ics *a, const wasmicc_cx_type *da, const cx_ics *b, const wasmicc_cx_type *db)
+static int cmp_ics(cx_parser *p, const cx_ics *a, const wasmicc_cx_type *da, const cx_ics *b, const wasmicc_cx_type *db)
 {
     if (a->rank != b->rank) return a->rank < b->rank ? -1 : 1;
+    if (a->rank == ICS_CONV && da != NULL && db != NULL) {
+        const int c = cmp_bases(p, a, da, b, db);
+        if (c != 0) return c;
+    }
     if (a->to_list != b->to_list && a->rank == ICS_USER) return b->to_list - a->to_list;
     if (a->rank == ICS_USER && a->user_fn != b->user_fn) return 0;
     if (a->sub != b->sub && (da == NULL || db == NULL || wasmicc_cx_type_is_ref(da) == wasmicc_cx_type_is_ref(db))) {
@@ -159,7 +180,7 @@ static int cand_is_better(cx_parser *p, const call_cand *a, const call_cand *b, 
         if (a->this_sub < b->this_sub) better = 1;
     }
     for (k = 0u; k < acnt; ++k) {
-        int c = cmp_ics(&a->ics[k], cand_param(a, k), &b->ics[k], cand_param(b, k));
+        int c = cmp_ics(p, &a->ics[k], cand_param(a, k), &b->ics[k], cand_param(b, k));
         if (c > 0) return 0;
         if (c < 0) better = 1;
     }
@@ -384,7 +405,9 @@ static wasmicc_cx_sym *pick_tmpl_for_target(cx_parser *p, const wasmicc_cx_expr 
         best_args = args;
         best_cnt = cnt;
     }
-    return best != NULL ? cx_declare_func_template(p, best, best_args, best_cnt, e->span) : NULL;
+    if (best == NULL) return NULL;
+    cx_check_fn_access(p, e->as.overload_set.obj_type, NULL, cx_tmpl_canon(best), e->span);
+    return cx_declare_func_template(p, best, best_args, best_cnt, e->span);
 }
 
 wasmicc_cx_expr *cx_coerce_overload_for_target(
@@ -421,6 +444,7 @@ wasmicc_cx_expr *cx_coerce_overload_for_target(
             }
         }
         if (pick == NULL) pick = e->as.overload_set.syms[0];
+        cx_check_fn_access(p, e->as.overload_set.owner_class, pick, NULL, e->span);
         if (mp_ty == NULL || mp_ty->kind != WASMICC_CX_MEMPTR) {
             mp_ty = (e->type != NULL && e->type->kind == WASMICC_CX_MEMPTR)
                 ? e->type : wasmicc_cx_type_memptr(p->arena, e->as.overload_set.owner_class, pick->type);
@@ -447,6 +471,7 @@ wasmicc_cx_expr *cx_coerce_overload_for_target(
         cx_error_always(p, e->span, "cannot tell which function template instance is meant", NULL);
         return cx_alloc_expr(p, WASMICC_CXEXPR_INT_LIT, e->span);
     }
+    cx_check_fn_access(p, e->as.overload_set.obj_type, pick, NULL, e->span);
     cx_use_fn(p, pick);
     {
         wasmicc_cx_expr *id = cx_alloc_expr(p, WASMICC_CXEXPR_IDENT, e->span);
@@ -475,8 +500,7 @@ int cx_is_lvalue_expr(const wasmicc_cx_expr *e)
                e->as.unary.op == WASMICC_CUNOP_PRE_INC ||
                e->as.unary.op == WASMICC_CUNOP_PRE_DEC;
     case WASMICC_CXEXPR_BINARY:
-        return e->as.binary.op == WASMICC_CBIN_ASSIGN ||
-               (e->as.binary.op >= WASMICC_CBIN_ADD_ASSIGN && e->as.binary.op <= WASMICC_CBIN_OR_ASSIGN);
+        return cx_is_assign(e->as.binary.op);
     default:
         return 0;
     }
@@ -1035,6 +1059,7 @@ static wasmicc_cx_expr *resolve_set(
     raw_args += best->skip;
     raw_acnt -= best->skip;
     if (chosen->is_deleted) cx_error_always(p, sp, "call to deleted function", NULL);
+    cx_check_fn_access(p, obj_ty, chosen, best->td, sp);
     cx_use_fn(p, chosen);
 
     fty = chosen->type;

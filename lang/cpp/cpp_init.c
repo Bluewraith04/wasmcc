@@ -115,6 +115,18 @@ static void own_temp(cx_parser *p, wasmicc_cx_sym *sym, wasmicc_cx_stmt *slot, w
     it->ty = sym->type;
 }
 
+/* Puts the temporaries from `right` to `end` before those from `left` on, for a right side that runs first. */
+void cx_swap_temps(cx_parser *p, size_t left, size_t right, size_t end)
+{
+    const size_t l = right - left, r = end - right;
+    cx_temp_item *kept;
+    if (l == 0u || end <= right) return;
+    kept = (cx_temp_item *)wasmicc_arena_alloc(p->arena, l * sizeof(*kept));
+    memcpy(kept, p->full_temps + left, l * sizeof(*kept));
+    memmove(p->full_temps + left, p->full_temps + right, r * sizeof(*kept));
+    memcpy(p->full_temps + left + r, kept, l * sizeof(*kept));
+}
+
 static cx_temp_item *find_temp(cx_parser *p, const wasmicc_cx_sym *sym)
 {
     size_t i;
@@ -1029,6 +1041,7 @@ wasmicc_cx_expr *cx_init_static(
     wasmicc_cx_expr **args, size_t acnt, cx_init_form form, wasmicc_span sp)
 {
     size_t at = *out->cnt, mark = p->full_temp_count;
+    const wasmicc_cx_type *ty;
     wasmicc_cx_expr *e;
     int64_t val;
     if (wasmicc_cx_type_is_ref(sym->type) && acnt == 1u && !args[0]->is_xvalue && !cx_is_lvalue_expr(args[0]) &&
@@ -1053,9 +1066,10 @@ wasmicc_cx_expr *cx_init_static(
         return NULL;
     }
     fold_items(p, e->as.binary.rhs);
-    if (is_int_or_enum(sym->type) && cx_eval_int(e->as.binary.rhs, &val)) {
-        e->as.binary.rhs = cx_int_lit(p, val, wasmicc_cx_type_unqual(p->arena, sym->type), sp);
-    } else if (!cx_is_static_init_const(e->as.binary.rhs)) {
+    ty = wasmicc_cx_type_unqual(p->arena, sym->type);
+    if (is_int_or_enum(ty) && cx_eval_int(cx_make_cast(p, ty, e->as.binary.rhs, sp), &val)) {
+        e->as.binary.rhs = cx_int_lit(p, val, ty, sp);
+    } else if (ty->kind == WASMICC_CX_BOOL || !cx_is_static_init_const(e->as.binary.rhs)) {
         return NULL;
     }
     (*out->cnt)--;

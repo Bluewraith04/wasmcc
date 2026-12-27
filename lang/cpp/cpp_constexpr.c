@@ -591,7 +591,7 @@ wasmicc_c_binop cx_binop_of_assign(wasmicc_c_binop op)
     return (wasmicc_c_binop)(k <= 6 ? (int)WASMICC_CBIN_ADD + k : (int)WASMICC_CBIN_BITAND + k - 7);
 }
 
-static int ce_is_assign(wasmicc_c_binop op)
+int cx_is_assign(wasmicc_c_binop op)
 {
     return op >= WASMICC_CBIN_ASSIGN && op <= WASMICC_CBIN_OR_ASSIGN;
 }
@@ -600,12 +600,10 @@ static int ce_assign(ce_ctx *ctx, const wasmicc_cx_expr *e, uint32_t *out)
 {
     const wasmicc_cx_expr *lhs = e->as.binary.lhs, *rhs = e->as.binary.rhs;
     ce_val l, r;
-    if (!ce_addr(ctx, lhs, out)) return 0;
-    if (e->as.binary.op == WASMICC_CBIN_ASSIGN) {
-        if (ce_bitfield_of(lhs) == NULL) return ce_into(ctx, rhs, *out, ce_type(lhs->type));
-        return ce_eval(ctx, rhs, &r) && ce_write(ctx, lhs, *out, r);
-    }
-    return ce_eval(ctx, rhs, &r) && ce_read(ctx, lhs, *out, &l) &&
+    if (ce_is_object(ce_type(lhs->type))) return ce_addr(ctx, lhs, out) && ce_into(ctx, rhs, *out, ce_type(lhs->type));
+    if (!ce_eval(ctx, rhs, &r) || !ce_addr(ctx, lhs, out)) return 0;
+    if (e->as.binary.op == WASMICC_CBIN_ASSIGN) return ce_write(ctx, lhs, *out, r);
+    return ce_read(ctx, lhs, *out, &l) &&
            ce_binop(ctx, cx_binop_of_assign(e->as.binary.op), l, r, &l) && ce_write(ctx, lhs, *out, l);
 }
 
@@ -649,11 +647,12 @@ static int ce_call(ce_ctx *ctx, const wasmicc_cx_expr *e, ce_val *out)
     args = (uint32_t *)ce_alloc(ctx, (cnt + 1u) * sizeof(uint32_t));
     if (args == NULL) return 0;
     for (k = 0u; k < cnt; ++k) {
-        const wasmicc_c_type *pt = ce_type(d->params[k]->type);
+        size_t at = e->right_first ? cnt - 1u - k : k;
+        const wasmicc_c_type *pt = ce_type(d->params[at]->type);
         const ce_block *b = ce_new_block(ctx, pt->size);
         if (b == NULL) return 0;
-        args[k] = b->base;
-        if (!ce_into(ctx, e->as.call.args[k], args[k], pt)) return 0;
+        args[at] = b->base;
+        if (!ce_into(ctx, e->as.call.args[at], args[at], pt)) return 0;
     }
     ret_type = ce_type(fn->type->ret);
     if (ce_is_object(ret_type)) {
@@ -749,7 +748,7 @@ static int ce_addr(ce_ctx *ctx, const wasmicc_cx_expr *e, uint32_t *out)
         return 1;
     }
     case WASMICC_CXEXPR_BINARY:
-        if (ce_is_assign(e->as.binary.op)) return ce_assign(ctx, e, out);
+        if (cx_is_assign(e->as.binary.op)) return ce_assign(ctx, e, out);
         if (e->as.binary.op == WASMICC_CBIN_COMMA) {
             return ce_eval(ctx, e->as.binary.lhs, &v) && ce_addr(ctx, e->as.binary.rhs, out);
         }
@@ -907,7 +906,7 @@ static int ce_eval(ce_ctx *ctx, const wasmicc_cx_expr *e, ce_val *out)
         wasmicc_c_binop op = e->as.binary.op;
         if (op == WASMICC_CBIN_LOGAND || op == WASMICC_CBIN_LOGOR) return ce_logic(ctx, e, out);
         if (op == WASMICC_CBIN_COMMA) return ce_eval(ctx, e->as.binary.lhs, &l) && ce_eval(ctx, e->as.binary.rhs, out);
-        if (ce_is_assign(op)) {
+        if (cx_is_assign(op)) {
             return ce_assign(ctx, e, &addr) && ce_read(ctx, e->as.binary.lhs, addr, out);
         }
         return ce_eval(ctx, e->as.binary.lhs, &l) && ce_eval(ctx, e->as.binary.rhs, &r) && ce_binop(ctx, op, l, r, out);

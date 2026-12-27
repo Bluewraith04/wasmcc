@@ -547,6 +547,7 @@ wasmicc_cx_sym *cx_insert_sym(
     cx_parser *p, const char *name, const wasmicc_cx_type *ty,
     wasmicc_cx_sym_kind kind, wasmicc_span sp)
 {
+    if (kind == WASMICC_CXSYM_PARAM) (void)cx_require_class(p, ty, sp);
     return cx_insert_sym_in(p, p->scope, name, ty, kind, sp);
 }
 
@@ -857,45 +858,64 @@ wasmicc_cx_member *cx_find_member_in_hierarchy(
     return NULL;
 }
 
+/* Says whether code of class user may use member m of rec. */
+static int class_may_access(const wasmicc_cx_type *user, const wasmicc_cx_type *rec, const wasmicc_cx_member *m)
+{
+    size_t i;
+    if (rec->c_type != NULL && user->c_type == rec->c_type) return 1;
+    if (m->access == WASMICC_CXACC_PROTECTED && wasmicc_cx_is_derived_from(user, rec, NULL, NULL)) return 1;
+    if (rec->cls == NULL) return 0;
+    for (i = 0u; i < rec->cls->friend_class_count; ++i) {
+        const wasmicc_cx_type *fc = rec->cls->friend_classes[i];
+        if (fc != NULL && (fc == user || (fc->c_type != NULL && fc->c_type == user->c_type) ||
+                           (fc->tag != NULL && user->tag != NULL && strcmp(fc->tag, user->tag) == 0))) {
+            return 1;
+        }
+    }
+    for (i = 0u; user->tmpl_def != NULL && i < rec->cls->friend_tmpl_count; ++i) {
+        if (cx_tmpl_canon((cx_template_def *)rec->cls->friend_tmpls[i]) ==
+            cx_tmpl_canon((cx_template_def *)user->tmpl_def)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Reports a member of rec that the code being read may not use; nested classes and lambdas may use what theirs can. */
 void cx_check_member_access(
     cx_parser *p, const wasmicc_cx_type *rec, const wasmicc_cx_member *m, wasmicc_span sp)
 {
+    const cx_scope *s;
     size_t i;
     if (rec == NULL || m == NULL || m->access == WASMICC_CXACC_PUBLIC) return;
-    if (p->cur_class != NULL && rec->c_type != NULL && p->cur_class->c_type == rec->c_type) return;
-    if (p->cur_class != NULL && m->access == WASMICC_CXACC_PROTECTED &&
-        wasmicc_cx_is_derived_from(p->cur_class, rec, NULL, NULL)) {
-        return;
+    if (p->cur_class != NULL && class_may_access(p->cur_class, rec, m)) return;
+    for (s = p->scope; s != NULL; s = s->parent) {
+        if (s->class_scope != NULL && class_may_access(s->class_scope, rec, m)) return;
     }
-    if (rec->cls != NULL) {
-        if (p->cur_class != NULL) {
-            for (i = 0u; i < rec->cls->friend_class_count; ++i) {
-                const wasmicc_cx_type *fc = rec->cls->friend_classes[i];
-                if (fc != NULL &&
-                    (fc == p->cur_class ||
-                     (fc->c_type != NULL && fc->c_type == p->cur_class->c_type) ||
-                     (fc->tag != NULL && p->cur_class->tag != NULL &&
-                      strcmp(fc->tag, p->cur_class->tag) == 0))) {
-                    return;
-                }
-            }
-            for (i = 0u; p->cur_class->tmpl_def != NULL && i < rec->cls->friend_tmpl_count; ++i) {
-                if (cx_tmpl_canon((cx_template_def *)rec->cls->friend_tmpls[i]) ==
-                    cx_tmpl_canon((cx_template_def *)p->cur_class->tmpl_def)) {
-                    return;
-                }
-            }
-        }
-        if (p->cur_func_name != NULL) {
-            for (i = 0u; i < rec->cls->friend_func_count; ++i) {
-                if (rec->cls->friend_funcs[i] != NULL &&
-                    strcmp(rec->cls->friend_funcs[i], p->cur_func_name) == 0) {
-                    return;
-                }
-            }
-        }
+    for (i = 0u; p->cur_func_name != NULL && rec->cls != NULL && i < rec->cls->friend_func_count; ++i) {
+        if (rec->cls->friend_funcs[i] != NULL && strcmp(rec->cls->friend_funcs[i], p->cur_func_name) == 0) return;
     }
     cx_error_always(p, sp, "cannot access private or protected member", NULL);
+}
+
+/* Checks access to function fn of rec or a base class, or to the template td that it was made from. */
+void cx_check_fn_access(
+    cx_parser *p, const wasmicc_cx_type *rec, const wasmicc_cx_sym *fn, const cx_template_def *td, wasmicc_span sp)
+{
+    size_t i;
+    for (; rec != NULL; rec = rec->cls->base_class) {
+        if (rec->unqual_self != NULL) rec = rec->unqual_self;
+        if (rec->cls == NULL) return;
+        for (i = 0u; i < rec->cls->member_count; ++i) {
+            const wasmicc_cx_member *m = &rec->cls->members[i];
+            const int is_it = td == NULL ? m->kind == WASMICC_CXMEM_METHOD && m->sym == fn
+                : m->kind == WASMICC_CXMEM_TEMPLATE && m->tmpl_def != NULL &&
+                  cx_tmpl_canon((cx_template_def *)m->tmpl_def) == td;
+            if (!is_it) continue;
+            cx_check_member_access(p, m->owner_class != NULL ? m->owner_class : rec, m, sp);
+            return;
+        }
+    }
 }
 
 void cx_check_member_access_combined(

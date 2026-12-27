@@ -642,6 +642,7 @@ int cx_match_spec_pattern(
 
     unify_init(&u, p, spec->params, spec->param_count, NULL);
     cx_soft_enter(p, &soft, CXSOFT_PLACEHOLDER);
+    p->count = p->total;
     (void)cx_push_placeholder_scope(p, primary, spec->params, spec->param_count, NULL, 0u, sp);
     p->pos = spec->pat_start;
     p->pending_gt = 0;
@@ -655,6 +656,7 @@ int cx_match_spec_pattern(
     /* Parts that could not be deduced, such as enable_if_t<...>, are checked by substitution. */
     if (ok && spec->param_count > 0u) {
         cx_soft_enter(p, &soft, CXSOFT_SUBST);
+        p->count = p->total;
         (void)cx_push_tmpl_scope(p, primary, spec->params, spec->param_count, u.ded, spec->param_count, sp);
         p->pos = spec->pat_start;
         p->pending_gt = 0;
@@ -791,7 +793,7 @@ int cx_deduce_func_template(
 
     cx_soft_enter(p, &soft, CXSOFT_PLACEHOLDER);
     (void)cx_push_placeholder_scope(p, td, td->params, td->param_count, u.ded, exp_cnt, sp);
-    cx_parse_tmpl_signature(p, td, NULL, &ds, &decl, NULL, NULL);
+    cx_parse_tmpl_signature(p, td, &ds, &decl, NULL, NULL);
     (void)cx_soft_leave(p, &soft);
     if (decl.type == NULL || decl.type->kind != WASMICC_CX_FUNC) return 0;
 
@@ -849,7 +851,7 @@ int cx_deduce_from_func_type(
     if (!bind_explicit_args(&u, is_exp, td, exp_args, exp_cnt)) return 0;
     cx_soft_enter(p, &soft, CXSOFT_PLACEHOLDER);
     (void)cx_push_placeholder_scope(p, td, td->params, td->param_count, u.ded, exp_cnt, sp);
-    cx_parse_tmpl_signature(p, td, NULL, &ds, &decl, NULL, NULL);
+    cx_parse_tmpl_signature(p, td, &ds, &decl, NULL, NULL);
     (void)cx_soft_leave(p, &soft);
     if (decl.type == NULL || decl.type->kind != WASMICC_CX_FUNC) return 0;
     if ((fty != NULL && !unify_func_type(&u, decl.type, fty)) || !finish_deduction(&u, td, sp)) return 0;
@@ -867,7 +869,7 @@ static void parse_placeholder_sig(cx_parser *p, const cx_template_def *td, cx_de
     wasmicc_span sp = td->span;
     cx_soft_enter(p, &soft, CXSOFT_PLACEHOLDER);
     (void)cx_push_placeholder_scope(p, td, td->params, td->param_count, NULL, 0u, sp);
-    cx_parse_tmpl_signature(p, td, NULL, &ds, decl, NULL, NULL);
+    cx_parse_tmpl_signature(p, td, &ds, decl, NULL, NULL);
     (void)cx_soft_leave(p, &soft);
 }
 
@@ -1002,6 +1004,7 @@ static wasmicc_cx_type *ctad_from_ctors(
             continue;
         }
         cx_soft_enter(p, &soft, CXSOFT_PLACEHOLDER);
+        p->count = p->total;
         (void)cx_push_placeholder_scope(p, td, td->params, td->param_count, NULL, 0u, sp);
         p->pos = scan;
         p->pending_gt = 0;
@@ -1013,6 +1016,18 @@ static wasmicc_cx_type *ctad_from_ctors(
         }
     }
     return NULL;
+}
+
+/* Uses the deduction guides that take all the values as one initializer list. */
+static const wasmicc_cx_type *ctad_from_list_guides(
+    cx_parser *p, const cx_template_def *td, wasmicc_cx_expr **cargs, size_t cacnt, wasmicc_span sp)
+{
+    wasmicc_cx_expr *list;
+    if (td->guides == NULL || cacnt == 0u) return NULL;
+    list = cx_alloc_expr(p, WASMICC_CXEXPR_BRACED_INIT, sp);
+    list->as.braced_init.elems = cargs;
+    list->as.braced_init.elem_count = cacnt;
+    return cx_pick_guide(p, td->guides, &list, 1u, sp);
 }
 
 /* Works out the arguments of class template td from its initialiser; listed says that it is in braces. */
@@ -1029,7 +1044,8 @@ const wasmicc_cx_type *cx_deduce_ctad_class(
             return wasmicc_cx_type_unqual(p->arena, ty);
         }
     }
-    ty = listed ? ctad_from_ctors(p, td, cargs, cacnt, 1, sp) : NULL;
+    ty = listed ? ctad_from_list_guides(p, td, cargs, cacnt, sp) : NULL;
+    if (ty == NULL && listed) ty = ctad_from_ctors(p, td, cargs, cacnt, 1, sp);
     if (ty == NULL && td->guides != NULL) ty = cx_pick_guide(p, td->guides, cargs, cacnt, sp);
     return ty != NULL ? ty : ctad_from_ctors(p, td, cargs, cacnt, 0, sp);
 }

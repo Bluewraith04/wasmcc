@@ -787,8 +787,7 @@ int main() {
 `,
     }),
     dsa({
-        id: "d_word_count_map", status: "limitation", title: "D17: Word counts and an index in std::map",
-        note: "<map> is not complete yet",
+        id: "d_word_count_map", status: "supported", title: "D17: Word counts and an index in std::map",
         code: c`#include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -1250,8 +1249,7 @@ int main() {
 `,
     }),
     dsa({
-        id: "d_graph_lists", status: "limitation", title: "D25: Shortest paths and connected parts with adjacency lists",
-        note: "<map> is not complete yet",
+        id: "d_graph_lists", status: "supported", title: "D25: Shortest paths and connected parts with adjacency lists",
         code: c`#include <algorithm>
 #include <cstdio>
 #include <list>
@@ -1363,8 +1361,7 @@ int main() {
 `,
     }),
     dsa({
-        id: "d_prim", status: "limitation", title: "D27: Prim's minimum spanning tree",
-        note: "<tuple> is not complete yet",
+        id: "d_prim", status: "supported", title: "D27: Prim's minimum spanning tree",
         code: c`#include <cstdio>
 #include <limits>
 #include <queue>
@@ -1455,8 +1452,7 @@ int main() {
 `,
     }),
     dsa({
-        id: "d_topological_sort", status: "limitation", title: "D29: Topological sort, and finding a cycle",
-        note: "<map> and <set> are not complete yet",
+        id: "d_topological_sort", status: "supported", title: "D29: Topological sort, and finding a cycle",
         code: c`#include <algorithm>
 #include <cstdio>
 #include <functional>
@@ -1789,8 +1785,7 @@ int main() {
 `,
     }),
     dsa({
-        id: "d_sort_records", status: "limitation", title: "D35: Sorting records by several keys with std::sort and tuples",
-        note: "<tuple> is not complete yet",
+        id: "d_sort_records", status: "supported", title: "D35: Sorting records by several keys with std::sort and tuples",
         code: c`#include <algorithm>
 #include <cstdio>
 #include <functional>
@@ -1932,8 +1927,7 @@ int main() {
 `,
     }),
     dsa({
-        id: "d_permutations_subsets", status: "limitation", title: "D38: Permutations, subsets and sums by backtracking",
-        note: "<set> is not complete yet",
+        id: "d_permutations_subsets", status: "supported", title: "D38: Permutations, subsets and sums by backtracking",
         code: c`#include <algorithm>
 #include <cstdio>
 #include <set>
@@ -2160,8 +2154,7 @@ int main() {
 
     // ---------------------------------------------------------------- Strings and combined structures
     dsa({
-        id: "d_trie", status: "limitation", title: "D43: Trie with completion and removal",
-        note: "<map> is not complete yet",
+        id: "d_trie", status: "supported", title: "D43: Trie with completion and removal",
         code: c`#include <cstdio>
 #include <map>
 #include <memory>

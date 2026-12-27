@@ -123,6 +123,7 @@ struct wasmicc_cx_expr {
     int is_null_const;
     int is_xvalue;
     int is_init; /* an assignment that initialises its left side */
+    int right_first; /* an assignment, whose right side is evaluated before its left side */
     int in_parens; /* written as (e), which decltype treats differently from a name */
     const struct wasmicc_cx_type *name_type; /* the declared type of a named member of an rvalue */
     union {

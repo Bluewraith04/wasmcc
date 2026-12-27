@@ -92,6 +92,8 @@ typedef struct trial {
     cx_soft_ctx soft;
     const wasmicc_cx_type *cur_class;
     wasmicc_cx_sym *cur_this_sym;
+    const char *cur_func_name;
+    cx_scope *scope;
     size_t mark;
 } trial;
 
@@ -99,10 +101,14 @@ static void trial_enter(cx_parser *p, trial *t)
 {
     t->cur_class = p->cur_class;
     t->cur_this_sym = p->cur_this_sym;
+    t->cur_func_name = p->cur_func_name;
+    t->scope = p->scope;
     t->mark = p->full_temp_count;
     cx_soft_enter(p, &t->soft, CXSOFT_SUBST);
     p->cur_class = NULL;
     p->cur_this_sym = NULL;
+    p->cur_func_name = NULL;
+    p->scope = p->global_scope;
     p->in_unevaluated++;
 }
 
@@ -113,6 +119,8 @@ static int trial_leave(cx_parser *p, const trial *t)
     p->in_unevaluated--;
     p->cur_class = t->cur_class;
     p->cur_this_sym = t->cur_this_sym;
+    p->cur_func_name = t->cur_func_name;
+    p->scope = t->scope;
     p->full_temp_count = t->mark;
     return !failed;
 }
@@ -632,7 +640,6 @@ static int eval_trait(cx_parser *p, trait_id id, const type_list *types, wasmicc
 static void add_type(cx_parser *p, type_list *l)
 {
     const wasmicc_cx_type *t;
-    p->only_names_type = 1;
     t = cx_parse_typename(p);
     if (t == NULL) return;
     if (l->cnt == l->cap) {

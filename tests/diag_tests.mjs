@@ -12,7 +12,54 @@ function countSubstr(str, sub) {
     return n;
 }
 
-export async function runDiagTests({ WASMICC, OUT_DIR, fail }) {
+const PRIVATE_USE_CPP = `/* Every line marked "bad" uses a private function that this code may not use. */
+class Shelf {
+    static int put(int a, int b) { return a * 10 + b; }
+    int get(int, int) const { return n; }
+    template <typename T> int show(T *) const { return -1; }
+    int n = 7;
+    Shelf &operator+=(const char *) { return *this; }
+    void hidden() {}
+    struct Inner { private: int own() { return 1; } int x = 0; };
+public:
+    int put(int a) { return put(a, 1); }
+    int get(int) const { return 1; }
+    template <typename T> int show(T v) const { return (int)v; }
+    Shelf &operator+=(int k) { n += k; return *this; }
+    int inner() { Inner i; return i.own(); } /* bad */
+};
+class Wide : public Shelf {
+public:
+    int down() { return get(1, 2); } /* bad */
+};
+int main() {
+    Shelf s;
+    int v = 0;
+    s.put(1, 2);                          /* bad */
+    s.get(1, 2);                          /* bad */
+    s.show(&v);                           /* bad */
+    s += "x";                             /* bad */
+    int (*f)(int, int) = &Shelf::put;     /* bad */
+    void (Shelf::*h)() = &Shelf::hidden;  /* bad */
+    int (Shelf::*g)(int, int) const = &Shelf::get; /* bad */
+    return s.put(1) + s.get(1) + s.show(2);
+}
+`;
+
+/** Checks that private functions are reported on exactly the lines marked "bad". */
+function checkPrivateUse({ WASMICCPP, OUT_DIR, fail }) {
+    const p = path.join(OUT_DIR, "diag_private_use.cpp");
+    fs.writeFileSync(p, PRIVATE_USE_CPP, "utf8");
+    const res = spawnSync(WASMICCPP, [p, "-o", path.join(OUT_DIR, "diag_private_use.wasm")], { encoding: "utf8" });
+    const want = PRIVATE_USE_CPP.split("\n").flatMap((l, i) => (l.includes("/* bad */") ? [i + 1] : []));
+    const got = [...res.stderr.matchAll(/:(\d+):\d+: error: cannot access private or protected member/g)].map((m) => +m[1]);
+    if (res.status === 0 || got.join() !== want.join() || countSubstr(res.stderr, ": error: ") !== want.length) {
+        fail(`diag_private_use: expected errors on lines ${want}, got:\n${res.stderr}`);
+    }
+}
+
+export async function runDiagTests({ WASMICC, WASMICCPP, OUT_DIR, fail }) {
+    checkPrivateUse({ WASMICCPP, OUT_DIR, fail });
     // 1. Macro expansion backtrace: use site + definition site note (FR-DIAG-02)
     {
         const p = path.join(OUT_DIR, "diag_macro_bt.c");
