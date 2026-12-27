@@ -407,12 +407,13 @@ C files. The language checks pass; most standard library checks do not.
 - every form of `new` and `delete`: arrays, placement, `std::nothrow`, aligned, class-specific and replaced
   global functions; `alignas` and `alignof`;
 - operator and conversion functions called by name;
+- user-defined literals of every form: cooked, raw, template, string and character;
 - members and namespace functions defined outside their class or namespace, including those of nested
   classes and class templates; a definition that matches no declaration is an error;
 - global objects, C headers and `extern "C"`.
 
 **Working library parts:** `<utility>`, `<initializer_list>`, `<new>`, `<type_traits>`, `<limits>`, `<memory>`,
-`<complex>`, all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest), basic `std::string`,
+`<string>`, `<string_view>`, `<complex>`, all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest),
 `std::cout`, `std::function`, and the basic uses of `std::vector`, `std::map` and `<numeric>`.
 
 - `long double`, `wchar_t`, `char16_t` and `char32_t` are types of their own, as C++ requires.
@@ -421,6 +422,10 @@ C files. The language checks pass; most standard library checks do not.
 - `<memory>` leaves out `bad_weak_ptr` (exceptions), `get_deleter` and `dynamic_pointer_cast` (RTTI), the
   atomic functions for `shared_ptr` (threads), and, for now, `<<` for smart pointers. Making a `shared_ptr`
   from an expired `weak_ptr` prints `shared_ptr: the weak_ptr has expired` and stops the program.
+- `<string>` and `<string_view>` have every C++17 member. A string keeps up to 10 characters inside the
+  object and grows as in libc++. Left out for now: `getline`, `<<` and `>>` for strings, and `std::pmr`.
+  `at` or `substr` with a bad position, and `stoi` and its relatives on bad input, print a message such as
+  `string at: index 6 out of range for size 5` and stop the program.
 - `std::numeric_limits<float>::signaling_NaN()` gives a quiet NaN.
 - Classes have the same size and layout as with Clang, including empty bases and reused padding.
 - A class template is read only when a complete class is needed, so naming `C<int>` as a template
@@ -745,7 +750,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 61.7 KB (170,212 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 214.5 KB (689,672 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 224.6 KB (754,110 bytes raw) |
 | `libc` pack | 45.1 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |

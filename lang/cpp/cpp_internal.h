@@ -432,6 +432,12 @@ void cx_parse_method_body(
     cx_parser *p, wasmicc_cx_type *rec, wasmicc_cx_member *m, const cx_declarator *decl);
 void cx_parse_decl_specs(cx_parser *p, cx_decl_specs *ds);
 const char *cx_parse_operator_name(cx_parser *p);
+
+/* cpp_literal.c */
+wasmicc_cx_expr *cx_parse_string(cx_parser *p);
+wasmicc_cx_expr *cx_parse_literal(cx_parser *p);
+const char *cx_literal_operator_name(cx_parser *p, const char *suffix);
+
 const wasmicc_cx_type *cx_parse_declarator(
     cx_parser *p, const wasmicc_cx_type *base, int allow_abstract, cx_declarator *out);
 const wasmicc_cx_type *cx_parse_typename(cx_parser *p);

@@ -338,6 +338,7 @@ static void mb_op_or_name(mangle_buf *b, const char *name, const wasmicc_cx_type
         if (strcmp(op, "->") == 0) { mb_str(b, "pt", 2u); return; }
         if (strcmp(op, "[]") == 0) { mb_str(b, "ix", 2u); return; }
         if (strcmp(op, "()") == 0) { mb_str(b, "cl", 2u); return; }
+        if (op[0] == '"') { mb_str(b, "li", 2u); mb_source_name(b, op + 2); return; }
         if (strcmp(op, " new") == 0) { mb_str(b, "nw", 2u); return; }
         if (strcmp(op, " new[]") == 0) { mb_str(b, "na", 2u); return; }
         if (strcmp(op, " delete") == 0) { mb_str(b, "dl", 2u); return; }

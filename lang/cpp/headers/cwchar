@@ -1,5 +1,6 @@
 #ifndef WASMICC_CPP_CWCHAR
 #define WASMICC_CPP_CWCHAR
+#include <__wasmicc_fail>
 #include <errno.h>
 #include <limits.h>
 #include <stdarg.h>
@@ -237,7 +238,7 @@ inline wide_state *state_of(FILE *file)
         }
         if (s.file == file) return &s;
     }
-    abort();
+    fail("wide input and output: too many files");
 }
 
 } // namespace __wasmicc

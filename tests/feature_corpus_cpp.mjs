@@ -829,7 +829,7 @@ int main() { std::vector<int> v; for (int i = 1; i <= 4; i++) v.push_back(i * i)
 `,
     }),
     cpp({
-        id: "lib_string", stage: 11, area: LIB, title: "std::string", status: "limitation",
+        id: "lib_string", stage: 11, area: LIB, title: "std::string", status: "supported",
         note: "does not compile yet (no member with that name)",
         code: c`#include "tout.h"
 #include <string>
@@ -1488,7 +1488,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "lib_string_view", stage: 11, area: LIB, title: "std::string_view", status: "limitation",
+        id: "lib_string_view", stage: 11, area: LIB, title: "std::string_view", status: "supported",
         note: "compiles but prints wrong results",
         code: c`#include "tout.h"
 #include <string_view>

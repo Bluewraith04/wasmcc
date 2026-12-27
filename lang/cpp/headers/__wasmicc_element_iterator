@@ -1,0 +1,90 @@
+#ifndef WASMICC_CPP_ELEMENT_ITERATOR
+#define WASMICC_CPP_ELEMENT_ITERATOR
+#include <cstddef>
+#include <iterator>
+#include <type_traits>
+
+namespace __wasmicc {
+/* Iterator over elements of type T that lie next to each other in a container of type Owner. */
+template <typename T, typename Owner>
+class element_iterator {
+    T *at_;
+public:
+    using iterator_category = std::random_access_iterator_tag;
+    using value_type = std::remove_cv_t<T>;
+    using difference_type = std::ptrdiff_t;
+    using pointer = T *;
+    using reference = T &;
+
+    constexpr element_iterator() noexcept : at_(nullptr) {}
+    constexpr explicit element_iterator(T *at) noexcept : at_(at) {}
+    template <typename U, typename = std::enable_if_t<std::is_same<const U, T>::value>>
+    constexpr element_iterator(const element_iterator<U, Owner> &other) noexcept : at_(other.base()) {}
+
+    constexpr T *base() const noexcept { return at_; }
+    constexpr T &operator*() const noexcept { return *at_; }
+    constexpr T *operator->() const noexcept { return at_; }
+    constexpr T &operator[](difference_type n) const noexcept { return at_[n]; }
+
+    constexpr element_iterator &operator++() noexcept { ++at_; return *this; }
+    constexpr element_iterator operator++(int) noexcept { return element_iterator(at_++); }
+    constexpr element_iterator &operator--() noexcept { --at_; return *this; }
+    constexpr element_iterator operator--(int) noexcept { return element_iterator(at_--); }
+    constexpr element_iterator &operator+=(difference_type n) noexcept { at_ += n; return *this; }
+    constexpr element_iterator &operator-=(difference_type n) noexcept { at_ -= n; return *this; }
+    constexpr element_iterator operator+(difference_type n) const noexcept { return element_iterator(at_ + n); }
+    constexpr element_iterator operator-(difference_type n) const noexcept { return element_iterator(at_ - n); }
+};
+
+template <typename T, typename Owner>
+constexpr element_iterator<T, Owner> operator+(std::ptrdiff_t n, element_iterator<T, Owner> it) noexcept { return it + n; }
+template <typename T, typename U, typename Owner>
+constexpr std::ptrdiff_t operator-(const element_iterator<T, Owner> &a, const element_iterator<U, Owner> &b) noexcept {
+    return a.base() - b.base();
+}
+template <typename T, typename U, typename Owner>
+constexpr bool operator==(const element_iterator<T, Owner> &a, const element_iterator<U, Owner> &b) noexcept {
+    return a.base() == b.base();
+}
+template <typename T, typename U, typename Owner>
+constexpr bool operator!=(const element_iterator<T, Owner> &a, const element_iterator<U, Owner> &b) noexcept {
+    return a.base() != b.base();
+}
+template <typename T, typename U, typename Owner>
+constexpr bool operator<(const element_iterator<T, Owner> &a, const element_iterator<U, Owner> &b) noexcept {
+    return a.base() < b.base();
+}
+template <typename T, typename U, typename Owner>
+constexpr bool operator>(const element_iterator<T, Owner> &a, const element_iterator<U, Owner> &b) noexcept {
+    return a.base() > b.base();
+}
+template <typename T, typename U, typename Owner>
+constexpr bool operator<=(const element_iterator<T, Owner> &a, const element_iterator<U, Owner> &b) noexcept {
+    return a.base() <= b.base();
+}
+template <typename T, typename U, typename Owner>
+constexpr bool operator>=(const element_iterator<T, Owner> &a, const element_iterator<U, Owner> &b) noexcept {
+    return a.base() >= b.base();
+}
+
+/* The category of an iterator; has no member "type" for a type that is no iterator. */
+template <typename It, typename = void>
+struct category_of {};
+template <typename It>
+struct category_of<It, std::void_t<typename std::iterator_traits<It>::iterator_category>> {
+    using type = typename std::iterator_traits<It>::iterator_category;
+};
+
+template <typename It, typename Tag, typename = void>
+struct has_category : std::false_type {};
+template <typename It, typename Tag>
+struct has_category<It, Tag, std::void_t<typename category_of<It>::type>>
+    : std::is_convertible<typename category_of<It>::type, Tag> {};
+
+/* Removes an overload whose argument is not an input iterator. */
+template <typename It>
+using need_iterator = std::enable_if_t<has_category<It, std::input_iterator_tag>::value>;
+template <typename It>
+inline constexpr bool is_forward_iterator = has_category<It, std::forward_iterator_tag>::value;
+}
+#endif

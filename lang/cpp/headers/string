@@ -1,143 +1,918 @@
 #ifndef WASMICC_CPP_STRING
 #define WASMICC_CPP_STRING
+#include <__wasmicc_char_traits>
+#include <__wasmicc_element_iterator>
+#include <__wasmicc_fail>
+#include <cerrno>
 #include <cstddef>
+#include <cstdio>
 #include <cstdlib>
-#include <cstring>
+#include <cwchar>
+#include <initializer_list>
+#include <iterator>
+#include <memory>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+
 namespace std {
-class string {
-    char *data_;
-    size_t size_;
-    size_t cap_;
-    void ensure(size_t need) {
-        if (need <= cap_) return;
-        size_t nc = cap_ == 0 ? 16 : cap_ * 2;
-        if (nc < need) nc = need;
-        char *nd = static_cast<char *>(::malloc(nc));
-        if (nd == nullptr) __builtin_trap();
-        if (data_ != nullptr && size_ > 0) ::memcpy(nd, data_, size_);
-        nd[size_] = '\0';
-        if (data_ != nullptr) ::free(data_);
-        data_ = nd;
-        cap_ = nc;
-    }
+/* Up to 10 bytes of text are kept inside the object; the sizes and the growth are those of libc++. */
+template <typename C, typename Traits = char_traits<C>, typename A = allocator<C>>
+class basic_string {
+    using memory = allocator_traits<A>;
+    using view = basic_string_view<C, Traits>;
 public:
-    string() : data_(nullptr), size_(0), cap_(0) { ensure(1); }
-    string(const char *s) : data_(nullptr), size_(0), cap_(0) {
-        size_t n = s != nullptr ? ::strlen(s) : 0;
-        ensure(n + 1);
-        if (n > 0) ::memcpy(data_, s, n);
-        size_ = n;
-        data_[size_] = '\0';
+    using traits_type = Traits;
+    using value_type = C;
+    using allocator_type = A;
+    using size_type = typename memory::size_type;
+    using difference_type = typename memory::difference_type;
+    using reference = C &;
+    using const_reference = const C &;
+    using pointer = typename memory::pointer;
+    using const_pointer = typename memory::const_pointer;
+    using iterator = __wasmicc::element_iterator<C, basic_string>;
+    using const_iterator = __wasmicc::element_iterator<const C, basic_string>;
+    using reverse_iterator = std::reverse_iterator<iterator>;
+    using const_reverse_iterator = std::reverse_iterator<const_iterator>;
+    static const size_type npos = static_cast<size_type>(-1);
+
+    static_assert(is_same<C, typename Traits::char_type>::value, "the traits must be for the same character type");
+    static_assert(is_same<C, typename memory::value_type>::value, "the allocator must be for the same character type");
+
+private:
+    /* The lowest bit of the first byte tells the two forms apart: it is set for text on the heap. */
+    struct heap_text {
+        size_type room; /* characters allocated, plus the mark */
+        size_type size;
+        C *data;
+    };
+    static constexpr size_type inline_room = (sizeof(heap_text) - 1) / sizeof(C) > 2 ? (sizeof(heap_text) - 1) / sizeof(C) : 2;
+    struct inline_text {
+        unsigned char twice_size;
+        C data[inline_room];
+    };
+    struct storage : A {
+        union {
+            heap_text heap;
+            inline_text local;
+        };
+        explicit storage(const A &a) : A(a) { local.twice_size = 0; }
+    };
+    static_assert(sizeof(heap_text) >= sizeof(inline_text), "a short string must fit into the object");
+
+    storage text_;
+
+    /* Types that convert to a string_view but not to a C string. */
+    template <typename T>
+    using need_view = enable_if_t<is_convertible<const T &, view>::value && !is_convertible<const T &, const C *>::value>;
+
+    A &alloc() noexcept { return text_; }
+    const A &alloc() const noexcept { return text_; }
+    bool on_heap() const noexcept { return (text_.local.twice_size & 1) != 0; }
+    view whole() const noexcept { return view(data(), size()); }
+
+    /* The number of characters to allocate for a text of n characters and its end mark. */
+    static size_type room_for(size_type n) noexcept {
+        const size_type step = sizeof(C) < 8 ? 8 / sizeof(C) : 2;
+        size_type room = (n + step) & ~(step - 1);
+        return room == inline_room + 1 ? room + 2 : room;
     }
-    string(const string &o) : data_(nullptr), size_(0), cap_(0) {
-        ensure(o.size_ + 1);
-        if (o.size_ > 0) ::memcpy(data_, o.data_, o.size_);
-        size_ = o.size_;
-        data_[size_] = '\0';
+    C *allocate(size_type room) { return std::addressof(*memory::allocate(alloc(), room)); }
+    void set_heap(C *data, size_type room, size_type n) noexcept {
+        text_.heap.room = room | 1;
+        text_.heap.size = n;
+        text_.heap.data = data;
     }
-    string(string &&o) : data_(o.data_), size_(o.size_), cap_(o.cap_) {
-        o.data_ = nullptr;
-        o.size_ = 0;
-        o.cap_ = 0;
+    void set_size(size_type n) noexcept {
+        if (on_heap()) text_.heap.size = n;
+        else text_.local.twice_size = static_cast<unsigned char>(n * 2);
     }
-    ~string() {
-        if (data_ != nullptr) ::free(data_);
+    void release() noexcept {
+        if (on_heap()) memory::deallocate(alloc(), pointer_traits<pointer>::pointer_to(*text_.heap.data), text_.heap.room - 1);
     }
-    string &operator=(const string &o) {
-        if (this != &o) {
-            ensure(o.size_ + 1);
-            if (o.size_ > 0) ::memcpy(data_, o.data_, o.size_);
-            size_ = o.size_;
-            data_[size_] = '\0';
+    /* Takes the text of another string, which becomes empty. */
+    void steal(basic_string &other) noexcept {
+        text_.heap = other.text_.heap;
+        other.text_.local.twice_size = 0;
+        other.text_.local.data[0] = C();
+    }
+    void check_position(const char *place, size_type pos) const {
+        if (pos > size()) __wasmicc::fail_range(place, pos, size());
+    }
+
+    /* Prepares a new string for n characters. */
+    C *start(size_type n) {
+        C *p;
+        if (n < inline_room) {
+            text_.local.twice_size = static_cast<unsigned char>(n * 2);
+            p = text_.local.data;
+        } else {
+            if (n > max_size()) __wasmicc::fail("string", "the size is too large");
+            size_type room = room_for(n);
+            p = allocate(room);
+            set_heap(p, room, n);
+        }
+        p[n] = C();
+        return p;
+    }
+    void start(const C *s, size_type n) { Traits::copy(start(n), s, n); }
+
+    /* Replaces `old` characters at pos by `added` unset ones and returns where these are. */
+    C *open_gap(size_type pos, size_type old, size_type added) {
+        const size_type before = size(), kept = before - pos - old, after = before - old + added;
+        C *p = data();
+        if (added > capacity() - (before - old)) {
+            const size_type most = max_size(), doubled = 2 * capacity();
+            if (added > most - (before - old)) __wasmicc::fail("string", "the size is too large");
+            size_type room = room_for(capacity() > most / 2 - 8 ? most : after < doubled ? doubled : after);
+            C *grown = allocate(room);
+            Traits::copy(grown, p, pos);
+            Traits::copy(grown + pos + added, p + pos + old, kept);
+            release();
+            set_heap(grown, room, after);
+            p = grown;
+        } else {
+            if (kept != 0 && old != added) Traits::move(p + pos + added, p + pos + old, kept);
+            set_size(after);
+        }
+        p[after] = C();
+        return p + pos;
+    }
+    /* Replaces `old` characters at pos by n characters at s, which may lie inside this string. */
+    basic_string &splice(size_type pos, size_type old, const C *s, size_type n) {
+        const C *own = data();
+        if (n != 0 && s >= own && s <= own + size()) {
+            const basic_string copy(s, n, alloc());
+            Traits::copy(open_gap(pos, old, n), copy.data(), n);
+        } else {
+            C *gap = open_gap(pos, old, n);
+            Traits::copy(gap, s, n);
         }
         return *this;
     }
-    string &operator=(string &&o) {
-        if (this != &o) {
-            if (data_ != nullptr) ::free(data_);
-            data_ = o.data_;
-            size_ = o.size_;
-            cap_ = o.cap_;
-            o.data_ = nullptr;
-            o.size_ = 0;
-            o.cap_ = 0;
+    basic_string &splice(size_type pos, size_type old, size_type n, C c) {
+        Traits::assign(open_gap(pos, old, n), n, c);
+        return *this;
+    }
+
+    static const C *address_of(const C *p) { return p; }
+    static const C *address_of(const_iterator p) { return p.base(); }
+    template <typename It>
+    basic_string &splice_range(size_type pos, size_type old, It first, It last) {
+        if constexpr (is_same<It, C *>::value || is_same<It, const C *>::value || is_same<It, iterator>::value ||
+                      is_same<It, const_iterator>::value) {
+            return splice(pos, old, address_of(first), static_cast<size_type>(last - first));
+        } else {
+            const basic_string copy(first, last, alloc());
+            return splice(pos, old, copy.data(), copy.size());
         }
+    }
+    size_type index_of(const_iterator it) const { return static_cast<size_type>(it - begin()); }
+
+public:
+    /* ---------- Construction and assignment ---------- */
+
+    basic_string() : text_(A()) { start(0); }
+    explicit basic_string(const A &a) noexcept : text_(a) { start(0); }
+    basic_string(const basic_string &s) : text_(memory::select_on_container_copy_construction(s.alloc())) {
+        start(s.data(), s.size());
+    }
+    basic_string(const basic_string &s, const A &a) : text_(a) { start(s.data(), s.size()); }
+    basic_string(basic_string &&s) noexcept : text_(std::move(s.alloc())) { steal(s); }
+    basic_string(basic_string &&s, const A &a) : text_(a) {
+        if (alloc() == s.alloc()) steal(s);
+        else start(s.data(), s.size());
+    }
+    basic_string(const basic_string &s, size_type pos, const A &a = A()) : text_(a) {
+        s.check_position("string: position", pos);
+        start(s.data() + pos, s.size() - pos);
+    }
+    basic_string(const basic_string &s, size_type pos, size_type n, const A &a = A()) : text_(a) {
+        s.check_position("string: position", pos);
+        start(s.data() + pos, n < s.size() - pos ? n : s.size() - pos);
+    }
+    basic_string(const C *s, size_type n, const A &a = A()) : text_(a) { start(s, n); }
+    basic_string(const C *s, const A &a = A()) : text_(a) { start(s, Traits::length(s)); }
+    basic_string(size_type n, C c, const A &a = A()) : text_(a) { Traits::assign(start(n), n, c); }
+    basic_string(initializer_list<C> list, const A &a = A()) : text_(a) { start(list.begin(), list.size()); }
+    template <typename It, typename = __wasmicc::need_iterator<It>>
+    basic_string(It first, It last, const A &a = A()) : text_(a) {
+        if constexpr (__wasmicc::is_forward_iterator<It>) {
+            C *p = start(static_cast<size_type>(std::distance(first, last)));
+            for (; first != last; ++first, (void)++p) *p = static_cast<C>(*first);
+        } else {
+            start(0);
+            for (; first != last; ++first) push_back(static_cast<C>(*first));
+        }
+    }
+    template <typename T, typename = need_view<T>>
+    explicit basic_string(const T &t, const A &a = A()) : text_(a) {
+        const view v = t;
+        start(v.data(), v.size());
+    }
+    template <typename T, typename = need_view<T>>
+    basic_string(const T &t, size_type pos, size_type n, const A &a = A()) : text_(a) {
+        const view v = view(t).substr(pos, n);
+        start(v.data(), v.size());
+    }
+    ~basic_string() { release(); }
+
+    basic_string &operator=(const basic_string &s) {
+        if (this == std::addressof(s)) return *this;
+        if constexpr (memory::propagate_on_container_copy_assignment::value) {
+            if (alloc() != s.alloc()) {
+                release();
+                start(0);
+            }
+            alloc() = s.alloc();
+        }
+        return assign(s.data(), s.size());
+    }
+    basic_string &operator=(basic_string &&s) noexcept {
+        if constexpr (!memory::propagate_on_container_move_assignment::value && !memory::is_always_equal::value) {
+            if (alloc() != s.alloc()) return assign(s.data(), s.size());
+        }
+        release();
+        if constexpr (memory::propagate_on_container_move_assignment::value) alloc() = std::move(s.alloc());
+        steal(s);
         return *this;
     }
-    size_t size() const { return size_; }
-    bool empty() const { return size_ == 0; }
-    const char *c_str() const { return data_ != nullptr ? data_ : ""; }
-    const char *data() const { return c_str(); }
-    void clear() {
-        size_ = 0;
-        if (data_ != nullptr) data_[0] = '\0';
+    basic_string &operator=(const C *s) { return assign(s); }
+    basic_string &operator=(C c) { return assign(static_cast<size_type>(1), c); }
+    basic_string &operator=(initializer_list<C> list) { return assign(list.begin(), list.size()); }
+    template <typename T, typename = need_view<T>>
+    basic_string &operator=(const T &t) { return assign(t); }
+
+    basic_string &assign(const basic_string &s) { return *this = s; }
+    basic_string &assign(basic_string &&s) noexcept { return *this = std::move(s); }
+    basic_string &assign(const basic_string &s, size_type pos, size_type n = npos) {
+        s.check_position("string assign: position", pos);
+        return assign(s.data() + pos, n < s.size() - pos ? n : s.size() - pos);
     }
-    void push_back(char c) {
-        ensure(size_ + 2);
-        data_[size_++] = c;
-        data_[size_] = '\0';
+    basic_string &assign(const C *s, size_type n) { return splice(0, size(), s, n); }
+    basic_string &assign(const C *s) { return splice(0, size(), s, Traits::length(s)); }
+    basic_string &assign(size_type n, C c) { return splice(0, size(), n, c); }
+    basic_string &assign(initializer_list<C> list) { return splice(0, size(), list.begin(), list.size()); }
+    template <typename It, typename = __wasmicc::need_iterator<It>>
+    basic_string &assign(It first, It last) { return splice_range(0, size(), first, last); }
+    template <typename T, typename = need_view<T>>
+    basic_string &assign(const T &t) {
+        const view v = t;
+        return assign(v.data(), v.size());
     }
-    string &operator+=(const char *s) {
-        size_t n = s != nullptr ? ::strlen(s) : 0;
-        ensure(size_ + n + 1);
-        if (n > 0) ::memcpy(data_ + size_, s, n);
-        size_ += n;
-        data_[size_] = '\0';
+    template <typename T, typename = need_view<T>>
+    basic_string &assign(const T &t, size_type pos, size_type n = npos) {
+        const view v = view(t).substr(pos, n);
+        return assign(v.data(), v.size());
+    }
+
+    allocator_type get_allocator() const noexcept { return alloc(); }
+
+    /* ---------- Iterators and element access ---------- */
+
+    iterator begin() noexcept { return iterator(data()); }
+    iterator end() noexcept { return iterator(data() + size()); }
+    const_iterator begin() const noexcept { return const_iterator(data()); }
+    const_iterator end() const noexcept { return const_iterator(data() + size()); }
+    const_iterator cbegin() const noexcept { return begin(); }
+    const_iterator cend() const noexcept { return end(); }
+    reverse_iterator rbegin() noexcept { return reverse_iterator(end()); }
+    reverse_iterator rend() noexcept { return reverse_iterator(begin()); }
+    const_reverse_iterator rbegin() const noexcept { return const_reverse_iterator(end()); }
+    const_reverse_iterator rend() const noexcept { return const_reverse_iterator(begin()); }
+    const_reverse_iterator crbegin() const noexcept { return rbegin(); }
+    const_reverse_iterator crend() const noexcept { return rend(); }
+
+    C &operator[](size_type i) noexcept {
+#ifdef __WASMICC_DEBUG__
+        if (i > size()) __wasmicc::fail_range("string []: index", i, size());
+#endif
+        return data()[i];
+    }
+    const C &operator[](size_type i) const noexcept {
+#ifdef __WASMICC_DEBUG__
+        if (i > size()) __wasmicc::fail_range("string []: index", i, size());
+#endif
+        return data()[i];
+    }
+    C &at(size_type i) {
+        if (i >= size()) __wasmicc::fail_range("string at: index", i, size());
+        return data()[i];
+    }
+    const C &at(size_type i) const {
+        if (i >= size()) __wasmicc::fail_range("string at: index", i, size());
+        return data()[i];
+    }
+    C &front() { return data()[0]; }
+    const C &front() const { return data()[0]; }
+    C &back() { return data()[size() - 1]; }
+    const C &back() const { return data()[size() - 1]; }
+
+    C *data() noexcept { return on_heap() ? text_.heap.data : text_.local.data; }
+    const C *data() const noexcept { return on_heap() ? text_.heap.data : text_.local.data; }
+    const C *c_str() const noexcept { return data(); }
+    operator view() const noexcept { return whole(); }
+
+    /* ---------- Size ---------- */
+
+    size_type size() const noexcept { return on_heap() ? text_.heap.size : text_.local.twice_size / 2u; }
+    size_type length() const noexcept { return size(); }
+    [[nodiscard]] bool empty() const noexcept { return size() == 0; }
+    size_type capacity() const noexcept { return on_heap() ? text_.heap.room - 2 : inline_room - 1; }
+    size_type max_size() const noexcept {
+        const size_type most = memory::max_size(alloc());
+        return most > npos / 2 ? most - 9 : ((most - 8) & ~static_cast<size_type>(1)) - 1;
+    }
+    void clear() noexcept {
+        set_size(0);
+        data()[0] = C();
+    }
+    void resize(size_type n, C c) {
+        if (n > size()) append(n - size(), c);
+        else erase(n);
+    }
+    void resize(size_type n) { resize(n, C()); }
+    void reserve(size_type n) {
+        if (n <= capacity()) return;
+        if (n > max_size()) __wasmicc::fail("string reserve", "the size is too large");
+        const size_type room = room_for(n), old = size();
+        C *p = allocate(room);
+        Traits::copy(p, data(), old + 1);
+        release();
+        set_heap(p, room, old);
+    }
+    void reserve() { shrink_to_fit(); }
+    void shrink_to_fit() {
+        if (!on_heap() || (size() >= inline_room && room_for(size()) >= capacity() + 1)) return;
+        const heap_text old = text_.heap;
+        start(old.data, old.size);
+        memory::deallocate(alloc(), pointer_traits<pointer>::pointer_to(*old.data), old.room - 1);
+    }
+
+    /* ---------- Changes ---------- */
+
+    void push_back(C c) {
+        const size_type n = size();
+        if (n == capacity()) {
+            *open_gap(n, 0, 1) = c;
+            return;
+        }
+        C *p = data() + n;
+        set_size(n + 1);
+        p[0] = c;
+        p[1] = C();
+    }
+    void pop_back() { erase(size() - 1); }
+
+    basic_string &operator+=(const basic_string &s) { return append(s); }
+    basic_string &operator+=(const C *s) { return append(s); }
+    basic_string &operator+=(C c) {
+        push_back(c);
         return *this;
     }
-    string &operator+=(const string &o) { return (*this) += o.c_str(); }
-    string operator+(const char *s) const {
-        string r(*this);
-        r += s;
-        return r;
+    basic_string &operator+=(initializer_list<C> list) { return append(list); }
+    template <typename T, typename = need_view<T>>
+    basic_string &operator+=(const T &t) { return append(t); }
+
+    basic_string &append(const basic_string &s) { return append(s.data(), s.size()); }
+    basic_string &append(const basic_string &s, size_type pos, size_type n = npos) {
+        s.check_position("string append: position", pos);
+        return append(s.data() + pos, n < s.size() - pos ? n : s.size() - pos);
     }
-    string operator+(const string &o) const {
-        string r(*this);
-        r += o;
-        return r;
+    basic_string &append(const C *s, size_type n) { return splice(size(), 0, s, n); }
+    basic_string &append(const C *s) { return splice(size(), 0, s, Traits::length(s)); }
+    basic_string &append(size_type n, C c) { return splice(size(), 0, n, c); }
+    basic_string &append(initializer_list<C> list) { return append(list.begin(), list.size()); }
+    template <typename It, typename = __wasmicc::need_iterator<It>>
+    basic_string &append(It first, It last) { return splice_range(size(), 0, first, last); }
+    template <typename T, typename = need_view<T>>
+    basic_string &append(const T &t) {
+        const view v = t;
+        return append(v.data(), v.size());
     }
-    bool operator==(const string &o) const {
-        return size_ == o.size_ && ::memcmp(c_str(), o.c_str(), size_) == 0;
+    template <typename T, typename = need_view<T>>
+    basic_string &append(const T &t, size_type pos, size_type n = npos) {
+        const view v = view(t).substr(pos, n);
+        return append(v.data(), v.size());
     }
-    bool operator!=(const string &o) const {
-        return !(*this == o);
+
+    basic_string &insert(size_type pos, const basic_string &s) { return insert(pos, s.data(), s.size()); }
+    basic_string &insert(size_type pos, const basic_string &s, size_type from, size_type n = npos) {
+        s.check_position("string insert: position", from);
+        return insert(pos, s.data() + from, n < s.size() - from ? n : s.size() - from);
     }
-    bool operator==(const char *s) const {
-        size_t n = s ? ::strlen(s) : 0;
-        return size_ == n && (n == 0 || ::memcmp(c_str(), s, n) == 0);
+    basic_string &insert(size_type pos, const C *s, size_type n) {
+        check_position("string insert: position", pos);
+        return splice(pos, 0, s, n);
     }
-    bool operator!=(const char *s) const {
-        return !(*this == s);
+    basic_string &insert(size_type pos, const C *s) { return insert(pos, s, Traits::length(s)); }
+    basic_string &insert(size_type pos, size_type n, C c) {
+        check_position("string insert: position", pos);
+        return splice(pos, 0, n, c);
     }
-    int compare(const string &o) const {
-        int r = ::memcmp(c_str(), o.c_str(), size_ < o.size_ ? size_ : o.size_);
-        if (r != 0) return r;
-        return size_ < o.size_ ? -1 : size_ > o.size_ ? 1 : 0;
+    iterator insert(const_iterator at, C c) { return insert(at, static_cast<size_type>(1), c); }
+    iterator insert(const_iterator at, size_type n, C c) {
+        const size_type pos = index_of(at);
+        splice(pos, 0, n, c);
+        return iterator(data() + pos);
     }
-    bool operator<(const string &o) const { return compare(o) < 0; }
-    bool operator>(const string &o) const { return compare(o) > 0; }
-    bool operator<=(const string &o) const { return compare(o) <= 0; }
-    bool operator>=(const string &o) const { return compare(o) >= 0; }
-    char &operator[](size_t i) {
-#ifdef __WASMICC_DEBUG__
-        if (i >= size_) __builtin_trap();
-#endif
-        return data_[i];
+    iterator insert(const_iterator at, initializer_list<C> list) { return insert(at, list.begin(), list.end()); }
+    template <typename It, typename = __wasmicc::need_iterator<It>>
+    iterator insert(const_iterator at, It first, It last) {
+        const size_type pos = index_of(at);
+        splice_range(pos, 0, first, last);
+        return iterator(data() + pos);
     }
-    const char &operator[](size_t i) const {
-#ifdef __WASMICC_DEBUG__
-        if (i >= size_) __builtin_trap();
-#endif
-        return data_[i];
+    template <typename T, typename = need_view<T>>
+    basic_string &insert(size_type pos, const T &t) {
+        const view v = t;
+        return insert(pos, v.data(), v.size());
     }
-    char &at(size_t i) {
-        if (i >= size_) __builtin_trap();
-        return data_[i];
+    template <typename T, typename = need_view<T>>
+    basic_string &insert(size_type pos, const T &t, size_type from, size_type n = npos) {
+        const view v = view(t).substr(from, n);
+        return insert(pos, v.data(), v.size());
     }
-    char *begin() { return const_cast<char *>(c_str()); }
-    char *end() { return begin() + size_; }
-    const char *begin() const { return c_str(); }
-    const char *end() const { return c_str() + size_; }
+
+    basic_string &erase(size_type pos = 0, size_type n = npos) {
+        const size_type old = size();
+        if (pos > old) __wasmicc::fail_range("string erase: position", pos, old);
+        if (n > old - pos) n = old - pos;
+        C *p = data();
+        if (n != 0 && pos + n != old) Traits::move(p + pos, p + pos + n, old - pos - n);
+        set_size(old - n);
+        p[old - n] = C();
+        return *this;
+    }
+    iterator erase(const_iterator at) { return erase(at, at + 1); }
+    iterator erase(const_iterator first, const_iterator last) {
+        const size_type pos = index_of(first);
+        erase(pos, static_cast<size_type>(last - first));
+        return iterator(data() + pos);
+    }
+
+    basic_string &replace(size_type pos, size_type old, const basic_string &s) { return replace(pos, old, s.data(), s.size()); }
+    basic_string &replace(size_type pos, size_type old, const basic_string &s, size_type from, size_type n = npos) {
+        s.check_position("string replace: position", from);
+        return replace(pos, old, s.data() + from, n < s.size() - from ? n : s.size() - from);
+    }
+    basic_string &replace(size_type pos, size_type old, const C *s, size_type n) {
+        check_position("string replace: position", pos);
+        return splice(pos, old < size() - pos ? old : size() - pos, s, n);
+    }
+    basic_string &replace(size_type pos, size_type old, const C *s) { return replace(pos, old, s, Traits::length(s)); }
+    basic_string &replace(size_type pos, size_type old, size_type n, C c) {
+        check_position("string replace: position", pos);
+        return splice(pos, old < size() - pos ? old : size() - pos, n, c);
+    }
+    basic_string &replace(const_iterator first, const_iterator last, const basic_string &s) {
+        return splice(index_of(first), static_cast<size_type>(last - first), s.data(), s.size());
+    }
+    basic_string &replace(const_iterator first, const_iterator last, const C *s, size_type n) {
+        return splice(index_of(first), static_cast<size_type>(last - first), s, n);
+    }
+    basic_string &replace(const_iterator first, const_iterator last, const C *s) {
+        return splice(index_of(first), static_cast<size_type>(last - first), s, Traits::length(s));
+    }
+    basic_string &replace(const_iterator first, const_iterator last, size_type n, C c) {
+        return splice(index_of(first), static_cast<size_type>(last - first), n, c);
+    }
+    basic_string &replace(const_iterator first, const_iterator last, initializer_list<C> list) {
+        return splice(index_of(first), static_cast<size_type>(last - first), list.begin(), list.size());
+    }
+    template <typename It, typename = __wasmicc::need_iterator<It>>
+    basic_string &replace(const_iterator first, const_iterator last, It from, It to) {
+        return splice_range(index_of(first), static_cast<size_type>(last - first), from, to);
+    }
+    template <typename T, typename = need_view<T>>
+    basic_string &replace(size_type pos, size_type old, const T &t) {
+        const view v = t;
+        return replace(pos, old, v.data(), v.size());
+    }
+    template <typename T, typename = need_view<T>>
+    basic_string &replace(size_type pos, size_type old, const T &t, size_type from, size_type n = npos) {
+        const view v = view(t).substr(from, n);
+        return replace(pos, old, v.data(), v.size());
+    }
+    template <typename T, typename = need_view<T>>
+    basic_string &replace(const_iterator first, const_iterator last, const T &t) {
+        const view v = t;
+        return replace(first, last, v.data(), v.size());
+    }
+
+    void swap(basic_string &other) noexcept {
+        const heap_text old = text_.heap;
+        text_.heap = other.text_.heap;
+        other.text_.heap = old;
+        if constexpr (memory::propagate_on_container_swap::value) {
+            using std::swap;
+            swap(alloc(), other.alloc());
+        }
+    }
+
+    /* ---------- Search and comparison ---------- */
+
+    size_type copy(C *to, size_type n, size_type pos = 0) const {
+        check_position("string copy: position", pos);
+        if (n > size() - pos) n = size() - pos;
+        Traits::copy(to, data() + pos, n);
+        return n;
+    }
+    basic_string substr(size_type pos = 0, size_type n = npos) const {
+        check_position("string substr: position", pos);
+        return basic_string(data() + pos, n < size() - pos ? n : size() - pos);
+    }
+
+    size_type find(const basic_string &s, size_type pos = 0) const noexcept { return whole().find(s.whole(), pos); }
+    size_type find(const C *s, size_type pos, size_type n) const { return whole().find(s, pos, n); }
+    size_type find(const C *s, size_type pos = 0) const { return whole().find(s, pos); }
+    size_type find(C c, size_type pos = 0) const noexcept { return whole().find(c, pos); }
+    template <typename T, typename = need_view<T>>
+    size_type find(const T &t, size_type pos = 0) const { return whole().find(view(t), pos); }
+
+    size_type rfind(const basic_string &s, size_type pos = npos) const noexcept { return whole().rfind(s.whole(), pos); }
+    size_type rfind(const C *s, size_type pos, size_type n) const { return whole().rfind(s, pos, n); }
+    size_type rfind(const C *s, size_type pos = npos) const { return whole().rfind(s, pos); }
+    size_type rfind(C c, size_type pos = npos) const noexcept { return whole().rfind(c, pos); }
+    template <typename T, typename = need_view<T>>
+    size_type rfind(const T &t, size_type pos = npos) const { return whole().rfind(view(t), pos); }
+
+    size_type find_first_of(const basic_string &s, size_type pos = 0) const noexcept { return whole().find_first_of(s.whole(), pos); }
+    size_type find_first_of(const C *s, size_type pos, size_type n) const { return whole().find_first_of(s, pos, n); }
+    size_type find_first_of(const C *s, size_type pos = 0) const { return whole().find_first_of(s, pos); }
+    size_type find_first_of(C c, size_type pos = 0) const noexcept { return whole().find_first_of(c, pos); }
+    template <typename T, typename = need_view<T>>
+    size_type find_first_of(const T &t, size_type pos = 0) const { return whole().find_first_of(view(t), pos); }
+
+    size_type find_last_of(const basic_string &s, size_type pos = npos) const noexcept { return whole().find_last_of(s.whole(), pos); }
+    size_type find_last_of(const C *s, size_type pos, size_type n) const { return whole().find_last_of(s, pos, n); }
+    size_type find_last_of(const C *s, size_type pos = npos) const { return whole().find_last_of(s, pos); }
+    size_type find_last_of(C c, size_type pos = npos) const noexcept { return whole().find_last_of(c, pos); }
+    template <typename T, typename = need_view<T>>
+    size_type find_last_of(const T &t, size_type pos = npos) const { return whole().find_last_of(view(t), pos); }
+
+    size_type find_first_not_of(const basic_string &s, size_type pos = 0) const noexcept {
+        return whole().find_first_not_of(s.whole(), pos);
+    }
+    size_type find_first_not_of(const C *s, size_type pos, size_type n) const { return whole().find_first_not_of(s, pos, n); }
+    size_type find_first_not_of(const C *s, size_type pos = 0) const { return whole().find_first_not_of(s, pos); }
+    size_type find_first_not_of(C c, size_type pos = 0) const noexcept { return whole().find_first_not_of(c, pos); }
+    template <typename T, typename = need_view<T>>
+    size_type find_first_not_of(const T &t, size_type pos = 0) const { return whole().find_first_not_of(view(t), pos); }
+
+    size_type find_last_not_of(const basic_string &s, size_type pos = npos) const noexcept {
+        return whole().find_last_not_of(s.whole(), pos);
+    }
+    size_type find_last_not_of(const C *s, size_type pos, size_type n) const { return whole().find_last_not_of(s, pos, n); }
+    size_type find_last_not_of(const C *s, size_type pos = npos) const { return whole().find_last_not_of(s, pos); }
+    size_type find_last_not_of(C c, size_type pos = npos) const noexcept { return whole().find_last_not_of(c, pos); }
+    template <typename T, typename = need_view<T>>
+    size_type find_last_not_of(const T &t, size_type pos = npos) const { return whole().find_last_not_of(view(t), pos); }
+
+    int compare(const basic_string &s) const noexcept { return whole().compare(s.whole()); }
+    int compare(size_type pos, size_type n, const basic_string &s) const { return compare(pos, n, s.data(), s.size()); }
+    int compare(size_type pos, size_type n, const basic_string &s, size_type from, size_type sn = npos) const {
+        s.check_position("string compare: position", from);
+        return compare(pos, n, s.whole().substr(from, sn));
+    }
+    int compare(const C *s) const { return whole().compare(s); }
+    int compare(size_type pos, size_type n, const C *s) const { return compare(pos, n, s, Traits::length(s)); }
+    int compare(size_type pos, size_type n, const C *s, size_type sn) const {
+        check_position("string compare: position", pos);
+        return whole().substr(pos, n).compare(view(s, sn));
+    }
+    template <typename T, typename = need_view<T>>
+    int compare(const T &t) const { return whole().compare(view(t)); }
+    template <typename T, typename = need_view<T>>
+    int compare(size_type pos, size_type n, const T &t) const {
+        const view v = t;
+        return compare(pos, n, v.data(), v.size());
+    }
+    template <typename T, typename = need_view<T>>
+    int compare(size_type pos, size_type n, const T &t, size_type from, size_type tn = npos) const {
+        const view v = view(t).substr(from, tn);
+        return compare(pos, n, v.data(), v.size());
+    }
 };
+
+template <typename It, typename A = allocator<typename iterator_traits<It>::value_type>, typename = __wasmicc::need_iterator<It>>
+basic_string(It, It, A = A())
+    -> basic_string<typename iterator_traits<It>::value_type, char_traits<typename iterator_traits<It>::value_type>, A>;
+template <typename C, typename Traits, typename A = allocator<C>>
+explicit basic_string(basic_string_view<C, Traits>, const A & = A()) -> basic_string<C, Traits, A>;
+template <typename C, typename Traits, typename A = allocator<C>>
+basic_string(basic_string_view<C, Traits>, size_t, size_t, const A & = A()) -> basic_string<C, Traits, A>;
+
+template <typename C, typename T, typename A>
+inline void swap(basic_string<C, T, A> &a, basic_string<C, T, A> &b) noexcept { a.swap(b); }
+
+using string = basic_string<char>;
+using wstring = basic_string<wchar_t>;
+using u16string = basic_string<char16_t>;
+using u32string = basic_string<char32_t>;
+
+/* ---------- Concatenation ---------- */
+}
+
+namespace __wasmicc {
+/* Two pieces of text as one new string. */
+template <typename S, typename C>
+inline S join(const C *a, std::size_t a_size, const C *b, std::size_t b_size, const typename S::allocator_type &from) {
+    S r(std::allocator_traits<typename S::allocator_type>::select_on_container_copy_construction(from));
+    r.reserve(a_size + b_size);
+    r.append(a, a_size).append(b, b_size);
+    return r;
+}
+}
+
+namespace std {
+template <typename C, typename T, typename A>
+inline basic_string<C, T, A> operator+(const basic_string<C, T, A> &a, const basic_string<C, T, A> &b) {
+    return __wasmicc::join<basic_string<C, T, A>>(a.data(), a.size(), b.data(), b.size(), a.get_allocator());
+}
+template <typename C, typename T, typename A>
+inline basic_string<C, T, A> operator+(const basic_string<C, T, A> &a, const C *b) {
+    return __wasmicc::join<basic_string<C, T, A>>(a.data(), a.size(), b, T::length(b), a.get_allocator());
+}
+template <typename C, typename T, typename A>
+inline basic_string<C, T, A> operator+(const C *a, const basic_string<C, T, A> &b) {
+    return __wasmicc::join<basic_string<C, T, A>>(a, T::length(a), b.data(), b.size(), b.get_allocator());
+}
+template <typename C, typename T, typename A>
+inline basic_string<C, T, A> operator+(const basic_string<C, T, A> &a, C b) {
+    return __wasmicc::join<basic_string<C, T, A>>(a.data(), a.size(), &b, 1, a.get_allocator());
+}
+template <typename C, typename T, typename A>
+inline basic_string<C, T, A> operator+(C a, const basic_string<C, T, A> &b) {
+    return __wasmicc::join<basic_string<C, T, A>>(&a, 1, b.data(), b.size(), b.get_allocator());
+}
+template <typename C, typename T, typename A>
+inline basic_string<C, T, A> operator+(basic_string<C, T, A> &&a, const basic_string<C, T, A> &b) { return std::move(a.append(b)); }
+template <typename C, typename T, typename A>
+inline basic_string<C, T, A> operator+(const basic_string<C, T, A> &a, basic_string<C, T, A> &&b) { return std::move(b.insert(0, a)); }
+template <typename C, typename T, typename A>
+inline basic_string<C, T, A> operator+(basic_string<C, T, A> &&a, basic_string<C, T, A> &&b) { return std::move(a.append(b)); }
+template <typename C, typename T, typename A>
+inline basic_string<C, T, A> operator+(basic_string<C, T, A> &&a, const C *b) { return std::move(a.append(b)); }
+template <typename C, typename T, typename A>
+inline basic_string<C, T, A> operator+(const C *a, basic_string<C, T, A> &&b) { return std::move(b.insert(0, a)); }
+template <typename C, typename T, typename A>
+inline basic_string<C, T, A> operator+(basic_string<C, T, A> &&a, C b) { return std::move(a += b); }
+template <typename C, typename T, typename A>
+inline basic_string<C, T, A> operator+(C a, basic_string<C, T, A> &&b) { return std::move(b.insert(0, 1, a)); }
+
+/* ---------- Comparison ---------- */
+
+template <typename C, typename T, typename A>
+inline bool operator==(const basic_string<C, T, A> &a, const basic_string<C, T, A> &b) noexcept {
+    return a.size() == b.size() && T::compare(a.data(), b.data(), a.size()) == 0;
+}
+template <typename C, typename T, typename A>
+inline bool operator==(const basic_string<C, T, A> &a, const C *b) { return a.compare(b) == 0; }
+template <typename C, typename T, typename A>
+inline bool operator==(const C *a, const basic_string<C, T, A> &b) { return b.compare(a) == 0; }
+template <typename C, typename T, typename A>
+inline bool operator!=(const basic_string<C, T, A> &a, const basic_string<C, T, A> &b) noexcept { return !(a == b); }
+template <typename C, typename T, typename A>
+inline bool operator!=(const basic_string<C, T, A> &a, const C *b) { return a.compare(b) != 0; }
+template <typename C, typename T, typename A>
+inline bool operator!=(const C *a, const basic_string<C, T, A> &b) { return b.compare(a) != 0; }
+template <typename C, typename T, typename A>
+inline bool operator<(const basic_string<C, T, A> &a, const basic_string<C, T, A> &b) noexcept { return a.compare(b) < 0; }
+template <typename C, typename T, typename A>
+inline bool operator<(const basic_string<C, T, A> &a, const C *b) { return a.compare(b) < 0; }
+template <typename C, typename T, typename A>
+inline bool operator<(const C *a, const basic_string<C, T, A> &b) { return b.compare(a) > 0; }
+template <typename C, typename T, typename A>
+inline bool operator>(const basic_string<C, T, A> &a, const basic_string<C, T, A> &b) noexcept { return a.compare(b) > 0; }
+template <typename C, typename T, typename A>
+inline bool operator>(const basic_string<C, T, A> &a, const C *b) { return a.compare(b) > 0; }
+template <typename C, typename T, typename A>
+inline bool operator>(const C *a, const basic_string<C, T, A> &b) { return b.compare(a) < 0; }
+template <typename C, typename T, typename A>
+inline bool operator<=(const basic_string<C, T, A> &a, const basic_string<C, T, A> &b) noexcept { return a.compare(b) <= 0; }
+template <typename C, typename T, typename A>
+inline bool operator<=(const basic_string<C, T, A> &a, const C *b) { return a.compare(b) <= 0; }
+template <typename C, typename T, typename A>
+inline bool operator<=(const C *a, const basic_string<C, T, A> &b) { return b.compare(a) >= 0; }
+template <typename C, typename T, typename A>
+inline bool operator>=(const basic_string<C, T, A> &a, const basic_string<C, T, A> &b) noexcept { return a.compare(b) >= 0; }
+template <typename C, typename T, typename A>
+inline bool operator>=(const basic_string<C, T, A> &a, const C *b) { return a.compare(b) >= 0; }
+template <typename C, typename T, typename A>
+inline bool operator>=(const C *a, const basic_string<C, T, A> &b) { return b.compare(a) <= 0; }
+
+template <> struct hash<string> : __wasmicc::text_hash<string> {};
+template <> struct hash<wstring> : __wasmicc::text_hash<wstring> {};
+template <> struct hash<u16string> : __wasmicc::text_hash<u16string> {};
+template <> struct hash<u32string> : __wasmicc::text_hash<u32string> {};
+
+inline namespace literals {
+inline namespace string_literals {
+inline string operator""s(const char *s, size_t n) { return string(s, n); }
+inline wstring operator""s(const wchar_t *s, size_t n) { return wstring(s, n); }
+inline u16string operator""s(const char16_t *s, size_t n) { return u16string(s, n); }
+inline u32string operator""s(const char32_t *s, size_t n) { return u32string(s, n); }
+}
+}
+}
+
+/* ---------- Numbers ---------- */
+
+namespace __wasmicc {
+/* Reads a number with a C function and stops where the standard library would throw. */
+template <typename Convert>
+inline auto read_number(const char *function, std::size_t *used, Convert convert) {
+    const int outer = errno;
+    errno = 0;
+    std::size_t length = 0;
+    auto value = convert(length);
+    const int error = errno;
+    errno = outer;
+    if (error == ERANGE) fail(function, "the number is out of range");
+    if (length == 0) fail(function, "the text does not start with a number");
+    if (used != nullptr) *used = length;
+    return value;
+}
+
+/* The digits of a whole number, as text of type S. */
+template <typename S>
+inline S whole_text(unsigned long long value, bool negative) {
+    typename S::value_type digits[24];
+    typename S::value_type *const end = digits + 24;
+    typename S::value_type *p = end;
+    do *--p = static_cast<typename S::value_type>('0' + static_cast<int>(value % 10));
+    while ((value /= 10) != 0);
+    if (negative) *--p = '-';
+    return S(p, static_cast<std::size_t>(end - p));
+}
+template <typename S>
+inline S signed_text(long long value) {
+    const unsigned long long bits = static_cast<unsigned long long>(value);
+    return whole_text<S>(value < 0 ? 0 - bits : bits, value < 0);
+}
+/* A floating-point number with six decimals, as text of type S. */
+template <typename S, typename F>
+inline S decimal_text(const char *format, F value) {
+    char digits[64];
+    const int n = ::snprintf(digits, sizeof(digits), format, value);
+    if (n < static_cast<int>(sizeof(digits))) return S(digits, digits + n);
+    std::string longer(static_cast<std::size_t>(n), '\0');
+    ::snprintf(longer.data(), longer.size() + 1, format, value);
+    return S(longer.begin(), longer.end());
+}
+}
+
+namespace std {
+inline long stol(const string &s, size_t *used = nullptr, int base = 10) {
+    return __wasmicc::read_number("stol", used, [&](size_t &n) {
+        char *end;
+        long v = ::strtol(s.c_str(), &end, base);
+        n = static_cast<size_t>(end - s.c_str());
+        return v;
+    });
+}
+inline unsigned long stoul(const string &s, size_t *used = nullptr, int base = 10) {
+    return __wasmicc::read_number("stoul", used, [&](size_t &n) {
+        char *end;
+        unsigned long v = ::strtoul(s.c_str(), &end, base);
+        n = static_cast<size_t>(end - s.c_str());
+        return v;
+    });
+}
+inline long long stoll(const string &s, size_t *used = nullptr, int base = 10) {
+    return __wasmicc::read_number("stoll", used, [&](size_t &n) {
+        char *end;
+        long long v = ::strtoll(s.c_str(), &end, base);
+        n = static_cast<size_t>(end - s.c_str());
+        return v;
+    });
+}
+inline unsigned long long stoull(const string &s, size_t *used = nullptr, int base = 10) {
+    return __wasmicc::read_number("stoull", used, [&](size_t &n) {
+        char *end;
+        unsigned long long v = ::strtoull(s.c_str(), &end, base);
+        n = static_cast<size_t>(end - s.c_str());
+        return v;
+    });
+}
+inline int stoi(const string &s, size_t *used = nullptr, int base = 10) {
+    return __wasmicc::read_number("stoi", used, [&](size_t &n) {
+        char *end;
+        long v = ::strtol(s.c_str(), &end, base);
+        n = static_cast<size_t>(end - s.c_str());
+        return static_cast<int>(v);
+    });
+}
+inline float stof(const string &s, size_t *used = nullptr) {
+    return __wasmicc::read_number("stof", used, [&](size_t &n) {
+        char *end;
+        float v = ::strtof(s.c_str(), &end);
+        n = static_cast<size_t>(end - s.c_str());
+        return v;
+    });
+}
+inline double stod(const string &s, size_t *used = nullptr) {
+    return __wasmicc::read_number("stod", used, [&](size_t &n) {
+        char *end;
+        double v = ::strtod(s.c_str(), &end);
+        n = static_cast<size_t>(end - s.c_str());
+        return v;
+    });
+}
+inline long double stold(const string &s, size_t *used = nullptr) {
+    return __wasmicc::read_number("stold", used, [&](size_t &n) {
+        char *end;
+        long double v = ::strtold(s.c_str(), &end);
+        n = static_cast<size_t>(end - s.c_str());
+        return v;
+    });
+}
+
+inline long stol(const wstring &s, size_t *used = nullptr, int base = 10) {
+    return __wasmicc::read_number("stol", used, [&](size_t &n) {
+        wchar_t *end;
+        long v = ::wcstol(s.c_str(), &end, base);
+        n = static_cast<size_t>(end - s.c_str());
+        return v;
+    });
+}
+inline unsigned long stoul(const wstring &s, size_t *used = nullptr, int base = 10) {
+    return __wasmicc::read_number("stoul", used, [&](size_t &n) {
+        wchar_t *end;
+        unsigned long v = ::wcstoul(s.c_str(), &end, base);
+        n = static_cast<size_t>(end - s.c_str());
+        return v;
+    });
+}
+inline long long stoll(const wstring &s, size_t *used = nullptr, int base = 10) {
+    return __wasmicc::read_number("stoll", used, [&](size_t &n) {
+        wchar_t *end;
+        long long v = ::wcstoll(s.c_str(), &end, base);
+        n = static_cast<size_t>(end - s.c_str());
+        return v;
+    });
+}
+inline unsigned long long stoull(const wstring &s, size_t *used = nullptr, int base = 10) {
+    return __wasmicc::read_number("stoull", used, [&](size_t &n) {
+        wchar_t *end;
+        unsigned long long v = ::wcstoull(s.c_str(), &end, base);
+        n = static_cast<size_t>(end - s.c_str());
+        return v;
+    });
+}
+inline int stoi(const wstring &s, size_t *used = nullptr, int base = 10) {
+    return __wasmicc::read_number("stoi", used, [&](size_t &n) {
+        wchar_t *end;
+        long v = ::wcstol(s.c_str(), &end, base);
+        n = static_cast<size_t>(end - s.c_str());
+        return static_cast<int>(v);
+    });
+}
+inline float stof(const wstring &s, size_t *used = nullptr) {
+    return __wasmicc::read_number("stof", used, [&](size_t &n) {
+        wchar_t *end;
+        float v = ::wcstof(s.c_str(), &end);
+        n = static_cast<size_t>(end - s.c_str());
+        return v;
+    });
+}
+inline double stod(const wstring &s, size_t *used = nullptr) {
+    return __wasmicc::read_number("stod", used, [&](size_t &n) {
+        wchar_t *end;
+        double v = ::wcstod(s.c_str(), &end);
+        n = static_cast<size_t>(end - s.c_str());
+        return v;
+    });
+}
+inline long double stold(const wstring &s, size_t *used = nullptr) {
+    return __wasmicc::read_number("stold", used, [&](size_t &n) {
+        wchar_t *end;
+        long double v = ::wcstold(s.c_str(), &end);
+        n = static_cast<size_t>(end - s.c_str());
+        return v;
+    });
+}
+
+inline string to_string(int v) { return __wasmicc::signed_text<string>(v); }
+inline string to_string(long v) { return __wasmicc::signed_text<string>(v); }
+inline string to_string(long long v) { return __wasmicc::signed_text<string>(v); }
+inline string to_string(unsigned v) { return __wasmicc::whole_text<string>(v, false); }
+inline string to_string(unsigned long v) { return __wasmicc::whole_text<string>(v, false); }
+inline string to_string(unsigned long long v) { return __wasmicc::whole_text<string>(v, false); }
+inline string to_string(float v) { return __wasmicc::decimal_text<string>("%f", static_cast<double>(v)); }
+inline string to_string(double v) { return __wasmicc::decimal_text<string>("%f", v); }
+inline string to_string(long double v) { return __wasmicc::decimal_text<string>("%Lf", v); }
+
+inline wstring to_wstring(int v) { return __wasmicc::signed_text<wstring>(v); }
+inline wstring to_wstring(long v) { return __wasmicc::signed_text<wstring>(v); }
+inline wstring to_wstring(long long v) { return __wasmicc::signed_text<wstring>(v); }
+inline wstring to_wstring(unsigned v) { return __wasmicc::whole_text<wstring>(v, false); }
+inline wstring to_wstring(unsigned long v) { return __wasmicc::whole_text<wstring>(v, false); }
+inline wstring to_wstring(unsigned long long v) { return __wasmicc::whole_text<wstring>(v, false); }
+inline wstring to_wstring(float v) { return __wasmicc::decimal_text<wstring>("%f", static_cast<double>(v)); }
+inline wstring to_wstring(double v) { return __wasmicc::decimal_text<wstring>("%f", v); }
+inline wstring to_wstring(long double v) { return __wasmicc::decimal_text<wstring>("%Lf", v); }
 }
 #endif

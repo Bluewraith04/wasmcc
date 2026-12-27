@@ -337,6 +337,7 @@ target_sources(wasmicc_cpp PRIVATE
     lang/cpp/cpp_constexpr.c
     lang/cpp/cpp_deduce.c
     lang/cpp/cpp_init.c
+    lang/cpp/cpp_literal.c
     lang/cpp/cpp_new.c
     lang/cpp/cpp_diag.c
     lang/cpp/cpp_elab.c

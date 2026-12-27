@@ -1087,7 +1087,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_string_basics", stage: 11, title: "T51: std::string construction, concatenation and element access",
+        id: "t_string_basics", stage: 11, status: "supported", title: "T51: std::string construction, concatenation and element access",
         note: "does not compile yet (no matching function for call)",
         code: c`#include <cstdio>
 #include <string>
@@ -1110,7 +1110,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_string_find_substr", stage: 11, title: "T52: std::string find, rfind, substr and npos",
+        id: "t_string_find_substr", stage: 11, status: "supported", title: "T52: std::string find, rfind, substr and npos",
         note: "does not compile yet (use of undeclared identifier)",
         code: c`#include <cstdio>
 #include <string>
@@ -1132,7 +1132,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_string_modify", stage: 11, title: "T53: std::string insert, erase, replace, append, push_back, resize",
+        id: "t_string_modify", stage: 11, status: "supported", title: "T53: std::string insert, erase, replace, append, push_back, resize",
         note: "does not compile yet (no member with that name)",
         code: c`#include <cstdio>
 #include <string>
@@ -1165,7 +1165,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_string_convert", stage: 11, title: "T54: std::to_string, stoi, stol, stod",
+        id: "t_string_convert", stage: 11, status: "supported", title: "T54: std::to_string, stoi, stol, stod",
         note: "does not compile yet (use of undeclared identifier)",
         code: c`#include <cstdio>
 #include <string>
@@ -1184,7 +1184,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_string_iterate_compare", stage: 11, title: "T55: Iterating over and comparing std::string",
+        id: "t_string_iterate_compare", stage: 11, status: "supported", title: "T55: Iterating over and comparing std::string",
         note: "does not compile yet (no member with that name)",
         code: c`#include <cstdio>
 #include <string>
@@ -1207,7 +1207,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_string_view_params", stage: 11, title: "T56: std::string_view parameters, trimming and splitting",
+        id: "t_string_view_params", stage: 11, status: "supported", title: "T56: std::string_view parameters, trimming and splitting",
         note: "does not compile yet (unknown namespace)",
         code: c`#include <cstdio>
 #include <string>
@@ -4787,6 +4787,639 @@ int main() {
     std::printf("%d\n", *cp);
     tmpl<int> t{3};
     std::printf("%d %d\n", &t == nullptr, __builtin_addressof(t)->v);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_string_all_edits", stage: 11, status: "supported", title: "T127: Every way to construct, grow, append to, insert in, erase from and replace in a string",
+        code: c`#include <cstdio>
+#include <string>
+#include <initializer_list>
+#include <utility>
+
+static void show(const char *what, const std::string &s) {
+    std::printf("%s: [%s] size=%d cap=%d end=%d\n", what, s.c_str(), (int)s.size(), (int)s.capacity(), s.c_str()[s.size()]);
+}
+
+struct Named {
+    const char *text;
+    operator std::string_view() const { return text; }
+};
+
+static void constructors() {
+    std::string a, b("plain"), c("cut here", 3), d(4, 'x'), e(b), f(b, 2), g(b, 1, 3), h{'l', 'i', 's', 't'};
+    std::string i(h.begin(), h.end()), j(std::string("moved into place, long enough"));
+    std::string k(std::string_view("view")), l(std::string_view("a view part"), 2, 4), m(Named{"named"});
+    const char *raw = "raw range";
+    std::string n(raw + 4, raw + 9), o(b.rbegin(), b.rend()), p("with\0zero", 9);
+    show("a", a); show("b", b); show("c", c); show("d", d); show("e", e); show("f", f); show("g", g); show("h", h);
+    show("i", i); show("j", j); show("k", k); show("l", l); show("m", m); show("n", n); show("o", o); show("p", p);
+    std::string q = std::move(j);
+    show("q", q);
+    std::printf("moved from: %d %d\n", (int)j.size(), (int)j.capacity());
+}
+
+static void assignment() {
+    std::string s, t = "the quick brown fox jumps";
+    s = t; show("copy", s);
+    s = "short"; show("literal", s);
+    s = 'c'; show("char", s);
+    s = {'a', 'b'}; show("list", s);
+    s = std::string("temporary value that is long"); show("move", s);
+    s = std::string_view("view"); show("view", s);
+    s = Named{"named"}; show("named", s);
+    s = s; show("self", s);
+    s.assign(t); show("assign", s);
+    s.assign(t, 4, 5); show("part", s);
+    s.assign(t, 16); show("tail", s);
+    s.assign("abcdef", 4); show("n", s);
+    s.assign("abc"); show("c str", s);
+    s.assign(3, 'z'); show("fill", s);
+    s.assign(t.begin() + 4, t.begin() + 9); show("range", s);
+    s.assign({'q', 'r'}); show("init", s);
+    s.assign(std::string_view("abcdef"), 1, 3); show("view part", s);
+    s.assign(std::string("xyz")); show("rvalue", s);
+    s = "0123456789"; s.assign(s, 3, 4); show("own part", s);
+    s = "0123456789"; s.assign(s.c_str() + 6); show("own tail", s);
+    s = "0123456789"; s.assign(s.begin() + 1, s.begin() + 4); show("own range", s);
+}
+
+static void growth() {
+    std::string s;
+    int last = -1;
+    for (int i = 0; i < 400; ++i) {
+        s.push_back((char)('a' + i % 26));
+        if ((int)s.capacity() != last) { last = (int)s.capacity(); std::printf("%d:%d ", i, last); }
+    }
+    std::printf("\n");
+    s.shrink_to_fit(); show("shrunk", s.substr(0, 3));
+    std::printf("%d\n", (int)s.capacity());
+    s.resize(20); s.shrink_to_fit(); show("20", s);
+    s.resize(5); s.shrink_to_fit(); show("5", s);
+    s.reserve(30); show("reserve", s);
+    s.reserve(4); show("reserve less", s);
+    s.reserve(); show("reserve none", s);
+    for (int n = 8; n < 30; ++n) std::printf("%d ", (int)std::string(n, 'a').capacity());
+    std::printf("\n");
+    for (int n = 8; n < 60; n += 3) { std::string r; r.reserve(n); std::printf("%d ", (int)r.capacity()); }
+    std::printf("\n");
+    s.resize(12, '-'); show("wider", s);
+    s.resize(14); std::printf("%d %d\n", (int)s.size(), s[13]);
+    s.clear(); show("clear", s);
+    std::printf("%lu %d\n", (unsigned long)s.max_size(), s.empty());
+}
+
+static void appending() {
+    std::string s = "ab", t = "TAIL";
+    s += t; s += "cd"; s += 'e'; s += {'f', 'g'}; s += std::string_view("hi"); show("+=", s);
+    s.append(t).append(t, 1, 2).append(t, 3).append("xyz", 2).append("!").append(2, '?'); show("append", s);
+    s.append(t.begin(), t.end()).append({'1', '2'}).append(std::string_view("345")).append(std::string_view("abcdef"), 2, 2);
+    s.append(t.rbegin(), t.rend()); show("more", s);
+    s = "loop"; s += s; s += s; s.append(s, 1, 6); s.append(s.c_str() + 2, 3); show("own", s);
+    s.append(s.begin(), s.end()); show("own range", s);
+    s.append(0, 'x').append("", 0); show("nothing", s);
+}
+
+static void inserting() {
+    std::string s = "0123456789", t = "TEXT";
+    s.insert(0, t); show("front", s);
+    s.insert(2, t, 1, 2); show("part", s);
+    s.insert(3, t, 2); show("rest", s);
+    s.insert(s.size(), "end", 2); show("end", s);
+    s.insert(1, "c"); s.insert(0, 3, '*'); show("fill", s);
+    auto it = s.insert(s.begin() + 2, 'I'); std::printf("%d %c\n", (int)(it - s.begin()), *it);
+    it = s.insert(s.cbegin() + 1, 2, 'N'); std::printf("%d %c\n", (int)(it - s.begin()), *it);
+    it = s.insert(s.end(), t.begin(), t.end()); std::printf("%d %c\n", (int)(it - s.begin()), *it);
+    it = s.insert(s.begin(), {'(', ')'}); std::printf("%d %c\n", (int)(it - s.begin()), *it);
+    s.insert(1, std::string_view("V")); s.insert(1, std::string_view("abcdef"), 4, 1); show("all", s);
+    s = "abcdef"; s.insert(2, s); show("own", s);
+    s = "abcdef"; s.insert(2, s.c_str() + 1, 4); show("own part", s);
+    s = "abcdef"; s.insert(4, s, 0, 3); show("own copy", s);
+}
+
+static void erasing() {
+    std::string s = "0123456789abcdef";
+    s.erase(12); show("tail", s);
+    s.erase(2, 3); show("middle", s);
+    s.erase(0, 1); show("first", s);
+    auto it = s.erase(s.begin() + 1); std::printf("%c\n", *it);
+    it = s.erase(s.begin() + 1, s.begin() + 3); std::printf("%c\n", *it);
+    show("left", s);
+    s.erase(0); show("zero", s);
+    s = "abc"; s.pop_back(); show("pop", s);
+    s.erase(); show("all", s);
+}
+
+static void replacing() {
+    const std::string base = "one two three four";
+    std::string s, t = "REPLACEMENT";
+    s = base; s.replace(4, 3, t); show("1", s);
+    s = base; s.replace(4, 3, t, 2, 4); show("2", s);
+    s = base; s.replace(4, 3, t, 8); show("3", s);
+    s = base; s.replace(4, 3, "xyz!", 2); show("4", s);
+    s = base; s.replace(4, 100, "xyz!"); show("5", s);
+    s = base; s.replace(0, 0, 3, '-'); show("6", s);
+    s = base; s.replace(s.begin(), s.begin() + 3, t); show("7", s);
+    s = base; s.replace(s.begin(), s.begin() + 3, "abcd", 3); show("8", s);
+    s = base; s.replace(s.begin(), s.begin() + 3, "abcd"); show("9", s);
+    s = base; s.replace(s.begin(), s.begin() + 3, 5, '+'); show("10", s);
+    s = base; s.replace(s.begin(), s.begin() + 3, t.begin(), t.begin() + 2); show("11", s);
+    s = base; s.replace(s.begin(), s.begin() + 3, {'l', 'i'}); show("12", s);
+    s = base; s.replace(4, 3, std::string_view("view")); show("13", s);
+    s = base; s.replace(4, 3, std::string_view("a view"), 2, 3); show("14", s);
+    s = base; s.replace(s.begin(), s.begin() + 1, std::string_view("V")); show("15", s);
+    s = "abcdefgh"; s.replace(1, 2, s); show("own", s);
+    s = "abcdefgh"; s.replace(1, 4, s.c_str() + 2, 2); show("own less", s);
+    s = "abcdefgh"; s.reserve(40); s.replace(1, 2, s.c_str() + 2, 5); show("own more", s);
+}
+
+int main() {
+    constructors(); assignment(); growth(); appending(); inserting(); erasing(); replacing();
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_string_all_searches", stage: 11, status: "supported", title: "T128: String searches, comparisons, custom traits, allocators, swap, hash and deduction",
+        code: c`#include <cstdio>
+#include <functional>
+#include <iterator>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+using namespace std::string_literals;
+
+static int sign(int n) { return n < 0 ? -1 : n > 0; }
+static int at(std::string::size_type n) { return n == std::string::npos ? -1 : (int)n; }
+
+static void searching() {
+    const std::string s = "she sells sea shells by the sea shore";
+    std::printf("%d %d %d %d %d %d\n", at(s.find("sea")), at(s.find("sea", 11)), at(s.find("sea", 30)), at(s.find('l')), at(s.find(std::string("sh"), 1)), at(s.find("shy", 0, 2)));
+    std::printf("%d %d %d %d %d %d\n", at(s.rfind("sea")), at(s.rfind("sea", 20)), at(s.rfind("sea", 5)), at(s.rfind('l')), at(s.rfind('s', 0)), at(s.rfind("shy", 100, 2)));
+    std::printf("%d %d %d %d\n", at(s.find("")), at(s.find("", 37)), at(s.find("", 38)), at(s.rfind("")));
+    std::printf("%d %d %d %d\n", at(s.find_first_of("lb")), at(s.find_first_of("lb", 9)), at(s.find_first_of('y')), at(s.find_first_of("xyz", 0, 1)));
+    std::printf("%d %d %d %d\n", at(s.find_last_of("lb")), at(s.find_last_of("lb", 9)), at(s.find_last_of('y')), at(s.find_last_of(std::string_view("qt"))));
+    std::printf("%d %d %d %d\n", at(s.find_first_not_of("shel ")), at(s.find_first_not_of('s')), at(s.find_first_not_of("s", 8)), at(s.find_first_not_of(s)));
+    std::printf("%d %d %d %d\n", at(s.find_last_not_of("shore")), at(s.find_last_not_of('e')), at(s.find_last_not_of("s", 0)), at(s.find_last_not_of(s)));
+    std::printf("%d %d %d\n", at(std::string().find('a')), at(std::string().rfind("")), at(std::string().find_last_of("a")));
+    std::printf("[%s] [%s] [%s] [%s]\n", s.substr(4, 5).c_str(), s.substr(32).c_str(), s.substr(37).c_str(), s.substr(30, 100).c_str());
+    char part[8] = {};
+    std::printf("%d ", (int)s.copy(part, 5, 4));
+    std::printf("%s\n", part);
+}
+
+static void comparing() {
+    std::string a = "apple", b = "apply", c = "app";
+    std::printf("%d%d%d%d%d%d ", a == b, a != b, a < b, a > b, a <= b, a >= b);
+    std::printf("%d%d%d%d%d%d ", a == "apple", a != "apple", a < "apple", a > "apple", a <= "apple", a >= "apple");
+    std::printf("%d%d%d%d%d%d\n", "app" == a, "app" != a, "app" < a, "app" > a, "app" <= a, "app" >= a);
+    std::string_view v = "apply";
+    std::printf("%d%d%d%d%d\n", a == v, v == b, a < v, v > c, v != a);
+    std::printf("%d %d %d %d\n", sign(a.compare(b)), sign(a.compare(c)), sign(c.compare(a)), sign(a.compare("apple")));
+    std::printf("%d %d %d ", sign(a.compare(0, 3, c)), sign(a.compare(0, 3, b, 0, 3)), sign(a.compare(3, 2, "le")));
+    std::printf("%d %d %d\n", sign(a.compare(3, 2, "lemon", 2)), sign(a.compare(v)), sign(a.compare(0, 4, v, 0, 4)));
+    std::printf("%d %d\n", std::string("\xff") > "a", std::string("a\0b", 3) == std::string("a\0c", 3));
+}
+
+static void adding() {
+    std::string a = "left", b = "right";
+    std::string r[] = {a + b, a + "!", "!" + a, a + '+', '+' + a, std::string("t") + b, a + std::string("t"),
+                       std::string("t") + std::string("u"), std::string("t") + "lit", "lit" + std::string("t"),
+                       std::string("t") + 'c', 'c' + std::string("t"), a + " and " + b + ", " + std::to_string(3)};
+    for (auto &s : r) std::printf("%s:%d ", s.c_str(), (int)s.capacity());
+    std::printf("\n%s %d\n", ("zero\0inside"s).c_str(), (int)"zero\0inside"s.size());
+}
+
+static void iterating() {
+    std::string s = "iterate";
+    for (auto it = s.begin(); it != s.end(); ++it) *it = (char)(*it - 32);
+    for (auto it = s.crbegin(); it != s.crend(); ++it) std::printf("%c", *it);
+    std::string::const_iterator from = s.begin(), to = s.cend();
+    std::printf(" %d %c %c %d %d\n", (int)(to - from), from[2], *(from + 3), from < to, s.begin() == from);
+    std::string::iterator i = s.begin();
+    i += 3; --i; std::printf("%c ", *i++); std::printf("%c ", *i--); std::printf("%c %c\n", *i, *(1 + i));
+    std::printf("%d %c %c\n", (int)std::distance(s.begin(), s.end()), *std::next(s.begin(), 2), *std::prev(s.end()));
+    std::printf("%c %c %c\n", s.front(), s.back(), s.at(1));
+    s.front() = 'i'; s.back() = 'e'; s.data()[1] = 't'; s[2] = 'e';
+    std::printf("%s\n", s.data());
+    std::printf("%d %d\n", std::is_same_v<std::iterator_traits<std::string::iterator>::iterator_category, std::random_access_iterator_tag>,
+                std::is_convertible_v<std::string::const_iterator, std::string::iterator>);
+}
+
+struct NoCase : std::char_traits<char> {
+    static char up(char c) { return c >= 'a' && c <= 'z' ? (char)(c - 32) : c; }
+    static bool eq(char a, char b) { return up(a) == up(b); }
+    static bool lt(char a, char b) { return up(a) < up(b); }
+    static int compare(const char *a, const char *b, std::size_t n) {
+        for (; n > 0; --n, ++a, ++b) {
+            if (lt(*a, *b)) return -1;
+            if (lt(*b, *a)) return 1;
+        }
+        return 0;
+    }
+    static const char *find(const char *s, std::size_t n, const char &c) {
+        for (; n > 0; --n, ++s) if (eq(*s, c)) return s;
+        return nullptr;
+    }
+};
+
+static int live = 0;
+template <typename T>
+struct Counting {
+    using value_type = T;
+    int id;
+    explicit Counting(int i) : id(i) {}
+    template <typename U>
+    Counting(const Counting<U> &o) : id(o.id) {}
+    T *allocate(std::size_t n) { live += (int)n; return static_cast<T *>(::operator new(n * sizeof(T))); }
+    void deallocate(T *p, std::size_t n) { live -= (int)n; ::operator delete(p); }
+    template <typename U> bool operator==(const Counting<U> &o) const { return id == o.id; }
+    template <typename U> bool operator!=(const Counting<U> &o) const { return id != o.id; }
+};
+
+static void customising() {
+    using Ci = std::basic_string<char, NoCase>;
+    Ci a = "Mixed Case", b = "MIXED case";
+    std::printf("%d %d %d %d\n", a == b, (int)a.find("cASE"), (int)a.find_first_of("e"), a < Ci("mixee"));
+    using Cs = std::basic_string<char, std::char_traits<char>, Counting<char>>;
+    {
+        Cs s("a string that needs memory", Counting<char>(1)), t(Counting<char>(2));
+        std::printf("%d %d\n", live, s.get_allocator().id);
+        t = s; std::printf("%d %d\n", live, t.get_allocator().id);
+        Cs u(std::move(s)); std::printf("%d %d\n", live, u.get_allocator().id);
+        t = std::move(u); std::printf("%d %d %s\n", live, t.get_allocator().id, t.c_str());
+        Cs v(std::move(t), Counting<char>(3)); std::printf("%d %d\n", live, v.get_allocator().id);
+        v.shrink_to_fit(); v = "x"; v.shrink_to_fit(); std::printf("%d\n", live);
+    }
+    std::printf("%d\n", live);
+}
+
+int main() {
+    searching(); comparing(); adding(); iterating(); customising();
+    std::string x = "first", y = "second one, which is on the heap";
+    x.swap(y); std::printf("%s|%s\n", x.c_str(), y.c_str());
+    swap(x, y); std::printf("%s|%s\n", x.c_str(), y.c_str());
+    std::printf("%u %u %u\n", (unsigned)std::hash<std::string>()("hash me"), (unsigned)std::hash<std::string_view>()("hash me"), (unsigned)std::hash<std::string>()(""));
+    std::printf("%d %d %d\n", (int)sizeof(std::string), (int)sizeof(std::wstring), (int)sizeof(std::string_view));
+    std::basic_string deduced("abc");
+    std::basic_string again(y.begin(), y.end());
+    std::basic_string viewed(std::string_view("v"));
+    std::printf("%s %s %s\n", deduced.c_str(), again.c_str(), viewed.c_str());
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_string_wide_convert", stage: 11, status: "supported", title: "T129: Wide and Unicode strings, char_traits and number conversions",
+        code: c`#include <cerrno>
+#include <cfloat>
+#include <climits>
+#include <cstdio>
+#include <functional>
+#include <string>
+
+template <typename C>
+static void show(const std::basic_string<C> &s) {
+    std::printf("%d/%d:", (int)s.size(), (int)s.capacity());
+    for (C c : s) std::printf(" %x", (unsigned)c);
+    std::printf("\n");
+}
+
+template <typename C>
+static void wide(const C *text, const C *more) {
+    std::basic_string<C> s = text;
+    show(s);
+    int last = -1;
+    std::basic_string<C> grow;
+    for (int i = 0; i < 100; ++i) {
+        grow += text[0];
+        if ((int)grow.capacity() != last) { last = (int)grow.capacity(); std::printf("%d:%d ", i, last); }
+    }
+    std::printf("%lu\n", (unsigned long)grow.max_size());
+    s += more; s.insert(1, 2, text[1]); s.replace(0, 1, more); s.erase(2, 1);
+    show(s);
+    std::printf("%d %d %d\n", (int)s.find(more), (int)s.rfind(text[1]), s < std::basic_string<C>(more));
+    show(s.substr(1, 2) + text);
+    std::printf("%u\n", (unsigned)std::hash<std::basic_string<C>>()(s));
+}
+
+template <typename Traits>
+static void traits() {
+    using C = typename Traits::char_type;
+    C a[8] = {};
+    const C b[] = {C('a'), C('b'), C('c'), C(0)};
+    std::printf("%d ", (int)Traits::length(b));
+    Traits::copy(a, b, 4); Traits::move(a + 1, a, 3); Traits::assign(a[5], C('z')); Traits::assign(a + 6, 1, C('y'));
+    for (int i = 0; i < 7; ++i) std::printf("%x ", (unsigned)a[i]);
+    std::printf("%d %d ", Traits::compare(b, b, 3), Traits::compare(b, a, 2) > 0);
+    std::printf("%d %d ", (int)(Traits::find(b, 3, C('c')) - b), Traits::find(b, 3, C('q')) == nullptr);
+    std::printf("%d %d ", Traits::eq(b[0], a[0]), Traits::lt(C(-1), C(1)));
+    std::printf("%d %d ", Traits::eq_int_type(Traits::eof(), Traits::to_int_type(C(-2))), Traits::not_eof(Traits::eof()) != Traits::eof());
+    std::printf("%x %x\n", (unsigned)Traits::to_int_type(C(-3)), (unsigned)Traits::to_char_type(Traits::to_int_type(C('k'))));
+}
+
+int main() {
+    wide(L"wide", L"MORE of it"); wide(u"utf16", u"more"); wide(U"utf32", U"more"); wide("plain", "more");
+    traits<std::char_traits<char>>(); traits<std::char_traits<wchar_t>>();
+    traits<std::char_traits<char16_t>>(); traits<std::char_traits<char32_t>>();
+
+    std::printf("%s %s %s\n", std::to_string(INT_MIN).c_str(), std::to_string(UINT_MAX).c_str(), std::to_string(0).c_str());
+    std::printf("%s %s %s\n", std::to_string(LLONG_MIN).c_str(), std::to_string(ULLONG_MAX).c_str(), std::to_string(LONG_MAX).c_str());
+    std::printf("%s %s %s %s\n", std::to_string(-0.0).c_str(), std::to_string(1.0f / 3).c_str(), std::to_string(1e22).c_str(), std::to_string(2.0000005).c_str());
+    std::printf("%s\n%d\n", std::to_string(DBL_MAX).c_str(), (int)std::to_string(-DBL_MAX).size());
+    std::printf("%s %s %s\n", std::to_string('a').c_str(), std::to_string(true).c_str(), std::to_string(2.5L).c_str());
+    for (const std::wstring &w : {std::to_wstring(-45), std::to_wstring(45ull), std::to_wstring(1.25)}) {
+        for (wchar_t c : w) std::printf("%c", (char)c);
+        std::printf("\n");
+    }
+
+    std::size_t used = 99;
+    errno = 7;
+    std::printf("%d ", std::stoi(" \t+12xyz", &used)); std::printf("%d ", (int)used);
+    std::printf("%d ", std::stoi("0x1F", &used, 0)); std::printf("%d ", (int)used);
+    std::printf("%d %d %d\n", std::stoi("-077", nullptr, 0), std::stoi("zz", nullptr, 36), errno);
+    std::printf("%ld %lu %lld %llu\n", std::stol("-2147483648"), std::stoul("4294967295"), std::stoll("9223372036854775807"), std::stoull("18446744073709551615"));
+    std::printf("%g ", (double)std::stof("1.5e3abc", &used)); std::printf("%d ", (int)used);
+    std::printf("%g %g %g\n", std::stod("  -0x1p4"), std::stod("inf"), (double)std::stold("1e-3"));
+    std::printf("%d %ld %g\n", std::stoi(L"321"), std::stol(L"-5 ", &used), std::stod(L"2.25z", &used));
+    std::printf("%d\n", (int)used);
+
+    std::streampos p = 10, q = p + std::streamoff(5);
+    p += 2;
+    std::printf("%d %d %d %d\n", (int)std::streamoff(p), (int)(q - p), p == q, p != q);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_string_view_all", stage: 11, status: "supported", title: "T130: string_view members, constant evaluation and literals",
+        code: c`#include <cstdio>
+#include <functional>
+#include <iterator>
+#include <string>
+#include <string_view>
+#include <type_traits>
+using namespace std::literals;
+
+static int sign(int n) { return n < 0 ? -1 : n > 0; }
+static int at(std::size_t n) { return n == std::string_view::npos ? -1 : (int)n; }
+
+constexpr std::string_view text = "count the words in this text";
+constexpr int words(std::string_view s) {
+    int n = 0;
+    bool in = false;
+    for (char c : s) {
+        if (c == ' ') in = false;
+        else if (!in) { in = true; ++n; }
+    }
+    return n;
+}
+constexpr std::string_view file_name(std::string_view path) {
+    std::size_t slash = path.rfind('/');
+    return slash == std::string_view::npos ? path : path.substr(slash + 1);
+}
+static_assert(words(text) == 6);
+static_assert(text.size() == 28 && text.length() == 28 && !text.empty());
+static_assert(text.find("words") == 10 && text.find('w') == 10 && text.find("none") == std::string_view::npos);
+static_assert(text.rfind("t") == 27 && text.find_first_of("xyz") == 26 && text.find_last_not_of("txe ") == 22);
+static_assert(text.find_last_of("w") == 10 && text.find_first_not_of("count") == 5);
+static_assert(file_name("/usr/lib/a.txt") == "a.txt");
+static_assert("abc"sv < "abd"sv && "abc"sv != "ab"sv && "b"sv >= "a"sv && "abc"sv.compare("abc") == 0);
+static_assert(text[1] == 'o' && text.at(2) == 'u' && text.front() == 'c' && text.back() == 't');
+static_assert(*text.begin() == 'c' && *(text.end() - 1) == 't' && *text.rbegin() == 't');
+static_assert(std::char_traits<char>::length("four") == 4 && std::char_traits<char>::compare("ab", "ac", 1) == 0);
+
+struct Word {
+    std::string text;
+    operator std::string_view() const { return text; }
+};
+
+static void print(std::string_view s) { std::printf("[%.*s]", (int)s.size(), s.data()); }
+
+int main() {
+    std::string_view s = "view of a view", none, part("counted", 5);
+    print(s); print(none); print(part); print(Word{"word"}); print(std::string("string"));
+    std::printf(" %d %d\n", none.data() == nullptr, none.empty());
+    std::string_view cut = s;
+    cut.remove_prefix(5); print(cut);
+    cut.remove_suffix(5); print(cut);
+    cut.swap(part); print(cut); print(part);
+    print(s.substr()); print(s.substr(5)); print(s.substr(5, 2)); print(s.substr(14)); std::printf("\n");
+    char out[6] = {};
+    std::printf("%d ", (int)s.copy(out, 4)); std::printf("%s ", out);
+    std::printf("%d ", (int)s.copy(out, 5, 12)); std::printf("%s\n", out);
+
+    std::printf("%d %d %d %d %d\n", at(s.find("view")), at(s.find("view", 1)), at(s.find("view", 11)), at(s.find("vix", 0, 2)), at(s.find("")));
+    std::printf("%d %d %d %d %d\n", at(s.rfind("view")), at(s.rfind("view", 9)), at(s.rfind('v', 9)), at(s.rfind("fig", 20, 1)), at(s.rfind("")));
+    std::printf("%d %d %d %d\n", at(s.find_first_of("fw")), at(s.find_first_of("fw", 4)), at(s.find_first_of('z')), at(s.find_first_of("zf", 0, 1)));
+    std::printf("%d %d %d %d\n", at(s.find_last_of("fw")), at(s.find_last_of("fw", 9)), at(s.find_last_of('o')), at(s.find_last_of("")));
+    std::printf("%d %d %d %d\n", at(s.find_first_not_of("view")), at(s.find_first_not_of(' ', 4)), at(s.find_first_not_of("v")), at(s.find_first_not_of("")));
+    std::printf("%d %d %d %d\n", at(s.find_last_not_of("view")), at(s.find_last_not_of(' ', 9)), at(s.find_last_not_of("w")), at(none.find_last_not_of("")));
+    std::printf("%d %d %d %d\n", at(none.find("")), at(none.find("a")), at(none.rfind("")), at(none.find('a')));
+
+    std::printf("%d %d %d %d\n", sign(s.compare("view")), sign(s.compare(0, 4, "view")), sign(s.compare(0, 4, s, 10, 4)), sign(s.compare(0, 2, "vier", 2)));
+    std::string owned = "view";
+    std::printf("%d%d%d%d%d%d ", s == owned, owned != s, s > owned, owned < s, s <= "view", "view" >= s);
+    std::printf("%d%d%d\n", Word{"view"} == part, s == s, "\xff"sv > "a"sv);
+
+    for (auto it = s.crbegin(); it != s.crend(); ++it) std::printf("%c", *it);
+    std::printf(" %d\n", (int)std::distance(s.begin(), s.end()));
+    std::printf("%d %d\n", std::is_trivially_copyable_v<std::string_view>, (int)(s.max_size() > 1000));
+    std::printf("%d %d %d %d\n", (int)L"wide"sv.size(), (int)u"sixteen"sv.size(), (int)U"thirty-two"sv.size(), (int)"in\0side"sv.size());
+    std::printf("%d\n", std::hash<std::string_view>()("same") == std::hash<std::string>()("same"));
+    std::basic_string_view deduced("deduced");
+    std::wstring_view w = L"abc";
+    print(deduced); std::printf(" %d %d\n", (int)w.find(L'c'), w < L"abd");
+    std::string made(s.substr(0, 4)); made += part; made.append(s, 4, 3); std::printf("%s\n", made.c_str());
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_user_literals", stage: 11, status: "supported", title: "T131: User-defined literals of every form",
+        code: c`#include <cstddef>
+#include <cstdio>
+#include <cstring>
+
+struct Metres { long double n; };
+constexpr Metres operator""_m(long double v) { return Metres{v}; }
+constexpr Metres operator""_m(unsigned long long v) { return Metres{static_cast<long double>(v)}; }
+constexpr Metres operator""_km(long double v) { return Metres{v * 1000}; }
+constexpr Metres operator+(Metres a, Metres b) { return Metres{a.n + b.n}; }
+
+constexpr unsigned long long operator""_b(const char *digits) {
+    unsigned long long v = 0;
+    for (; *digits; ++digits) if (*digits != '\'') v = v * 2 + (*digits - '0');
+    return v;
+}
+template <char... C>
+constexpr int operator""_count() { return sizeof...(C); }
+template <char... C>
+constexpr int operator"" _sum() { return (0 + ... + (C - '0')); }
+
+struct Text { const char *s; std::size_t n; };
+Text operator""_t(const char *s, std::size_t n) { return Text{s, n}; }
+int operator""_t(char c) { return c + 1000; }
+std::size_t operator""_t(const wchar_t *, std::size_t n) { return n + 100; }
+std::size_t operator""_t(const char16_t *, std::size_t n) { return n + 200; }
+std::size_t operator""_t(const char32_t *, std::size_t n) { return n + 300; }
+
+namespace units {
+inline namespace literals {
+constexpr int operator""s(unsigned long long v) { return (int)v; }
+constexpr int operator""min(unsigned long long v) { return (int)v * 60; }
+constexpr double operator""if(long double v) { return (double)v / 2; }
+constexpr int operator""_e(unsigned long long v) { return (int)v + 1; }
+}
+}
+namespace other { constexpr int operator""_o(unsigned long long v) { return -(int)v; } }
+
+struct Holder {
+    int v;
+    friend Holder operator""_holder(unsigned long long v) { return Holder{(int)v}; }
+};
+Holder operator""_holder(unsigned long long v);
+
+#define DISTANCE 5_m
+#define SHOW(x) std::printf("%s = %d\n", #x, (int)(x))
+
+int main() {
+    constexpr Metres d = 1.5_km + 20_m + 0.5_m;
+    static_assert((int)d.n == 1520, "constant");
+    std::printf("%.1f %.1f\n", (double)d.n, (double)(DISTANCE).n);
+    static_assert(1011_b == 11, "raw");
+    std::printf("%llu %llu\n", 1011_b, 1'0000_b);
+    std::printf("%d %d %d\n", 12345_count, 0x1F_count, 1.5e3_count);
+    std::printf("%d\n", 12345_sum);
+    Text t = "hello"_t;
+    std::printf("%s %d %d\n", t.s, (int)t.n, (int)"in\0side"_t.n);
+    Text joined = "one " "two "_t "three";
+    std::printf("%s %d\n", joined.s, (int)joined.n);
+    Text raw = R"(a\n"b")"_t;
+    std::printf("%s %d\n", raw.s, (int)raw.n);
+    std::printf("%d %d %d %d\n", 'a'_t, (int)L"wide"_t, (int)u"sixteen"_t, (int)U"x"_t);
+    {
+        using namespace units;
+        std::printf("%d %d %.2f %d\n", 30s, 2min, 3.0if, 7_e);
+        SHOW(2min + 5s);
+    }
+    {
+        using units::operator""min;
+        using namespace units::literals;
+        std::printf("%d %d\n", 3min, 0x10s);
+    }
+    using other::operator""_o;
+    std::printf("%d %d\n", 5_o, operator""_o(6));
+    std::printf("%d\n", (9_holder).v);
+    Metres (*fn)(long double) = operator""_km;
+    std::printf("%.0f\n", (double)fn(2).n);
+    std::printf("%llu %lu %ld %u %.1f %.1f\n", 1ull, 2uL, 3l, 4U, 1.5f, (double)2.5L);
+    std::printf("%.2f %.2f %d\n", 0x1.8p1f, (double)0x1.fp0, 0xAF);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_nested_class_names", stage: 11, status: "supported", title: "T132: Names of the enclosing class used in a nested class",
+        code: c`#include <cstdio>
+template <typename C>
+class Box {
+    struct Big { unsigned a, b; C *p; };
+    static constexpr unsigned room = (sizeof(Big) - 1) / sizeof(C);
+    struct Small { unsigned char n; C data[room]; };
+    union { Big big; Small small; };
+public:
+    enum { twice = room * 2 };
+    struct Other { C more[twice + 1]; static int size() { return room; } };
+    Box() { small.n = room; }
+    int n() const { return small.n; }
+};
+struct Plain {
+    static constexpr int k = 3;
+    struct In { int a[k]; int get() { return k; } };
+};
+int main() {
+    Box<char> a;
+    Box<short> b;
+    std::printf("%d %d %d %d\n", a.n(), b.n(), (int)sizeof(a), (int)sizeof(b));
+    std::printf("%d %d\n", (int)sizeof(Box<short>::Other), Box<char>::Other::size());
+    std::printf("%d %d\n", (int)sizeof(Plain::In), Plain::In().get());
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_constexpr_return_call", stage: 11, status: "supported", title: "T133: constexpr functions that return the result of another call",
+        code: c`#include <cstdio>
+struct B { int n; constexpr B(int v) : n(v) {} constexpr int get() const { return n; } };
+constexpr int p(const B *v) { return v->n; }
+constexpr int b1(B v) { return p(&v); }
+constexpr int b2(B v) { return v.get(); }
+constexpr int b3(B v) { const B &r = v; return r.get(); }
+constexpr int b4(const B v) { return v.get(); }
+constexpr int b5(int n) { B v(n); return v.get(); }
+constexpr int b6(const B &v) { return v.get(); }
+constexpr int b7(B v) { int r = v.get(); return r; }
+static_assert(b1(B(1)) == 1, "b1");
+static_assert(b2(B(1)) == 1, "b2");
+static_assert(b3(B(1)) == 1, "b3");
+static_assert(b4(B(1)) == 1, "b4");
+static_assert(b5(1) == 1, "b5");
+static_assert(b6(B(1)) == 1, "b6");
+static_assert(b7(B(1)) == 1, "b7");
+int main() { std::printf("ok\n"); return 0; }
+`,
+    }),
+    tut({
+        id: "t_template_default_use", stage: 11, status: "supported", title: "T134: Default arguments in templates that are only valid where used, and braces after +=",
+        code: c`#include <cstdio>
+#include <initializer_list>
+
+struct NoDefault { int v; explicit NoDefault(int n) : v(n) {} };
+
+template <typename T>
+struct Holder {
+    static constexpr int factor = 3;
+    static int next() { static int n = 10; return n++; }
+    T item;
+    Holder(const T &t = T()) : item(t) {}
+    int scaled(int n = factor * 2) const { return n; }
+    int counted(int n = next()) const { return n; }
+    template <typename U> int both(U u, T t = T(), int n = sizeof(U)) { return (int)u + n; }
+    struct Inner { int get(int k = factor + 1) { return k + next(); } };
+};
+template <typename T>
+int size_or(int n, const T &t = T()) { return n; }
+template <typename T>
+int pick(T v, int n = T::missing) { return n; }
+
+struct Bag {
+    int total = 0;
+    Bag &operator+=(std::initializer_list<int> l) { for (int i : l) total += i; return *this; }
+    Bag &operator-=(NoDefault n) { total -= n.v; return *this; }
+};
+struct Pair { int a, b; };
+struct Move { int x = 0, y = 0; Move &operator+=(Pair p) { x += p.a; y += p.b; return *this; } };
+
+int main() {
+    Holder<NoDefault> h(NoDefault(4));
+    std::printf("%d %d %d %d\n", h.item.v, h.scaled(), h.counted(), h.counted());
+    Holder<int> i;
+    std::printf("%d %d %d %d\n", i.item, i.scaled(1), i.both('a'), i.both(2.5, 1));
+    std::printf("%d %d\n", Holder<int>::Inner().get(), Holder<int>::Inner().get(0));
+    std::printf("%d %d\n", size_or(3, NoDefault(1)), pick(5, 6));
+    Bag b;
+    b += {1, 2, 3};
+    (b += {10}) += {20, 30};
+    int n = 5;
+    n += {4};
+    n *= {2};
+    Move m;
+    m += {3, 4};
+    m += {1};
+    std::printf("%d %d %d %d\n", b.total, n, m.x, m.y);
     return 0;
 }
 `,

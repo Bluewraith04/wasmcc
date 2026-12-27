@@ -1071,7 +1071,9 @@ static int ce_stmt(ce_ctx *ctx, const wasmicc_cx_stmt *s)
                 ok = ce_into(ctx, s->as.ret_stmt.expr, ctx->ret_addr, ce_type(s->as.ret_stmt.expr->type));
             } else {
                 const wasmicc_c_type *rt = ctx->ret.type;
-                ok = rt != NULL && ce_eval(ctx, s->as.ret_stmt.expr, &ctx->ret) && ce_convert(&ctx->ret, rt);
+                ce_val v; /* apart from ctx->ret, which calls in the expression use */
+                ok = rt != NULL && ce_eval(ctx, s->as.ret_stmt.expr, &v) && ce_convert(&v, rt);
+                if (ok) ctx->ret = v;
             }
         }
         ctx->flow = CE_RETURN;

@@ -367,7 +367,7 @@ int main() {
 `,
     }),
     ex({
-        id: "e_count_chars_string", stage: 11, title: "E14: Count vowels, consonants, digits and spaces",
+        id: "e_count_chars_string", stage: 11, status: "supported", title: "E14: Count vowels, consonants, digits and spaces",
         note: "does not compile yet (expected ')')",
         code: c`#include <cctype>
 #include <cstdio>
@@ -407,7 +407,7 @@ int main() {
 `,
     }),
     ex({
-        id: "e_keep_letters", stage: 11, title: "E16: Remove everything but letters from a string",
+        id: "e_keep_letters", stage: 11, status: "supported", title: "E16: Remove everything but letters from a string",
         note: "does not compile yet (no matching function for call)",
         code: c`#include <cctype>
 #include <cstdio>
@@ -508,7 +508,7 @@ int main() {
 `,
     }),
     ex({
-        id: "e_reverse_words", stage: 11, title: "E20: Reverse a sentence word by word",
+        id: "e_reverse_words", stage: 11, status: "supported", title: "E20: Reverse a sentence word by word",
         note: "does not compile yet (no matching function for call)",
         code: c`#include <cstdio>
 #include <string>
@@ -611,7 +611,7 @@ int main() {
 `,
     }),
     ex({
-        id: "e_armstrong_list", stage: 11, title: "E24: List Armstrong numbers",
+        id: "e_armstrong_list", stage: 11, status: "supported", title: "E24: List Armstrong numbers",
         note: "does not compile yet (use of undeclared identifier)",
         code: c`#include <cstdio>
 #include <string>
@@ -846,7 +846,7 @@ int main() {
 `,
     }),
     ex({
-        id: "e_time_difference", stage: 11, title: "E33: Difference between two times",
+        id: "e_time_difference", stage: 11, status: "supported", title: "E33: Difference between two times",
         note: "does not compile yet (use of undeclared identifier)",
         code: c`#include <cstdio>
 #include <string>

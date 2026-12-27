@@ -1,0 +1,106 @@
+#ifndef WASMICC_CPP_CHAR_TRAITS
+#define WASMICC_CPP_CHAR_TRAITS
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <cwchar>
+
+namespace std {
+using streamoff = long long;
+
+template <typename State>
+class fpos {
+    State state_;
+    streamoff offset_;
+public:
+    fpos(streamoff offset = streamoff()) : state_(), offset_(offset) {}
+    operator streamoff() const { return offset_; }
+    State state() const { return state_; }
+    void state(State s) { state_ = s; }
+    fpos &operator+=(streamoff n) { offset_ += n; return *this; }
+    fpos &operator-=(streamoff n) { offset_ -= n; return *this; }
+    fpos operator+(streamoff n) const { fpos r(*this); r += n; return r; }
+    fpos operator-(streamoff n) const { fpos r(*this); r -= n; return r; }
+};
+template <typename State>
+inline streamoff operator-(const fpos<State> &a, const fpos<State> &b) { return streamoff(a) - streamoff(b); }
+template <typename State>
+inline bool operator==(const fpos<State> &a, const fpos<State> &b) { return streamoff(a) == streamoff(b); }
+template <typename State>
+inline bool operator!=(const fpos<State> &a, const fpos<State> &b) { return streamoff(a) != streamoff(b); }
+
+using streampos = fpos<mbstate_t>;
+using wstreampos = streampos;
+using u16streampos = streampos;
+using u32streampos = streampos;
+}
+
+namespace __wasmicc {
+/* What char_traits offers for characters of type C, which are compared as type Order. */
+template <typename C, typename Order, typename Int, Int End>
+struct character_operations {
+    using char_type = C;
+    using int_type = Int;
+    using off_type = std::streamoff;
+    using pos_type = std::streampos;
+    using state_type = std::mbstate_t;
+
+    static constexpr void assign(C &to, const C &from) noexcept { to = from; }
+    static constexpr bool eq(C a, C b) noexcept { return a == b; }
+    static constexpr bool lt(C a, C b) noexcept { return static_cast<Order>(a) < static_cast<Order>(b); }
+
+    static constexpr int compare(const C *a, const C *b, std::size_t n) {
+        for (; n > 0; --n, ++a, ++b) {
+            if (*a == *b) continue;
+            if constexpr (sizeof(C) == 1) return static_cast<Order>(*a) - static_cast<Order>(*b);
+            else return static_cast<Order>(*a) < static_cast<Order>(*b) ? -1 : 1;
+        }
+        return 0;
+    }
+    static constexpr std::size_t length(const C *s) {
+        const C *end = s;
+        while (*end != C()) ++end;
+        return static_cast<std::size_t>(end - s);
+    }
+    static constexpr const C *find(const C *s, std::size_t n, const C &c) {
+        const C wanted = c;
+        for (const C *end = s + n; s != end; ++s) {
+            if (*s == wanted) return s;
+        }
+        return nullptr;
+    }
+
+    static C *move(C *to, const C *from, std::size_t n) {
+        if (n > 0) ::memmove(to, from, n * sizeof(C));
+        return to;
+    }
+    static C *copy(C *to, const C *from, std::size_t n) {
+        if (n > 0) ::memcpy(to, from, n * sizeof(C));
+        return to;
+    }
+    static C *assign(C *to, std::size_t n, C c) {
+        for (std::size_t i = 0; i < n; ++i) to[i] = c;
+        return to;
+    }
+
+    static constexpr Int eof() noexcept { return End; }
+    static constexpr Int not_eof(Int c) noexcept { return c == End ? static_cast<Int>(~End) : c; }
+    static constexpr C to_char_type(Int c) noexcept { return static_cast<C>(c); }
+    static constexpr Int to_int_type(C c) noexcept { return static_cast<Int>(static_cast<Order>(c)); }
+    static constexpr bool eq_int_type(Int a, Int b) noexcept { return a == b; }
+};
+}
+
+namespace std {
+template <typename C>
+struct char_traits;
+template <>
+struct char_traits<char> : __wasmicc::character_operations<char, unsigned char, int, -1> {};
+template <>
+struct char_traits<wchar_t> : __wasmicc::character_operations<wchar_t, wchar_t, wint_t, static_cast<wint_t>(-1)> {};
+template <>
+struct char_traits<char16_t> : __wasmicc::character_operations<char16_t, char16_t, uint_least16_t, 0xFFFF> {};
+template <>
+struct char_traits<char32_t> : __wasmicc::character_operations<char32_t, char32_t, uint_least32_t, 0xFFFFFFFF> {};
+}
+#endif

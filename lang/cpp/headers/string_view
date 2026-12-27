@@ -1,72 +1,269 @@
 #ifndef WASMICC_CPP_STRING_VIEW
 #define WASMICC_CPP_STRING_VIEW
+#include <__wasmicc_char_traits>
+#include <__wasmicc_fail>
+#include <__wasmicc_hash>
 #include <cstddef>
-#include <cstring>
-#include <string>
+#include <iterator>
+#include <type_traits>
+
 namespace std {
-class string_view {
-    const char *data_;
+template <typename C, typename Traits = char_traits<C>>
+class basic_string_view {
+    const C *data_;
     size_t size_;
 public:
-    static const size_t npos = static_cast<size_t>(-1);
-    string_view() : data_(nullptr), size_(0) {}
-    string_view(const char *s) : data_(s), size_(s ? ::strlen(s) : 0) {}
-    string_view(const char *s, size_t n) : data_(s), size_(n) {}
-    string_view(const string &s) : data_(s.c_str()), size_(s.size()) {}
-    const char *data() const { return data_; }
-    size_t size() const { return size_; }
-    size_t length() const { return size_; }
-    bool empty() const { return size_ == 0; }
-    char operator[](size_t i) const { return data_[i]; }
-    char at(size_t i) const { if (i >= size_) __builtin_trap(); return data_[i]; }
-    char front() const { return data_[0]; }
-    char back() const { return data_[size_ - 1]; }
-    const char *begin() const { return data_; }
-    const char *end() const { return data_ + size_; }
-    void remove_prefix(size_t n) {
-        if (n > size_) n = size_;
-        data_ += n;
-        size_ -= n;
+    using traits_type = Traits;
+    using value_type = C;
+    using pointer = C *;
+    using const_pointer = const C *;
+    using reference = C &;
+    using const_reference = const C &;
+    using const_iterator = const C *;
+    using iterator = const_iterator;
+    using const_reverse_iterator = std::reverse_iterator<const_iterator>;
+    using reverse_iterator = const_reverse_iterator;
+    using size_type = size_t;
+    using difference_type = ptrdiff_t;
+    static constexpr size_type npos = static_cast<size_type>(-1);
+
+    static_assert(is_same<C, typename Traits::char_type>::value, "the traits must be for the same character type");
+
+    constexpr basic_string_view() noexcept : data_(nullptr), size_(0) {}
+    constexpr basic_string_view(const basic_string_view &) noexcept = default;
+    constexpr basic_string_view(const C *s, size_type n) noexcept : data_(s), size_(n) {}
+    constexpr basic_string_view(const C *s) : data_(s), size_(Traits::length(s)) {}
+    basic_string_view &operator=(const basic_string_view &) noexcept = default;
+
+    constexpr const_iterator begin() const noexcept { return data_; }
+    constexpr const_iterator end() const noexcept { return data_ + size_; }
+    constexpr const_iterator cbegin() const noexcept { return data_; }
+    constexpr const_iterator cend() const noexcept { return data_ + size_; }
+    constexpr const_reverse_iterator rbegin() const noexcept { return const_reverse_iterator(end()); }
+    constexpr const_reverse_iterator rend() const noexcept { return const_reverse_iterator(begin()); }
+    constexpr const_reverse_iterator crbegin() const noexcept { return const_reverse_iterator(end()); }
+    constexpr const_reverse_iterator crend() const noexcept { return const_reverse_iterator(begin()); }
+
+    constexpr size_type size() const noexcept { return size_; }
+    constexpr size_type length() const noexcept { return size_; }
+    constexpr size_type max_size() const noexcept { return npos / sizeof(C); }
+    [[nodiscard]] constexpr bool empty() const noexcept { return size_ == 0; }
+
+    constexpr const C &operator[](size_type i) const { return data_[i]; }
+    constexpr const C &at(size_type i) const {
+        if (i >= size_) __wasmicc::fail_range("string_view at: index", i, size_);
+        return data_[i];
     }
-    void remove_suffix(size_t n) {
-        if (n > size_) n = size_;
-        size_ -= n;
+    constexpr const C &front() const { return data_[0]; }
+    constexpr const C &back() const { return data_[size_ - 1]; }
+    constexpr const C *data() const noexcept { return data_; }
+
+    constexpr void remove_prefix(size_type n) { data_ += n; size_ -= n; }
+    constexpr void remove_suffix(size_type n) { size_ -= n; }
+    constexpr void swap(basic_string_view &other) noexcept {
+        basic_string_view old = other;
+        other = *this;
+        *this = old;
     }
-    string_view substr(size_t pos = 0, size_t count = npos) const {
-        if (pos > size_) __builtin_trap();
-        size_t avail = size_ - pos;
-        if (count > avail) count = avail;
-        return string_view(data_ + pos, count);
+
+    size_type copy(C *to, size_type n, size_type pos = 0) const {
+        if (pos > size_) __wasmicc::fail_range("string_view copy: position", pos, size_);
+        if (n > size_ - pos) n = size_ - pos;
+        Traits::copy(to, data_ + pos, n);
+        return n;
     }
-    int compare(string_view o) const {
-        size_t n = size_ < o.size_ ? size_ : o.size_;
-        for (size_t i = 0; i < n; ++i) {
-            unsigned char a = static_cast<unsigned char>(data_[i]);
-            unsigned char b = static_cast<unsigned char>(o.data_[i]);
-            if (a < b) return -1;
-            if (a > b) return 1;
-        }
-        if (size_ < o.size_) return -1;
-        if (size_ > o.size_) return 1;
-        return 0;
+    constexpr basic_string_view substr(size_type pos = 0, size_type n = npos) const {
+        if (pos > size_) __wasmicc::fail_range("string_view substr: position", pos, size_);
+        return basic_string_view(data_ + pos, n < size_ - pos ? n : size_ - pos);
     }
-    size_t find(char c, size_t pos = 0) const {
-        for (size_t i = pos; i < size_; ++i) {
-            if (data_[i] == c) return i;
+
+    constexpr int compare(basic_string_view v) const noexcept {
+        int order = Traits::compare(data_, v.data_, size_ < v.size_ ? size_ : v.size_);
+        if (order != 0) return order;
+        return size_ < v.size_ ? -1 : size_ > v.size_;
+    }
+    constexpr int compare(size_type pos, size_type n, basic_string_view v) const { return substr(pos, n).compare(v); }
+    constexpr int compare(size_type pos, size_type n, basic_string_view v, size_type vpos, size_type vn) const {
+        return substr(pos, n).compare(v.substr(vpos, vn));
+    }
+    constexpr int compare(const C *s) const { return compare(basic_string_view(s)); }
+    constexpr int compare(size_type pos, size_type n, const C *s) const { return substr(pos, n).compare(basic_string_view(s)); }
+    constexpr int compare(size_type pos, size_type n, const C *s, size_type sn) const {
+        return substr(pos, n).compare(basic_string_view(s, sn));
+    }
+
+    constexpr size_type find(basic_string_view v, size_type pos = 0) const noexcept {
+        if (pos > size_ || v.size_ > size_ - pos) return npos;
+        if (v.size_ == 0) return pos;
+        const C *end = data_ + (size_ - v.size_) + 1;
+        for (const C *p = data_ + pos; p != end; ++p) {
+            p = Traits::find(p, static_cast<size_type>(end - p), v.data_[0]);
+            if (p == nullptr) return npos;
+            if (Traits::compare(p, v.data_, v.size_) == 0) return static_cast<size_type>(p - data_);
         }
         return npos;
     }
-    size_t find(string_view v, size_t pos = 0) const {
-        if (v.size_ == 0) return pos <= size_ ? pos : npos;
+    constexpr size_type find(C c, size_type pos = 0) const noexcept {
+        if (pos >= size_) return npos;
+        const C *p = Traits::find(data_ + pos, size_ - pos, c);
+        return p == nullptr ? npos : static_cast<size_type>(p - data_);
+    }
+    constexpr size_type find(const C *s, size_type pos, size_type n) const { return find(basic_string_view(s, n), pos); }
+    constexpr size_type find(const C *s, size_type pos = 0) const { return find(basic_string_view(s), pos); }
+
+    constexpr size_type rfind(basic_string_view v, size_type pos = npos) const noexcept {
         if (v.size_ > size_) return npos;
-        for (size_t i = pos; i + v.size_ <= size_; ++i) {
-            if (::memcmp(data_ + i, v.data_, v.size_) == 0) return i;
+        size_type i = size_ - v.size_ < pos ? size_ - v.size_ : pos;
+        for (;; --i) {
+            if (Traits::compare(data_ + i, v.data_, v.size_) == 0) return i;
+            if (i == 0) return npos;
+        }
+    }
+    constexpr size_type rfind(C c, size_type pos = npos) const noexcept {
+        for (size_type i = pos < size_ ? pos + 1 : size_; i > 0; --i) {
+            if (Traits::eq(data_[i - 1], c)) return i - 1;
         }
         return npos;
     }
-    bool operator==(string_view o) const { return size_ == o.size_ && compare(o) == 0; }
-    bool operator!=(string_view o) const { return !(*this == o); }
-    bool operator<(string_view o) const { return compare(o) < 0; }
+    constexpr size_type rfind(const C *s, size_type pos, size_type n) const { return rfind(basic_string_view(s, n), pos); }
+    constexpr size_type rfind(const C *s, size_type pos = npos) const { return rfind(basic_string_view(s), pos); }
+
+    constexpr size_type find_first_of(basic_string_view v, size_type pos = 0) const noexcept {
+        for (size_type i = pos; i < size_; ++i) {
+            if (Traits::find(v.data_, v.size_, data_[i]) != nullptr) return i;
+        }
+        return npos;
+    }
+    constexpr size_type find_first_of(C c, size_type pos = 0) const noexcept { return find(c, pos); }
+    constexpr size_type find_first_of(const C *s, size_type pos, size_type n) const {
+        return find_first_of(basic_string_view(s, n), pos);
+    }
+    constexpr size_type find_first_of(const C *s, size_type pos = 0) const { return find_first_of(basic_string_view(s), pos); }
+
+    constexpr size_type find_last_of(basic_string_view v, size_type pos = npos) const noexcept {
+        for (size_type i = pos < size_ ? pos + 1 : size_; i > 0; --i) {
+            if (Traits::find(v.data_, v.size_, data_[i - 1]) != nullptr) return i - 1;
+        }
+        return npos;
+    }
+    constexpr size_type find_last_of(C c, size_type pos = npos) const noexcept { return rfind(c, pos); }
+    constexpr size_type find_last_of(const C *s, size_type pos, size_type n) const {
+        return find_last_of(basic_string_view(s, n), pos);
+    }
+    constexpr size_type find_last_of(const C *s, size_type pos = npos) const { return find_last_of(basic_string_view(s), pos); }
+
+    constexpr size_type find_first_not_of(basic_string_view v, size_type pos = 0) const noexcept {
+        for (size_type i = pos; i < size_; ++i) {
+            if (Traits::find(v.data_, v.size_, data_[i]) == nullptr) return i;
+        }
+        return npos;
+    }
+    constexpr size_type find_first_not_of(C c, size_type pos = 0) const noexcept {
+        return find_first_not_of(basic_string_view(&c, 1), pos);
+    }
+    constexpr size_type find_first_not_of(const C *s, size_type pos, size_type n) const {
+        return find_first_not_of(basic_string_view(s, n), pos);
+    }
+    constexpr size_type find_first_not_of(const C *s, size_type pos = 0) const {
+        return find_first_not_of(basic_string_view(s), pos);
+    }
+
+    constexpr size_type find_last_not_of(basic_string_view v, size_type pos = npos) const noexcept {
+        for (size_type i = pos < size_ ? pos + 1 : size_; i > 0; --i) {
+            if (Traits::find(v.data_, v.size_, data_[i - 1]) == nullptr) return i - 1;
+        }
+        return npos;
+    }
+    constexpr size_type find_last_not_of(C c, size_type pos = npos) const noexcept {
+        return find_last_not_of(basic_string_view(&c, 1), pos);
+    }
+    constexpr size_type find_last_not_of(const C *s, size_type pos, size_type n) const {
+        return find_last_not_of(basic_string_view(s, n), pos);
+    }
+    constexpr size_type find_last_not_of(const C *s, size_type pos = npos) const {
+        return find_last_not_of(basic_string_view(s), pos);
+    }
 };
+
+using string_view = basic_string_view<char>;
+using wstring_view = basic_string_view<wchar_t>;
+using u16string_view = basic_string_view<char16_t>;
+using u32string_view = basic_string_view<char32_t>;
+}
+
+namespace __wasmicc {
+/* T itself, but not used to work out template arguments. */
+template <typename T>
+struct same_type { using type = T; };
+template <typename C, typename Traits>
+using other_view = typename same_type<std::basic_string_view<C, Traits>>::type;
+
+/* The hash of the characters of a string or a string_view. */
+template <typename T>
+struct text_hash : hash_types<T> {
+    std::size_t operator()(const T &s) const noexcept {
+        return hash_bytes(s.data(), s.size() * sizeof(typename T::value_type));
+    }
+};
+}
+
+/* Each comparison has three forms: two views, or one view and a value that converts to one. */
+namespace std {
+template <typename C, typename T>
+constexpr bool operator==(basic_string_view<C, T> a, basic_string_view<C, T> b) noexcept {
+    return a.size() == b.size() && a.compare(b) == 0;
+}
+template <typename C, typename T, int = 1>
+constexpr bool operator==(basic_string_view<C, T> a, __wasmicc::other_view<C, T> b) noexcept {
+    return a.size() == b.size() && a.compare(b) == 0;
+}
+template <typename C, typename T, int = 2>
+constexpr bool operator==(__wasmicc::other_view<C, T> a, basic_string_view<C, T> b) noexcept {
+    return a.size() == b.size() && a.compare(b) == 0;
+}
+template <typename C, typename T>
+constexpr bool operator!=(basic_string_view<C, T> a, basic_string_view<C, T> b) noexcept { return !(a == b); }
+template <typename C, typename T, int = 1>
+constexpr bool operator!=(basic_string_view<C, T> a, __wasmicc::other_view<C, T> b) noexcept { return !(a == b); }
+template <typename C, typename T, int = 2>
+constexpr bool operator!=(__wasmicc::other_view<C, T> a, basic_string_view<C, T> b) noexcept { return !(a == b); }
+template <typename C, typename T>
+constexpr bool operator<(basic_string_view<C, T> a, basic_string_view<C, T> b) noexcept { return a.compare(b) < 0; }
+template <typename C, typename T, int = 1>
+constexpr bool operator<(basic_string_view<C, T> a, __wasmicc::other_view<C, T> b) noexcept { return a.compare(b) < 0; }
+template <typename C, typename T, int = 2>
+constexpr bool operator<(__wasmicc::other_view<C, T> a, basic_string_view<C, T> b) noexcept { return a.compare(b) < 0; }
+template <typename C, typename T>
+constexpr bool operator>(basic_string_view<C, T> a, basic_string_view<C, T> b) noexcept { return a.compare(b) > 0; }
+template <typename C, typename T, int = 1>
+constexpr bool operator>(basic_string_view<C, T> a, __wasmicc::other_view<C, T> b) noexcept { return a.compare(b) > 0; }
+template <typename C, typename T, int = 2>
+constexpr bool operator>(__wasmicc::other_view<C, T> a, basic_string_view<C, T> b) noexcept { return a.compare(b) > 0; }
+template <typename C, typename T>
+constexpr bool operator<=(basic_string_view<C, T> a, basic_string_view<C, T> b) noexcept { return a.compare(b) <= 0; }
+template <typename C, typename T, int = 1>
+constexpr bool operator<=(basic_string_view<C, T> a, __wasmicc::other_view<C, T> b) noexcept { return a.compare(b) <= 0; }
+template <typename C, typename T, int = 2>
+constexpr bool operator<=(__wasmicc::other_view<C, T> a, basic_string_view<C, T> b) noexcept { return a.compare(b) <= 0; }
+template <typename C, typename T>
+constexpr bool operator>=(basic_string_view<C, T> a, basic_string_view<C, T> b) noexcept { return a.compare(b) >= 0; }
+template <typename C, typename T, int = 1>
+constexpr bool operator>=(basic_string_view<C, T> a, __wasmicc::other_view<C, T> b) noexcept { return a.compare(b) >= 0; }
+template <typename C, typename T, int = 2>
+constexpr bool operator>=(__wasmicc::other_view<C, T> a, basic_string_view<C, T> b) noexcept { return a.compare(b) >= 0; }
+
+template <> struct hash<string_view> : __wasmicc::text_hash<string_view> {};
+template <> struct hash<wstring_view> : __wasmicc::text_hash<wstring_view> {};
+template <> struct hash<u16string_view> : __wasmicc::text_hash<u16string_view> {};
+template <> struct hash<u32string_view> : __wasmicc::text_hash<u32string_view> {};
+
+inline namespace literals {
+inline namespace string_view_literals {
+constexpr string_view operator""sv(const char *s, size_t n) noexcept { return string_view(s, n); }
+constexpr wstring_view operator""sv(const wchar_t *s, size_t n) noexcept { return wstring_view(s, n); }
+constexpr u16string_view operator""sv(const char16_t *s, size_t n) noexcept { return u16string_view(s, n); }
+constexpr u32string_view operator""sv(const char32_t *s, size_t n) noexcept { return u32string_view(s, n); }
+}
+}
 }
 #endif

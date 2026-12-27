@@ -19,14 +19,26 @@ struct iterator {
     using reference = Reference;
 };
 
-template <typename Iter>
-struct iterator_traits {
-    using iterator_category = typename Iter::iterator_category;
-    using value_type = typename Iter::value_type;
-    using difference_type = typename Iter::difference_type;
-    using pointer = typename Iter::pointer;
-    using reference = typename Iter::reference;
+}
+
+namespace __wasmicc {
+/* The five member types of an iterator, or none if one of them is missing. */
+template <typename It, typename = void>
+struct iterator_types {};
+template <typename It>
+struct iterator_types<It, std::void_t<typename It::iterator_category, typename It::value_type, typename It::difference_type,
+                                      typename It::pointer, typename It::reference>> {
+    using iterator_category = typename It::iterator_category;
+    using value_type = typename It::value_type;
+    using difference_type = typename It::difference_type;
+    using pointer = typename It::pointer;
+    using reference = typename It::reference;
 };
+}
+
+namespace std {
+template <typename Iter>
+struct iterator_traits : __wasmicc::iterator_types<Iter> {};
 
 template <typename T>
 struct iterator_traits<T *> {
@@ -57,62 +69,62 @@ public:
     using pointer = typename iterator_traits<Iter>::pointer;
     using reference = typename iterator_traits<Iter>::reference;
 
-    reverse_iterator() : cur_() {}
-    explicit reverse_iterator(Iter x) : cur_(x) {}
+    constexpr reverse_iterator() : cur_() {}
+    constexpr explicit reverse_iterator(Iter x) : cur_(x) {}
     template <typename U>
-    reverse_iterator(const reverse_iterator<U> &other) : cur_(other.base()) {}
+    constexpr reverse_iterator(const reverse_iterator<U> &other) : cur_(other.base()) {}
 
-    Iter base() const { return cur_; }
+    constexpr Iter base() const { return cur_; }
 
-    reference operator*() const {
+    constexpr reference operator*() const {
         Iter tmp = cur_;
         --tmp;
         return *tmp;
     }
-    pointer operator->() const { return &(operator*()); }
+    constexpr pointer operator->() const { return &(operator*()); }
 
-    reverse_iterator &operator++() { --cur_; return *this; }
-    reverse_iterator operator++(int) { reverse_iterator tmp = *this; --cur_; return tmp; }
-    reverse_iterator &operator--() { ++cur_; return *this; }
-    reverse_iterator operator--(int) { reverse_iterator tmp = *this; ++cur_; return tmp; }
+    constexpr reverse_iterator &operator++() { --cur_; return *this; }
+    constexpr reverse_iterator operator++(int) { reverse_iterator tmp = *this; --cur_; return tmp; }
+    constexpr reverse_iterator &operator--() { ++cur_; return *this; }
+    constexpr reverse_iterator operator--(int) { reverse_iterator tmp = *this; ++cur_; return tmp; }
 
-    reverse_iterator operator+(difference_type n) const { return reverse_iterator(cur_ - n); }
-    reverse_iterator &operator+=(difference_type n) { cur_ -= n; return *this; }
-    reverse_iterator operator-(difference_type n) const { return reverse_iterator(cur_ + n); }
-    reverse_iterator &operator-=(difference_type n) { cur_ += n; return *this; }
-    reference operator[](difference_type n) const { return *(*this + n); }
+    constexpr reverse_iterator operator+(difference_type n) const { return reverse_iterator(cur_ - n); }
+    constexpr reverse_iterator &operator+=(difference_type n) { cur_ -= n; return *this; }
+    constexpr reverse_iterator operator-(difference_type n) const { return reverse_iterator(cur_ + n); }
+    constexpr reverse_iterator &operator-=(difference_type n) { cur_ += n; return *this; }
+    constexpr reference operator[](difference_type n) const { return *(*this + n); }
 };
 
 template <typename Iter1, typename Iter2>
-inline bool operator==(const reverse_iterator<Iter1> &lhs, const reverse_iterator<Iter2> &rhs) {
+constexpr bool operator==(const reverse_iterator<Iter1> &lhs, const reverse_iterator<Iter2> &rhs) {
     return lhs.base() == rhs.base();
 }
 template <typename Iter1, typename Iter2>
-inline bool operator!=(const reverse_iterator<Iter1> &lhs, const reverse_iterator<Iter2> &rhs) {
+constexpr bool operator!=(const reverse_iterator<Iter1> &lhs, const reverse_iterator<Iter2> &rhs) {
     return lhs.base() != rhs.base();
 }
 template <typename Iter1, typename Iter2>
-inline bool operator<(const reverse_iterator<Iter1> &lhs, const reverse_iterator<Iter2> &rhs) {
+constexpr bool operator<(const reverse_iterator<Iter1> &lhs, const reverse_iterator<Iter2> &rhs) {
     return rhs.base() < lhs.base();
 }
 template <typename Iter1, typename Iter2>
-inline bool operator<=(const reverse_iterator<Iter1> &lhs, const reverse_iterator<Iter2> &rhs) {
+constexpr bool operator<=(const reverse_iterator<Iter1> &lhs, const reverse_iterator<Iter2> &rhs) {
     return rhs.base() <= lhs.base();
 }
 template <typename Iter1, typename Iter2>
-inline bool operator>(const reverse_iterator<Iter1> &lhs, const reverse_iterator<Iter2> &rhs) {
+constexpr bool operator>(const reverse_iterator<Iter1> &lhs, const reverse_iterator<Iter2> &rhs) {
     return rhs.base() > lhs.base();
 }
 template <typename Iter1, typename Iter2>
-inline bool operator>=(const reverse_iterator<Iter1> &lhs, const reverse_iterator<Iter2> &rhs) {
+constexpr bool operator>=(const reverse_iterator<Iter1> &lhs, const reverse_iterator<Iter2> &rhs) {
     return rhs.base() >= lhs.base();
 }
 template <typename Iter1, typename Iter2>
-inline auto operator-(const reverse_iterator<Iter1> &lhs, const reverse_iterator<Iter2> &rhs) {
+constexpr auto operator-(const reverse_iterator<Iter1> &lhs, const reverse_iterator<Iter2> &rhs) {
     return rhs.base() - lhs.base();
 }
 template <typename Iter>
-inline reverse_iterator<Iter> operator+(typename reverse_iterator<Iter>::difference_type n,
+constexpr reverse_iterator<Iter> operator+(typename reverse_iterator<Iter>::difference_type n,
                                         const reverse_iterator<Iter> &it) {
     return reverse_iterator<Iter>(it.base() - n);
 }
