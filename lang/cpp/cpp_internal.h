@@ -369,6 +369,8 @@ typedef struct cx_fn_body {
     int is_copy; /* a generated copy or move function, described by is_init and is_move */
     int is_init;
     int is_move;
+    wasmicc_cx_sym *inherited; /* the base constructor that an inherited one passes its arguments to */
+    struct cx_fn_body *next_inherited;
     size_t body_pos;
     int done;
     const char *desc;
@@ -710,8 +712,15 @@ void cx_collect_hierarchy_methods(
 void cx_populate_implicit_dtor_body(cx_parser *p, wasmicc_cx_type *rec, wasmicc_span sp);
 void cx_emit_ctor_prologue(
     cx_parser *p, wasmicc_cx_type *rec, wasmicc_cx_sym *this_sym,
-    size_t init_start, size_t init_end,
+    size_t init_start, size_t init_end, wasmicc_cx_expr *base_call,
     wasmicc_cx_stmt ***stmts, size_t *cnt, size_t *cap, wasmicc_span sp);
+wasmicc_cx_member *cx_inherited_ctor(
+    cx_parser *p, const wasmicc_cx_type *rec, const wasmicc_cx_member *from, wasmicc_span sp);
+wasmicc_cx_member *cx_inherited_from_tmpl(
+    cx_parser *p, const wasmicc_cx_type *rec, const wasmicc_cx_member *from, const cx_template_def *td, wasmicc_span sp);
+void cx_write_inherited_ctor(cx_parser *p, const cx_fn_body *b);
+void cx_inherit_ctors(cx_parser *p, wasmicc_cx_type *rec, wasmicc_span sp);
+void cx_drop_hidden_members(wasmicc_cx_class_info *ci);
 int cx_lacks_default_ctor(const wasmicc_cx_type *t);
 int cx_parts_lack_default_ctor(const wasmicc_cx_type *t);
 void cx_ensure_implicit_ctor(cx_parser *p, wasmicc_cx_type *rec, wasmicc_span sp);
@@ -771,6 +780,7 @@ int cx_is_static_init_const(const wasmicc_cx_expr *e);
 int cx_at_outside_name(const cx_parser *p, size_t *end);
 int cx_at_member_star(const cx_parser *p, size_t pos, size_t *end);
 const wasmicc_cx_type *cx_qualifier_class(cx_parser *p, size_t end);
+int cx_repeats_qualifier(const cx_parser *p, size_t end);
 void cx_save_place(const cx_parser *p, cx_place *pl);
 void cx_restore_place(cx_parser *p, const cx_place *pl);
 void cx_enter_place(cx_parser *p, cx_namespace *ns, wasmicc_cx_type *rec);

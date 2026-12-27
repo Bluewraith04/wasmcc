@@ -210,6 +210,17 @@ const wasmicc_cx_type *cx_pick_guide(
 
 /* ---------- Constructors ---------- */
 
+/* Says whether an inherited constructor can be meant: not for no values, nor for copying a base object. */
+static int may_inherit(
+    cx_parser *p, const wasmicc_cx_type *rec, const wasmicc_cx_member *m, size_t acnt)
+{
+    const wasmicc_cx_type *first;
+    if (acnt != 1u) return acnt > 1u;
+    if (m->type->param_count == 0u || !wasmicc_cx_type_is_ref(m->type->params[0])) return 1;
+    first = m->type->params[0]->pointee;
+    return !cx_type_is_record(first) || (!wasmicc_cx_type_equal_unqual(first, rec) && !cx_is_derived(p, rec, first));
+}
+
 /* Picks the constructor of rec for these arguments; the result has no member for a plain copy. */
 static const call_cand *pick_ctor(
     cx_parser *p, const wasmicc_cx_type *rec, wasmicc_cx_expr *const *args, size_t acnt,
@@ -230,6 +241,7 @@ static const call_cand *pick_ctor(
                 copy_deleted = 1;
             }
             if (m->is_explicit && !allow_explicit) continue;
+            if (m->is_inherited && !may_inherit(p, urec, m, acnt)) continue;
             c = add_cand(p, &set, m->sym, NULL, 0u);
             c->ctor = m;
         } else if (m->kind == WASMICC_CXMEM_TEMPLATE && m->tmpl_def != NULL &&
@@ -238,12 +250,18 @@ static const call_cand *pick_ctor(
             wasmicc_cx_targ_desc *ded = NULL;
             size_t ded_cnt = 0u;
             wasmicc_cx_sym *sym;
+            const int is_inherited = m->is_inherited;
             if (!cx_deduce_func_template(p, td, NULL, 0u, args, acnt, &ded, &ded_cnt, sp)) continue;
             sym = cx_declare_func_template(p, td, ded, ded_cnt, sp);
             if (sym == NULL || sym->fn_body == NULL) continue;
             m = ((cx_fn_body *)sym->fn_body)->member;
             if (m->is_explicit && !allow_explicit) continue;
             if (m->type->param_count == 1u && wasmicc_cx_type_equal_unqual(m->type->params[0], urec)) continue;
+            if (is_inherited) {
+                if (!may_inherit(p, urec, m, acnt)) continue;
+                m = cx_inherited_from_tmpl(p, urec, m, td, sp);
+                sym = m->sym;
+            }
             c = add_cand(p, &set, sym, cx_tmpl_canon(td), 0u);
             c->ctor = m;
         } else {

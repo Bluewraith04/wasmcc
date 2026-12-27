@@ -1179,6 +1179,8 @@ void cx_complete_fn(cx_parser *p, wasmicc_cx_sym *sym)
         p->scope = b->scope;
         if (b->is_copy) {
             cx_write_special_body(p, b);
+        } else if (b->inherited != NULL) {
+            cx_write_inherited_ctor(p, b);
         } else if (b->member != NULL) {
             if (b->td != NULL) {
                 p->pos = b->body_pos;

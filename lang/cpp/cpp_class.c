@@ -180,6 +180,17 @@ static int type_same_param_unqual_top(const wasmicc_cx_type *a, const wasmicc_cx
     return cx_type_equal_strict(a, b);
 }
 
+/* Says whether two functions take the same parameters. */
+static int same_params(const wasmicc_cx_type *a, const wasmicc_cx_type *b)
+{
+    size_t k;
+    if (a->param_count != b->param_count || a->is_variadic != b->is_variadic) return 0;
+    for (k = 0u; k < a->param_count; ++k) {
+        if (!type_same_param_unqual_top(a->params[k], b->params[k])) return 0;
+    }
+    return 1;
+}
+
 static int is_covariant_return_ok(cx_parser *p, const wasmicc_cx_type *der_ret, const wasmicc_cx_type *base_ret)
 {
     if (der_ret == NULL || base_ret == NULL) return 0;
@@ -207,7 +218,6 @@ static int is_covariant_return_ok(cx_parser *p, const wasmicc_cx_type *der_ret, 
 
 static int methods_override_match(const wasmicc_cx_member *bm, const wasmicc_cx_member *dm)
 {
-    size_t k;
     if (bm == NULL || dm == NULL) return 0;
     if (bm->kind == WASMICC_CXMEM_DTOR && dm->kind == WASMICC_CXMEM_DTOR) return 1;
     if (bm->kind != WASMICC_CXMEM_METHOD || dm->kind != WASMICC_CXMEM_METHOD) return 0;
@@ -215,10 +225,7 @@ static int methods_override_match(const wasmicc_cx_member *bm, const wasmicc_cx_
     if (bm->name == NULL || dm->name == NULL || strcmp(bm->name, dm->name) != 0) return 0;
     if (bm->is_const_method != dm->is_const_method || bm->ref_qual != dm->ref_qual) return 0;
     if (bm->type == NULL || dm->type == NULL) return 0;
-    if (bm->type->param_count != dm->type->param_count || bm->type->is_variadic != dm->type->is_variadic) return 0;
-    for (k = 0u; k < bm->type->param_count; ++k) {
-        if (!type_same_param_unqual_top(bm->type->params[k], dm->type->params[k])) return 0;
-    }
+    if (!same_params(bm->type, dm->type)) return 0;
     if (strcmp(bm->name, "operator$conv") == 0) {
         return cx_type_equal_strict(dm->type->ret, bm->type->ret);
     }
@@ -711,10 +718,10 @@ static wasmicc_cx_expr *object_at(cx_parser *p, wasmicc_cx_expr *ptr, const wasm
     return obj;
 }
 
-/* Emits what runs before a constructor's body: base, vtable pointer and members. */
+/* Emits what runs before a constructor's body: base, vtable pointer and members; base_call replaces the base's. */
 void cx_emit_ctor_prologue(
     cx_parser *p, wasmicc_cx_type *rec, wasmicc_cx_sym *this_sym,
-    size_t init_start, size_t init_end,
+    size_t init_start, size_t init_end, wasmicc_cx_expr *base_call,
     wasmicc_cx_stmt ***stmts, size_t *cnt, size_t *cap, wasmicc_span sp)
 {
     wasmicc_cx_class_info *ci = rec->cls;
@@ -734,7 +741,9 @@ void cx_emit_ctor_prologue(
         return;
     }
 
-    if (ci->base_class != NULL && ci->base_class->cls != NULL) {
+    if (base_call != NULL) {
+        cx_append_expr(p, &out, base_call, sp);
+    } else if (ci->base_class != NULL && ci->base_class->cls != NULL) {
         const cx_mem_init_entry *e = NULL;
         wasmicc_cx_expr *bptr;
         for (j = 0u; j < ecnt; ++j) {
@@ -889,7 +898,7 @@ void cx_ensure_implicit_ctor(cx_parser *p, wasmicc_cx_type *rec, wasmicc_span sp
         this_sym->mangled_name = "this";
         this_sym->type = this_pt;
         this_sym->kind = WASMICC_CXSYM_PARAM;
-        cx_emit_ctor_prologue(p, rec, this_sym, 0u, 0u, &stmts, &cnt, &cap, sp);
+        cx_emit_ctor_prologue(p, rec, this_sym, 0u, 0u, NULL, &stmts, &cnt, &cap, sp);
         blk = cx_alloc_stmt(p, WASMICC_CXSTMT_BLOCK, sp);
         blk->as.block.stmts = stmts;
         blk->as.block.count = cnt;
@@ -1118,6 +1127,184 @@ static void emit_special_body(
     d->body = blk;
     fn->constexpr_decl = d; /* a generated function is constexpr when its parts are */
     if (p->cur_tu != NULL && p->cur_tu_cap != NULL) cx_append_tu_decl(p, p->cur_tu, d, p->cur_tu_cap);
+}
+
+/* ---------- Inherited constructors ---------- */
+
+/* Gives the constructor of rec that passes its arguments on to from, a constructor of the base class. */
+wasmicc_cx_member *cx_inherited_ctor(
+    cx_parser *p, const wasmicc_cx_type *rec, const wasmicc_cx_member *from, wasmicc_span sp)
+{
+    wasmicc_cx_class_info *ci = rec->cls;
+    const wasmicc_cx_type *fty = from->type;
+    const char *name = cx_class_short_name(rec), *own;
+    const wasmicc_cx_type **ptys;
+    wasmicc_cx_member *m;
+    wasmicc_cx_sym *sym;
+    cx_fn_body *b;
+    char *mangled;
+    size_t len;
+    for (b = (cx_fn_body *)ci->inherited_ctors; b != NULL; b = b->next_inherited) {
+        if (b->inherited == from->sym) return b->member;
+    }
+    b = (cx_fn_body *)wasmicc_arena_calloc(p->arena, 1u, sizeof(cx_fn_body));
+    m = (wasmicc_cx_member *)wasmicc_arena_calloc(p->arena, 1u, sizeof(wasmicc_cx_member));
+    sym = (wasmicc_cx_sym *)wasmicc_arena_calloc(p->arena, 1u, sizeof(wasmicc_cx_sym));
+    ptys = (const wasmicc_cx_type **)wasmicc_arena_alloc(p->arena, (fty->param_count + 1u) * sizeof(*ptys));
+    ptys[0] = wasmicc_cx_type_ptr(p->arena, rec);
+    if (fty->param_count > 0u) memcpy(ptys + 1, fty->params, fty->param_count * sizeof(*ptys));
+
+    own = wasmicc_cx_mangle_method(p->arena, ci->ns_parts, ci->ns_count, 0, 1, name, fty);
+    len = strlen(own);
+    mangled = (char *)wasmicc_arena_alloc(p->arena, len + strlen(from->sym->mangled_name) + 2u);
+    memcpy(mangled, own, len);
+    mangled[len] = '_';
+    memcpy(mangled + len + 1u, from->sym->mangled_name, strlen(from->sym->mangled_name) + 1u);
+
+    sym->name = name;
+    sym->mangled_name = mangled;
+    sym->type = wasmicc_cx_type_func(
+        p->arena, wasmicc_cx_type_prim(WASMICC_CX_VOID), ptys, fty->param_count + 1u, fty->is_variadic);
+    sym->kind = WASMICC_CXSYM_FUNC;
+    sym->span = sp;
+    sym->vslot = -1;
+    sym->is_inline = 1;
+    sym->is_constexpr = from->sym->is_constexpr;
+    sym->is_deleted = from->is_deleted;
+    sym->default_args = from->sym->default_args;
+    sym->default_arg_count = from->sym->default_arg_count;
+    sym->fn_body = b;
+
+    m->kind = WASMICC_CXMEM_CTOR;
+    m->access = from->access;
+    m->name = name;
+    m->type = fty;
+    m->sym = sym;
+    m->is_explicit = from->is_explicit;
+    m->is_deleted = from->is_deleted;
+    m->is_inherited = 1;
+    m->vslot = -1;
+
+    b->sym = sym;
+    b->rec = (wasmicc_cx_type *)rec;
+    b->member = m;
+    b->scope = (cx_scope *)ci->scope;
+    b->ns = (cx_namespace *)ci->def_ns;
+    b->has_body = 1;
+    b->inherited = from->sym;
+    b->desc = rec->tag != NULL ? rec->tag : "class";
+    b->span = sp;
+    b->next_inherited = (cx_fn_body *)ci->inherited_ctors;
+    ci->inherited_ctors = b;
+    return m;
+}
+
+/* The same for from, made from constructor template td; the classes between rec and td's own pass it on too. */
+wasmicc_cx_member *cx_inherited_from_tmpl(
+    cx_parser *p, const wasmicc_cx_type *rec, const wasmicc_cx_member *from, const cx_template_def *td, wasmicc_span sp)
+{
+    const wasmicc_cx_type *base = rec->cls->base_class;
+    size_t i;
+    if (base->unqual_self != NULL) base = base->unqual_self;
+    for (i = 0u; i < base->cls->member_count; ++i) {
+        const wasmicc_cx_member *m = &base->cls->members[i];
+        if (m->kind != WASMICC_CXMEM_TEMPLATE || m->tmpl_def != td || !m->is_inherited) continue;
+        from = cx_inherited_from_tmpl(p, base, from, td, sp);
+        break;
+    }
+    return cx_inherited_ctor(p, rec, from, sp);
+}
+
+/* Writes the body of an inherited constructor: the base gets the parameters as they came, without copies. */
+void cx_write_inherited_ctor(cx_parser *p, const cx_fn_body *b)
+{
+    const wasmicc_cx_type *fty = b->member->type;
+    const size_t cnt = fty->param_count + 1u;
+    wasmicc_cx_decl *d = (wasmicc_cx_decl *)wasmicc_arena_calloc(p->arena, 1u, sizeof(wasmicc_cx_decl));
+    wasmicc_cx_expr **args = (wasmicc_cx_expr **)wasmicc_arena_alloc(p->arena, cnt * sizeof(*args));
+    wasmicc_cx_stmt *body = cx_alloc_stmt(p, WASMICC_CXSTMT_BLOCK, b->span);
+    size_t cap = 0u, k;
+    if (fty->is_variadic) {
+        cx_error_always(p, b->span, "a constructor with '...' parameters cannot be inherited", NULL);
+        return;
+    }
+    d->kind = WASMICC_CXDECL_FUNC;
+    d->sym = b->sym;
+    d->span = b->span;
+    d->param_count = cnt;
+    d->params = (wasmicc_cx_sym **)wasmicc_arena_alloc(p->arena, cnt * sizeof(*d->params));
+    for (k = 0u; k < cnt; ++k) {
+        wasmicc_cx_sym *s = (wasmicc_cx_sym *)wasmicc_arena_calloc(p->arena, 1u, sizeof(wasmicc_cx_sym));
+        s->name = k == 0u ? "this" : cx_fmt_temp_name(p, "_arg", p->temp_counter++);
+        s->mangled_name = s->name;
+        s->type = b->sym->type->params[k];
+        s->kind = WASMICC_CXSYM_PARAM;
+        d->params[k] = s;
+        args[k] = cx_ident_of(p, s, b->span);
+    }
+    args[0] = cx_adjust_ptr_offset(p, args[0], wasmicc_cx_type_ptr(p->arena, b->rec->cls->base_class),
+                                   (int32_t)b->rec->cls->base_offset, b->span);
+    cx_use_fn(p, b->inherited);
+    cx_emit_ctor_prologue(p, b->rec, d->params[0], 0u, 0u, cx_make_call_expr(p, b->inherited, args, cnt, b->span),
+                          &body->as.block.stmts, &body->as.block.count, &cap, b->span);
+    d->body = body;
+    b->sym->constexpr_decl = d;
+    if (p->cur_tu != NULL && p->cur_tu_cap != NULL) cx_append_tu_decl(p, p->cur_tu, d, p->cur_tu_cap);
+}
+
+/* Takes over the constructors of the base class, apart from those that rec declares itself. */
+void cx_inherit_ctors(cx_parser *p, wasmicc_cx_type *rec, wasmicc_span sp)
+{
+    const wasmicc_cx_class_info *from = rec->cls->base_class->cls;
+    const size_t own = rec->cls->member_count;
+    size_t i, k;
+    for (i = 0u; i < from->member_count; ++i) {
+        const wasmicc_cx_member *m = &from->members[i];
+        if (m->kind == WASMICC_CXMEM_TEMPLATE && m->tmpl_def != NULL && ((cx_template_def *)m->tmpl_def)->is_ctor) {
+            wasmicc_cx_member *cm = cx_add_class_member(p, rec->cls);
+            *cm = *m;
+            cm->is_inherited = 1;
+        } else if (m->kind == WASMICC_CXMEM_CTOR && m->sym != NULL && m->type != NULL && m->type->param_count > 0u) {
+            for (k = 0u; k < own; ++k) {
+                const wasmicc_cx_member *o = &rec->cls->members[k];
+                if (o->kind == WASMICC_CXMEM_CTOR && o->type != NULL && same_params(o->type, m->type)) break;
+            }
+            if (k < own) continue;
+            {
+                const wasmicc_cx_member *made = cx_inherited_ctor(p, rec, m, sp);
+                *cx_add_class_member(p, rec->cls) = *made;
+            }
+        } else {
+            continue;
+        }
+        rec->cls->has_user_ctor = 1;
+    }
+}
+
+/* Removes functions named by a using-declaration that the class declares itself. */
+void cx_drop_hidden_members(wasmicc_cx_class_info *ci)
+{
+    size_t i, k, kept = 0u;
+    for (i = 0u; i < ci->member_count; ++i) {
+        const wasmicc_cx_member *m = &ci->members[i];
+        int is_hidden = 0;
+        for (k = 0u; m->kind == WASMICC_CXMEM_METHOD && m->owner_class != NULL && k < ci->member_count; ++k) {
+            const wasmicc_cx_member *o = &ci->members[k];
+            if (o->kind == WASMICC_CXMEM_METHOD && o->owner_class == NULL && strcmp(o->name, m->name) == 0 &&
+                o->is_const_method == m->is_const_method && o->ref_qual == m->ref_qual &&
+                same_params(o->type, m->type) &&
+                (!m->is_conversion || cx_type_equal_strict(o->type->ret, m->type->ret))) {
+                is_hidden = 1;
+            }
+        }
+        if (is_hidden) ci->members[i].name = NULL;
+    }
+    for (i = 0u; i < ci->member_count; ++i) {
+        if (ci->members[i].kind == WASMICC_CXMEM_METHOD && ci->members[i].name == NULL) continue;
+        if (kept != i) ci->members[kept] = ci->members[i];
+        kept++;
+    }
+    ci->member_count = kept;
 }
 
 /* Keeps the body of a generated copy or move function until the function is used. */

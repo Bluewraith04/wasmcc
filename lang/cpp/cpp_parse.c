@@ -963,7 +963,7 @@ void cx_parse_method_body(
 
     cx_bind_fn_pack(p, decl != NULL ? decl : (const cx_declarator *)m->fn_decl, params != NULL && !m->is_static ? params + 1 : params);
     if (m->kind == WASMICC_CXMEM_CTOR && params != NULL) {
-        cx_emit_ctor_prologue(p, rec, params[0], m->init_start, m->init_end,
+        cx_emit_ctor_prologue(p, rec, params[0], m->init_start, m->init_end, NULL,
                            &pre_stmts, &pre_cnt, &pre_cap, sym->span);
     }
 
@@ -1319,6 +1319,86 @@ static void add_nested_types(cx_parser *p, wasmicc_cx_type *rec, size_t from, wa
     }
 }
 
+/* Adds copies of the members called name of class from to class ty; returns how many there are. */
+static size_t use_members(
+    cx_parser *p, wasmicc_cx_type *ty, const wasmicc_cx_type *from, const char *name,
+    const wasmicc_cx_type *conv_to, wasmicc_cx_access access)
+{
+    size_t k, found = 0u;
+    for (; from != NULL && from->cls != NULL && found == 0u; from = from->cls->base_class) {
+        if (from->unqual_self != NULL) from = from->unqual_self;
+        for (k = 0u; k < from->cls->member_count; ++k) {
+            const wasmicc_cx_member *bm = &from->cls->members[k];
+            wasmicc_cx_member *cm;
+            if (bm->name == NULL || strcmp(bm->name, name) != 0 || bm->kind == WASMICC_CXMEM_CTOR ||
+                bm->kind == WASMICC_CXMEM_DTOR ||
+                (bm->tmpl_def != NULL && ((const cx_template_def *)bm->tmpl_def)->is_ctor) ||
+                (conv_to != NULL && !cx_type_strict_equal(bm->type->ret, conv_to))) {
+                continue;
+            }
+            cm = cx_add_class_member(p, ty->cls);
+            *cm = *bm;
+            cm->access = access;
+            cm->body_start = 0u;
+            cm->body_end = 0u;
+            if (cm->owner_class == NULL) cm->owner_class = from;
+            if (cm->kind == WASMICC_CXMEM_TYPEDEF) {
+                cm->sym = cx_insert_sym(p, name, bm->type, WASMICC_CXSYM_TYPEDEF, cx_peek(p)->span);
+            }
+            found++;
+        }
+    }
+    return found;
+}
+
+/* Parses the rest of "using Base::name, ...;" in class ty; returns 1 when it names the base's constructors. */
+static int parse_class_using(cx_parser *p, wasmicc_cx_type *ty, wasmicc_cx_access access)
+{
+    int takes_ctors = 0;
+    do {
+        const wasmicc_span sp = cx_peek(p)->span;
+        const wasmicc_cx_type *from = NULL, *conv_to = NULL;
+        const char *name;
+        size_t end;
+        int is_ctor;
+        (void)cx_match_kw(p, WASMICC_CPPKW_TYPENAME);
+        if (cx_at_outside_name(p, &end)) from = cx_qualifier_class(p, end);
+        if (from == NULL || from->cls == NULL || !cx_is_derived(p, ty, from) || wasmicc_cx_type_equal_unqual(ty, from)) {
+            cx_error_always(p, sp, "a using-declaration in a class must name a member of a base class", NULL);
+            cx_sync_stmt(p);
+            return takes_ctors;
+        }
+        is_ctor = p->toks[end].kind == WASMICC_TOK_IDENT &&
+                  (cx_repeats_qualifier(p, end) || strcmp(p->toks[end].text, cx_class_short_name(from)) == 0);
+        p->pos = end;
+        p->pending_gt = 0;
+        if (is_ctor) {
+            cx_advance(p);
+            if (!wasmicc_cx_type_equal_unqual(from, ty->cls->base_class)) {
+                cx_error_always(p, sp, "only the constructors of a direct base class can be inherited", NULL);
+            }
+            takes_ctors = 1;
+            continue;
+        }
+        if (cx_match_kw(p, WASMICC_CPPKW_OPERATOR)) {
+            if (cx_is_type_start(p)) {
+                conv_to = cx_parse_typename(p);
+                name = "operator$conv";
+            } else {
+                name = cx_parse_operator_name(p);
+            }
+        } else {
+            name = cx_advance(p)->text;
+        }
+        if (use_members(p, ty, from, name, conv_to, access) == 0u && cx_find_class_enumerator(from, name) == NULL &&
+            cx_find_class_member_template(from, name) == NULL) {
+            cx_error_always(p, sp, "no member with that name", NULL);
+        }
+    } while (cx_match_punct(p, WASMICC_CPPPUNCT_COMMA));
+    cx_expect_punct(p, WASMICC_CPPPUNCT_SEMI, "expected ';'", "insert ';'");
+    return takes_ctors;
+}
+
 const wasmicc_cx_type *cx_parse_record_spec_into(
     cx_parser *p, int is_union, int is_class, wasmicc_cx_type *pre_rec)
 {
@@ -1504,6 +1584,7 @@ const wasmicc_cx_type *cx_parse_record_spec_into(
         size_t fcnt = 0u, fcap = 0u;
         wasmicc_cx_access access = is_class ? WASMICC_CXACC_PRIVATE : WASMICC_CXACC_PUBLIC;
         const wasmicc_cx_type *saved_cls = p->cur_class;
+        int takes_ctors = 0;
         size_t i;
 
         p->cur_class = ty;
@@ -1566,34 +1647,8 @@ const wasmicc_cx_type *cx_parse_record_spec_into(
                         cm->sym = asym;
                     }
                     cx_expect_punct(p, WASMICC_CPPPUNCT_SEMI, "expected ';'", "insert ';'");
-                } else if (cx_peek(p)->kind == WASMICC_TOK_IDENT && cx_peek_n(p, 1u)->kind == WASMICC_TOK_PUNCT &&
-                           cx_peek_n(p, 1u)->subkind == WASMICC_CPPPUNCT_COLONCOLON &&
-                           cx_peek_n(p, 2u)->kind == WASMICC_TOK_IDENT) {
-                    const char *bname = cx_advance(p)->text;
-                    const char *mname;
-                    const wasmicc_cx_type *bty = cx_lookup_tag(p, bname);
-                    cx_advance(p); /* '::' */
-                    mname = cx_advance(p)->text;
-                    cx_expect_punct(p, WASMICC_CPPPUNCT_SEMI, "expected ';'", "insert ';'");
-                    if (bty != NULL && bty->cls != NULL && cx_is_derived(p, ty, bty)) {
-                        size_t k;
-                        for (k = 0u; k < bty->cls->member_count; ++k) {
-                            const wasmicc_cx_member *bm = &bty->cls->members[k];
-                            if (bm->name != NULL && strcmp(bm->name, mname) == 0 &&
-                                bm->kind != WASMICC_CXMEM_CTOR && bm->kind != WASMICC_CXMEM_DTOR) {
-                                wasmicc_cx_member *cm = cx_add_class_member(p, ty->cls);
-                                if (cm != NULL) {
-                                    *cm = *bm;
-                                    cm->access = access;
-                                    cm->body_start = 0u;
-                                    cm->body_end = 0u;
-                                    if (cm->owner_class == NULL) cm->owner_class = bty;
-                                }
-                            }
-                        }
-                    }
                 } else {
-                    cx_sync_stmt(p);
+                    takes_ctors |= parse_class_using(p, ty, access);
                 }
                 continue;
             }
@@ -2037,6 +2092,7 @@ next_class_member:
             if (p->pos == loop_start && !cx_at_eof(p)) cx_advance(p);
         }
         cx_expect_punct(p, WASMICC_CPPPUNCT_RBRACE, "expected '}'", "insert '}'");
+        cx_drop_hidden_members(ty->cls);
         {
             int base_has_vt = (base_ty != NULL && base_ty->cls != NULL && base_ty->cls->has_vtable);
             int any_virt = base_has_vt;
@@ -2091,6 +2147,7 @@ next_class_member:
             cx_build_class_vtable(p, ty, any_virt, sp);
             cx_ensure_implicit_ctor(p, ty, sp);
             cx_ensure_implicit_special_members(p, ty, sp);
+            if (takes_ctors && ty->cls->base_class != NULL) cx_inherit_ctors(p, ty, sp);
             cx_populate_implicit_dtor_body(p, ty, sp);
             for (i = 0u; i < ty->cls->member_count; ++i) {
                 if (ty->cls->members[i].body_end > ty->cls->members[i].body_start) {
@@ -2908,6 +2965,7 @@ static void parse_decl_inner_v2(
                             if (ppk_name != NULL) {
                                 cx_scope_bind_ppack(p, p->scope, ppk_name, psyms + ppk_start, ppk_count);
                             }
+                            p->only_names_type = 1;
                             tret = cx_parse_typename(p);
                             cx_pop_scope(p);
                         }
@@ -6116,6 +6174,7 @@ void cx_begin_result(cx_parser *p, const wasmicc_cx_type *ret, int is_auto, int 
     p->deduce_ret_shape = ret;
     p->deduced_ret_type = NULL;
     p->cur_ret_type = is_auto ? NULL : ret;
+    if (!is_auto && cx_type_is_record(ret)) (void)cx_require_class(p, ret, cx_peek(p)->span);
 }
 
 /* The result type for "return re;" in a function declared with auto, such as "const auto &f()". */

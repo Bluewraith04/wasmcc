@@ -8278,8 +8278,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_stack_basics", stage: 12, title: "T184: std::stack on a deque, a vector and a list",
-        note: "<stack> is not complete yet",
+        id: "t_stack_basics", stage: 12, status: "supported", title: "T184: std::stack on a deque, a vector and a list",
         code: c`#include <cstdio>
 #include <list>
 #include <stack>
@@ -8313,8 +8312,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_queue_basics", stage: 12, title: "T185: std::queue: push, front, back and pop",
-        note: "<queue> is not complete yet",
+        id: "t_queue_basics", stage: 12, status: "supported", title: "T185: std::queue: push, front, back and pop",
         code: c`#include <cstdio>
 #include <list>
 #include <queue>
@@ -8343,8 +8341,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_priority_queue_basics", stage: 12, title: "T186: std::priority_queue: largest first, smallest first and by a rule",
-        note: "<queue> is not complete yet",
+        id: "t_priority_queue_basics", stage: 12, status: "supported", title: "T186: std::priority_queue: largest first, smallest first and by a rule",
         code: c`#include <cstdio>
 #include <functional>
 #include <queue>
@@ -10257,6 +10254,790 @@ int main() {
     Mid m; Low l; User u;
     std::printf("%d %d %d %d\n", m.first(), m.second(), m.up().b, m.copy());
     std::printf("%d %d %d\n", l.third(), u.fourth(), l.Base::b + u.Hidden::t);
+}
+`,
+    }),
+    tut({
+        id: "t_stack_queue_members", stage: 12, status: "supported", title: "T213: std::stack and std::queue: every member, guide and comparison",
+        code: c`#include <array>
+#include <cstdio>
+#include <deque>
+#include <list>
+#include <memory>
+#include <queue>
+#include <stack>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <vector>
+/* Every member of std::stack and std::queue. */
+struct Point {
+    int x, y;
+    Point(int a, int b) : x(a), y(b) {}
+};
+template <typename S> static void drain(const char *name, S s) {
+    std::printf("%s %d:", name, (int)s.size());
+    while (!s.empty()) {
+        std::printf(" %d", s.top());
+        s.pop();
+    }
+    std::printf("\n");
+}
+template <typename Q> static void run(const char *name, Q q) {
+    std::printf("%s %d:", name, (int)q.size());
+    while (!q.empty()) {
+        std::printf(" %d", q.front());
+        q.pop();
+    }
+    std::printf("\n");
+}
+template <typename Q> static void compare(const Q &a, const Q &b) {
+    std::printf("%d%d%d%d%d%d\n", a == b, a != b, a < b, a > b, a <= b, a >= b);
+}
+
+/* The container and its name are open to classes that derive from the adaptor. */
+struct Peek : std::stack<int> {
+    using std::stack<int>::stack;
+    int at(int i) const { return c[i]; }
+    void clear() { c.clear(); }
+};
+struct Line : std::queue<int> {
+    int sum() const {
+        int n = 0;
+        for (int v : c) n += v;
+        return n;
+    }
+};
+
+using S = std::stack<int>;
+using Q = std::queue<int>;
+static_assert(std::is_same_v<S::container_type, std::deque<int>>);
+static_assert(std::is_same_v<S::value_type, int> && std::is_same_v<S::reference, int &>);
+static_assert(std::is_same_v<S::const_reference, const int &> && std::is_same_v<S::size_type, std::size_t>);
+static_assert(std::is_same_v<Q::container_type, std::deque<int>>);
+static_assert(std::is_same_v<Q::value_type, int> && std::is_same_v<Q::reference, int &>);
+static_assert(std::is_same_v<std::queue<int, std::list<int>>::container_type, std::list<int>>);
+static_assert(!std::is_convertible_v<std::deque<int>, S> && !std::is_convertible_v<std::deque<int>, Q>);
+static_assert(std::is_constructible_v<S, const std::deque<int> &> && !std::is_constructible_v<S, std::vector<int>>);
+static_assert(std::uses_allocator_v<S, std::allocator<int>> && !std::uses_allocator_v<S, int>);
+static_assert(std::uses_allocator_v<Q, std::allocator<char>> && !std::uses_allocator_v<Q, char *>);
+static_assert(std::is_constructible_v<Q, std::allocator<int>> && !std::is_constructible_v<Q, int>);
+static_assert(std::is_same_v<decltype(std::declval<const S &>().top()), const int &>);
+static_assert(std::is_same_v<decltype(std::declval<const Q &>().back()), const int &>);
+static_assert(std::is_same_v<decltype(std::declval<std::stack<Point> &>().emplace(1, 2)), Point &>);
+static_assert(std::is_same_v<decltype(std::declval<std::queue<Point> &>().emplace(1, 2)), Point &>);
+static_assert(std::is_same_v<decltype(std::declval<Q &>().push(1)), void>);
+static_assert(sizeof(S) == sizeof(std::deque<int>) && sizeof(Q) == sizeof(std::deque<int>));
+
+int main() {
+    S s;
+    std::printf("%d %d\n", s.empty(), (int)s.size());
+    for (int i = 1; i <= 5; ++i) s.push(i * i);
+    s.top() += 100;
+    const S &cs = s;
+    std::printf("%d %d %d\n", cs.top(), (int)cs.size(), cs.empty());
+    drain("copy", s);
+    drain("moved", std::move(s));
+
+    const std::deque<int> d{4, 5, 6};
+    const std::vector<int> v{7, 8, 9};
+    drain("from deque", S(d));
+    drain("over vector", std::stack<int, std::vector<int>>(v));
+    drain("over list", std::stack<int, std::list<int>>(std::list<int>{1, 2, 3}));
+    run("from deque", Q(d));
+    run("over list", std::queue<int, std::list<int>>(std::list<int>{1, 2, 3}));
+
+    std::allocator<int> a;
+    drain("alloc", S(a));
+    drain("alloc copy", S(d, a));
+    drain("alloc move", S(std::deque<int>{3, 2}, a));
+    const S other(d);
+    drain("alloc stack", S(other, a));
+    drain("alloc moved stack", S(S(d), a));
+    run("alloc", Q(a));
+    run("alloc copy", Q(d, a));
+    run("alloc move", Q(std::deque<int>{3, 2}, a));
+    const Q line(d);
+    run("alloc queue", Q(line, a));
+    run("alloc moved queue", Q(Q(d), a));
+
+    Q q;
+    for (int i = 0; i < 6; ++i) q.push(i);
+    q.front() = 50;
+    q.back() = 60;
+    q.pop();
+    const Q &cq = q;
+    std::printf("%d %d %d %d\n", cq.front(), cq.back(), (int)cq.size(), cq.empty());
+
+    std::stack<Point> ps;
+    std::queue<Point, std::list<Point>> pq;
+    ps.emplace(1, 2).x = 10;
+    ps.emplace(3, 4);
+    pq.emplace(5, 6).y = 60;
+    pq.emplace(7, 8);
+    std::printf("%d %d %d %d\n", ps.top().x, ps.top().y, pq.front().x, pq.front().y);
+    ps.pop();
+    std::printf("%d %d\n", ps.top().x, ps.top().y);
+
+    std::stack<std::string> words;
+    std::string w = "a word longer than the short buffer";
+    words.push(w);
+    words.push(std::move(w));
+    words.emplace(3, 'x');
+    std::printf("%s %d %d\n", words.top().c_str(), (int)words.size(), (int)w.size());
+    std::queue<std::unique_ptr<int>> owners;
+    owners.push(std::make_unique<int>(4));
+    owners.emplace(new int(5));
+    std::queue<std::unique_ptr<int>> taken = std::move(owners);
+    std::printf("%d %d %d\n", *taken.front(), *taken.back(), (int)owners.size());
+
+    S x(d), y(std::deque<int>{4, 6});
+    compare(x, y);
+    compare(x, x);
+    compare(y, x);
+    compare(Q(d), Q(std::deque<int>{4, 5}));
+    x.swap(y);
+    drain("swapped", x);
+    swap(x, y);
+    drain("back", x);
+    std::swap(x, y);
+    drain("std::swap", x);
+    Q m(d), n;
+    m.swap(n);
+    std::printf("%d %d\n", (int)m.size(), (int)n.size());
+    swap(m, n);
+    std::printf("%d %d\n", (int)m.size(), (int)n.size());
+
+    std::stack from_deque(d);
+    std::stack from_vector(v);
+    std::queue from_list(std::list<char>{'a', 'b'});
+    std::stack with_alloc(v, std::allocator<int>());
+    std::queue queue_alloc(d, std::allocator<int>());
+    std::stack copied(from_vector);
+    static_assert(std::is_same_v<decltype(from_deque), std::stack<int>>);
+    static_assert(std::is_same_v<decltype(from_vector), std::stack<int, std::vector<int>>>);
+    static_assert(std::is_same_v<decltype(from_list), std::queue<char, std::list<char>>>);
+    static_assert(std::is_same_v<decltype(with_alloc), std::stack<int, std::vector<int>>>);
+    static_assert(std::is_same_v<decltype(queue_alloc), std::queue<int>>);
+    static_assert(std::is_same_v<decltype(copied), std::stack<int, std::vector<int>>>);
+    std::printf("%d %d %c %d %d %d\n", from_deque.top(), from_vector.top(), from_list.back(), with_alloc.top(), queue_alloc.front(), copied.top());
+
+    Peek p;
+    for (int i = 0; i < 4; ++i) p.push(i + 20);
+    std::printf("%d %d\n", p.at(0), p.at(3));
+    p.clear();
+    std::printf("%d\n", p.empty());
+    Line l;
+    for (int i = 0; i < 4; ++i) l.push(i);
+    std::printf("%d\n", l.sum());
+
+    S assigned;
+    assigned = from_deque;
+    drain("assigned", assigned);
+    assigned = S();
+    std::printf("%d\n", (int)assigned.size());
+    std::stack<bool, std::vector<bool>> bits;
+    bits.push(true);
+    bits.push(false);
+    bits.top() = true;
+    std::printf("%d %d\n", (int)bits.top(), (int)bits.size());
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_priority_queue_members", stage: 12, status: "supported", title: "T214: std::priority_queue: every constructor, guide and member, and a random test",
+        code: c`#include <cstdio>
+#include <deque>
+#include <functional>
+#include <memory>
+#include <queue>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <vector>
+/* Every member of std::priority_queue. */
+template <typename Q> static void drain(const char *name, Q q) {
+    std::printf("%s %d:", name, (int)q.size());
+    while (!q.empty()) {
+        std::printf(" %d", q.top());
+        q.pop();
+    }
+    std::printf("\n");
+}
+struct ByLast {
+    int base;
+    explicit ByLast(int b = 10) : base(b) {}
+    bool operator()(int a, int b) const { return a % base < b % base; }
+};
+struct Job {
+    int priority;
+    std::string name;
+    Job(int p, std::string n) : priority(p), name(std::move(n)) {}
+    friend bool operator<(const Job &a, const Job &b) { return a.priority < b.priority; }
+};
+static bool shorter(const std::string &a, const std::string &b) { return a.size() > b.size(); }
+
+/* The container and the comparison are open to classes that derive from the queue. */
+struct Heap : std::priority_queue<int> {
+    void show() const {
+        for (int v : c) std::printf("%d ", v);
+        std::printf("%d\n", comp(1, 2));
+    }
+};
+
+using P = std::priority_queue<int>;
+using V = std::vector<int>;
+static_assert(std::is_same_v<P::container_type, V> && std::is_same_v<P::value_compare, std::less<int>>);
+static_assert(std::is_same_v<P::value_type, int> && std::is_same_v<P::const_reference, const int &>);
+static_assert(std::is_same_v<decltype(std::declval<P &>().top()), const int &>);
+static_assert(std::is_same_v<decltype(std::declval<P &>().emplace(1)), void>);
+static_assert(std::is_convertible_v<std::less<int>, P> == false && std::uses_allocator_v<P, std::allocator<int>>);
+static_assert(!std::uses_allocator_v<P, int> && !std::is_constructible_v<P, int, int>);
+
+int main() {
+    P p;
+    std::printf("%d %d\n", p.empty(), (int)p.size());
+    for (int v : {5, 1, 8, 3, 9, 2, 8}) p.push(v);
+    const P &cp = p;
+    std::printf("%d %d %d\n", cp.top(), (int)cp.size(), cp.empty());
+    drain("copy", p);
+    drain("moved", std::move(p));
+
+    const V v{31, 12, 53, 24, 45};
+    const int raw[] = {17, 28, 19, 30};
+    const std::greater<int> more;
+    drain("range", P(v.begin(), v.end()));
+    drain("range greater", std::priority_queue<int, V, std::greater<int>>(v.begin(), v.end(), more));
+    drain("comp and container", P(std::less<int>(), v));
+    drain("comp and moved", P(std::less<int>(), V{3, 1, 2}));
+    drain("range, comp, container", P(raw, raw + 4, std::less<int>(), v));
+    drain("range, comp, moved", P(raw, raw + 4, std::less<int>(), V{99, 1}));
+    drain("over deque", std::priority_queue<int, std::deque<int>>(raw, raw + 4));
+    std::priority_queue<int, V, ByLast> last(ByLast(7));
+    for (int x : v) last.push(x);
+    std::printf("last %d\n", last.top());
+    drain("last digit", std::priority_queue<int, V, ByLast>(v.begin(), v.end()));
+
+    std::allocator<int> a;
+    const std::less<int> less;
+    const P source(v.begin(), v.end());
+    drain("alloc", P(a));
+    drain("comp, alloc", P(less, a));
+    drain("comp, container, alloc", P(less, v, a));
+    drain("comp, moved, alloc", P(less, V{6, 7}, a));
+    drain("queue, alloc", P(source, a));
+    drain("moved queue, alloc", P(P(source), a));
+    drain("range, alloc", P(raw, raw + 4, a));
+    drain("range, comp, alloc", P(raw, raw + 4, less, a));
+    drain("range, comp, container, alloc", P(raw, raw + 4, less, v, a));
+    drain("range, comp, moved, alloc", P(raw, raw + 4, less, V{100}, a));
+
+    std::priority_queue<Job> jobs;
+    jobs.push(Job(2, "write"));
+    jobs.emplace(5, "a name longer than the short buffer");
+    jobs.emplace(1, "rest");
+    Job extra(3, "test");
+    jobs.push(extra);
+    jobs.push(std::move(extra));
+    std::printf("%d:", (int)jobs.size());
+    for (; !jobs.empty(); jobs.pop()) std::printf(" %d=%s", jobs.top().priority, jobs.top().name.c_str());
+    std::printf("\n");
+
+    std::priority_queue<std::string, std::vector<std::string>, bool (*)(const std::string &, const std::string &)> words(shorter);
+    for (const char *w : {"pear", "fig", "banana", "kiwis"}) words.push(w);
+    for (; !words.empty(); words.pop()) std::printf("%s ", words.top().c_str());
+    std::printf("\n");
+    int calls = 0;
+    auto count = [&calls](int x, int y) { ++calls; return x > y; };
+    std::priority_queue<int, V, decltype(count)> counted(count);
+    for (int x : v) counted.push(x);
+    std::printf("%d after %d calls\n", counted.top(), calls);
+    counted.pop();
+    std::printf("%d after %d calls\n", counted.top(), calls);
+    std::priority_queue<int, V, std::function<bool(int, int)>> any(count);
+    any.push(4);
+    any.push(3);
+    std::printf("%d\n", any.top());
+    std::priority_queue<std::unique_ptr<int>> owners;
+    owners.push(std::make_unique<int>(4));
+    owners.emplace(new int(5));
+    std::printf("%d\n", (int)owners.size());
+    std::priority_queue<std::pair<int, char>, std::vector<std::pair<int, char>>, std::greater<>> pairs;
+    pairs.push({2, 'b'});
+    pairs.push({1, 'z'});
+    pairs.emplace(1, 'a');
+    std::printf("%d%c\n", pairs.top().first, pairs.top().second);
+
+    P x(v.begin(), v.end()), y;
+    x.swap(y);
+    std::printf("%d %d\n", (int)x.size(), (int)y.size());
+    swap(x, y);
+    std::printf("%d %d\n", (int)x.size(), (int)y.size());
+    y = x;
+    drain("assigned", y);
+
+    std::priority_queue g1(more, v);
+    std::priority_queue g2(v.begin(), v.end());
+    std::priority_queue g3(v.begin(), v.end(), more);
+    std::priority_queue g4(v.begin(), v.end(), more, std::deque<int>{1});
+    std::priority_queue g5(more, v, a);
+    std::priority_queue g6(v.begin(), v.end(), a);
+    std::priority_queue g7(v.begin(), v.end(), more, a);
+    std::priority_queue g8(v.begin(), v.end(), more, v, a);
+    using G = std::priority_queue<int, V, std::greater<int>>;
+    static_assert(std::is_same_v<decltype(g1), G> && std::is_same_v<decltype(g2), P> && std::is_same_v<decltype(g3), G>);
+    static_assert(std::is_same_v<decltype(g4), std::priority_queue<int, std::deque<int>, std::greater<int>>>);
+    static_assert(std::is_same_v<decltype(g5), G> && std::is_same_v<decltype(g6), P>);
+    static_assert(std::is_same_v<decltype(g7), G> && std::is_same_v<decltype(g8), G>);
+    std::printf("%d %d %d %d %d %d %d %d\n", g1.top(), g2.top(), g3.top(), g4.top(), g5.top(), g6.top(), g7.top(), (int)g8.size());
+
+    Heap h;
+    unsigned seed = 7;
+    for (int i = 0; i < 20; ++i) {
+        seed = seed * 1103515245u + 12345u;
+        h.push((int)(seed >> 16) % 50);
+        if (i % 4 == 3) h.pop();
+        if (i % 5 == 4) h.show();
+    }
+    P big;
+    long long sum = 0;
+    for (int i = 0; i < 5000; ++i) {
+        seed = seed * 1103515245u + 12345u;
+        big.push((int)(seed >> 16) % 10000);
+        if (i % 3 == 0) {
+            sum = (sum * 31 + big.top()) % 1000003;
+            big.pop();
+        }
+    }
+    int before = 10000, sorted = 1;
+    for (; !big.empty(); big.pop()) {
+        sorted &= big.top() <= before;
+        before = big.top();
+        sum = (sum * 31 + before) % 1000003;
+    }
+    std::printf("%lld %d\n", sum, sorted);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_adaptor_operations", stage: 12, status: "supported", title: "T215: Container adaptors: the copies, moves and comparisons they make",
+        code: c`#include <cstdio>
+#include <deque>
+#include <list>
+#include <queue>
+#include <stack>
+#include <utility>
+#include <vector>
+/* The order in which the container adaptors copy, move, compare and destroy. */
+struct Loud {
+    int n;
+    explicit Loud(int v) : n(v) { std::printf("+%d ", n); }
+    Loud(const Loud &o) : n(o.n) { std::printf("c%d ", n); }
+    Loud(Loud &&o) noexcept : n(o.n) { o.n = 0; std::printf("m%d ", n); }
+    Loud &operator=(const Loud &o) { n = o.n; std::printf("=c%d ", n); return *this; }
+    Loud &operator=(Loud &&o) noexcept { n = o.n; o.n = 0; std::printf("=m%d ", n); return *this; }
+    ~Loud() { std::printf("~%d ", n); }
+    friend bool operator<(const Loud &a, const Loud &b) { std::printf("%d<%d ", a.n, b.n); return a.n < b.n; }
+    friend bool operator==(const Loud &a, const Loud &b) { std::printf("%d==%d ", a.n, b.n); return a.n == b.n; }
+};
+struct Less {
+    int id;
+    explicit Less(int i = 0) : id(i) { std::printf("L%d ", id); }
+    Less(const Less &o) : id(o.id) { std::printf("Lc%d ", id); }
+    Less &operator=(const Less &o) { id = o.id; std::printf("L=%d ", id); return *this; }
+    bool operator()(const Loud &a, const Loud &b) const { return a.n < b.n; }
+};
+/* Only the operations a stack or queue may ask of its container. */
+struct Few {
+    using value_type = int;
+    using reference = int &;
+    using const_reference = const int &;
+    using size_type = unsigned;
+    int data[8] = {};
+    unsigned from = 0, to = 0;
+    bool empty() const { std::printf("empty "); return from == to; }
+    size_type size() const { std::printf("size "); return to - from; }
+    reference front() { std::printf("front "); return data[from]; }
+    const_reference front() const { std::printf("cfront "); return data[from]; }
+    reference back() { std::printf("back "); return data[to - 1]; }
+    const_reference back() const { std::printf("cback "); return data[to - 1]; }
+    void push_back(const int &v) { std::printf("push "); data[to++] = v; }
+    void push_back(int &&v) { std::printf("push&& "); data[to++] = v; }
+    void pop_back() { std::printf("pop_back "); --to; }
+    void pop_front() { std::printf("pop_front "); ++from; }
+    template <typename... Args> int emplace_back(Args... args) { data[to++] = (args + ...); return 77; }
+    friend bool operator==(const Few &, const Few &) { std::printf("== "); return true; }
+    friend bool operator!=(const Few &, const Few &) { std::printf("!= "); return true; }
+    friend bool operator<(const Few &, const Few &) { std::printf("< "); return true; }
+    friend bool operator>(const Few &, const Few &) { std::printf("> "); return true; }
+    friend bool operator<=(const Few &, const Few &) { std::printf("<= "); return true; }
+    friend bool operator>=(const Few &, const Few &) { std::printf(">= "); return true; }
+    friend void swap(Few &, Few &) { std::printf("swap "); }
+};
+template <typename T> static void all(const T &a, const T &b) {
+    const int r = (a == b) + (a != b) + (a < b) + (a > b) + (a <= b) + (a >= b);
+    std::printf(": %d\n", r);
+}
+static void end() { std::printf("\n"); }
+
+int main() {
+    {
+        std::stack<Loud, std::vector<Loud>> s;
+        Loud one(1);
+        s.push(one);
+        s.push(Loud(2));
+        s.emplace(3);
+        end();
+        std::stack<Loud, std::vector<Loud>> t(s);
+        end();
+        std::stack<Loud, std::vector<Loud>> u(std::move(s));
+        std::printf("%d", (int)s.size());
+        end();
+        std::printf("%d %d", t == u, t < u);
+        end();
+        t.pop();
+        t = u;
+        end();
+    }
+    end();
+    {
+        std::queue<Loud, std::list<Loud>> q;
+        q.emplace(4);
+        q.push(Loud(5));
+        q.pop();
+        std::queue<Loud, std::list<Loud>> r(q);
+        end();
+    }
+    end();
+    {
+        std::priority_queue<Loud, std::vector<Loud>, Less> p(Less(1));
+        end();
+        for (int i : {3, 9, 4}) {
+            p.emplace(i);
+            end();
+        }
+        Loud six(6);
+        p.push(six);
+        end();
+        p.push(Loud(7));
+        end();
+        p.pop();
+        end();
+        auto copy = p;
+        end();
+        auto moved = std::move(p);
+        std::printf("%d", (int)p.size());
+        end();
+        copy.pop();
+        copy = moved;
+        end();
+        std::vector<Loud> v;
+        v.reserve(8);
+        for (int i : {1, 5, 2}) v.emplace_back(i);
+        end();
+        std::priority_queue<Loud, std::vector<Loud>, Less> from(Less(2), v);
+        end();
+        std::priority_queue<Loud, std::vector<Loud>, Less> took(Less(3), std::move(v));
+        end();
+        std::priority_queue<Loud, std::vector<Loud>, Less> range(&copy.top(), &copy.top() + 1, Less(4));
+        end();
+        std::priority_queue<Loud, std::vector<Loud>, Less> plain(&copy.top(), &copy.top() + 1);
+        end();
+        std::priority_queue<Loud> usual;
+        usual.emplace(1);
+        usual.emplace(2);
+        usual.pop();
+        end();
+    }
+    end();
+    std::stack<int, Few> fs;
+    std::queue<int, Few> fq;
+    const int lv = 5;
+    fs.push(lv);
+    fs.push(6);
+    std::printf("%d ", fs.top());
+    std::printf("%d ", std::as_const(fs).top());
+    std::printf("%d ", (int)fs.size());
+    fs.pop();
+    std::printf("%d ", fs.empty());
+    std::printf("%d", fs.emplace(1, 2, 3));
+    end();
+    fq.push(lv);
+    fq.push(6);
+    std::printf("%d %d ", fq.front(), fq.back());
+    std::printf("%d ", std::as_const(fq).front());
+    std::printf("%d ", std::as_const(fq).back());
+    fq.pop();
+    std::printf("%d", fq.emplace(4));
+    end();
+    all(fs, fs);
+    all(fq, fq);
+    fs.swap(fs);
+    swap(fq, fq);
+    end();
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_class_using_declarations", stage: 12, status: "supported", title: "T216: using-declarations in classes and inherited constructors",
+        code: c`#include <cstdio>
+#include <string>
+#include <utility>
+#include <vector>
+/* using-declarations in classes: base members and inherited constructors. */
+struct Shape {
+    int w, h;
+    const char *how;
+    Shape() : w(1), h(1), how("default") {}
+    explicit Shape(int s) : w(s), h(s), how("one") {}
+    Shape(int a, int b, const char *m = "two") : w(a), h(b), how(m) {}
+    template <typename T> Shape(T *p, int n) : w(static_cast<int>(*p)), h(n), how("template") {}
+    int area() const { return w * h; }
+    int scale(int k) const { return area() * k; }
+    static int sides() { return 4; }
+    using number = int;
+    enum Kind { flat = 3, solid };
+protected:
+    int secret = 42;
+    int hidden() const { return secret; }
+    template <typename T> T twice(T v) const { return v + v; }
+};
+struct Named : Shape {
+    using Shape::Shape;
+    std::string name = "unnamed";
+    int extra = w * 10;
+};
+struct Open : private Shape {
+    using Shape::area;
+    using Shape::hidden;
+    using Shape::secret;
+    using Shape::sides;
+    using Shape::twice;
+    using Shape::number;
+    using Shape::flat;
+    using Shape::scale;
+    double scale(double k) const { return area() * k * 0.5; }
+    Open() : Shape(3, 5) {}
+};
+
+template <typename T> struct Box {
+    T v;
+    Box(T a) : v(a) { std::printf("Box(%d) ", (int)a); }
+    Box(const Box &) = default;
+    Box(T a, T b) : v(a + b) {}
+    T get() const { return v; }
+    void put(T a) { v = a; }
+protected:
+    ~Box() { std::printf("~Box(%d) ", (int)v); }
+};
+struct IntBox : Box<int> {
+    using Box<int>::Box;
+    using Box<int>::put;
+    void put(const char *s) { v = s[0]; }
+};
+template <typename T> struct Any : Box<T> {
+    using Box<T>::Box;
+    using Box<T>::get;
+    using Box<T>::v;
+    T sum() const { return get() + v; }
+};
+template <typename T> struct Via : Box<T> {
+    using Base = Box<T>;
+    using Base::Base;
+    using Base::v;
+    int marks = 5;
+    T total() const { return v + marks; }
+};
+/* The derived class's own constructor wins over an inherited one with the same parameters. */
+struct Own : Shape {
+    using Shape::Shape;
+    int from = 1;
+    explicit Own(int s) : Shape(s, s, "own"), from(2) {}
+};
+struct Low : Named {
+    using Named::Named;
+    int low = 9;
+};
+struct Moves : std::vector<int> {
+    using std::vector<int>::vector;
+    using vector::operator=;
+    using std::vector<int>::operator[];
+    int operator[](const char *s) const { return (int)std::string(s).size(); }
+};
+template <typename... Fs> struct Count { static constexpr int n = sizeof...(Fs); };
+template <typename F> struct Call : F {
+    using F::operator();
+    explicit Call(F f) : F(f) {}
+    int operator()(const char *) const { return -1; }
+};
+template <typename F> Call(F) -> Call<F>;
+
+int main() {
+    Named a, b(4), c(2, 3), d(5, 6, "three");
+    double x = 7.9;
+    Named e(&x, 2);
+    for (const Named *n : {&a, &b, &c, &d, &e}) {
+        std::printf("%d %d %s %s %d\n", n->w, n->h, n->how, n->name.c_str(), n->extra);
+    }
+    Open o;
+    Open::number k = 2;
+    std::printf("%d %d %d %d %d %d %.1f %d\n", o.area(), o.hidden(), o.secret, Open::sides(), o.twice(8), o.scale(k), o.scale(2.0), Open::flat);
+    {
+        IntBox i(5), j(6, 7);
+        i.put(3);
+        std::printf("%d %d\n", i.get(), j.get());
+        i.put("A");
+        std::printf("%d\n", i.get());
+        Any<int> y(8);
+        Via<int> z(9), q(1, 2);
+        std::printf("%d %d %d\n", y.sum(), z.total(), q.total());
+        IntBox copy = i;
+        std::printf("%d\n", copy.get());
+    }
+    Own w(6), u(1, 2);
+    std::printf("\n%d %s %d | %d %s %d\n", w.w, w.how, w.from, u.w, u.how, u.from);
+    Low l(3), m;
+    std::printf("%d %s %d %d | %s\n", l.w, l.how, l.extra, l.low, m.how);
+    Moves v{1, 2, 3}, r(4, 7);
+    std::printf("%d %d %d %d %d\n", (int)v.size(), v[1], v["four"], (int)r.size(), r[3]);
+    v = {9, 8};
+    std::printf("%d %d\n", (int)v.size(), v[0]);
+    Call call([](int n) { return n * 2; });
+    std::printf("%d %d %d\n", call(21), call("text"), Count<int, char>::n);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_inherited_constructors", stage: 12, status: "supported", title: "T217: Inherited constructors: which one is chosen, what is copied and what still runs",
+        code: c`#include <cstdio>
+#include <initializer_list>
+#include <type_traits>
+#include <utility>
+/* Inherited constructors: what is copied, which one is chosen, and what still runs in the derived class. */
+struct Loud {
+    int n;
+    explicit Loud(int v) : n(v) { std::printf("+%d ", n); }
+    Loud(const Loud &o) : n(o.n) { std::printf("c%d ", n); }
+    Loud(Loud &&o) : n(o.n) { o.n = 0; std::printf("m%d ", n); }
+    ~Loud() { std::printf("~%d ", n); }
+};
+static Loud stamp(int n) { return Loud(n); }
+
+struct Base {
+    int kind = 0;
+    Base() { std::printf("Base() "); }
+    Base(Loud a) : kind(a.n) { std::printf("value "); }
+    Base(const Loud &a, int b) : kind(a.n + b) { std::printf("ref "); }
+    Base(Loud &&a, Loud b, char c = 'q') : kind(a.n * b.n + c) { std::printf("two "); }
+    Base(std::initializer_list<int> l) : kind(100 + (int)l.size()) { std::printf("list "); }
+    template <typename T> explicit Base(T *p) : kind((int)sizeof(T)) { std::printf("pointer%d ", p == nullptr); }
+    Base(const Base &o) : kind(o.kind) { std::printf("copy "); }
+    virtual int id() const { return kind; }
+    virtual ~Base() { std::printf("~Base "); }
+};
+struct Mid : Base {
+    using Base::Base;
+    Loud mark{7};
+    int id() const override { return kind * 10; }
+};
+struct Low : Mid {
+    using Mid::Mid;
+    Loud last = Loud(8);
+};
+static int ask(const Base &b) { return b.id(); }
+
+struct Num {
+    int v;
+    constexpr Num(int a, int b = 2) : v(a * b) {}
+    constexpr explicit Num(char) : v(-1) {}
+};
+struct Big : Num {
+    using Num::Num;
+    int more = v + 1;
+};
+constexpr Big big(5), five(5, 5);
+static_assert(big.v == 10 && big.more == 11 && five.v == 25);
+static_assert(std::is_convertible_v<int, Big> && !std::is_convertible_v<char *, Big>);
+static_assert(std::is_constructible_v<Big, int, int> && !std::is_default_constructible_v<Big>);
+static_assert(!std::is_constructible_v<Big, Num>);
+
+struct Gone {
+    Gone(int) {}
+    Gone(char) = delete;
+protected:
+    Gone(int, int) {}
+};
+struct Kept : Gone {
+    using Gone::Gone;
+    static Kept make() { return Kept(1); }
+};
+static_assert(std::is_constructible_v<Kept, int> && !std::is_constructible_v<Kept, char>);
+static_assert(!std::is_constructible_v<Kept, int, int>);
+
+/* A base with a vtable pointer that only the derived class adds. */
+struct Flat {
+    int a, b;
+    Flat(int x, int y) : a(x), b(y) {}
+    int sum() const { return a + b; }
+};
+struct Tall : Flat {
+    using Flat::Flat;
+    using Flat::sum;
+    virtual int sum(int k) const { return sum() * k; }
+    virtual ~Tall() {}
+};
+/* using-declarations for types, operators, conversions and several names at once. */
+template <typename T> struct Holder {
+    using item = T;
+    struct Inner { int deep = 6; };
+    T value;
+    Holder(T v) : value(v) {}
+    operator T() const { return value; }
+    T operator+(int n) const { return value + n; }
+    T operator()(int n) const { return value * n; }
+    template <typename U> T cast(U u) const { return value + (T)u; }
+};
+template <typename T> struct User : private Holder<T> {
+    using Holder<T>::Holder;
+    using typename Holder<T>::item;
+    using typename Holder<T>::Inner;
+    using Holder<T>::value, Holder<T>::cast;
+    using Holder<T>::operator+;
+    using Holder<T>::operator();
+    using Holder<T>::operator T;
+    item twice() const { return value * 2; }
+    T operator+(const char *) const { return -1; }
+};
+
+int main() {
+    {
+        Mid a(stamp(1));
+        std::printf("= %d\n", ask(a));
+        Loud two(2);
+        Mid b(two);
+        std::printf("= %d\n", ask(b));
+        Mid c(two, 3), d(std::move(two), stamp(4)), e{1, 2, 3}, f((short *)nullptr), g;
+        std::printf("= %d %d %d %d %d\n", ask(c), ask(d), ask(e), ask(f), ask(g));
+        Mid h(g);
+        std::printf("= %d\n", ask(h));
+        Low l(two, 5), m(&two);
+        std::printf("= %d %d %d\n", ask(l), l.last.n, ask(m));
+    }
+    std::printf("\n");
+    Tall t(3, 4);
+    const Flat &f = t;
+    std::printf("%d %d %d %d\n", t.sum(), t.sum(2), f.a, f.b);
+    User<int> u(20);
+    User<int>::Inner in;
+    int plain = u;
+    std::printf("%d %d %d %d %d %d %d %d\n", u.value, u.twice(), u + 1, u + "x", u(3), u.cast(2.9), in.deep, plain);
+    Kept k = Kept::make();
+    (void)k;
+    return 0;
 }
 `,
     }),

@@ -68,6 +68,14 @@ const wasmicc_cx_type *cx_qualifier_class(cx_parser *p, size_t end)
     return rec != NULL && rec->unqual_self != NULL ? rec->unqual_self : rec;
 }
 
+/* Says whether the name at end is the same as the one before its last "::", as in A<int>::A. */
+int cx_repeats_qualifier(const cx_parser *p, size_t end)
+{
+    size_t e, last;
+    return ident_at(p, end) && scan_qualifier(p, p->pos, &e, &last) && e == end && ident_at(p, last) &&
+           strcmp(p->toks[last].text, p->toks[end].text) == 0;
+}
+
 /* Says whether the qualified name that starts at pos and ends at end names a constructor. */
 static int names_ctor(const cx_parser *p, size_t pos, size_t end)
 {

@@ -512,8 +512,7 @@ int main() {
 
     // ---------------------------------------------------------------- Trees and heaps
     dsa({
-        id: "d_tree_traversals", status: "limitation", title: "D13: Binary tree traversals, recursive and with a stack",
-        note: "<stack> is not complete yet",
+        id: "d_tree_traversals", status: "supported", title: "D13: Binary tree traversals, recursive and with a stack",
         code: c`#include <algorithm>
 #include <cstdio>
 #include <functional>
@@ -571,8 +570,7 @@ int main() {
 `,
     }),
     dsa({
-        id: "d_level_order", status: "limitation", title: "D14: Level-order traversal with std::queue",
-        note: "<queue> is not complete yet",
+        id: "d_level_order", status: "supported", title: "D14: Level-order traversal with std::queue",
         code: c`#include <cstdio>
 #include <memory>
 #include <queue>
@@ -929,8 +927,7 @@ int main() {
 `,
     }),
     dsa({
-        id: "d_task_scheduler", status: "limitation", title: "D20: Task scheduling with std::priority_queue and comparators",
-        note: "<queue> is not complete yet",
+        id: "d_task_scheduler", status: "supported", title: "D20: Task scheduling with std::priority_queue and comparators",
         code: c`#include <cstdio>
 #include <functional>
 #include <queue>
@@ -1319,8 +1316,7 @@ int main() {
 `,
     }),
     dsa({
-        id: "d_dijkstra", status: "limitation", title: "D26: Dijkstra's shortest paths with a priority queue of pairs",
-        note: "<queue> is not complete yet",
+        id: "d_dijkstra", status: "supported", title: "D26: Dijkstra's shortest paths with a priority queue of pairs",
         code: c`#include <climits>
 #include <cstdio>
 #include <functional>
@@ -1368,7 +1364,7 @@ int main() {
     }),
     dsa({
         id: "d_prim", status: "limitation", title: "D27: Prim's minimum spanning tree",
-        note: "<queue> and <tuple> are not complete yet",
+        note: "<tuple> is not complete yet",
         code: c`#include <cstdio>
 #include <limits>
 #include <queue>
@@ -1460,7 +1456,7 @@ int main() {
     }),
     dsa({
         id: "d_topological_sort", status: "limitation", title: "D29: Topological sort, and finding a cycle",
-        note: "<queue> is not complete yet",
+        note: "<map> and <set> are not complete yet",
         code: c`#include <algorithm>
 #include <cstdio>
 #include <functional>

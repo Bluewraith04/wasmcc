@@ -60,6 +60,7 @@ typedef struct wasmicc_cx_member {
     void *tmpl_def;
     const void *fn_decl; /* its declarator when a parameter pack needs naming */
     int is_defined;      /* a static data member whose definition was seen */
+    int is_inherited;    /* a constructor named by a using-declaration */
     int is_mutable;
 } wasmicc_cx_member;
 
@@ -77,6 +78,7 @@ struct wasmicc_cx_class_info {
     wasmicc_cx_sym *copy_assign_sym;
     wasmicc_cx_sym *move_assign_sym;
     wasmicc_cx_sym *dtor_sym;
+    void *inherited_ctors; /* constructors taken over from the base class, in a list */
     int has_user_ctor;
     int has_user_dtor;
     int has_user_copy_ctor;

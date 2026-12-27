@@ -1195,8 +1195,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "lib_adaptors", stage: 12, area: LIB, title: "std::queue, std::stack, std::priority_queue (with comparator)", status: "limitation",
-        note: "does not compile yet (expected ';' after return)",
+        id: "lib_adaptors", stage: 12, area: LIB, title: "std::queue, std::stack, std::priority_queue (with comparator)", status: "supported",
         code: c`#include "tout.h"
 #include <queue>
 #include <stack>

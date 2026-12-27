@@ -100,6 +100,16 @@ template <typename T, typename A, typename = void>
 struct takes_allocator : std::false_type {};
 template <typename T, typename A>
 struct takes_allocator<T, A, std::void_t<typename T::allocator_type>> : std::is_convertible<A, typename T::allocator_type> {};
+
+/* Says whether a type can be an allocator, for the deduction guides of the containers. */
+template <typename A, typename = void>
+struct is_allocator : std::false_type {};
+template <typename A>
+struct is_allocator<A, std::void_t<typename A::value_type, decltype(std::declval<A &>().allocate(std::size_t{}))>> : std::true_type {};
+template <typename A>
+using need_allocator = std::enable_if_t<is_allocator<A>::value>;
+template <typename T>
+using need_no_allocator = std::enable_if_t<!is_allocator<T>::value>;
 }
 
 namespace std {
