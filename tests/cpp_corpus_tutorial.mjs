@@ -8016,4 +8016,869 @@ int main() {
 }
 `,
     }),
+    // ---------------------------------------------------------------- Stage 12
+    tut({
+        id: "t_names_hide_templates", stage: 12, status: "supported", title: "T178: Variables and members that share a template's name",
+        code: c`#include <cmath>
+#include <cstdio>
+#include <utility>
+template <typename T> T limit(T v) { return v; }
+template <int N> int scale(int v) { return v * N; }
+struct Range {
+    int limit = 4;
+    static const int scale = 3;
+    int count(int n) const {
+        int hits = 0;
+        for (int i = 0; i < n; ++i) if (limit < i) ++hits;
+        return hits + (scale < n);
+    }
+};
+int main() {
+    int n = 3;
+    for (int round = 0; round < n; ++round) std::printf("%d ", round);
+    int floor = 2;
+    if (floor < 5 && 7 > floor) std::printf("%d\n", floor);
+    {
+        int limit = 9;
+        std::printf("%d ", limit < 10);
+    }
+    std::printf("%d %d %d\n", limit<int>(8), scale<2>(5), Range().count(8));
+    auto check = [scale = 6](int v) { return scale < v; };
+    std::printf("%d %d %.1f\n", check(7), check(6), std::round(2.6));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_copies_when_used", stage: 12, status: "supported", title: "T179: Copy functions that are generated only when they are used",
+        code: c`#include <cstdio>
+#include <memory>
+#include <utility>
+#include <vector>
+struct Tree {
+    int key = 0;
+    std::vector<std::unique_ptr<Tree>> kids;
+};
+struct Forest {
+    std::vector<std::unique_ptr<Tree>> trees{ 2 };
+    Forest() = default;
+    Forest(Forest &&) = default;
+    Forest &operator=(Forest &&) = default;
+};
+template <typename T> struct Loud {
+    T value{};
+    Loud() = default;
+    Loud(const Loud &o) : value(o.value) { std::printf("copy "); }
+    Loud &operator=(const Loud &o) { value = o.value; std::printf("assign "); return *this; }
+};
+struct Pair { Loud<int> a; Loud<double> b[2]; };
+struct Point { int x, y; };
+struct Line { Point from, to; Line(Point a, Point b) : from(a), to(b) {} Line(const Line &) = default; };
+constexpr int span_of(int n) {
+    struct Box { int v; } a{ n }, b = a, c{ 0 };
+    c = b;
+    return c.v;
+}
+static_assert(span_of(6) == 6);
+static int total(const Tree &t) {
+    int sum = t.key;
+    for (const auto &kid : t.kids) sum += total(*kid);
+    return sum;
+}
+int main() {
+    Tree root;
+    root.key = 1;
+    for (int i = 2; i < 5; ++i) {
+        root.kids.push_back(std::make_unique<Tree>());
+        root.kids.back()->key = i;
+    }
+    Tree moved = std::move(root);
+    std::printf("%d %d\n", total(moved), (int)root.kids.size());
+    root = std::move(moved);
+    std::printf("%d %d\n", total(root), (int)moved.kids.size());
+    Forest f, g = std::move(f);
+    f = std::move(g);
+    std::printf("%d %d\n", (int)f.trees.size(), (int)g.trees.size());
+    Pair p, q = p;
+    std::printf("| ");
+    q = p;
+    std::printf("| ");
+    Pair r = std::move(q);
+    std::printf("%d\n", r.a.value);
+    Line l({ 1, 2 }, { 3, 4 }), m = l;
+    std::printf("%d %d\n", m.from.y, m.to.x);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_braced_argument_choice", stage: 12, status: "supported", title: "T180: Braced arguments that choose between constructors and functions",
+        code: c`#include <cstdio>
+#include <functional>
+#include <utility>
+#include <vector>
+template <typename T, typename Before = std::less<T>> struct Heap {
+    std::vector<T> items;
+    Before before;
+    explicit Heap(Before b = Before()) : before(b) {}
+    Heap(std::vector<T> start, Before b = Before()) : items(std::move(start)), before(b) {}
+};
+struct Empty {};
+struct Marked : Empty {};
+struct Point { int x, y; };
+struct Segment { Point a, b; };
+struct Label { char text[6]; int size; };
+struct Numbers { const int *first; int size; };
+static const char *kind(Marked) { return "marked"; }
+static const char *kind(Point) { return "point"; }
+static const char *kind(Segment) { return "segment"; }
+static const char *which(Label) { return "label"; }
+static const char *which(Numbers) { return "numbers"; }
+int main() {
+    Heap<int> a({ 9, 4, 7 }), b({ 9, 4 }), c({ 9 }), d;
+    std::printf("%d %d %d %d\n", (int)a.items.size(), (int)b.items.size(), (int)c.items.size(), (int)d.items.size());
+    std::printf("%s %s\n", kind({ 1, 2, 3 }), kind({ 1, 2, 3, 4 }));
+    int n = 5;
+    std::printf("%s %s\n", which({ "ab", 2 }), which({ &n, 1 }));
+    std::printf("%s\n", kind({ { 1, 2 }, { 3 } }));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_list_basics", stage: 12, title: "T181: std::list: adding, removing and walking both ways",
+        note: "<list> is not complete yet",
+        code: c`#include <algorithm>
+#include <cstdio>
+#include <iterator>
+#include <list>
+static void print(const std::list<int> &l) {
+    std::printf("%d:", (int)l.size());
+    for (int x : l) std::printf(" %d", x);
+    std::printf("\n");
+}
+int main() {
+    std::list<int> numbers{ 1, 2, 3 }, filled(3, 7), copy(numbers);
+    numbers.push_back(4);
+    numbers.push_front(0);
+    numbers.insert(std::next(numbers.begin(), 2), 99);
+    print(numbers);
+    print(filled);
+    std::printf("%d %d %d\n", numbers.front(), numbers.back(), numbers.empty());
+    numbers.pop_front();
+    numbers.pop_back();
+    auto it = std::find(numbers.begin(), numbers.end(), 99);
+    it = numbers.erase(it);
+    std::printf("next is %d\n", *it);
+    *it = 20;
+    for (auto r = numbers.rbegin(); r != numbers.rend(); ++r) std::printf("%d ", *r);
+    std::printf("\n");
+    numbers.insert(numbers.end(), { 5, 1, 5, 5 });
+    numbers.remove(1);
+    numbers.unique();
+    print(numbers);
+    numbers.sort();
+    numbers.reverse();
+    print(numbers);
+    numbers.swap(copy);
+    print(numbers);
+    std::printf("%d %d\n", copy == numbers, numbers < copy);
+    numbers.clear();
+    print(numbers);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_forward_list_basics", stage: 12, title: "T182: std::forward_list and its insert_after, erase_after and before_begin",
+        note: "<forward_list> is not complete yet",
+        code: c`#include <cstdio>
+#include <forward_list>
+#include <iterator>
+#include <string>
+template <typename T> static void print(const T &l) {
+    for (const auto &x : l) std::printf("%d ", (int)x);
+    std::printf("\n");
+}
+int main() {
+    std::forward_list<int> l{ 3, 1, 2 };
+    l.push_front(9);
+    print(l);
+    l.insert_after(l.begin(), 8);
+    l.insert_after(l.before_begin(), 7);
+    print(l);
+    l.erase_after(l.begin());
+    print(l);
+    l.sort();
+    print(l);
+    l.reverse();
+    l.remove(3);
+    l.remove_if([](int x) { return x == 1; });
+    print(l);
+    std::printf("%d %d %d\n", l.front(), (int)std::distance(l.begin(), l.end()), l.empty());
+    std::forward_list<int> other{ 4, 6 };
+    l.splice_after(l.before_begin(), other);
+    print(l);
+    std::printf("%d\n", other.empty());
+    l.pop_front();
+    auto before = l.before_begin();
+    for (auto it = l.begin(); it != l.end(); ++it) before = it;
+    l.insert_after(before, 100);
+    print(l);
+    std::forward_list<std::string> words(2, "echo");
+    words.emplace_front(3, '-');
+    for (const std::string &w : words) std::printf("%s ", w.c_str());
+    std::printf("\n");
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_deque_basics", stage: 12, title: "T183: std::deque: both ends, indexing, insert and erase",
+        note: "<deque> is not complete yet",
+        code: c`#include <algorithm>
+#include <cstdio>
+#include <deque>
+#include <string>
+static void print(const std::deque<int> &d) {
+    for (std::size_t i = 0; i < d.size(); ++i) std::printf("%d ", d[i]);
+    std::printf("(%d)\n", (int)d.size());
+}
+int main() {
+    std::deque<int> d{ 2, 3 };
+    d.push_back(4);
+    d.push_front(1);
+    d.emplace_front(0);
+    print(d);
+    std::printf("%d %d %d\n", d.front(), d.back(), d.at(2));
+    d.pop_front();
+    d.pop_back();
+    print(d);
+    d.insert(d.begin() + 1, 10);
+    d.insert(d.end(), 2, 20);
+    print(d);
+    d.erase(d.begin() + 1);
+    d.erase(d.begin(), d.begin() + 2);
+    print(d);
+    for (int i = 0; i < 3000; ++i) { d.push_back(i); d.push_front(-i); }
+    std::printf("%d %d %d %d\n", (int)d.size(), d[0], d[3000], d[6002]);
+    std::sort(d.begin(), d.end());
+    std::printf("%d %d %d\n", d[0], d[3000], d[d.size() - 1]);
+    std::deque<int> few(d.begin() + 2998, d.begin() + 3003);
+    print(few);
+    std::reverse(few.begin(), few.end());
+    print(few);
+    few.resize(7, -1);
+    print(few);
+    few.assign(3, 6);
+    print(few);
+    std::deque<std::string> words{ "b", "c" };
+    words.push_front("a text that is longer than the small buffer");
+    for (auto it = words.crbegin(); it != words.crend(); ++it) std::printf("%s ", it->c_str());
+    std::printf("\n%d\n", words < std::deque<std::string>{ "b" });
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_stack_basics", stage: 12, title: "T184: std::stack on a deque, a vector and a list",
+        note: "<stack> is not complete yet",
+        code: c`#include <cstdio>
+#include <list>
+#include <stack>
+#include <string>
+#include <vector>
+template <typename S> static void drain(S s) {
+    std::printf("%d:", (int)s.size());
+    for (; !s.empty(); s.pop()) std::printf(" %s", s.top().c_str());
+    std::printf("\n");
+}
+int main() {
+    std::stack<std::string> plain;
+    plain.push("red");
+    plain.push("orange");
+    plain.emplace(3, 'b');
+    plain.top() += "!";
+    drain(plain);
+    std::stack<std::string, std::vector<std::string>> on_vector(std::vector<std::string>{ "x", "y" });
+    std::stack<std::string, std::list<std::string>> on_list;
+    on_vector.push("z");
+    on_list.push("only");
+    drain(on_vector);
+    drain(on_list);
+    std::stack<std::string> other;
+    other.push("other");
+    plain.swap(other);
+    drain(plain);
+    std::printf("%d %d\n", plain == other, plain.top() < other.top());
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_queue_basics", stage: 12, title: "T185: std::queue: push, front, back and pop",
+        note: "<queue> is not complete yet",
+        code: c`#include <cstdio>
+#include <list>
+#include <queue>
+#include <string>
+#include <utility>
+int main() {
+    std::queue<std::string> animals;
+    animals.push("cat");
+    animals.push("dog");
+    animals.emplace("fox");
+    std::printf("%s %s %d\n", animals.front().c_str(), animals.back().c_str(), (int)animals.size());
+    animals.front() = "cow";
+    animals.pop();
+    animals.back() += "es";
+    std::queue<std::string> copy = animals, moved = std::move(animals);
+    std::printf("%d %d %d\n", copy == moved, (int)moved.size(), copy != moved);
+    while (!copy.empty()) { std::printf("%s ", copy.front().c_str()); copy.pop(); }
+    std::printf("\n");
+    std::queue<int, std::list<int>> tickets;
+    for (int i = 1; i <= 5; ++i) tickets.push(i);
+    for (int i = 0; i < 7; ++i) { tickets.push(tickets.front()); tickets.pop(); }
+    for (; !tickets.empty(); tickets.pop()) std::printf("%d ", tickets.front());
+    std::printf("\n");
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_priority_queue_basics", stage: 12, title: "T186: std::priority_queue: largest first, smallest first and by a rule",
+        note: "<queue> is not complete yet",
+        code: c`#include <cstdio>
+#include <functional>
+#include <queue>
+#include <string>
+#include <vector>
+struct ByLength {
+    bool operator()(const std::string &a, const std::string &b) const {
+        return a.size() != b.size() ? a.size() > b.size() : a > b;
+    }
+};
+template <typename Q> static void drain(Q q) {
+    for (; !q.empty(); q.pop()) std::printf("%d ", q.top());
+    std::printf("\n");
+}
+int main() {
+    std::priority_queue<int> large;
+    for (int x : { 5, 20, 1, 20, 7 }) large.push(x);
+    std::printf("%d %d\n", large.top(), (int)large.size());
+    drain(large);
+    std::vector<int> v{ 4, 8, 2, 6 };
+    std::priority_queue<int, std::vector<int>, std::greater<int>> small(v.begin(), v.end());
+    small.push(3);
+    drain(small);
+    std::priority_queue<int> from(std::less<int>(), v);
+    drain(from);
+    std::priority_queue<std::string, std::vector<std::string>, ByLength> words;
+    for (const char *w : { "pineapple", "fig", "kiwi", "apple", "date" }) words.emplace(w);
+    for (; !words.empty(); words.pop()) std::printf("%s ", words.top().c_str());
+    std::printf("\n");
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_map_basics", stage: 12, title: "T187: std::map: insert, find, erase and ordered loops",
+        note: "<map> is not complete yet",
+        code: c`#include <cstdio>
+#include <functional>
+#include <map>
+#include <string>
+#include <utility>
+template <typename M> static void print(const M &m) {
+    for (const auto &[k, v] : m) std::printf("%d=%s ", k, v.c_str());
+    std::printf("(%d)\n", (int)m.size());
+}
+int main() {
+    std::map<int, std::string> m{ { 3, "three" }, { 1, "one" } };
+    m[2] = "two";
+    m.insert({ 5, "five" });
+    m.insert(std::make_pair(4, "four"));
+    m.emplace(0, "zero");
+    print(m);
+    auto [at, added] = m.insert({ 5, "again" });
+    std::printf("%d %s %d\n", at->first, at->second.c_str(), added);
+    m.insert_or_assign(5, "FIVE");
+    m.try_emplace(6, 3, '6');
+    std::printf("%s %s %d %d\n", m.at(5).c_str(), m[6].c_str(), (int)m.count(9), m.find(9) == m.end());
+    std::printf("%d %d %d\n", (int)m.erase(3), (int)m.erase(3), m.begin()->first);
+    for (auto it = m.begin(); it != m.end();) {
+        if (it->first % 2 == 0) it = m.erase(it);
+        else ++it;
+    }
+    print(m);
+    std::printf("%d %d\n", m.lower_bound(2)->first, m.upper_bound(5) == m.end());
+    for (auto it = m.rbegin(); it != m.rend(); ++it) it->second += "+";
+    print(m);
+    std::map<int, std::string, std::greater<int>> down(m.begin(), m.end());
+    down[100];
+    print(down);
+    std::map<int, std::string> copy = m;
+    std::printf("%d ", copy == m);
+    copy.erase(copy.begin(), copy.end());
+    std::printf("%d %d\n", copy.empty(), copy < m);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_multimap_basics", stage: 12, title: "T188: std::multimap: several values for one key",
+        note: "<map> is not complete yet",
+        code: c`#include <cstdio>
+#include <map>
+#include <string>
+int main() {
+    std::multimap<std::string, int> scores;
+    scores.insert({ "bola", 70 });
+    scores.emplace("ada", 90);
+    scores.insert({ "bola", 85 });
+    scores.insert({ "ada", 60 });
+    scores.emplace("chi", 50);
+    scores.emplace("bola", 40);
+    for (const auto &[name, score] : scores) std::printf("%s:%d ", name.c_str(), score);
+    std::printf("\n%d %d\n", (int)scores.count("bola"), (int)scores.count("dan"));
+    auto [first, last] = scores.equal_range("bola");
+    int sum = 0;
+    for (auto it = first; it != last; ++it) sum += it->second;
+    std::printf("%d\n", sum);
+    std::printf("%d %d\n", scores.find("bola")->second, scores.lower_bound("b")->second);
+    scores.erase(scores.find("bola"));
+    std::printf("%d\n", (int)scores.count("bola"));
+    std::printf("%d %d\n", (int)scores.erase("ada"), (int)scores.size());
+    for (auto it = scores.crbegin(); it != scores.crend(); ++it) std::printf("%s:%d ", it->first.c_str(), it->second);
+    std::printf("\n");
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_set_basics", stage: 12, title: "T189: std::set and std::multiset",
+        note: "<set> is not complete yet",
+        code: c`#include <algorithm>
+#include <cstdio>
+#include <functional>
+#include <iterator>
+#include <set>
+#include <string>
+#include <vector>
+template <typename S> static void print(const S &s) {
+    for (int x : s) std::printf("%d ", x);
+    std::printf("(%d)\n", (int)s.size());
+}
+struct ByLast { bool operator()(int a, int b) const { return a % 10 < b % 10; } };
+int main() {
+    std::set<int> s{ 5, 1, 3, 1, 5 };
+    print(s);
+    auto r = s.insert(3), q = s.insert(4);
+    std::printf("%d %d %d\n", r.second, q.second, *q.first);
+    std::printf("%d %d %d\n", (int)s.count(4), (int)s.erase(1), s.find(1) == s.end());
+    s.erase(s.begin());
+    print(s);
+    std::set<int> other{ 4, 9, 5 }, both, all;
+    std::set_intersection(s.begin(), s.end(), other.begin(), other.end(), std::inserter(both, both.begin()));
+    std::set_union(s.begin(), s.end(), other.begin(), other.end(), std::inserter(all, all.end()));
+    print(both);
+    print(all);
+    std::printf("%d %d\n", *all.lower_bound(6), *all.upper_bound(4));
+    std::set<int, ByLast> last{ 21, 11, 5, 14 };
+    print(last);
+    std::multiset<int, std::greater<int>> m{ 2, 7, 2, 9, 2 };
+    m.insert(7);
+    print(m);
+    std::printf("%d %d\n", (int)m.count(2), (int)std::distance(m.lower_bound(7), m.upper_bound(7)));
+    m.erase(m.find(2));
+    std::printf("%d %d\n", (int)m.erase(7), (int)m.size());
+    print(m);
+    std::vector<std::string> words{ "to", "be", "or", "not", "to", "be" };
+    std::set<std::string> distinct(words.begin(), words.end());
+    for (const auto &w : distinct) std::printf("%s ", w.c_str());
+    std::printf("\n");
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_unordered_map_basics", stage: 12, title: "T190: std::unordered_map with built-in and own keys",
+        note: "<unordered_map> is not complete yet",
+        code: c`#include <algorithm>
+#include <cstdio>
+#include <functional>
+#include <map>
+#include <string>
+#include <unordered_map>
+#include <vector>
+struct Cell {
+    int x, y;
+    bool operator==(const Cell &o) const { return x == o.x && y == o.y; }
+};
+struct CellHash { std::size_t operator()(const Cell &c) const { return std::hash<int>()(c.x * 31 + c.y); } };
+template <typename M> static void print(const M &m) {
+    std::map<std::string, int> sorted(m.begin(), m.end());
+    for (const auto &[k, v] : sorted) std::printf("%s=%d ", k.c_str(), v);
+    std::printf("(%d)\n", (int)m.size());
+}
+int main() {
+    std::unordered_map<std::string, int> ages{ { "ann", 30 }, { "bob", 25 } };
+    ages["cy"] = 41;
+    ages["ann"]++;
+    ages.insert({ "bob", 99 });
+    ages.emplace("dee", 19);
+    print(ages);
+    std::printf("%d %d %d\n", ages.at("ann"), (int)ages.count("eve"), ages.find("eve") == ages.end());
+    if (auto it = ages.find("cy"); it != ages.end()) it->second = 42;
+    std::printf("%d %d\n", (int)ages.erase("bob"), (int)ages.erase("bob"));
+    print(ages);
+    for (auto it = ages.begin(); it != ages.end();) it = it->second < 20 ? ages.erase(it) : std::next(it);
+    print(ages);
+    std::unordered_map<int, int> squares;
+    for (int i = 0; i < 1000; ++i) squares[i] = i * i;
+    long long sum = 0;
+    for (const auto &entry : squares) sum += entry.second;
+    std::printf("%d %lld %d\n", (int)squares.size(), sum, squares.load_factor() <= squares.max_load_factor());
+    std::unordered_map<Cell, char, CellHash> board;
+    board[{ 1, 2 }] = 'x';
+    board[{ 2, 1 }] = 'o';
+    std::printf("%c%c %d\n", board[{ 1, 2 }], board[{ 2, 1 }], (int)board.count({ 0, 0 }));
+    std::unordered_map<std::string, int> copy = ages;
+    std::printf("%d ", copy == ages);
+    copy.clear();
+    std::printf("%d %d\n", copy.empty(), copy != ages);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_unordered_set_basics", stage: 12, title: "T191: std::unordered_set",
+        note: "<unordered_set> is not complete yet",
+        code: c`#include <algorithm>
+#include <cstdio>
+#include <set>
+#include <string>
+#include <unordered_set>
+#include <vector>
+template <typename S> static void print(const S &s) {
+    std::vector<typename S::value_type> v(s.begin(), s.end());
+    std::sort(v.begin(), v.end());
+    for (const auto &x : v) std::printf("%s ", x.c_str());
+    std::printf("(%d)\n", (int)s.size());
+}
+int main() {
+    std::unordered_set<std::string> langs{ "c", "java", "go", "c" };
+    std::printf("%d %d\n", langs.insert("rust").second, langs.insert("go").second);
+    langs.emplace(3, 'c');
+    print(langs);
+    std::printf("%d %d %d\n", (int)langs.count("java"), (int)langs.erase("java"), (int)langs.count("java"));
+    langs.reserve(100);
+    print(langs);
+    const char *text[] = { "a", "b", "a", "c", "b", "d" };
+    std::unordered_set<std::string> seen;
+    for (const char *w : text) if (!seen.insert(w).second) std::printf("%s again, ", w);
+    std::printf("%d kinds\n", (int)seen.size());
+    auto found = seen.find("d");
+    std::printf("%s\n", found == seen.end() ? "?" : found->c_str());
+    seen.erase(found);
+    print(seen);
+    std::unordered_set<int> numbers;
+    for (int i = 0; i < 500; ++i) numbers.insert(i * i % 101);
+    std::set<int> check(numbers.begin(), numbers.end());
+    std::printf("%d %d %d\n", (int)numbers.size(), *check.begin(), *check.rbegin());
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_unordered_multi_basics", stage: 12, title: "T192: std::unordered_multimap and std::unordered_multiset",
+        note: "<unordered_map> is not complete yet",
+        code: c`#include <algorithm>
+#include <cstdio>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+int main() {
+    std::unordered_multimap<std::string, int> phones{ { "ann", 111 }, { "bob", 222 }, { "ann", 333 } };
+    phones.insert({ "ann", 100 });
+    phones.emplace("cy", 444);
+    std::vector<int> found;
+    auto range = phones.equal_range("ann");
+    for (auto it = range.first; it != range.second; ++it) found.push_back(it->second);
+    std::sort(found.begin(), found.end());
+    for (int x : found) std::printf("%d ", x);
+    std::printf("| %d %d\n", (int)phones.count("ann"), (int)phones.size());
+    std::printf("%d %d\n", (int)phones.erase("ann"), (int)phones.size());
+    std::unordered_multiset<int> dice{ 6, 1, 6, 3, 6, 1 };
+    dice.insert(3);
+    for (int face = 1; face <= 6; ++face) std::printf("%d", (int)dice.count(face));
+    dice.erase(dice.find(6));
+    std::printf(" %d", (int)dice.count(6));
+    std::printf(" %d %d\n", (int)dice.erase(1), (int)dice.size());
+    int same = 0, last = 0;
+    std::unordered_multiset<int> many;
+    for (int i = 0; i < 300; ++i) many.insert(i % 50);
+    for (int x : many) { same += x == last; last = x; }
+    std::printf("%d %d\n", (int)many.size(), same >= 250);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_bitset_basics", stage: 12, title: "T193: std::bitset",
+        note: "<bitset> is not complete yet",
+        code: c`#include <bitset>
+#include <cstdio>
+#include <string>
+int main() {
+    std::bitset<8> a(0b10110010), b(std::string("00001111")), none;
+    std::printf("%s %s %s\n", a.to_string().c_str(), b.to_string().c_str(), none.to_string().c_str());
+    std::printf("%s %s ", (a & b).to_string().c_str(), (a | b).to_string().c_str());
+    std::printf("%s %s\n", (a ^ b).to_string().c_str(), (~a).to_string().c_str());
+    std::printf("%s %s\n", (a << 2).to_string().c_str(), (a >> 3).to_string().c_str());
+    std::printf("%d %d %d %d %d\n", (int)a.count(), (int)a.size(), a.any(), none.none(), (~none).all());
+    a.set(0).reset(1).flip(7);
+    a[2] = true;
+    std::printf("%s %d %d %lu\n", a.to_string().c_str(), (int)a[0], a.test(1), a.to_ulong());
+    std::bitset<100> big;
+    for (int i = 0; i < 100; i += 7) big.set(i);
+    big <<= 30;
+    std::printf("%d %s\n", (int)big.count(), big.to_string('.', '#').c_str());
+    std::bitset<100> small(~0ULL);
+    std::printf("%llu %d\n", small.to_ullong(), (small ^ small) == std::bitset<100>());
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_optional_basics", stage: 12, title: "T194: std::optional",
+        note: "<optional> is not complete yet",
+        code: c`#include <cstdio>
+#include <optional>
+#include <string>
+#include <utility>
+static std::optional<int> parse(const std::string &s) {
+    if (s.empty()) return std::nullopt;
+    int v = 0;
+    for (char ch : s) {
+        if (ch < '0' || ch > '9') return {};
+        v = v * 10 + (ch - '0');
+    }
+    return v;
+}
+struct Loud {
+    int id;
+    explicit Loud(int i) : id(i) { std::printf("+%d ", id); }
+    ~Loud() { std::printf("-%d ", id); }
+};
+int main() {
+    for (const char *s : { "42", "x1", "" }) {
+        if (auto v = parse(s)) std::printf("%d ", *v);
+        else std::printf("none ");
+    }
+    std::printf("%d %d\n", parse("7").value(), parse("?").value_or(-1));
+    std::optional<std::string> name;
+    std::printf("%d ", name.has_value());
+    name = "Ngozi";
+    name->push_back('!');
+    std::optional<std::string> copy = name, moved = std::move(name);
+    std::printf("%s %s %d\n", copy->c_str(), moved.value().c_str(), (int)name.has_value());
+    copy.reset();
+    std::printf("%d %d %d %d\n", copy == std::nullopt, copy < moved, moved == "Ngozi!", std::optional<int>(3) > 2);
+    {
+        std::optional<Loud> l;
+        l.emplace(1);
+        l.emplace(2);
+        std::printf("| ");
+        l = std::nullopt;
+        l.emplace(3);
+    }
+    auto made = std::make_optional<std::string>(3, 'z');
+    std::swap(copy, made);
+    std::printf("\n%s %d\n", copy->c_str(), made.has_value());
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_variant_basics", stage: 12, title: "T195: std::variant, std::get, std::get_if and std::visit",
+        note: "<variant> is not complete yet",
+        code: c`#include <cstdio>
+#include <string>
+#include <type_traits>
+#include <variant>
+#include <vector>
+struct Circle { double r; };
+struct Box { double w, h; };
+using Shape = std::variant<Circle, Box>;
+struct Area {
+    double operator()(const Circle &c) const { return 3.0 * c.r * c.r; }
+    double operator()(const Box &b) const { return b.w * b.h; }
+};
+int main() {
+    std::variant<int, double, std::string> v;
+    std::printf("%d %d\n", (int)v.index(), std::get<int>(v));
+    v = 2.5;
+    std::printf("%d %.1f %d\n", (int)v.index(), std::get<1>(v), std::holds_alternative<int>(v));
+    v = std::string("text long enough to need memory of its own");
+    if (auto *s = std::get_if<std::string>(&v)) std::printf("%s %d\n", s->c_str(), std::get_if<0>(&v) == nullptr);
+    auto copy = v;
+    v.emplace<int>(7);
+    for (const auto &each : { v, copy }) {
+        std::visit([](const auto &x) {
+            using T = std::decay_t<decltype(x)>;
+            if constexpr (std::is_same_v<T, std::string>) std::printf("string %d, ", (int)x.size());
+            else std::printf("number %g, ", (double)x);
+        }, each);
+    }
+    std::printf("%d %d\n", v == copy, v < copy);
+    std::vector<Shape> shapes{ Circle{ 2 }, Box{ 3, 4 } };
+    double sum = 0;
+    for (const Shape &s : shapes) sum += std::visit(Area(), s);
+    std::printf("%.1f\n", sum);
+    auto meet = [](const auto &a, const auto &b) { return (int)(sizeof a > sizeof b); };
+    std::printf("%d %d\n", std::visit(meet, shapes[0], shapes[1]), std::visit(meet, shapes[1], shapes[0]));
+    std::variant<std::monostate, int> maybe;
+    std::printf("%d ", (int)maybe.index());
+    maybe = 4;
+    std::printf("%d %d\n", (int)maybe.index(), (int)std::variant_size_v<Shape>);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_any_basics", stage: 12, title: "T196: std::any and std::any_cast",
+        note: "<any> is not complete yet",
+        code: c`#include <any>
+#include <cstdio>
+#include <string>
+#include <utility>
+#include <vector>
+struct Big { int v[20]; };
+static void show(const std::any &a) {
+    if (!a.has_value()) std::printf("empty ");
+    else if (auto *i = std::any_cast<int>(&a)) std::printf("int %d ", *i);
+    else if (auto *s = std::any_cast<std::string>(&a)) std::printf("string %s ", s->c_str());
+    else if (auto *b = std::any_cast<Big>(&a)) std::printf("big %d ", b->v[19]);
+    else std::printf("other ");
+}
+int main() {
+    Big big{};
+    big.v[19] = 5;
+    std::vector<std::any> items{ 1, std::string("two"), 3.0, big, std::any() };
+    for (const std::any &a : items) show(a);
+    std::printf("\n");
+    std::any a = 10;
+    std::any_cast<int &>(a) += 5;
+    std::printf("%d ", std::any_cast<int>(a));
+    a = std::string("now a string");
+    std::any copy = a, moved = std::move(a);
+    std::any_cast<std::string &>(copy) += "!";
+    show(copy);
+    show(moved);
+    copy.swap(moved);
+    show(copy);
+    moved.reset();
+    show(moved);
+    moved.emplace<std::string>(3, 'q');
+    show(moved);
+    std::printf("%d\n", std::any_cast<double>(&moved) == nullptr);
+    show(std::make_any<int>(77));
+    std::printf("\n");
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_tuple_basics", stage: 12, title: "T197: std::tuple, tie, apply and structured bindings",
+        note: "<tuple> is not complete yet",
+        code: c`#include <cstdio>
+#include <functional>
+#include <string>
+#include <tuple>
+#include <utility>
+static std::tuple<int, int, double> stats(const int *v, int n) {
+    int low = v[0], high = v[0], sum = 0;
+    for (int i = 0; i < n; ++i) {
+        if (v[i] < low) low = v[i];
+        if (v[i] > high) high = v[i];
+        sum += v[i];
+    }
+    return { low, high, (double)sum / n };
+}
+int main() {
+    int v[] = { 4, 9, 2, 5 };
+    auto [low, high, mean] = stats(v, 4);
+    std::printf("%d %d %.2f\n", low, high, mean);
+    std::tuple<int, std::string, char> t(1, "one", 'x');
+    std::get<0>(t) = 11;
+    std::get<std::string>(t) += "!";
+    std::printf("%d %s %c %d\n", std::get<0>(t), std::get<1>(t).c_str(), std::get<2>(t), (int)std::tuple_size<decltype(t)>::value);
+    int a = 0;
+    double c = 0;
+    std::tie(a, std::ignore, c) = stats(v, 3);
+    std::printf("%d %.1f\n", a, c);
+    int x = 1, y = 2;
+    std::tie(x, y) = std::make_tuple(y, x);
+    std::printf("%d %d\n", x, y);
+    std::printf("%d %d %d\n", std::make_tuple(1, 2, 3) < std::make_tuple(1, 3, 0), std::tuple(1, 'a') == std::tuple(1, 'a'),
+                std::make_tuple(std::string("b")) > std::make_tuple("a"));
+    std::printf("%d\n", std::apply([](int p, int q, int r) { return p * q + r; }, std::make_tuple(3, 4, 5)));
+    auto joined = std::tuple_cat(std::make_tuple(1, 2.5), t, std::pair<int, char>(9, 'z'));
+    std::printf("%d %.1f %s %c\n", (int)std::tuple_size_v<decltype(joined)>, std::get<1>(joined), std::get<3>(joined).c_str(), std::get<6>(joined));
+    auto refs = std::make_tuple(std::ref(x), y);
+    std::get<0>(refs) = 50;
+    std::get<1>(refs) = 60;
+    std::printf("%d %d\n", x, y);
+    std::tuple<int, long> wide = std::make_tuple(short(3), 4);
+    std::tuple<int, long> other{ 5, 6 };
+    wide.swap(other);
+    std::printf("%d %ld\n", std::get<0>(wide), std::get<1>(other));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_bind_basics", stage: 12, title: "T198: std::bind and placeholders",
+        note: "std::bind is not provided yet",
+        code: c`#include <algorithm>
+#include <cstdio>
+#include <functional>
+#include <string>
+#include <vector>
+static int area(int w, int h) { return w * 100 + h; }
+static void add(int &total, int v) { total += v; }
+struct Counter {
+    int step;
+    int next(int from) const { return from + step; }
+};
+int main() {
+    using namespace std::placeholders;
+    auto wide = std::bind(area, 8, _1);
+    auto turned = std::bind(area, _2, _1);
+    std::printf("%d %d\n", wide(5), turned(1, 2));
+    Counter by3{ 3 };
+    auto method = std::bind(&Counter::next, &by3, _1);
+    auto copied = std::bind(&Counter::next, by3, _1);
+    by3.step = 5;
+    std::printf("%d %d\n", method(10), copied(10));
+    int by_ref = 0, by_copy = 0;
+    auto sum = std::bind(add, std::ref(by_ref), _1);
+    auto lost = std::bind(add, by_copy, _1);
+    sum(4);
+    sum(5);
+    lost(9);
+    std::printf("%d %d\n", by_ref, by_copy);
+    std::vector<int> v{ 3, 12, 7, 20, 15 };
+    std::printf("%d\n", (int)std::count_if(v.begin(), v.end(), std::bind(std::greater<int>(), _1, 10)));
+    std::sort(v.begin(), v.end(), std::bind(std::less<int>(), _2, _1));
+    for (int x : v) std::printf("%d ", x);
+    auto nested = std::bind(area, std::bind(std::plus<int>(), _1, 1), _1);
+    std::function<int(int)> f = nested;
+    std::printf("| %d %d %d\n", nested(6), f(2), std::is_placeholder<decltype(_2)>::value);
+    return 0;
+}
+`,
+    }),
 ];

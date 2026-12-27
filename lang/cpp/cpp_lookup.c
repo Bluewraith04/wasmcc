@@ -736,12 +736,33 @@ cx_template_def *cx_lookup_template_in_scope_rec(const cx_scope *s, const char *
     return NULL;
 }
 
+/* Says whether scope s itself has a variable or constant called name. */
+static int has_value_named(const cx_scope *s, const char *name)
+{
+    const wasmicc_cx_sym *sym = cx_lookup_sym_in(s, name);
+    const wasmicc_cx_type *owner = NULL;
+    const wasmicc_cx_member *m;
+    if (sym != NULL) return sym->kind != WASMICC_CXSYM_FUNC && sym->kind != WASMICC_CXSYM_TYPEDEF;
+    if (s->class_scope == NULL) return 0;
+    m = cx_find_member_in_hierarchy(s->class_scope, name, -1, &owner, NULL);
+    return m != NULL && (m->kind == WASMICC_CXMEM_FIELD || m->kind == WASMICC_CXMEM_STATIC_VAR);
+}
+
+/* Finds the template that a plain name means here, or NULL when something nearer has the name. */
 cx_template_def *cx_lookup_template(const cx_parser *p, const char *name)
 {
-    const cx_scope *s;
+    const cx_scope *s, *near;
     for (s = p->scope; s != NULL; s = s->parent) {
         cx_template_def *found = cx_lookup_template_in_scope_rec(s, name, 0);
-        if (found != NULL) return found;
+        if (found == NULL) continue;
+        if (s != p->scope && p->cur_class != NULL && p->cur_class->cls != NULL && p->cur_class->cls->is_lambda &&
+            cx_find_class_member(p->cur_class, name, WASMICC_CXMEM_FIELD) != NULL) {
+            return NULL; /* a captured variable */
+        }
+        for (near = p->scope; near != s; near = near->parent) {
+            if (has_value_named(near, name)) return NULL;
+        }
+        return found;
     }
     return NULL;
 }

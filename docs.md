@@ -763,7 +763,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 61.9 KB (170,925 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 249.3 KB (886,866 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 249.5 KB (887,402 bytes raw) |
 | `libc` pack | 48.7 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |

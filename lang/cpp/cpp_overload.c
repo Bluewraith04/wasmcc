@@ -752,19 +752,32 @@ int cx_can_convert(cx_parser *p, wasmicc_cx_expr *arg, const wasmicc_cx_type *ds
     return ics.rank != ICS_BAD;
 }
 
+/* Moves *io_at past the values that initialise the parts of aggregate ty in order; returns 0 when one does not fit. */
+static int fill_aggregate(cx_parser *p, const wasmicc_cx_type *ty, wasmicc_cx_expr **v, size_t cnt, size_t *io_at)
+{
+    size_t k, n = ty->kind == WASMICC_CX_ARRAY ? ty->array_len : ty->kind == WASMICC_CX_UNION ? 1u : ty->field_count;
+    for (k = 0u; k < n && *io_at < cnt; ++k) {
+        const wasmicc_cx_type *pt = ty->kind == WASMICC_CX_ARRAY ? ty->elem : ty->field_types[k];
+        wasmicc_cx_expr *a = v[*io_at];
+        size_t start = *io_at;
+        if (cx_can_convert(p, a, pt) || (pt->kind == WASMICC_CX_ARRAY && a->kind == WASMICC_CXEXPR_STR_LIT)) {
+            ++*io_at;
+            continue;
+        }
+        /* the values of a nested aggregate may stand without their own braces */
+        if (a->kind == WASMICC_CXEXPR_BRACED_INIT || !cx_is_aggregate_ty(pt)) return 0;
+        if (!fill_aggregate(p, pt, v, cnt, io_at) || *io_at == start) return 0;
+    }
+    return 1;
+}
+
 /* Says whether a list of values can initialise an aggregate of type ty. */
 static int list_fits_aggregate(cx_parser *p, const wasmicc_cx_type *ty, wasmicc_cx_expr **v, size_t cnt)
 {
-    size_t k, n = ty->kind == WASMICC_CX_ARRAY ? ty->array_len : ty->kind == WASMICC_CX_UNION ? 1u : ty->field_count;
+    size_t at = 0u;
     if (cnt == 1u && v[0]->type != NULL && wasmicc_cx_type_equal_unqual(v[0]->type, ty)) return 1;
     if (cnt == 1u && ty->kind == WASMICC_CX_ARRAY && v[0]->kind == WASMICC_CXEXPR_STR_LIT) return 1;
-    for (k = 0u; k < n && k < cnt; ++k) {
-        const wasmicc_cx_type *pt = ty->kind == WASMICC_CX_ARRAY ? ty->elem : ty->field_types[k];
-        if (cx_can_convert(p, v[k], pt)) continue;
-        /* the values of a nested aggregate may stand without their own braces */
-        return v[k]->kind != WASMICC_CXEXPR_BRACED_INIT && (pt->kind == WASMICC_CX_ARRAY || cx_type_is_record(pt));
-    }
-    return cnt <= n;
+    return fill_aggregate(p, ty, v, cnt, &at) && at == cnt;
 }
 
 /* Says whether a list of values can initialise a class or an array of type ty. */

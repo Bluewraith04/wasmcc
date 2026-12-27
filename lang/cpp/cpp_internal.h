@@ -354,7 +354,7 @@ typedef struct cx_outside_name {
     int is_fn;
 } cx_outside_name;
 
-/* A function made from a template whose body is parsed only when it is used. */
+/* A function whose body is parsed or written only when it is used. */
 typedef struct cx_fn_body {
     wasmicc_cx_sym *sym;
     cx_template_def *td; /* NULL for a member of a class template */
@@ -366,6 +366,9 @@ typedef struct cx_fn_body {
     int is_auto;
     int is_decltype_auto;
     int has_body;
+    int is_copy; /* a generated copy or move function, described by is_init and is_move */
+    int is_init;
+    int is_move;
     size_t body_pos;
     int done;
     const char *desc;
@@ -728,6 +731,7 @@ wasmicc_cx_member *cx_match_class_method_decl(
     const wasmicc_cx_type *rec, const char *name, const wasmicc_cx_type *fty,
     int is_const_m, int rq, int is_conv);
 void cx_default_member(cx_parser *p, wasmicc_cx_type *rec, wasmicc_cx_member *m, wasmicc_span sp);
+void cx_write_special_body(cx_parser *p, const cx_fn_body *b);
 
 /* cpp_elab.c */
 const char *cx_fmt_temp_name(cx_parser *p, const char *prefix, uint32_t id);

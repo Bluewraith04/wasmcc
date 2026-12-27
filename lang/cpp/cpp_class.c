@@ -1117,6 +1117,30 @@ static void emit_special_body(
     if (p->cur_tu != NULL && p->cur_tu_cap != NULL) cx_append_tu_decl(p, p->cur_tu, d, p->cur_tu_cap);
 }
 
+/* Keeps the body of a generated copy or move function until the function is used. */
+static void defer_special_body(
+    cx_parser *p, wasmicc_cx_type *rec, wasmicc_cx_sym *fn, int is_init, int is_move, wasmicc_span sp)
+{
+    cx_fn_body *b = (cx_fn_body *)wasmicc_arena_calloc(p->arena, 1u, sizeof(cx_fn_body));
+    b->sym = fn;
+    b->rec = rec;
+    b->scope = p->scope;
+    b->ns = p->cur_ns;
+    b->has_body = 1;
+    b->is_copy = 1;
+    b->is_init = is_init;
+    b->is_move = is_move;
+    b->desc = rec->tag != NULL ? rec->tag : "class";
+    b->span = sp;
+    fn->fn_body = b;
+}
+
+/* Writes the body that defer_special_body kept. */
+void cx_write_special_body(cx_parser *p, const cx_fn_body *b)
+{
+    emit_special_body(p, b->rec, b->sym, b->is_init, b->is_move, b->span);
+}
+
 /* Finds the constructor or operator= that takes rec by the wanted kind of reference, or NULL. */
 const wasmicc_cx_member *cx_find_special(const wasmicc_cx_type *rec, cx_special_op op, int by_rref)
 {
@@ -1180,9 +1204,11 @@ static int delete_if_impossible(const wasmicc_cx_type *rec, wasmicc_cx_member *m
     return 1;
 }
 
-/* Writes the body of a copy or move function that was declared = default. */
-static void emit_defaulted_copy(cx_parser *p, wasmicc_cx_type *rec, wasmicc_cx_member *m, wasmicc_span sp)
+/* Writes the body of a copy or move function that was declared = default; a function defined in the class waits. */
+static void emit_defaulted_copy(cx_parser *p, wasmicc_cx_type *rec, wasmicc_cx_member *m, int in_class, wasmicc_span sp)
 {
+    void (*const write_body)(cx_parser *, wasmicc_cx_type *, wasmicc_cx_sym *, int, int, wasmicc_span) =
+        in_class && m->sym != NULL && !m->is_virtual && !m->sym->is_virtual ? defer_special_body : emit_special_body;
     const wasmicc_cx_type *p0;
     int is_init = m->kind == WASMICC_CXMEM_CTOR, is_move;
     if (!m->is_defaulted || m->is_deleted || m->body_end > m->body_start || m->sym == NULL) return;
@@ -1199,10 +1225,10 @@ static void emit_defaulted_copy(cx_parser *p, wasmicc_cx_type *rec, wasmicc_cx_m
     is_move = p0->kind == WASMICC_CX_RREF;
     if (is_init) {
         if (!delete_if_impossible(rec, m, is_move ? CXOP_MOVE_INIT : CXOP_COPY_INIT)) {
-            emit_special_body(p, rec, m->sym, 1, is_move, sp);
+            write_body(p, rec, m->sym, 1, is_move, sp);
         }
     } else if (!delete_if_impossible(rec, m, is_move ? CXOP_MOVE_ASSIGN : CXOP_COPY_ASSIGN)) {
-        emit_special_body(p, rec, m->sym, 0, is_move, sp);
+        write_body(p, rec, m->sym, 0, is_move, sp);
     }
 }
 
@@ -1214,7 +1240,7 @@ void cx_default_member(cx_parser *p, wasmicc_cx_type *rec, wasmicc_cx_member *m,
     if (m->kind == WASMICC_CXMEM_DTOR) cx_populate_implicit_dtor_body(p, rec, sp);
     else if (m->kind == WASMICC_CXMEM_CTOR && takes_none) cx_ensure_implicit_ctor(p, rec, sp);
     else if (m->kind == WASMICC_CXMEM_CTOR || (m->name != NULL && strcmp(m->name, "operator=") == 0)) {
-        emit_defaulted_copy(p, rec, m, sp);
+        emit_defaulted_copy(p, rec, m, 0, sp);
     } else {
         cx_error_at(p, sp, "only special member functions can be defaulted", NULL);
     }
@@ -1234,8 +1260,8 @@ void cx_ensure_implicit_special_members(cx_parser *p, wasmicc_cx_type *rec, wasm
     this_pt = wasmicc_cx_type_ptr(p->arena, rec);
     ret_lref = wasmicc_cx_type_lref(p->arena, rec);
 
-    /* 1. Emit bodies for user-declared =default copy/move ctors and copy/move assigns */
-    for (i = 0u; i < ci->member_count; ++i) emit_defaulted_copy(p, rec, &ci->members[i], sp);
+    /* 1. Bodies for user-declared =default copy/move ctors and copy/move assigns */
+    for (i = 0u; i < ci->member_count; ++i) emit_defaulted_copy(p, rec, &ci->members[i], 1, sp);
 
     /* 2. Implicit copy constructor */
     if (!ci->has_user_copy_ctor) {
@@ -1257,7 +1283,7 @@ void cx_ensure_implicit_special_members(cx_parser *p, wasmicc_cx_type *rec, wasm
             csym->name = cname;
             csym->mangled_name = wasmicc_cx_mangle_method(p->arena, ci->ns_parts, ci->ns_count, 0, 1, cname, u_fty);
             csym->type = c_fty; csym->kind = WASMICC_CXSYM_FUNC; csym->is_inline = 1;
-            emit_special_body(p, rec, csym, 1, 0, sp);
+            defer_special_body(p, rec, csym, 1, 0, sp);
             ci->copy_ctor_sym = csym;
             cm = cx_add_class_member(p, ci);
             if (cm != NULL) {
@@ -1282,7 +1308,7 @@ void cx_ensure_implicit_special_members(cx_parser *p, wasmicc_cx_type *rec, wasm
         csym->name = cname;
         csym->mangled_name = wasmicc_cx_mangle_method(p->arena, ci->ns_parts, ci->ns_count, 0, 1, cname, u_fty);
         csym->type = c_fty; csym->kind = WASMICC_CXSYM_FUNC; csym->is_inline = 1;
-        emit_special_body(p, rec, csym, 1, 1, sp);
+        defer_special_body(p, rec, csym, 1, 1, sp);
         ci->move_ctor_sym = csym;
         cm = cx_add_class_member(p, ci);
         if (cm != NULL) {
@@ -1320,7 +1346,7 @@ void cx_ensure_implicit_special_members(cx_parser *p, wasmicc_cx_type *rec, wasm
             msym->name = "operator=";
             msym->mangled_name = wasmicc_cx_mangle_method(p->arena, ci->ns_parts, ci->ns_count, 0, 0, "operator=", u_fty);
             msym->type = c_fty; msym->kind = WASMICC_CXSYM_FUNC; msym->is_inline = 1; msym->is_member_func = 1;
-            emit_special_body(p, rec, msym, 0, 0, sp);
+            defer_special_body(p, rec, msym, 0, 0, sp);
             ci->copy_assign_sym = msym;
             cm = cx_add_class_member(p, ci);
             if (cm != NULL) {
@@ -1345,7 +1371,7 @@ void cx_ensure_implicit_special_members(cx_parser *p, wasmicc_cx_type *rec, wasm
         msym->name = "operator=";
         msym->mangled_name = wasmicc_cx_mangle_method(p->arena, ci->ns_parts, ci->ns_count, 0, 0, "operator=", u_fty);
         msym->type = c_fty; msym->kind = WASMICC_CXSYM_FUNC; msym->is_inline = 1; msym->is_member_func = 1;
-        emit_special_body(p, rec, msym, 0, 1, sp);
+        defer_special_body(p, rec, msym, 0, 1, sp);
         ci->move_assign_sym = msym;
         cm = cx_add_class_member(p, ci);
         if (cm != NULL) {

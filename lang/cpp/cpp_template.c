@@ -1162,7 +1162,7 @@ static void find_late_definition(cx_parser *p, cx_fn_body *b)
     }
 }
 
-/* Parses the body of a function made from a template, once. */
+/* Parses or writes the body of a function that waits until it is used, once. */
 void cx_complete_fn(cx_parser *p, wasmicc_cx_sym *sym)
 {
     cx_fn_body *b = sym != NULL ? (cx_fn_body *)sym->fn_body : NULL;
@@ -1177,7 +1177,9 @@ void cx_complete_fn(cx_parser *p, wasmicc_cx_sym *sym)
     cx_inst_enter(p, &ctx, b->ns, b->rec, CXSOFT_NONE);
     if (push_inst_frame(p, b->desc, b->span)) {
         p->scope = b->scope;
-        if (b->member != NULL) {
+        if (b->is_copy) {
+            cx_write_special_body(p, b);
+        } else if (b->member != NULL) {
             if (b->td != NULL) {
                 p->pos = b->body_pos;
                 cx_parse_member_body_range(p, b->member);
@@ -1195,7 +1197,7 @@ void cx_use_fn(cx_parser *p, wasmicc_cx_sym *sym)
 {
     const cx_fn_body *b = sym != NULL ? (const cx_fn_body *)sym->fn_body : NULL;
     if (b == NULL || b->done) return;
-    if (b->is_auto || (sym->is_constexpr && p->in_unevaluated == 0)) cx_complete_fn(p, sym);
+    if (b->is_auto || ((sym->is_constexpr || b->is_copy) && p->in_unevaluated == 0)) cx_complete_fn(p, sym);
 }
 
 /* ---------- Completing used functions ---------- */
