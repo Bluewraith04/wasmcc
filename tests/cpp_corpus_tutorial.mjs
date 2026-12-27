@@ -11,7 +11,6 @@ export const CPP_TUTORIAL = [
     // ---------------------------------------------------------------- Stage 2: C-compatible core
     tut({
         id: "t_hello_printf", stage: 2, title: "T01: First C++ program with printf",
-        note: "not parsed yet (<stdio.h> / C++ core)",
         code: c`#include <stdio.h>
 int main() {
     printf("Hello, wasmicc++!\n");
@@ -21,7 +20,6 @@ int main() {
     }),
     tut({
         id: "t_variables_scalars", stage: 2, title: "T02: Scalar types, bool, and sizeof",
-        note: "not parsed yet / wrong value types",
         code: c`#include <stdio.h>
 int main() {
     bool b = true;
@@ -40,7 +38,6 @@ int main() {
     }),
     tut({
         id: "t_operators_all", stage: 2, title: "T03: Arithmetic, bitwise, compound assignment, ?: and comma",
-        note: "not parsed yet (%= / <<=)",
         code: c`#include <stdio.h>
 int main() {
     int a = 25;
@@ -56,7 +53,6 @@ int main() {
     }),
     tut({
         id: "t_if_else_init", stage: 2, title: "T04: if/else with condition declaration and switch",
-        note: "not parsed yet (declaration in if condition)",
         code: c`#include <stdio.h>
 static int classify(int v) {
     if (int r = v % 3) {
@@ -77,7 +73,6 @@ int main() {
     }),
     tut({
         id: "t_loops_flow", stage: 2, title: "T05: for/while/do-while, break, continue, goto",
-        note: "not parsed yet",
         code: c`#include <stdio.h>
 int main() {
     int sum = 0;
@@ -98,7 +93,6 @@ done:
     }),
     tut({
         id: "t_functions_recursion", stage: 2, title: "T06: Functions, inline, and recursion",
-        note: "not parsed yet",
         code: c`#include <stdio.h>
 inline int sq(int x) { return x * x; }
 static int fact(int n) { return n <= 1 ? 1 : n * fact(n - 1); }
@@ -110,7 +104,6 @@ int main() {
     }),
     tut({
         id: "t_arrays_1d_2d", stage: 2, title: "T07: 1D/2D arrays and C strings",
-        note: "not parsed yet",
         code: c`#include <stdio.h>
 static int sum2d(int a[2][3]) {
     int s = 0;
@@ -128,7 +121,6 @@ int main() {
     }),
     tut({
         id: "t_pointers_arith", stage: 2, title: "T08: Pointers, pointer arithmetic, and explicit void* cast",
-        note: "not parsed yet",
         code: c`#include <stdio.h>
 int main() {
     int arr[4] = { 10, 20, 30, 40 };
@@ -141,7 +133,6 @@ int main() {
     }),
     tut({
         id: "t_struct_enum_c", stage: 2, title: "T09: struct and enum tag names as types",
-        note: "not parsed yet",
         code: c`#include <stdio.h>
 struct Point { int x; int y; };
 enum Color { RED = 1, GREEN = 4, BLUE = 9 };
@@ -157,7 +148,6 @@ int main() {
     }),
     tut({
         id: "t_stdin_scanf", stage: 2, title: "T10: Reading stdin with scanf",
-        note: "not parsed yet",
         stdin: "17 25\n",
         code: c`#include <stdio.h>
 int main() {
@@ -171,7 +161,6 @@ int main() {
     }),
     tut({
         id: "t_multifile_cpp", stage: 2, title: "T11: Multi-file C++ compilation and mangled linkage",
-        note: "not parsed yet",
         files: {
             "math_helper.cpp": c`int add_scaled(int a, int b) { return a + b * 10; }
 `,
@@ -186,7 +175,6 @@ int main() {
     }),
     tut({
         id: "t_user_variadic", stage: 2, title: "T11b: C-style variadic function in C++ (<stdarg.h>)",
-        note: "not parsed yet",
         code: c`#include <stdio.h>
 #include <stdarg.h>
 static int sum_v(int n, ...) {
@@ -1088,7 +1076,6 @@ int main() {
     }),
     tut({
         id: "t_string_basics", stage: 11, status: "supported", title: "T51: std::string construction, concatenation and element access",
-        note: "does not compile yet (no matching function for call)",
         code: c`#include <cstdio>
 #include <string>
 int main() {
@@ -1111,7 +1098,6 @@ int main() {
     }),
     tut({
         id: "t_string_find_substr", stage: 11, status: "supported", title: "T52: std::string find, rfind, substr and npos",
-        note: "does not compile yet (use of undeclared identifier)",
         code: c`#include <cstdio>
 #include <string>
 int main() {
@@ -1133,7 +1119,6 @@ int main() {
     }),
     tut({
         id: "t_string_modify", stage: 11, status: "supported", title: "T53: std::string insert, erase, replace, append, push_back, resize",
-        note: "does not compile yet (no member with that name)",
         code: c`#include <cstdio>
 #include <string>
 int main() {
@@ -1166,7 +1151,6 @@ int main() {
     }),
     tut({
         id: "t_string_convert", stage: 11, status: "supported", title: "T54: std::to_string, stoi, stol, stod",
-        note: "does not compile yet (use of undeclared identifier)",
         code: c`#include <cstdio>
 #include <string>
 int main() {
@@ -1185,7 +1169,6 @@ int main() {
     }),
     tut({
         id: "t_string_iterate_compare", stage: 11, status: "supported", title: "T55: Iterating over and comparing std::string",
-        note: "does not compile yet (no member with that name)",
         code: c`#include <cstdio>
 #include <string>
 int main() {
@@ -1208,7 +1191,6 @@ int main() {
     }),
     tut({
         id: "t_string_view_params", stage: 11, status: "supported", title: "T56: std::string_view parameters, trimming and splitting",
-        note: "does not compile yet (unknown namespace)",
         code: c`#include <cstdio>
 #include <string>
 #include <string_view>
@@ -1239,7 +1221,6 @@ int main() {
     }),
     tut({
         id: "t_vector_basics", stage: 11, status: "supported", title: "T57: std::vector creation, access and loops",
-        note: "does not compile yet (no member with that name)",
         code: c`#include <cstdio>
 #include <vector>
 static double mean(const std::vector<int> &v) {
@@ -1268,7 +1249,6 @@ int main() {
     }),
     tut({
         id: "t_vector_insert_erase", stage: 11, status: "supported", title: "T58: std::vector insert, erase, resize, reserve and growth",
-        note: "does not compile yet (no member with that name)",
         code: c`#include <cstdio>
 #include <vector>
 static void show(const std::vector<int> &v) {
@@ -1307,7 +1287,6 @@ int main() {
     }),
     tut({
         id: "t_vector_2d", stage: 11, status: "supported", title: "T59: Two-dimensional std::vector",
-        note: "does not compile yet (expected ')')",
         code: c`#include <cstdio>
 #include <vector>
 typedef std::vector<std::vector<int>> Grid;
@@ -1337,7 +1316,6 @@ int main() {
     }),
     tut({
         id: "t_vector_objects", stage: 11, status: "supported", title: "T60: std::vector of class objects: emplace_back, moves and destructors",
-        note: "does not compile yet (call to deleted function)",
         code: c`#include <cstdio>
 #include <string>
 #include <utility>
@@ -1371,7 +1349,6 @@ int main() {
     }),
     tut({
         id: "t_std_array", stage: 11, status: "supported", title: "T61: std::array",
-        note: "does not compile yet (no member with that name)",
         code: c`#include <array>
 #include <cstdio>
 template <std::size_t N> static int total(const std::array<int, N> &a) {
@@ -1400,7 +1377,6 @@ int main() {
     }),
     tut({
         id: "t_unique_ptr", stage: 11, status: "supported", title: "T62: std::unique_ptr ownership, reset, release and arrays",
-        note: "does not compile yet (call to deleted constructor)",
         code: c`#include <cstdio>
 #include <memory>
 #include <utility>
@@ -1465,7 +1441,6 @@ int main() {
     }),
     tut({
         id: "t_iterators", stage: 11, status: "supported", title: "T64: Iterators: advance, distance, next, prev, reverse and inserters",
-        note: "does not compile yet (expected ';' after declaration)",
         code: c`#include <cstdio>
 #include <iterator>
 #include <vector>
@@ -7197,6 +7172,161 @@ int main() {
     std::stable_partition(l.begin(), l.end(), [](int x) { return x % 3 == 0; });
     for (int x : l) std::printf("%d ", x);
     std::printf("%d\n", refused > 0);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_numeric_all", stage: 11, status: "supported", title: "T164: Every <numeric> function, gcd and lcm in constants and with mixed types",
+        code: c`#include <cstdint>
+#include <cstdio>
+#include <iterator>
+#include <limits>
+#include <numeric>
+#include <string>
+#include <type_traits>
+#include <vector>
+static_assert(std::gcd(12, 18) == 6 && std::gcd(-12, 18) == 6 && std::gcd(0, -7) == 7 && std::gcd(0, 0) == 0, "gcd");
+static_assert(std::lcm(4, 6) == 12 && std::lcm(-4, 6) == 12 && std::lcm(0, 6) == 0, "lcm");
+static_assert(std::is_same<decltype(std::gcd(1, 2L)), long>::value, "common type");
+static_assert(std::is_same<decltype(std::gcd((short)1, (short)2)), short>::value, "short");
+static_assert(std::is_same<decltype(std::lcm(1, 2u)), unsigned>::value, "unsigned");
+static_assert(std::gcd(std::numeric_limits<std::int64_t>::min() + 1, std::int64_t(14)) == 7, "near the smallest");
+static_assert(std::gcd(-6, 4u) == 2u && std::lcm(-6, 4u) == 12u, "mixed signs");
+template <typename C> void show(const char *name, const C &c) {
+    std::printf("%s:", name);
+    for (const auto &x : c) std::printf(" %g", (double)x);
+    std::printf("\n");
+}
+int main() {
+    std::vector<int> v = {3, 1, 4, 1, 5, 9, 2, 6};
+    std::vector<int> w(8), out;
+    auto times = [](auto a, auto b) { return a * b; };
+    auto square = [](int x) { return x * x; };
+    auto minus = [](int a, int b) { return a - b; };
+    std::iota(w.begin(), w.end(), -2);
+    show("iota", w);
+    char letters[6] = {};
+    std::iota(letters, letters + 5, 'a');
+    std::printf("%s\n", letters);
+    std::printf("%d %g %d\n", std::accumulate(v.begin(), v.end(), 0), std::accumulate(v.begin(), v.end(), 0.5),
+                std::accumulate(v.begin(), v.end(), 1, times));
+    std::vector<double> halves = {0.5, 1.5, 2.5};
+    std::printf("%d %g\n", std::accumulate(halves.begin(), halves.end(), 0), std::accumulate(halves.begin(), halves.end(), 0.0));
+    std::vector<std::string> words = {"num", "er", "ic"};
+    std::printf("%s\n", std::accumulate(words.begin(), words.end(), std::string("<")).c_str());
+    std::printf("%s\n", std::accumulate(words.rbegin(), words.rend(), std::string(),
+        [](const std::string &a, const std::string &b) { return a.empty() ? b : a + "-" + b; }).c_str());
+    std::printf("%d %d\n", std::inner_product(v.begin(), v.end(), w.begin(), 0),
+                std::inner_product(v.begin(), v.end(), w.begin(), 100, minus, [](int a, int b) { return a > b; }));
+    std::printf("%d %d %d\n", std::reduce(v.begin(), v.end()), std::reduce(v.begin(), v.end(), 10),
+                std::reduce(v.begin(), v.end(), 1, times));
+    std::printf("%d %d %d\n", std::transform_reduce(v.begin(), v.end(), w.begin(), 0),
+                std::transform_reduce(v.begin(), v.end(), 0, [](int a, int b) { return a + b; }, square),
+                std::transform_reduce(v.begin(), v.end(), w.begin(), 1, times, [](int a, int b) { return a == b ? 2 : 1; }));
+    out.clear(); std::partial_sum(v.begin(), v.end(), std::back_inserter(out)); show("partial_sum", out);
+    out.clear(); std::partial_sum(v.begin(), v.end(), std::back_inserter(out), times); show("partial_product", out);
+    std::vector<int> back = v;
+    std::partial_sum(back.begin(), back.end(), back.begin());
+    std::printf("%d\n", (int)(std::adjacent_difference(back.begin(), back.end(), back.begin()) - back.begin()));
+    show("in place", back);
+    out.clear(); std::adjacent_difference(v.begin(), v.end(), std::back_inserter(out), [](int a, int b) { return a * 10 + b; });
+    show("adjacent", out);
+    out.clear(); std::inclusive_scan(v.begin(), v.end(), std::back_inserter(out)); show("inclusive", out);
+    out.clear(); std::inclusive_scan(v.begin(), v.end(), std::back_inserter(out), times); show("inclusive op", out);
+    out.clear(); std::inclusive_scan(v.begin(), v.end(), std::back_inserter(out), times, 2); show("inclusive init", out);
+    out.clear(); std::exclusive_scan(v.begin(), v.end(), std::back_inserter(out), 100); show("exclusive", out);
+    out.clear(); std::exclusive_scan(v.begin(), v.end(), std::back_inserter(out), 1, times); show("exclusive op", out);
+    std::vector<double> d;
+    std::exclusive_scan(v.begin(), v.end(), std::back_inserter(d), 0.25); show("exclusive double", d);
+    out.clear(); std::transform_inclusive_scan(v.begin(), v.end(), std::back_inserter(out), times, square); show("t inclusive", out);
+    out.clear(); std::transform_inclusive_scan(v.begin(), v.end(), std::back_inserter(out), minus, square, 50); show("t inclusive init", out);
+    out.clear(); std::transform_exclusive_scan(v.begin(), v.end(), std::back_inserter(out), 7, minus, square); show("t exclusive", out);
+    back = v; std::exclusive_scan(back.begin(), back.end(), back.begin(), 0); show("exclusive in place", back);
+    back = v; std::inclusive_scan(back.begin(), back.end(), back.begin()); show("inclusive in place", back);
+    back = v; std::transform_exclusive_scan(back.begin(), back.end(), back.begin(), 0, minus, square); show("t in place", back);
+    int *none = nullptr;
+    std::printf("%d %d %d %d\n", std::accumulate(none, none, 4), std::reduce(none, none),
+                (int)(std::partial_sum(none, none, none) == none), (int)(std::exclusive_scan(none, none, none, 1) == none));
+    std::printf("%lld %u %d\n", std::gcd(1LL << 40, 6000000), std::lcm(65535u, 65537u), (int)std::gcd((signed char)-120, (signed char)96));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_numeric_copies", stage: 11, status: "supported", title: "T165: Copies and moves made by the <numeric> functions, and input iterators",
+        code: c`#include <cstdio>
+#include <numeric>
+#include <vector>
+/* Prints what every function does to its values: c copies, m moves, = assignments. */
+static bool loud = false;
+struct Num {
+    int n;
+    Num(int k = 0) : n(k) {}
+    Num(const Num &o) : n(o.n) { if (loud) std::printf("c%d ", n); }
+    Num(Num &&o) : n(o.n) { o.n = -1; if (loud) std::printf("m%d ", n); }
+    Num &operator=(const Num &o) { n = o.n; if (loud) std::printf("=c%d ", n); return *this; }
+    Num &operator=(Num &&o) { n = o.n; o.n = -1; if (loud) std::printf("=m%d ", n); return *this; }
+    Num &operator++() { ++n; if (loud) std::printf("+%d ", n); return *this; }
+};
+static Num operator+(const Num &a, const Num &b) { return Num(a.n + b.n); }
+static Num operator-(const Num &a, const Num &b) { return Num(a.n - b.n); }
+static Num operator*(const Num &a, const Num &b) { return Num(a.n * b.n); }
+template <typename F> void trace(const char *name, F f) {
+    std::vector<Num> in, out(3);
+    in.reserve(3);
+    in.emplace_back(2); in.emplace_back(3); in.emplace_back(4);
+    std::printf("%s: ", name);
+    loud = true;
+    f(in, out);
+    loud = false;
+    std::printf("|");
+    for (const Num &n : in) std::printf(" %d", n.n);
+    std::printf(" |");
+    for (const Num &n : out) std::printf(" %d", n.n);
+    std::printf("\n");
+}
+using V = std::vector<Num>;
+/* Reads each element once only, as from a stream. */
+struct Reader {
+    using iterator_category = std::input_iterator_tag;
+    using value_type = int;
+    using difference_type = int;
+    using pointer = const int *;
+    using reference = int;
+    int *at;
+    int operator*() const { return *at; }
+    Reader &operator++() { ++*at; return *this; }
+    Reader operator++(int) { Reader r = *this; ++*at; return r; }
+    bool operator==(const Reader &o) const { return *at >= *o.at; }
+    bool operator!=(const Reader &o) const { return *at < *o.at; }
+};
+int main() {
+    trace("accumulate", [](V &i, V &) { std::accumulate(i.begin(), i.end(), Num(1)); });
+    trace("accumulate op", [](V &i, V &) { std::accumulate(i.begin(), i.end(), Num(1), [](const Num &a, const Num &b) { return a * b; }); });
+    trace("inner_product", [](V &i, V &o) { std::inner_product(i.begin(), i.end(), o.begin(), Num(1)); });
+    trace("partial_sum", [](V &i, V &o) { std::partial_sum(i.begin(), i.end(), o.begin()); });
+    trace("adjacent_difference", [](V &i, V &o) { std::adjacent_difference(i.begin(), i.end(), o.begin()); });
+    trace("iota", [](V &, V &o) { std::iota(o.begin(), o.end(), Num(5)); });
+    trace("reduce", [](V &i, V &) { std::reduce(i.begin(), i.end(), Num(1)); });
+    trace("transform_reduce", [](V &i, V &o) { std::transform_reduce(i.begin(), i.end(), o.begin(), Num(1)); });
+    trace("inclusive_scan", [](V &i, V &o) { std::inclusive_scan(i.begin(), i.end(), o.begin()); });
+    trace("exclusive_scan", [](V &i, V &o) { std::exclusive_scan(i.begin(), i.end(), o.begin(), Num(1)); });
+    trace("transform_inclusive_scan", [](V &i, V &o) {
+        std::transform_inclusive_scan(i.begin(), i.end(), o.begin(), [](const Num &a, const Num &b) { return a + b; },
+                                      [](const Num &a) { return a * a; });
+    });
+    trace("transform_exclusive_scan", [](V &i, V &o) {
+        std::transform_exclusive_scan(i.begin(), i.end(), o.begin(), Num(1), [](const Num &a, const Num &b) { return a + b; },
+                                      [](const Num &a) { return a * a; });
+    });
+    int from = 1, to = 6, sums[5];
+    int *end = std::partial_sum(Reader{&from}, Reader{&to}, sums);
+    std::printf("%d %d %d\n", (int)(end - sums), sums[0], sums[4]);
+    from = 1;
+    std::printf("%d\n", std::accumulate(Reader{&from}, Reader{&to}, 0));
+    from = 1;
+    std::printf("%d\n", std::reduce(Reader{&from}, Reader{&to}));
     return 0;
 }
 `,

@@ -414,8 +414,8 @@ C files. The language checks pass; some standard library checks do not.
 - global objects, C headers and `extern "C"`.
 
 **Working library parts:** `<utility>`, `<initializer_list>`, `<new>`, `<type_traits>`, `<limits>`, `<memory>`,
-`<string>`, `<string_view>`, `<vector>`, `<array>`, `<span>`, `<iterator>`, `<algorithm>`, `<complex>`, all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest),
-`std::cout`, `std::function`, and the basic uses of `std::map` and `<numeric>`.
+`<string>`, `<string_view>`, `<vector>`, `<array>`, `<span>`, `<iterator>`, `<algorithm>`, `<numeric>`, `<complex>`, all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest),
+`std::cout`, `std::function`, and the basic uses of `std::map`.
 
 - `long double`, `wchar_t`, `char16_t` and `char32_t` are types of their own, as C++ requires.
   `long double` still has the size and precision of `double`, and `std::numeric_limits` reports that.
@@ -430,7 +430,7 @@ C files. The language checks pass; some standard library checks do not.
 - `<vector>`, including `vector<bool>`, and `<array>` have every C++17 member. `capacity()` grows as in libc++.
   When a vector grows, it moves its elements if they can be moved. libc++ copies them when the move constructor is
   not `noexcept`. `at` with a bad index prints a message and stops the program.
-- `<algorithm>` has every C++17 algorithm except the forms that take an execution policy. `sort`, `nth_element`
+- `<algorithm>` and `<numeric>` have every C++17 function except the forms that take an execution policy. `sort`, `nth_element`
   and the heap functions leave equal elements in the same order as libc++, and `shuffle` and `sample` pick the
   same elements.
 - `<iterator>` leaves out the stream iterators, such as `istream_iterator`, for now.
@@ -483,6 +483,8 @@ Missing on purpose: processes, signals, threads, sockets. `getenv` returns `NULL
 - **printf and scanf:** every C99 conversion except `%ls` and `%lc`, including `%a`, `%n`, `%[...]`, field widths and
   length modifiers. `printf` prints the exact decimal value of a double, correctly rounded.
   `strtod`, `strtof` and `scanf` round correctly and accept hex floats, `inf` and `nan`.
+  **Known bug:** `scanf` and `fscanf` read one whole line per call and drop what the format does not use, so
+  several calls cannot share a line, and one call cannot read past the end of a line.
 - **math.h:** every C99 function, with `f` and `l` variants, and the classification macros.
   `sqrt`, `floor`, `ceil`, `trunc`, `fabs`, `fmod`, `remainder`, `remquo`, `rint`, `round`,
   `nextafter`, `ilogb`, `logb` and `scalbn` are exact. `exp`, `log`, `pow`, the trigonometric
@@ -759,7 +761,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 61.7 KB (170,212 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 245.2 KB (868,933 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 246.1 KB (875,057 bytes raw) |
 | `libc` pack | 45.1 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |

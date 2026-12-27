@@ -11,7 +11,6 @@ export const CPP_EXAMPLES = [
     // ---------------------------------------------------------------- Stage 2
     ex({
         id: "e_primes_range", stage: 2, title: "E01: Primes up to 50",
-        note: "not parsed yet",
         code: c`#include <stdio.h>
 static bool is_prime(int n) {
     if (n < 2) return false;
@@ -31,7 +30,6 @@ int main() {
     }),
     ex({
         id: "e_gcd_lcm", stage: 2, title: "E02: GCD and LCM",
-        note: "not parsed yet",
         code: c`#include <stdio.h>
 static int gcd(int a, int b) {
     while (b != 0) { int t = a % b; a = b; b = t; }
@@ -47,7 +45,6 @@ int main() {
     }),
     ex({
         id: "e_matrix_mul", stage: 2, title: "E03: 2x2 matrix multiplication",
-        note: "not parsed yet",
         code: c`#include <stdio.h>
 int main() {
     int a[2][2] = { { 1, 2 }, { 3, 4 } };
@@ -64,7 +61,6 @@ int main() {
     }),
     ex({
         id: "e_calc_stdin", stage: 2, title: "E04: Switch calculator reading stdin",
-        note: "not parsed yet",
         stdin: "+ 14 28\n",
         code: c`#include <stdio.h>
 int main() {
@@ -83,7 +79,6 @@ int main() {
     }),
     ex({
         id: "e_palindrome_cstr", stage: 2, title: "E05: C-string palindrome check",
-        note: "not parsed yet",
         code: c`#include <stdio.h>
 #include <string.h>
 static bool is_pal(const char *s) {
@@ -101,7 +96,6 @@ int main() {
     }),
     ex({
         id: "e_fib_rec", stage: 2, title: "E06: Recursive Fibonacci",
-        note: "not parsed yet",
         code: c`#include <stdio.h>
 static int fib(int n) { return n <= 1 ? n : fib(n - 1) + fib(n - 2); }
 int main() {
@@ -351,7 +345,7 @@ int main() {
     // ---------------------------------------------------------------- Stage 11: library foundations
     ex({
         id: "e_average_vector", stage: 11, title: "E13: Average of numbers read from input",
-        note: "compiles to invalid WebAssembly",
+        note: "scanf in the C library drops the rest of the line after each call",
         stdin: "5\n12.5 7.25 9 3.75 20\n",
         code: c`#include <cstdio>
 #include <vector>
@@ -368,7 +362,6 @@ int main() {
     }),
     ex({
         id: "e_count_chars_string", stage: 11, status: "supported", title: "E14: Count vowels, consonants, digits and spaces",
-        note: "does not compile yet (expected ')')",
         code: c`#include <cctype>
 #include <cstdio>
 #include <string>
@@ -407,7 +400,6 @@ int main() {
     }),
     ex({
         id: "e_keep_letters", stage: 11, status: "supported", title: "E16: Remove everything but letters from a string",
-        note: "does not compile yet (no matching function for call)",
         code: c`#include <cctype>
 #include <cstdio>
 #include <string>
@@ -449,7 +441,6 @@ int main() {
     }),
     ex({
         id: "e_matrix_transpose_add", stage: 11, status: "supported", title: "E18: Matrix addition and transpose with vectors",
-        note: "does not compile yet (expected ')')",
         code: c`#include <cstddef>
 #include <cstdio>
 #include <vector>
@@ -507,7 +498,6 @@ int main() {
     }),
     ex({
         id: "e_reverse_words", stage: 11, status: "supported", title: "E20: Reverse a sentence word by word",
-        note: "does not compile yet (no matching function for call)",
         code: c`#include <cstdio>
 #include <string>
 #include <vector>
@@ -562,7 +552,6 @@ int main() {
     }),
     ex({
         id: "e_std_deviation", stage: 11, status: "supported", title: "E22: Mean, variance and standard deviation",
-        note: "compiles to invalid WebAssembly",
         code: c`#include <cmath>
 #include <cstdio>
 #include <numeric>
@@ -578,7 +567,6 @@ int main() {
     }),
     ex({
         id: "e_calculator_table", stage: 11, status: "supported", title: "E23: Calculator with a table of operations",
-        note: "does not compile yet (use of undeclared identifier)",
         stdin: "6 * 7\n10 - 14\n9 / 4\n2 ^ 10\n5 ? 1\n",
         code: c`#include <cmath>
 #include <cstdio>
@@ -609,7 +597,6 @@ int main() {
     }),
     ex({
         id: "e_armstrong_list", stage: 11, status: "supported", title: "E24: List Armstrong numbers",
-        note: "does not compile yet (use of undeclared identifier)",
         code: c`#include <cstdio>
 #include <string>
 #include <vector>
@@ -717,7 +704,6 @@ int main() {
     }),
     ex({
         id: "e_sieve_vector_bool", stage: 11, status: "supported", title: "E29: Sieve of Eratosthenes with vector<bool>",
-        note: "does not compile yet (no member with that name)",
         code: c`#include <cstdio>
 #include <vector>
 int main() {
@@ -739,7 +725,6 @@ int main() {
     }),
     ex({
         id: "e_fib_memo", stage: 11, status: "supported", title: "E30: Fibonacci with a table of known results",
-        note: "compiles to invalid WebAssembly",
         code: c`#include <cstdio>
 #include <vector>
 class Fib {
@@ -761,7 +746,6 @@ int main() {
     }),
     ex({
         id: "e_bank_accounts", stage: 11, status: "supported", title: "E31: Bank accounts with inheritance and unique_ptr",
-        note: "does not compile yet (call to deleted function)",
         code: c`#include <cstdio>
 #include <memory>
 #include <string>
@@ -809,7 +793,6 @@ int main() {
     }),
     ex({
         id: "e_linear_binary_search", stage: 11, status: "supported", title: "E32: Linear and binary search compared",
-        note: "does not compile yet (expected expression)",
         code: c`#include <cstdio>
 #include <vector>
 template <typename T> static int linear(const std::vector<T> &v, const T &key, int &steps) {
@@ -842,7 +825,6 @@ int main() {
     }),
     ex({
         id: "e_time_difference", stage: 11, status: "supported", title: "E33: Difference between two times",
-        note: "does not compile yet (use of undeclared identifier)",
         code: c`#include <cstdio>
 #include <string>
 struct Time {

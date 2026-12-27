@@ -794,7 +794,6 @@ int main() { out << Outer().run() << "\n"; return 0; }
     // ---------------------------------------------------------------- Standard library
     cpp({
         id: "lib_vector", stage: 11, area: LIB, title: "std::vector", status: "supported",
-        note: "does not compile yet (no member with that name)",
         code: c`#include "tout.h"
 #include <vector>
 int main() {
@@ -830,7 +829,6 @@ int main() { std::vector<int> v; for (int i = 1; i <= 4; i++) v.push_back(i * i)
     }),
     cpp({
         id: "lib_string", stage: 11, area: LIB, title: "std::string", status: "supported",
-        note: "does not compile yet (no member with that name)",
         code: c`#include "tout.h"
 #include <string>
 int main() {
@@ -860,7 +858,6 @@ int main() { std::string a = "hi"; std::string b = a + " there"; out << b.c_str(
     }),
     cpp({
         id: "lib_array", stage: 11, area: LIB, title: "std::array", status: "supported",
-        note: "does not compile yet (no member with that name)",
         code: c`#include "tout.h"
 #include <array>
 int main() {
@@ -878,7 +875,6 @@ int main() {
     cpp({
         id: "lib_span", stage: 11, area: LIB, title: "std::span (C++20, offered in C++17 mode)", status: "supported",
         std: "c++20",
-        note: "does not compile yet (no matching function for call); the Clang reference builds this test with -std=c++20",
         code: c`#include "tout.h"
 #include <span>
 static int sum(std::span<const int> s) { int t = 0; for (int v : s) t += v; return t; }
@@ -995,7 +991,6 @@ int main() { { std::unique_ptr<int, Closer> p(new int(7)); } return 0; }
     }),
     cpp({
         id: "lib_iterator", stage: 11, area: LIB, title: "<iterator>: back_inserter, distance, advance, next, prev, reverse iterators", status: "supported",
-        note: "does not compile yet (expected expression)",
         code: c`#include "tout.h"
 #include <vector>
 #include <iterator>
