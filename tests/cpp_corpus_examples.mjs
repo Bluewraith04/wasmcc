@@ -450,7 +450,7 @@ int main() {
 `,
     }),
     ex({
-        id: "e_matrix_transpose_add", stage: 11, title: "E18: Matrix addition and transpose with vectors",
+        id: "e_matrix_transpose_add", stage: 11, status: "supported", title: "E18: Matrix addition and transpose with vectors",
         note: "does not compile yet (expected ')')",
         code: c`#include <cstddef>
 #include <cstdio>
@@ -564,7 +564,7 @@ int main() {
 `,
     }),
     ex({
-        id: "e_std_deviation", stage: 11, title: "E22: Mean, variance and standard deviation",
+        id: "e_std_deviation", stage: 11, status: "supported", title: "E22: Mean, variance and standard deviation",
         note: "compiles to invalid WebAssembly",
         code: c`#include <cmath>
 #include <cstdio>
@@ -580,7 +580,7 @@ int main() {
 `,
     }),
     ex({
-        id: "e_calculator_table", stage: 11, title: "E23: Calculator with a table of operations",
+        id: "e_calculator_table", stage: 11, status: "supported", title: "E23: Calculator with a table of operations",
         note: "does not compile yet (use of undeclared identifier)",
         stdin: "6 * 7\n10 - 14\n9 / 4\n2 ^ 10\n5 ? 1\n",
         code: c`#include <cmath>
@@ -721,7 +721,7 @@ int main() {
 `,
     }),
     ex({
-        id: "e_sieve_vector_bool", stage: 11, title: "E29: Sieve of Eratosthenes with vector<bool>",
+        id: "e_sieve_vector_bool", stage: 11, status: "supported", title: "E29: Sieve of Eratosthenes with vector<bool>",
         note: "does not compile yet (no member with that name)",
         code: c`#include <cstdio>
 #include <vector>
@@ -743,7 +743,7 @@ int main() {
 `,
     }),
     ex({
-        id: "e_fib_memo", stage: 11, title: "E30: Fibonacci with a table of known results",
+        id: "e_fib_memo", stage: 11, status: "supported", title: "E30: Fibonacci with a table of known results",
         note: "compiles to invalid WebAssembly",
         code: c`#include <cstdio>
 #include <vector>
@@ -765,7 +765,7 @@ int main() {
 `,
     }),
     ex({
-        id: "e_bank_accounts", stage: 11, title: "E31: Bank accounts with inheritance and unique_ptr",
+        id: "e_bank_accounts", stage: 11, status: "supported", title: "E31: Bank accounts with inheritance and unique_ptr",
         note: "does not compile yet (call to deleted function)",
         code: c`#include <cstdio>
 #include <memory>
@@ -813,7 +813,7 @@ int main() {
 `,
     }),
     ex({
-        id: "e_linear_binary_search", stage: 11, title: "E32: Linear and binary search compared",
+        id: "e_linear_binary_search", stage: 11, status: "supported", title: "E32: Linear and binary search compared",
         note: "does not compile yet (expected expression)",
         code: c`#include <cstdio>
 #include <vector>

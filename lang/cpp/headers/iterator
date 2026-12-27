@@ -129,6 +129,66 @@ constexpr reverse_iterator<Iter> operator+(typename reverse_iterator<Iter>::diff
     return reverse_iterator<Iter>(it.base() - n);
 }
 
+/* ---------- Moving ---------- */
+
+/* Walks over the same elements as Iter, but gives them as values to move from. */
+template <typename Iter>
+class move_iterator {
+    Iter cur_;
+public:
+    using iterator_type = Iter;
+    using iterator_category = typename iterator_traits<Iter>::iterator_category;
+    using value_type = typename iterator_traits<Iter>::value_type;
+    using difference_type = typename iterator_traits<Iter>::difference_type;
+    using pointer = Iter;
+    using reference = conditional_t<is_reference<typename iterator_traits<Iter>::reference>::value,
+                                    remove_reference_t<typename iterator_traits<Iter>::reference> &&,
+                                    typename iterator_traits<Iter>::reference>;
+
+    constexpr move_iterator() : cur_() {}
+    constexpr explicit move_iterator(Iter it) : cur_(it) {}
+    template <typename U>
+    constexpr move_iterator(const move_iterator<U> &other) : cur_(other.base()) {}
+    template <typename U>
+    constexpr move_iterator &operator=(const move_iterator<U> &other) { cur_ = other.base(); return *this; }
+
+    constexpr Iter base() const { return cur_; }
+    constexpr reference operator*() const { return static_cast<reference>(*cur_); }
+    constexpr pointer operator->() const { return cur_; }
+    constexpr reference operator[](difference_type n) const { return static_cast<reference>(cur_[n]); }
+
+    constexpr move_iterator &operator++() { ++cur_; return *this; }
+    constexpr move_iterator operator++(int) { move_iterator old = *this; ++cur_; return old; }
+    constexpr move_iterator &operator--() { --cur_; return *this; }
+    constexpr move_iterator operator--(int) { move_iterator old = *this; --cur_; return old; }
+    constexpr move_iterator &operator+=(difference_type n) { cur_ += n; return *this; }
+    constexpr move_iterator &operator-=(difference_type n) { cur_ -= n; return *this; }
+    constexpr move_iterator operator+(difference_type n) const { return move_iterator(cur_ + n); }
+    constexpr move_iterator operator-(difference_type n) const { return move_iterator(cur_ - n); }
+};
+template <typename I, typename J>
+constexpr bool operator==(const move_iterator<I> &a, const move_iterator<J> &b) { return a.base() == b.base(); }
+template <typename I, typename J>
+constexpr bool operator!=(const move_iterator<I> &a, const move_iterator<J> &b) { return a.base() != b.base(); }
+template <typename I, typename J>
+constexpr bool operator<(const move_iterator<I> &a, const move_iterator<J> &b) { return a.base() < b.base(); }
+template <typename I, typename J>
+constexpr bool operator>(const move_iterator<I> &a, const move_iterator<J> &b) { return b.base() < a.base(); }
+template <typename I, typename J>
+constexpr bool operator<=(const move_iterator<I> &a, const move_iterator<J> &b) { return !(b.base() < a.base()); }
+template <typename I, typename J>
+constexpr bool operator>=(const move_iterator<I> &a, const move_iterator<J> &b) { return !(a.base() < b.base()); }
+template <typename I, typename J>
+constexpr auto operator-(const move_iterator<I> &a, const move_iterator<J> &b) -> decltype(a.base() - b.base()) {
+    return a.base() - b.base();
+}
+template <typename Iter>
+constexpr move_iterator<Iter> operator+(typename move_iterator<Iter>::difference_type n, const move_iterator<Iter> &it) {
+    return it + n;
+}
+template <typename Iter>
+constexpr move_iterator<Iter> make_move_iterator(Iter it) { return move_iterator<Iter>(it); }
+
 template <typename Container>
 class back_insert_iterator {
     Container *c_;

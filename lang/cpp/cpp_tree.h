@@ -64,6 +64,7 @@ typedef struct wasmicc_cx_sym {
     const wasmicc_cx_const_data *const_data; /* the value of a constexpr object, when it is known */
     const struct wasmicc_cx_decl *constexpr_decl;
     int64_t enum_val;
+    const wasmicc_cx_type *binding_type; /* what decltype gives for a structured binding, else NULL */
     uint32_t explicit_align; /* from alignas, else 0 */
     wasmicc_span span;
     wasmicc_cx_expr **default_args;
@@ -122,6 +123,8 @@ struct wasmicc_cx_expr {
     int is_null_const;
     int is_xvalue;
     int is_init; /* an assignment that initialises its left side */
+    int in_parens; /* written as (e), which decltype treats differently from a name */
+    const struct wasmicc_cx_type *name_type; /* the declared type of a named member of an rvalue */
     union {
         struct {
             int64_t val;

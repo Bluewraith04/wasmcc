@@ -7,6 +7,7 @@ typedef struct cx_ics {
     cx_ics_rank_fwd rank;
     int sub;
     int by_const_ref;        /* a new value would bind to const T &, which T && beats */
+    int to_list;             /* a braced list becomes a std::initializer_list, which beats other classes */
     wasmicc_cx_sym *user_fn;
     int user_is_ctor;
 } cx_ics;
@@ -93,12 +94,20 @@ static const wasmicc_cx_type *cand_param(const call_cand *c, size_t k)
 static int cmp_ics(const cx_ics *a, const wasmicc_cx_type *da, const cx_ics *b, const wasmicc_cx_type *db)
 {
     if (a->rank != b->rank) return a->rank < b->rank ? -1 : 1;
+    if (a->to_list != b->to_list && a->rank == ICS_USER) return b->to_list - a->to_list;
     if (a->rank == ICS_USER && a->user_fn != b->user_fn) return 0;
     if (a->sub != b->sub && (da == NULL || db == NULL || wasmicc_cx_type_is_ref(da) == wasmicc_cx_type_is_ref(db))) {
         return a->sub < b->sub ? -1 : 1;
     }
     if (da == NULL || db == NULL || !wasmicc_cx_type_is_ref(da) || !wasmicc_cx_type_is_ref(db)) return 0;
     return a->by_const_ref - b->by_const_ref;
+}
+
+/* Says whether ty is const; an array is when its elements are. */
+static int holds_const(const wasmicc_cx_type *ty)
+{
+    while (ty->kind == WASMICC_CX_ARRAY) ty = ty->elem;
+    return ty->is_const;
 }
 
 /* Fills in the conversions of one candidate and says whether it can be called. */
@@ -129,7 +138,7 @@ static void rate_cand(
             c->ics[k].rank = ICS_ELLIP;
         } else if (std_only) {
             const wasmicc_cx_type *at = args[k]->type;
-            eval_std_ics(p, at, cx_is_lvalue_expr(args[k]), at != NULL && at->is_const,
+            eval_std_ics(p, at, cx_is_lvalue_expr(args[k]), at != NULL && holds_const(at),
                          args[k]->is_null_const, pt, &c->ics[k]);
         } else {
             eval_expr_ics(p, args[k], pt, &c->ics[k]);
@@ -438,6 +447,7 @@ int cx_is_lvalue_expr(const wasmicc_cx_expr *e)
                e->as.ident.sym->kind != WASMICC_CXSYM_TYPEDEF &&
                (e->type == NULL || e->type->kind != WASMICC_CX_FUNC);
     case WASMICC_CXEXPR_INDEX:
+    case WASMICC_CXEXPR_STR_LIT:
         return 1;
     case WASMICC_CXEXPR_MEMBER:
         return e->as.member.is_arrow || cx_is_lvalue_expr(e->as.member.base);
@@ -493,7 +503,7 @@ wasmicc_cx_expr *cx_bind_ref_arg(
         addr->type = wasmicc_cx_type_ptr(p->arena, pt);
         return addr;
     }
-    if (ref_ty->kind == WASMICC_CX_LREF && !pt->is_const) {
+    if (ref_ty->kind == WASMICC_CX_LREF && !holds_const(pt)) {
         cx_error_always(p, sp, "cannot bind non-const lvalue reference to temporary", NULL);
     }
     if (rhs->kind == WASMICC_CXEXPR_STMT_EXPR && rhs->as.stmt_expr.value != NULL &&
@@ -542,6 +552,7 @@ static void eval_std_ics(
     const wasmicc_cx_type *dt = wasmicc_cx_type_strip_ref(dst);
     out->rank = ICS_BAD;
     out->sub = 0;
+    out->to_list = 0;
     out->by_const_ref = 0;
     out->user_fn = NULL;
     out->user_is_ctor = 0;
@@ -562,10 +573,10 @@ static void eval_std_ics(
         /* a new value of another type binds to it below */
     } else if (dst->kind == WASMICC_CX_RREF) {
         if (st_lval) return;
-        if (dst->pointee != NULL && st_const && !dst->pointee->is_const) return;
+        if (dst->pointee != NULL && st_const && !holds_const(dst->pointee)) return;
         if (wasmicc_cx_type_equal_unqual(st, dt)) {
             out->rank = ICS_EXACT;
-            out->sub = (dst->pointee != NULL && dst->pointee->is_const && !st_const) ? 1 : 0;
+            out->sub = (dst->pointee != NULL && holds_const(dst->pointee) && !st_const) ? 1 : 0;
             return;
         }
         if (cx_type_is_record(st) && cx_type_is_record(dt) && cx_is_derived(st, dt)) {
@@ -577,7 +588,7 @@ static void eval_std_ics(
     }
 
     if (dst->kind == WASMICC_CX_LREF) {
-        if (dst->pointee != NULL && !dst->pointee->is_const) {
+        if (dst->pointee != NULL && !holds_const(dst->pointee)) {
             if (!st_lval || st_const) return;
             if (wasmicc_cx_type_equal_unqual(st, dt)) {
                 out->rank = ICS_EXACT;
@@ -612,8 +623,8 @@ static void eval_std_ics(
         out->rank = ICS_EXACT;
         if (st->kind == WASMICC_CX_PTR && dt->kind == WASMICC_CX_PTR &&
             st->pointee != NULL && dt->pointee != NULL) {
-            if (st->pointee->is_const && !dt->pointee->is_const) { out->rank = ICS_BAD; return; }
-            out->sub = (!st->pointee->is_const && dt->pointee->is_const) ? 1 : 0;
+            if (holds_const(st->pointee) && !holds_const(dt->pointee)) { out->rank = ICS_BAD; return; }
+            out->sub = (!holds_const(st->pointee) && holds_const(dt->pointee)) ? 1 : 0;
         }
         return;
     }
@@ -631,10 +642,10 @@ static void eval_std_ics(
             out->rank = ICS_CONV; out->sub = 1; return;
         }
         if (st->pointee != NULL && dt->pointee != NULL) {
-            if (st->pointee->is_const && !dt->pointee->is_const) return;
+            if (holds_const(st->pointee) && !holds_const(dt->pointee)) return;
             if (wasmicc_cx_type_equal_unqual(st->pointee, dt->pointee)) {
                 out->rank = ICS_EXACT;
-                out->sub = (!st->pointee->is_const && dt->pointee->is_const) ? 1 : 0;
+                out->sub = (!holds_const(st->pointee) && holds_const(dt->pointee)) ? 1 : 0;
                 return;
             }
             if (cx_type_is_record(st->pointee) && cx_type_is_record(dt->pointee) &&
@@ -756,6 +767,7 @@ static void eval_expr_ics(cx_parser *p, wasmicc_cx_expr *arg, const wasmicc_cx_t
     const wasmicc_cx_type *dt = wasmicc_cx_type_strip_ref(dst);
     out->rank = ICS_BAD;
     out->sub = 0;
+    out->to_list = 0;
     out->by_const_ref = dst != NULL && dst->kind == WASMICC_CX_LREF;
     out->user_fn = NULL;
     out->user_is_ctor = 0;
@@ -766,7 +778,7 @@ static void eval_expr_ics(cx_parser *p, wasmicc_cx_expr *arg, const wasmicc_cx_t
         const wasmicc_cx_type *il_elem = NULL;
         wasmicc_cx_expr **v = arg->as.braced_init.elems;
         size_t cnt = arg->as.braced_init.elem_count, k;
-        if (dst->kind == WASMICC_CX_LREF && !dst->pointee->is_const) return;
+        if (dst->kind == WASMICC_CX_LREF && !holds_const(dst->pointee)) return;
         if (cx_is_init_list_type(dt, &il_elem)) {
             cx_ics worst;
             memset(&worst, 0, sizeof(worst));
@@ -778,6 +790,7 @@ static void eval_expr_ics(cx_parser *p, wasmicc_cx_expr *arg, const wasmicc_cx_t
             }
             out->rank = worst.rank;
             out->sub = worst.sub;
+            out->to_list = 1;
             return;
         }
         if (dt->unqual_self != NULL) dt = dt->unqual_self;
@@ -804,7 +817,7 @@ static void eval_expr_ics(cx_parser *p, wasmicc_cx_expr *arg, const wasmicc_cx_t
     }
 
     eval_std_ics(
-        p, arg->type, cx_is_lvalue_expr(arg), arg->type != NULL ? arg->type->is_const : 0,
+        p, arg->type, cx_is_lvalue_expr(arg), arg->type != NULL && holds_const(arg->type),
         arg->is_null_const, dst, out);
     if (out->rank != ICS_BAD) return;
 

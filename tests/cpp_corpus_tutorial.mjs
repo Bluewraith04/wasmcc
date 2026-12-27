@@ -1238,7 +1238,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_vector_basics", stage: 11, title: "T57: std::vector creation, access and loops",
+        id: "t_vector_basics", stage: 11, status: "supported", title: "T57: std::vector creation, access and loops",
         note: "does not compile yet (no member with that name)",
         code: c`#include <cstdio>
 #include <vector>
@@ -1267,7 +1267,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_vector_insert_erase", stage: 11, title: "T58: std::vector insert, erase, resize, reserve and growth",
+        id: "t_vector_insert_erase", stage: 11, status: "supported", title: "T58: std::vector insert, erase, resize, reserve and growth",
         note: "does not compile yet (no member with that name)",
         code: c`#include <cstdio>
 #include <vector>
@@ -1306,7 +1306,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_vector_2d", stage: 11, title: "T59: Two-dimensional std::vector",
+        id: "t_vector_2d", stage: 11, status: "supported", title: "T59: Two-dimensional std::vector",
         note: "does not compile yet (expected ')')",
         code: c`#include <cstdio>
 #include <vector>
@@ -1336,7 +1336,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_vector_objects", stage: 11, title: "T60: std::vector of class objects: emplace_back, moves and destructors",
+        id: "t_vector_objects", stage: 11, status: "supported", title: "T60: std::vector of class objects: emplace_back, moves and destructors",
         note: "does not compile yet (call to deleted function)",
         code: c`#include <cstdio>
 #include <string>
@@ -1370,7 +1370,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_std_array", stage: 11, title: "T61: std::array",
+        id: "t_std_array", stage: 11, status: "supported", title: "T61: std::array",
         note: "does not compile yet (no member with that name)",
         code: c`#include <array>
 #include <cstdio>
@@ -1399,7 +1399,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_unique_ptr", stage: 11, title: "T62: std::unique_ptr ownership, reset, release and arrays",
+        id: "t_unique_ptr", stage: 11, status: "supported", title: "T62: std::unique_ptr ownership, reset, release and arrays",
         note: "does not compile yet (call to deleted constructor)",
         code: c`#include <cstdio>
 #include <memory>
@@ -1464,7 +1464,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_iterators", stage: 11, title: "T64: Iterators: advance, distance, next, prev, reverse and inserters",
+        id: "t_iterators", stage: 11, status: "supported", title: "T64: Iterators: advance, distance, next, prev, reverse and inserters",
         note: "does not compile yet (expected ';' after declaration)",
         code: c`#include <cstdio>
 #include <iterator>
@@ -5420,6 +5420,886 @@ int main() {
     m += {3, 4};
     m += {1};
     std::printf("%d %d %d %d\n", b.total, n, m.x, m.y);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_vector_all", stage: 11, status: "supported", title: "T135: Every vector constructor, member, comparison and guide, with the capacity after each change",
+        code: c`#include <cstdio>
+#include <iterator>
+#include <string>
+#include <type_traits>
+#include <vector>
+
+template <typename V>
+static void show(const char *what, const V &v) {
+    std::printf("%-10s %d/%d:", what, (int)v.size(), (int)v.capacity());
+    for (const auto &x : v) std::printf(" %d", (int)x);
+    std::printf("\n");
+}
+
+static void constructing() {
+    std::vector<int> none, zeros(3), sevens(4, 7), list{1, 2, 3, 4, 5};
+    const int raw[] = {9, 8, 7};
+    const char text[] = "ab";
+    std::vector<int> range(raw, raw + 3), back(list.rbegin(), list.rend()), copy(list);
+    std::vector<int> moved(std::move(copy));
+    show("none", none); show("zeros", zeros); show("sevens", sevens); show("list", list);
+    show("range", range); show("back", back); show("moved", moved); show("copy", copy);
+    std::vector<int> two{4, 7}, braces = {}, from_text(std::begin(text), std::end(text));
+    show("two", two); show("braces", braces); show("text", from_text);
+    std::vector deduced{1.5, 2.5};
+    std::vector from_range(list.begin() + 1, list.end());
+    static_assert(std::is_same<decltype(deduced), std::vector<double>>::value, "list");
+    static_assert(std::is_same<decltype(from_range), std::vector<int>>::value, "range");
+    show("deduced", deduced); show("fromrange", from_range);
+    std::printf("%d %d\n", (int)sizeof(std::vector<char>), none.data() == nullptr);
+}
+
+static void growing() {
+    std::vector<int> v;
+    std::size_t last = 1000;
+    for (int i = 0; i < 100; ++i) {
+        if (v.capacity() != last) std::printf("%d ", (int)(last = v.capacity()));
+        v.push_back(i);
+    }
+    std::printf("\n");
+    v.resize(5); show("resize", v);
+    v.shrink_to_fit(); show("shrink", v);
+    v.resize(7); v.resize(9, -1); show("grow", v);
+    v.reserve(6); v.reserve(33); show("reserve", v);
+    v.clear(); show("clear", v);
+    v.shrink_to_fit(); show("free", v);
+    v.insert(v.end(), 3, 5); v.insert(v.begin(), {1, 2}); show("insert", v);
+    std::printf("%d\n", v.max_size() > 1000000);
+}
+
+static void changing() {
+    std::vector<int> v{0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
+    std::vector<int>::iterator at = v.insert(v.begin() + 2, 20);
+    std::printf("%d %d\n", (int)(at - v.begin()), *at);
+    at = v.insert(v.cbegin() + 5, 2, 30); show("insert", v);
+    std::printf("%d\n", (int)(at - v.begin()));
+    at = v.insert(v.end(), v[1]); std::printf("%d\n", *at);
+    const int more[] = {71, 72, 73, 74};
+    at = v.insert(v.begin() + 1, more, more + 4); show("range", v);
+    at = v.erase(v.begin()); std::printf("%d\n", *at);
+    at = v.erase(v.begin() + 1, v.begin() + 4); show("erase", v);
+    at = v.erase(v.end() - 1); std::printf("%d\n", at == v.end());
+    v.erase(v.begin(), v.begin()); v.pop_back(); show("erased", v);
+    v.insert(v.begin() + 1, v.back()); v.insert(v.begin() + 1, 3, v[2]); show("own", v);
+    v.insert(v.begin(), 0, 5); v.insert(v.begin(), more, more); show("nothing", v);
+    v.assign(3, 6); show("assign", v);
+    v.assign({5, 4, 3, 2}); show("assign", v);
+    v.assign(more, more + 2); show("assign", v);
+    v = {1, 2, 3}; show("equals", v);
+    std::printf("%d %d\n", v.emplace_back(4), *v.emplace(v.begin() + 1, 9)); show("emplace", v);
+    std::vector<int> other(2, 1);
+    v.swap(other); show("swap", v); swap(v, other); show("swap", v);
+    other = v; show("copy", other);
+    other = std::move(v); show("move", other); show("from", v);
+    other.assign(40, 1); std::printf("%d\n", (int)other.capacity());
+}
+
+static void reading() {
+    std::vector<int> v{3, 1, 4, 1, 5};
+    const std::vector<int> &c = v;
+    std::printf("%d %d %d %d %d %d\n", v[2], c[2], v.at(0), c.at(4), v.front(), c.back());
+    v.front() = 30; v.back() = 50; v[1] = 10; v.at(2) = 40; *(v.data() + 3) = 20;
+    for (auto it = v.crbegin(); it != v.crend(); ++it) std::printf("%d ", *it);
+    for (std::vector<int>::const_iterator it = v.begin(); it != v.end(); it++) std::printf("%d ", *it);
+    std::printf("%d %d\n", v.empty(), std::vector<int>().empty());
+    auto i = v.begin(), j = i + 3;
+    std::printf("%d %d %d %d %d %d\n", (int)(j - i), i < j, i >= j, i[1], *(2 + i), *--j);
+    std::vector<std::string> words{"one", "two"};
+    std::printf("%d %s\n", (int)words.begin()->size(), (words.end() - 1)->c_str());
+    std::vector<int> a{1, 2, 3}, b{1, 2, 4}, shorter{1, 2};
+    std::printf("%d %d %d %d %d %d %d\n", a == b, a != b, a < b, a > b, shorter < a, a <= a, shorter >= a);
+    static_assert(std::is_same<std::vector<int>::value_type, int>::value &&
+                  std::is_same<std::vector<int>::size_type, std::size_t>::value &&
+                  std::is_same<std::vector<int>::pointer, int *>::value &&
+                  std::is_same<decltype(v.cbegin()), std::vector<int>::const_iterator>::value, "types");
+}
+
+int main() {
+    constructing();
+    growing();
+    changing();
+    reading();
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_vector_operation_order", stage: 11, status: "supported", title: "T136: Copies, moves and destructors made by each vector operation",
+        code: c`#include <cstdio>
+#include <utility>
+#include <vector>
+
+/* Prints every copy, move and destruction, so that the order of the work is visible. */
+struct Loud {
+    int n;
+    Loud() : n(0) { std::printf("+%d ", n); }
+    Loud(int v) : n(v) { std::printf("+%d ", n); }
+    Loud(int a, int b) : n(a * 10 + b) { std::printf("+%d ", n); }
+    Loud(const Loud &o) : n(o.n) { std::printf("c%d ", n); }
+    Loud(Loud &&o) noexcept : n(o.n) { std::printf("m%d ", n); o.n = -1; }
+    Loud &operator=(const Loud &o) { n = o.n; std::printf("C%d ", n); return *this; }
+    Loud &operator=(Loud &&o) noexcept { n = o.n; o.n = -2; std::printf("M%d ", n); return *this; }
+    ~Loud() { std::printf("~%d ", n); }
+};
+
+static void line(const char *what, const std::vector<Loud> &v) {
+    std::printf("| %s %d/%d:", what, (int)v.size(), (int)v.capacity());
+    for (const Loud &x : v) std::printf(" %d", x.n);
+    std::printf("\n");
+}
+
+int main() {
+    {
+        std::vector<Loud> v;
+        v.push_back(Loud(1)); line("push", v);
+        const Loud two(2);
+        v.push_back(two); line("push copy", v);
+        v.emplace_back(3); v.emplace_back(4, 5); line("emplace", v);
+        v.push_back(v[0]); line("push own", v);
+        v.insert(v.begin() + 1, two); line("insert", v);
+        v.insert(v.begin() + 1, Loud(9)); line("insert moved", v);
+        v.emplace(v.begin(), 8, 8); line("emplace front", v);
+        v.insert(v.begin() + 2, v[4]); line("insert full", v);
+        v.insert(v.begin() + 3, 2, v[3]); line("insert two", v);
+        v.insert(v.end() - 1, 3, two); line("insert three", v);
+        v.erase(v.begin() + 1); line("erase", v);
+        v.erase(v.begin() + 2, v.begin() + 5); line("erase range", v);
+        v.pop_back(); line("pop", v);
+        v.resize(4); line("smaller", v);
+        v.resize(6); line("larger", v);
+        v.resize(7, two); line("larger copy", v);
+        v.shrink_to_fit(); line("shrink", v);
+        v.reserve(9); line("reserve", v);
+        std::vector<Loud> w(v); line("copy", w);
+        w.pop_back();
+        w = v; line("copy assign", w);
+        v.resize(2);
+        w = v; line("smaller assign", w);
+        w = std::move(v); line("move assign", w);
+        v = {1, 2}; line("list", v);
+        const Loud raw[] = {5, 6, 7};
+        v.insert(v.begin() + 1, raw, raw + 3); line("insert range", v);
+        v.reserve(12); v.insert(v.begin() + 1, raw, raw + 3); line("insert range room", v);
+        v.insert(v.end() - 1, raw, raw + 3); line("insert near end", v);
+        v.assign(raw, raw + 2); line("assign", v);
+        v.assign(4, two); line("assign n", v);
+        v.clear(); line("clear", v);
+        std::vector<Loud> three(3); line("three", three);
+    }
+    std::printf("\n");
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_vector_allocators", stage: 11, status: "supported", title: "T137: Vectors with allocators, input iterators and class elements",
+        code: c`#include <cstdio>
+#include <iterator>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+static int live = 0;
+
+template <typename T, bool Follow>
+struct Counting {
+    using value_type = T;
+    using propagate_on_container_copy_assignment = std::integral_constant<bool, Follow>;
+    using propagate_on_container_move_assignment = std::integral_constant<bool, Follow>;
+    using propagate_on_container_swap = std::integral_constant<bool, Follow>;
+    template <typename U> struct rebind { using other = Counting<U, Follow>; };
+    int id;
+    explicit Counting(int i) : id(i) {}
+    template <typename U> Counting(const Counting<U, Follow> &o) : id(o.id) {}
+    T *allocate(std::size_t n) { live += (int)n; return static_cast<T *>(::operator new(n * sizeof(T))); }
+    void deallocate(T *p, std::size_t n) { live -= (int)n; ::operator delete(p); }
+    template <typename U> bool operator==(const Counting<U, Follow> &o) const { return id == o.id; }
+    template <typename U> bool operator!=(const Counting<U, Follow> &o) const { return id != o.id; }
+};
+
+template <bool Follow>
+static void allocators() {
+    using A = Counting<int, Follow>;
+    using V = std::vector<int, A>;
+    {
+        V a({1, 2, 3}, A(1)), b(A(2)), c(a, A(3)), d(5, 9, A(1));
+        b = a;
+        std::printf("%d %d %d ", b.get_allocator().id, (int)b.size(), (int)b.capacity());
+        b = std::move(a);
+        std::printf("%d %d %d ", b.get_allocator().id, (int)b.size(), (int)a.size());
+        V moved(std::move(c), A(4)), same(std::move(d), A(1));
+        std::printf("%d %d %d %d ", (int)moved.size(), moved.get_allocator().id, (int)same.size(), (int)d.size());
+        if (Follow) { moved.swap(same); std::printf("%d ", moved.get_allocator().id); }
+        std::printf("%d\n", live);
+    }
+    std::printf("%d\n", live);
+}
+
+/* Reads numbers once, so that their count is not known before. */
+struct Numbers {
+    using iterator_category = std::input_iterator_tag;
+    using value_type = int;
+    using difference_type = std::ptrdiff_t;
+    using pointer = const int *;
+    using reference = int;
+    int at;
+    int operator*() const { return at * at; }
+    Numbers &operator++() { ++at; return *this; }
+    Numbers operator++(int) { Numbers old = *this; ++at; return old; }
+    bool operator==(const Numbers &o) const { return at == o.at; }
+    bool operator!=(const Numbers &o) const { return at != o.at; }
+};
+
+template <typename V>
+static void show(const V &v) {
+    std::printf("%d/%d:", (int)v.size(), (int)v.capacity());
+    for (int x : v) std::printf(" %d", x);
+    std::printf("\n");
+}
+
+struct Shape {
+    virtual ~Shape() { std::printf("gone "); }
+    virtual int area() const = 0;
+};
+struct Square : Shape {
+    int side;
+    Square(int s) : side(s) {}
+    int area() const override { return side * side; }
+};
+
+struct alignas(16) Wide { double a, b; };
+struct Tree { int value; std::vector<Tree> children; };
+static int sum(const Tree &t) {
+    int s = t.value;
+    for (const Tree &c : t.children) s += sum(c);
+    return s;
+}
+
+int main() {
+    allocators<false>();
+    allocators<true>();
+
+    std::vector<int> v(Numbers{0}, Numbers{6});
+    show(v);
+    v.insert(v.begin() + 1, Numbers{7}, Numbers{10}); show(v);
+    v.insert(v.begin() + 2, Numbers{10}, Numbers{12}); show(v);
+    v.assign(Numbers{1}, Numbers{4}); show(v);
+
+    std::vector<std::string> words;
+    for (int i = 0; i < 6; ++i) words.push_back(std::string(i * 4, (char)('a' + i)));
+    words.insert(words.begin() + 2, "inserted in the middle");
+    words.erase(words.begin());
+    words.emplace_back("end", 2);
+    for (const std::string &w : words) std::printf("[%s]", w.c_str());
+    std::printf("\n");
+
+    std::vector<std::unique_ptr<Shape>> shapes;
+    shapes.push_back(std::make_unique<Square>(2));
+    shapes.emplace_back(new Square(3));
+    shapes.insert(shapes.begin(), std::make_unique<Square>(4));
+    for (const auto &s : shapes) std::printf("%d ", s->area());
+    shapes.erase(shapes.begin() + 1);
+    shapes.clear();
+    std::printf("\n");
+
+    std::vector<std::vector<int>> grid(3, std::vector<int>(4, 1));
+    grid[1][2] = 7;
+    grid.push_back({1, 2, 3});
+    grid.resize(5);
+    int total = 0;
+    for (const auto &row : grid) for (int x : row) total += x;
+    std::printf("%d %d %d\n", total, (int)grid[3].size(), grid == std::vector<std::vector<int>>(grid));
+
+    std::vector<Wide> wide(3, Wide{1, 2});
+    std::printf("%d %d\n", (int)(reinterpret_cast<std::size_t>(wide.data()) % 16), (int)wide[2].b);
+
+    Tree t{1, {{2, {}}, {3, {{4, {}}, {5, {}}}}}};
+    t.children.push_back(t);
+    std::printf("%d %d\n", sum(t), (int)t.children.size());
+
+    std::vector<std::pair<int, const char *>> pairs;
+    pairs.emplace_back(1, "one");
+    pairs.push_back({2, "two"});
+    for (const auto &[n, name] : pairs) std::printf("%d=%s ", n, name);
+    std::printf("\n");
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_vector_bool_all", stage: 11, status: "supported", title: "T138: Every vector<bool> member, with bit references and iterators",
+        code: c`#include <cstdio>
+#include <functional>
+#include <type_traits>
+#include <vector>
+
+using Bits = std::vector<bool>;
+
+static void show(const char *what, const Bits &v) {
+    std::printf("%-8s %d/%d:", what, (int)v.size(), (int)v.capacity());
+    for (bool b : v) std::printf("%d", b);
+    std::printf("\n");
+}
+
+int main() {
+    Bits none, zeros(5), ones(35, true), list{true, false, true, true};
+    show("none", none); show("zeros", zeros); show("ones", ones); show("list", list);
+    Bits copy(list), moved(std::move(copy)), range(list.begin() + 1, list.end());
+    show("moved", moved); show("copy", copy); show("range", range);
+    std::printf("%d\n", (int)sizeof(Bits));
+
+    Bits v;
+    std::size_t last = 1000;
+    for (int i = 0; i < 300; ++i) {
+        if (v.capacity() != last) std::printf("%d ", (int)(last = v.capacity()));
+        v.push_back(i % 3 == 0);
+    }
+    int set = 0;
+    for (std::size_t i = 0; i < v.size(); ++i) set += v[i];
+    std::printf("%d\n", set);
+    v.resize(10); show("resize", v);
+    v.resize(14, true); show("resize", v);
+    v.shrink_to_fit(); show("shrink", v);
+
+    Bits::reference r = v[1];
+    r = true;
+    v[2] = v[0];
+    v[3].flip();
+    bool b = v[4];
+    b = !b;
+    std::printf("%d %d %d\n", b, (bool)~v[0], v.at(5) == v.front());
+    Bits::swap(v[6], v[7]);
+    v.back() = false;
+    show("set", v);
+    v.flip(); show("flip", v);
+
+    Bits::iterator at = v.insert(v.begin() + 3, true);
+    std::printf("%d\n", (int)(at - v.begin()));
+    v.insert(v.begin() + 1, 4, false); show("insert", v);
+    v.insert(v.end(), list.begin(), list.end()); show("insert", v);
+    v.insert(v.begin() + 5, {true, false}); show("insert", v);
+    v.insert(v.begin() + 7, 40, true); show("insert", v);
+    at = v.erase(v.begin()); std::printf("%d\n", (int)*at);
+    v.erase(v.begin() + 5, v.end() - 9); show("erase", v);
+    v.pop_back(); v.emplace_back(true); *v.emplace(v.begin(), true) = false; show("emplace", v);
+    v.assign(6, true); show("assign", v);
+    v.assign({false, true}); show("assign", v);
+    v = ones; show("copy", v);
+    v = {true, true, false}; show("list", v);
+    v.swap(list); show("swap", v);
+
+    for (auto it = v.rbegin(); it != v.rend(); ++it) std::printf("%d", (int)*it);
+    auto i = v.begin(), j = v.end();
+    std::printf(" %d %d %d %d\n", (int)(j - i), i < j, (int)i[2], (int)*(i + 1));
+    for (auto x : v) x = false;
+    show("cleared", v);
+    const Bits &c = ones;
+    std::printf("%d %d %d %d\n", (int)c[3], (int)c.front(), (int)c.back(), (int)c.at(34));
+    std::printf("%d %d %d %d\n", ones == Bits(35, true), ones != zeros, zeros < ones, Bits{true} > Bits{false, true});
+    std::printf("%d %d\n", std::hash<Bits>()(ones) == std::hash<Bits>()(Bits(35, true)), (int)std::hash<Bits>()(Bits{true, false, true}));
+    v.clear(); std::printf("%d %d\n", v.empty(), (int)v.capacity());
+    static_assert(!std::is_same<Bits::reference, bool &>::value, "a bit has no address");
+    static_assert(std::is_same<Bits::value_type, bool>::value, "value");
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_array_all", stage: 11, status: "supported", title: "T139: Every array member, empty arrays, tuple access and constant evaluation",
+        code: c`#include <array>
+#include <cstdio>
+#include <string>
+#include <type_traits>
+#include <utility>
+
+constexpr std::array<int, 4> squares{0, 1, 4, 9};
+static_assert(squares[2] == 4 && squares.at(3) == 9 && squares.size() == 4 && !squares.empty(), "elements");
+static_assert(squares.front() == 0 && squares.back() == 9 && *(squares.begin() + 1) == 1, "ends");
+static_assert(std::get<3>(squares) == 9 && std::tuple_size<decltype(squares)>::value == 4, "tuple");
+static_assert(std::is_same<std::tuple_element_t<1, std::array<char, 2>>, char>::value, "element");
+
+constexpr int total() {
+    std::array<int, 5> a{};
+    int s = 0;
+    for (int i = 0; i < 5; ++i) a[i] = i * i;
+    for (int x : a) s += x;
+    return s;
+}
+static_assert(total() == 30, "loop");
+
+constexpr std::array<std::array<int, 2>, 2> table{{{{1, 2}}, {{3, 4}}}};
+static_assert(table[1][0] == 3, "nested");
+
+struct Point { int x, y; };
+
+template <typename T, std::size_t N>
+static void show(const std::array<T, N> &a) {
+    for (const T &x : a) std::printf("%d ", (int)x);
+    std::printf("(%d)\n", (int)a.size());
+}
+
+int main() {
+    std::array<int, 5> a = {1, 2, 3}, b = a;
+    show(a);
+    a.fill(7); a[0] = 1; a.back() = 9; a.data()[1] = 5; show(a);
+    a.swap(b); show(a); std::swap(a, b); show(a); swap(a, b);
+    std::printf("%d %d %d %d %d %d\n", a == b, a != b, a < b, a > b, a <= a, a >= b);
+    for (auto it = b.rbegin(); it != b.rend(); ++it) std::printf("%d ", *it);
+    for (auto it = b.cbegin(); it != b.cend(); ++it) std::printf("%d ", *it);
+    std::printf("\n");
+
+    std::array deduced{1.5, 2.5, 3.5};
+    static_assert(std::is_same<decltype(deduced), std::array<double, 3>>::value, "deduced");
+    auto [x, y, z] = deduced;
+    std::printf("%.1f %.1f %.1f\n", x, y, z);
+    auto &[p, q] = *new std::array<int, 2>{3, 4};
+    p = 30; std::printf("%d %d\n", p, q);
+
+    std::array<std::string, 3> words{"one", "two"};
+    words[2] = "three"; std::get<0>(words) += "!";
+    std::string taken = std::get<1>(std::move(words));
+    for (const std::string &w : words) std::printf("[%s]", w.c_str());
+    std::printf("%s\n", taken.c_str());
+
+    std::array<Point, 2> points{{{1, 2}, {3, 4}}};
+    std::printf("%d %d\n", points[1].x, points[0].y);
+    std::array<int, 0> empty;
+    std::array<int, 0> other{};
+    std::printf("%d %d %d %d\n", empty.empty(), (int)empty.size(), empty.begin() == empty.end(), empty == other);
+    for (int n : empty) std::printf("%d", n);
+    std::array<std::array<int, 3>, 2> grid{};
+    grid[1][2] = 5;
+    std::printf("%d %d %d\n", grid[1][2], (int)sizeof(grid), (int)grid.max_size());
+    static_assert(std::is_trivially_copyable<std::array<int, 3>>::value && std::is_aggregate<std::array<int, 3>>::value, "plain");
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_span_all", stage: 11, status: "supported", std: "c++20", title: "T140: Every span member, conversion and guide",
+        code: c`#include <array>
+#include <cstdio>
+#include <span>
+#include <string>
+#include <type_traits>
+#include <vector>
+
+static int sum(std::span<const int> s) {
+    int t = 0;
+    for (int x : s) t += x;
+    return t;
+}
+static void twice(std::span<int> s) { for (int &x : s) x *= 2; }
+static int three(std::span<const int, 3> s) { return s[0] * 100 + s[1] * 10 + s[2]; }
+template <typename T, std::size_t N>
+static void about(const char *what, std::span<T, N> s) {
+    std::printf("%s %d %d %d %d\n", what, N == std::dynamic_extent ? -1 : (int)N, (int)s.size(), (int)s.size_bytes(), (int)sizeof(s));
+}
+
+constexpr int numbers[] = {1, 2, 3, 4, 5};
+constexpr std::span<const int> all(numbers);
+static_assert(all.size() == 5 && all[4] == 5 && all.subspan(1, 2).back() == 3 && all.first(2).size() == 2);
+static_assert(std::span<const int, 5>(numbers).last<2>().front() == 4);
+
+int main() {
+    int raw[] = {1, 2, 3, 4};
+    std::vector<int> v{5, 6, 7};
+    const std::vector<int> cv{8, 9};
+    std::array<int, 3> a{1, 2, 3};
+    const std::array<int, 3> ca{4, 5, 6};
+    std::printf("%d %d %d %d %d\n", sum(raw), sum(v), sum(cv), sum(a), sum(ca));
+    std::printf("%d %d %d\n", sum({raw, 2}), sum({raw + 1, raw + 4}), sum(std::span(v).subspan(1)));
+    twice(raw); twice(v); twice(a); twice({v.data(), 1});
+    std::printf("%d %d %d %d\n", sum(raw), sum(v), sum(a), v[0]);
+    std::printf("%d %d\n", three(a), three(std::span<int, 4>(raw).first<3>()));
+
+    about("raw", std::span(raw)); about("vector", std::span(v)); about("array", std::span(ca));
+    about("bytes", std::as_bytes(std::span(raw))); about("fixed", std::span(raw).subspan<1>());
+    about("part", std::span(v).subspan<1, 2>()); about("none", std::span<int>());
+    std::as_writable_bytes(std::span(raw))[0] = std::byte{9};
+    std::printf("%d\n", raw[0]);
+
+    std::span<int> s = raw;
+    std::span<const int> c = s;
+    s.front() = 100; s.back() = 400; s[1] = 200;
+    for (auto it = c.rbegin(); it != c.rend(); ++it) std::printf("%d ", *it);
+    std::printf("%d %d %d\n", (int)(c.end() - c.begin()), c.data() == raw, std::span<int, 0>().empty());
+    s = s.last(2);
+    std::printf("%d %d %d\n", (int)s.size(), s[0], (int)s.last(0).size());
+    std::string text = "span of text";
+    std::span<char> letters(text);
+    letters[0] = 'S';
+    std::printf("%s %d\n", text.c_str(), (int)letters.size());
+    static_assert(std::is_same<decltype(std::span(ca)), std::span<const int, 3>>::value);
+    static_assert(std::is_same<decltype(std::span(cv)), std::span<const int>>::value);
+    static_assert(!std::is_convertible<std::span<const int>, std::span<int>>::value);
+    static_assert(!std::is_convertible<std::vector<long>, std::span<int>>::value);
+    static_assert(std::is_trivially_copyable<std::span<int>>::value);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_string_literal_array_ref", stage: 11, status: "supported", title: "T141: String literals passed to references to arrays",
+        code: c`#include <cstdio>
+template <typename T, unsigned long N>
+constexpr const T *first(T (&a)[N]) { return a; }
+int main() {
+    std::printf("%s\n", first("ab"));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_list_ctor_deduction", stage: 11, status: "supported", title: "T142: Class arguments deduced from initializer_list constructors, and friend specialisations",
+        code: c`#include <cstdio>
+#include <initializer_list>
+template <typename T, typename A = int>
+struct List {
+    int n;
+    List() : n(0) {}
+    List(std::initializer_list<T> l, const A &a = A()) : n((int)l.size()) {}
+    List(unsigned long k, const T &v, const A &a = A()) : n(-(int)k) {}
+};
+template <typename T, typename A = int>
+struct Later;
+template <typename T>
+struct Secret;
+template <typename T>
+class Box {
+    int hidden = 5;
+    friend struct Secret<Box>;
+};
+template <typename T>
+struct Secret<Box<T>> { static int read(const Box<T> &b) { return b.hidden; } };
+
+template <typename... A>
+bool truth(A &&...a) { return bool(static_cast<A &&>(a)...); }
+
+int main() {
+    List a{1.5, 2.5, 3.5};
+    List b = {1, 2};
+    List c(3ul, 'x');
+    List d{a};
+    std::printf("%d %d %d %d\n", a.n, b.n, c.n, d.n);
+    static_assert(__is_same(decltype(a), List<double>), "a");
+    static_assert(__is_same(decltype(b), List<int>), "b");
+    static_assert(__is_same(decltype(c), List<char>), "c");
+    static_assert(__is_same(decltype(d), List<double>), "d");
+    std::printf("%d\n", Secret<Box<int>>::read(Box<int>()));
+    std::printf("%d %d\n", truth(3), truth());
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_tuple_bindings", stage: 11, status: "supported", title: "T143: Structured bindings through tuple_size, tuple_element and get, and objects with deduced class arguments",
+        code: c`#include <cstdio>
+#include <string>
+#include <utility>
+#include <type_traits>
+template <typename T, unsigned long N>
+struct Row { T v[N]; };
+template <typename T, typename... U, typename = std::enable_if_t<(std::is_same<T, U>::value && ...)>>
+Row(T, U...) -> Row<T, 1 + sizeof...(U)>;
+
+/* A class whose parts come from get() members. */
+class Named {
+    std::string name_;
+    int age_;
+public:
+    Named(const char *n, int a) : name_(n), age_(a) {}
+    Named(const Named &o) : name_(o.name_), age_(o.age_) { std::printf("copy "); }
+    template <std::size_t I> const auto &get() const & { if constexpr (I == 0) return name_; else return age_; }
+    template <std::size_t I> auto &get() & { if constexpr (I == 0) return name_; else return age_; }
+    template <std::size_t I> auto &&get() && { if constexpr (I == 0) return std::move(name_); else return std::move(age_); }
+};
+namespace std {
+template <> struct tuple_size<Named> : integral_constant<size_t, 2> {};
+template <> struct tuple_element<0, Named> { using type = std::string; };
+template <> struct tuple_element<1, Named> { using type = int; };
+}
+
+/* A class whose parts come from a free get(), one of them a new value. */
+namespace shapes {
+struct Circle { double r; };
+template <std::size_t I> double get(const Circle &c) { return I == 0 ? c.r : 3 * c.r * c.r; }
+}
+namespace std {
+template <> struct tuple_size<shapes::Circle> { static constexpr size_t value = 2; };
+template <size_t I> struct tuple_element<I, shapes::Circle> { using type = double; };
+}
+
+int main() {
+    Row r{1.5, 2.5, 3.5};
+    Row one{4};
+    std::printf("%.1f %d %d\n", r.v[2], one.v[0], (int)sizeof(r));
+    Named p("Ada", 36);
+    auto &[name, age] = p;
+    age++; name += "!";
+    const auto &[n2, a2] = p;
+    std::printf("%s %d\n", n2.c_str(), a2);
+    auto [n3, a3] = p;
+    n3 += "?"; a3 = 1;
+    std::printf("%s %d %s %d\n", n3.c_str(), a3, name.c_str(), age);
+    auto [radius, area] = shapes::Circle{2};
+    std::printf("%.1f %.1f\n", radius, area);
+    static_assert(std::is_same<decltype(n3), std::string>::value, "part");
+    std::pair q{1, 2.5};
+    auto &[f, s] = q;
+    f = 7;
+    std::printf("%d %.1f\n", q.first, s);
+    std::printf("%d %.1f\n", std::pair(3, 4.5).first, std::pair{3, 4.5}.second);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_assign_braced_list", stage: 11, status: "supported", title: "T144: Assignment from a braced list to a class with several overloads",
+        code: c`#include <cstdio>
+#include <initializer_list>
+struct Item { int n; Item(int k) : n(k) {} };
+struct Bag {
+    int how;
+    Bag() : how(0) {}
+    Bag(int, int) : how(9) {}
+    Bag(const Bag &) = default;
+    Bag(Bag &&) = default;
+    Bag(std::initializer_list<Item>) : how(8) {}
+    Bag &operator=(const Bag &) { how = 1; return *this; }
+    Bag &operator=(Bag &&) { how = 2; return *this; }
+    Bag &operator=(std::initializer_list<Item>) { how = 3; return *this; }
+};
+int main() {
+    Bag b;
+    b = {1, 2}; std::printf("%d\n", b.how);
+    b = {}; std::printf("%d\n", b.how);
+    b = Bag(); std::printf("%d\n", b.how);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_pack_guide", stage: 11, status: "supported", title: "T145: Deduction guides with a parameter pack",
+        code: c`#include <cstdio>
+#include <type_traits>
+template <typename T, unsigned long N>
+struct Row { T v[N]; };
+template <typename T, typename... U>
+Row(T, U...) -> Row<T, 1 + sizeof...(U)>;
+int main() {
+    Row r{1.5, 2.5, 3.5};
+    std::printf("%d\n", (int)sizeof(r));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_fold_default_arg", stage: 11, status: "supported", title: "T146: Fold expressions in default template arguments",
+        code: c`#include <cstdio>
+#include <type_traits>
+template <typename T, typename... U, typename = std::enable_if_t<(std::is_same<T, U>::value && ...)>>
+int count(T, U...) { return 1 + sizeof...(U); }
+int count(...) { return -1; }
+int main() {
+    std::printf("%d %d %d\n", count(1, 2, 3), count(1), count(1, 2.5));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_array_pointer_const", stage: 11, status: "supported", title: "T147: Conversions between pointers to arrays that add or drop const",
+        code: c`#include <cstdio>
+#include <type_traits>
+template <typename From, typename To>
+inline constexpr bool same_elements = std::is_convertible<From (*)[], To (*)[]>::value;
+static_assert(same_elements<int, const int>, "adds const");
+static_assert(same_elements<int, int>, "same");
+static_assert(!same_elements<const int, int>, "drops const");
+static_assert(!same_elements<long, int>, "other");
+int main() { std::printf("ok\n"); return 0; }
+`,
+    }),
+    tut({
+        id: "t_constrained_ctors", stage: 11, status: "supported", title: "T148: Constructor templates that deduce array sizes or depend on static members",
+        code: c`#include <cstdio>
+#include <type_traits>
+template <typename T>
+struct itself { using type = T; };
+template <typename T>
+struct One {
+    int n;
+    template <unsigned long M>
+    One(typename itself<T>::type (&a)[M]) : n(M) {}
+};
+template <typename T>
+struct Two {
+    int n;
+    template <unsigned long M, std::enable_if_t<M != 0, int> = 0>
+    Two(T (&a)[M]) : n(M) {}
+};
+template <typename T, unsigned long N>
+struct Three {
+    int n;
+    static constexpr bool is_fixed = N != 0;
+    template <unsigned long M, std::enable_if_t<!is_fixed || M == N, int> = 0>
+    Three(T (&a)[M]) : n(M) {}
+};
+int main() {
+    int raw[] = {1, 2, 3};
+    One<int> v(raw);
+    std::printf("%d\n", v.n);
+    Two<int> w(raw);
+    std::printf("%d\n", w.n);
+    Three<int, 0> x(raw);
+    Three<int, 3> y(raw);
+    std::printf("%d %d\n", x.n, y.n);
+    One<const int> c(raw);
+    std::printf("%d\n", c.n);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_fold_forms", stage: 11, status: "supported", title: "T149: Fold expressions beside casts and other parentheses",
+        code: c`#include <cstdio>
+#include <type_traits>
+template <typename... U> struct Pack {};
+template <typename T, typename... U>
+constexpr bool body() { return (std::is_same<T, U>::value && ...); }
+template <typename T, typename... U, bool B = (std::is_same<T, U>::value && ...)>
+constexpr int plain(T, U...) { return B; }
+template <typename T, typename... U, bool B = (sizeof(U) + ... + 0) == 8>
+constexpr int sizes(T, U...) { return B; }
+template <typename T, typename... U, std::enable_if_t<(std::is_same<T, U>::value && ...), int> = 0>
+constexpr int nontype(T, U...) { return 1; }
+int main() {
+    std::printf("%d %d\n", body<int, int, int>(), body<int, long>());
+    std::printf("%d %d\n", plain(1, 2, 3), plain(1, 2L));
+    std::printf("%d %d\n", sizes(1, 2, 3), sizes(1, 2));
+    std::printf("%d\n", nontype(1, 2, 3));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_ref_qualified_templates", stage: 11, status: "supported", title: "T150: Member templates chosen by const and reference qualifiers",
+        code: c`#include <cstdio>
+#include <utility>
+struct Named {
+    int age_ = 1;
+    template <int I> const auto &get() const & { std::printf("const & "); return age_; }
+    template <int I> auto &get() & { std::printf("& "); return age_; }
+    template <int I> auto &&get() && { std::printf("&& "); return std::move(age_); }
+    template <int I> const int &two() const { std::printf("const "); return age_; }
+    template <int I> int &two() { std::printf("plain "); return age_; }
+};
+template <typename T> void kind(T &&) { std::printf("%s\n", __is_same(T, int &) ? "int &" : __is_same(T, int) ? "int &&" : "const int &"); }
+int main() {
+    Named n;
+    const Named c;
+    kind(n.get<0>()); kind(c.get<0>()); kind(std::move(n).get<0>());
+    kind(n.two<0>()); kind(c.two<0>());
+    n.get<0>() = 5;
+    n.two<0>() += 1;
+    std::printf("%d\n", n.age_);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_template_name_after_args", stage: 11, status: "supported", title: "T151: Function templates whose result type calls a function in its arguments",
+        code: c`#include <cstdio>
+template <typename T, unsigned long N>
+struct View {
+    T *p;
+    static constexpr unsigned long part(unsigned long a, unsigned long b) { return b != 0 ? b : N - a; }
+    View(T (&a)[N]) : p(a) {}
+    View(T *q, unsigned long) : p(q) {}
+    template <unsigned long A, unsigned long B = 0>
+    View<T, part(A, B)> sub() const { return View<T, part(A, B)>(p + A, 0); }
+    View<T, 0> sub(unsigned long a) const { return View<T, 0>(p + a, 0); }
+};
+template <typename T, unsigned long N>
+int about(View<T, N> v) { return (int)N * 100 + *v.p; }
+int main() {
+    int raw[] = {1, 2, 3, 4};
+    View<int, 4> v(raw);
+    std::printf("%d\n", about(v.sub<1>()));
+    std::printf("%d\n", about(View(raw).sub<1>()));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_auto_reference_results", stage: 11, status: "supported", title: "T152: Functions declared with auto &, auto &&, auto * and decltype(auto)",
+        code: c`#include <cstdio>
+#include <type_traits>
+#include <utility>
+int global = 1;
+const int fixed = 2;
+int list[3] = {1, 2, 3};
+auto &ref() { return global; }
+const auto &cref() { return global; }
+auto &fref() { return fixed; }
+auto &&any() { return global; }
+auto &&moved() { return std::move(global); }
+auto *ptr() { return &global; }
+const auto *cptr() { return &global; }
+auto copy() { return fixed; }
+auto &arr() { return list; }
+decltype(auto) same() { return global; }
+decltype(auto) wrapped() { return (global); }
+decltype(auto) element() { return list[1]; }
+decltype(auto) local() { int x = 9; return x; }
+decltype(auto) call() { return ref(); }
+template <typename T> auto &pass(T &t) { return t; }
+template <typename T> decltype(auto) at(T &t, int i) { return t[i]; }
+struct Box {
+    int v = 4;
+    int &r = v;
+    auto &get() { return v; }
+    const auto &get() const { return v; }
+    static auto &shared() { static int n = 0; return ++n; }
+    decltype(auto) name() const { return v; }
+    decltype(auto) paren() const { return (v); }
+};
+template <typename A, typename B> constexpr bool is = std::is_same<A, B>::value;
+int main() {
+    static_assert(is<decltype(ref()), int &> && is<decltype(cref()), const int &> && is<decltype(fref()), const int &>, "1");
+    static_assert(is<decltype(any()), int &> && is<decltype(moved()), int &&>, "2");
+    static_assert(is<decltype(ptr()), int *> && is<decltype(cptr()), const int *> && is<decltype(copy()), int>, "3");
+    static_assert(is<decltype(arr()), int (&)[3]>, "4");
+    static_assert(is<decltype(same()), int> && is<decltype(wrapped()), int &> && is<decltype(element()), int &>, "5");
+    static_assert(is<decltype(local()), int> && is<decltype(call()), int &>, "6");
+    ref() = 5; any() += 1; arr()[2] = 30; pass(list[0]) = 10; at(list, 1) = 20;
+    std::printf("%d %d %d %d %d\n", global, cref(), list[0], list[1], list[2]);
+    Box b;
+    const Box &c = b;
+    b.get() = 7;
+    std::printf("%d %d\n", c.get(), Box::shared() + Box::shared());
+    static_assert(is<decltype(c.get()), const int &> && is<decltype(c.name()), int> && is<decltype(c.paren()), const int &>, "7");
+    int x = 1; int &r = x; int &&m = 2; const int k = 3; int *q = &x;
+    static_assert(is<decltype(x), int> && is<decltype((x)), int &> && is<decltype(r), int &> && is<decltype(m), int &&>, "8");
+    static_assert(is<decltype((m)), int &> && is<decltype(k), const int> && is<decltype(*q), int &> && is<decltype(q), int *>, "9");
+    static_assert(is<decltype(b.v), int> && is<decltype((b.v)), int &> && is<decltype(b.r), int &> && is<decltype((c.v)), const int &>, "10");
+    static_assert(is<decltype((b).v), int> && is<decltype(std::move(b).v), int> && is<decltype((std::move(b).v)), int &&>, "11");
+    static_assert(is<decltype("ab"), const char (&)[3]>, "12");
+    decltype(auto) y = x; decltype(auto) z = (x); auto &&w = r;
+    y = 8; z = 9;
+    static_assert(is<decltype(y), int> && is<decltype(z), int &> && is<decltype(w), int &>, "13");
+    auto f = [&]() -> auto & { return x; };
+    f() = 11;
+    std::printf("%d %d\n", x, y);
     return 0;
 }
 `,

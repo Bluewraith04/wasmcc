@@ -162,6 +162,7 @@ void cx_inst_enter(
     ctx->in_tmpl_args = p->in_tmpl_args;
     ctx->in_unevaluated = p->in_unevaluated;
     ctx->deduce_ret_auto = p->deduce_ret_auto;
+    ctx->deduce_ret_shape = p->deduce_ret_shape;
     ctx->deduced_ret_type = p->deduced_ret_type;
     ctx->auto_param_types = p->auto_param_types;
     ctx->auto_param_count = p->auto_param_count;
@@ -199,6 +200,7 @@ int cx_inst_leave(cx_parser *p, const cx_inst_ctx *ctx)
     p->in_tmpl_args = ctx->in_tmpl_args;
     p->in_unevaluated = ctx->in_unevaluated;
     p->deduce_ret_auto = ctx->deduce_ret_auto;
+    p->deduce_ret_shape = ctx->deduce_ret_shape;
     p->deduced_ret_type = ctx->deduced_ret_type;
     p->auto_param_types = ctx->auto_param_types;
     p->auto_param_count = ctx->auto_param_count;
@@ -1115,8 +1117,7 @@ static void parse_free_fn_body(cx_parser *p, cx_fn_body *b)
     }
     cx_bind_fn_pack(p, &b->decl, d->params);
     p->pos = b->body_pos;
-    if (b->is_auto) p->deduce_ret_auto = b->is_decltype_auto ? 2 : 1;
-    else p->cur_ret_type = fty->ret;
+    cx_begin_result(p, fty->ret, b->is_auto, b->is_decltype_auto);
     d->body = cx_parse_block(p);
     if (b->is_auto) {
         const wasmicc_cx_type *rt = p->deduced_ret_type != NULL
@@ -1878,6 +1879,13 @@ static void parse_template_decl_in(
         if (outside && p->toks[on.end].kind == WASMICC_TOK_IDENT) fn_name = p->toks[on.end].text;
         while (scan < p->count && p->toks[scan].kind != WASMICC_TOK_EOF) {
             const wasmicc_tok *tk = &p->toks[scan];
+            size_t after;
+            if (pdepth == 0 && fn_name == NULL && first_eq_pos == 0u && tk->kind == WASMICC_TOK_IDENT &&
+                p->toks[scan + 1u].kind == WASMICC_TOK_PUNCT && p->toks[scan + 1u].subkind == WASMICC_CPPPUNCT_LT &&
+                cx_skip_tmpl_angle_pos(p, scan + 1u, &after)) {
+                scan = after; /* names in template arguments, as in Row<T, size(N)> f() */
+                continue;
+            }
             if (pdepth == 0) {
                 if (tk->kind == WASMICC_TOK_KEYWORD && tk->subkind == WASMICC_CPPKW_OPERATOR &&
                     fn_name == NULL && first_eq_pos == 0u) {
@@ -2082,9 +2090,7 @@ const wasmicc_cx_type *cx_deduce_auto_type(
     const wasmicc_cx_type *it = (init != NULL && init->type != NULL)
         ? init->type : wasmicc_cx_type_prim(WASMICC_CX_INT);
     if (ds->is_decltype_auto) {
-        if (init != NULL && init->is_xvalue) return wasmicc_cx_type_rref(p->arena, wasmicc_cx_type_strip_ref(it));
-        if (init != NULL && cx_is_lvalue_expr(init)) return wasmicc_cx_type_lref(p->arena, wasmicc_cx_type_strip_ref(it));
-        return wasmicc_cx_type_decay(p->arena, it);
+        return init != NULL ? cx_decltype_of(p, init) : it;
     }
     if (decl_ty != NULL && decl_ty->kind == WASMICC_CX_RREF) {
         const wasmicc_cx_type *pt = wasmicc_cx_type_strip_ref(it);

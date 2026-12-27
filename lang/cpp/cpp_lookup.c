@@ -1087,7 +1087,10 @@ int cx_resolve_qualified_mut_ex(
     *out_end_pos = pos + 1u;
     if (out_ftd != NULL) {
         cx_template_def *ftd = cx_lookup_template_in_scope_rec(cur->scope, t->text, 0);
-        if (ftd != NULL && ftd->kind == CXTMPL_FUNC) {
+        if (ftd != NULL && ftd->kind == CXTMPL_CLASS && *out_sym == NULL &&
+            (is_punct_at(p, pos + 1u, WASMICC_CPPPUNCT_LPAREN) || is_punct_at(p, pos + 1u, WASMICC_CPPPUNCT_LBRACE))) {
+            *out_ftd = ftd; /* the values that follow give its arguments */
+        } else if (ftd != NULL && ftd->kind == CXTMPL_FUNC) {
             *out_ftd = ftd;
             if (pos + 1u < p->count && p->toks[pos + 1u].kind == WASMICC_TOK_PUNCT &&
                 p->toks[pos + 1u].subkind == WASMICC_CPPPUNCT_LT &&

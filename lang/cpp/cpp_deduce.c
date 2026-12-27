@@ -676,10 +676,10 @@ int cx_resolve_nontype_type(
     cx_parser *p, const cx_template_def *td, size_t idx, const wasmicc_cx_targ_desc *args,
     size_t acnt, const wasmicc_cx_type **out, wasmicc_span sp)
 {
-    cx_soft_ctx soft;
+    cx_inst_ctx ctx;
     cx_decl_specs ds;
     cx_declarator decl;
-    cx_soft_enter(p, &soft, CXSOFT_SUBST);
+    cx_inst_enter(p, &ctx, td->def_ns, td->enclosing_class, CXSOFT_SUBST);
     (void)cx_push_tmpl_scope(p, td, td->params, td->param_count, args, acnt < idx ? acnt : idx, sp);
     p->pos = td->params[idx].ty_start;
     p->pending_gt = 0;
@@ -687,8 +687,7 @@ int cx_resolve_nontype_type(
     cx_parse_decl_specs(p, &ds);
     (void)cx_match_punct(p, WASMICC_CPPPUNCT_ELLIPSIS);
     *out = cx_parse_declarator(p, ds.type, 1, &decl);
-    p->in_tmpl_args--;
-    return !cx_soft_leave(p, &soft);
+    return !cx_inst_leave(p, &ctx);
 }
 
 /* Fills in defaults and checks every constraint; 0 when the template does not apply. */
@@ -950,21 +949,33 @@ int cx_tmpl_compare(cx_parser *p, const cx_template_def *a, const cx_template_de
 
 /* ---------- Class template argument deduction ---------- */
 
-static int ctad_try_ctor(cx_unify *u, const cx_declarator *cd, wasmicc_cx_expr *const *cargs, size_t cacnt)
+/* The element type if ty is a pattern such as std::initializer_list<T>, else NULL. */
+static const wasmicc_cx_type *list_pattern(const wasmicc_cx_type *ty)
 {
-    const wasmicc_cx_type *p0;
+    const cx_template_def *td;
+    ty = wasmicc_cx_type_strip_ref(ty);
+    td = ty->kind == WASMICC_CX_TPARAM ? (const cx_template_def *)ty->tmpl_def : NULL;
+    if (td == NULL || td->name == NULL || strcmp(td->name, "initializer_list") != 0 ||
+        ty->tmpl_arg_count != 1u || ty->tmpl_args[0].kind != 0) {
+        return NULL;
+    }
+    return ty->tmpl_args[0].type;
+}
+
+/* Deduces from one constructor; as_list asks for one that takes all the values as an initializer list. */
+static int ctad_try_ctor(
+    cx_unify *u, const cx_declarator *cd, wasmicc_cx_expr *const *cargs, size_t cacnt, int as_list)
+{
     size_t k, req = 0u;
     if (cd->type == NULL || cd->type->kind != WASMICC_CX_FUNC) return 0;
     for (k = 0u; k < cd->type->param_count; ++k) {
         if (cd->default_args == NULL || cd->default_args[k] == NULL) req = k + 1u;
     }
-    p0 = cd->type->param_count == 1u ? wasmicc_cx_type_strip_ref(cd->type->params[0]) : NULL;
-    if (p0 != NULL && p0->kind == WASMICC_CX_TPARAM && p0->tmpl_def != NULL && p0->tmpl_arg_count == 1u &&
-        p0->tmpl_args[0].kind == 0 && cacnt > 0u &&
-        ((const cx_template_def *)p0->tmpl_def)->name != NULL &&
-        strcmp(((const cx_template_def *)p0->tmpl_def)->name, "initializer_list") == 0) {
+    if (as_list) {
+        const wasmicc_cx_type *elem = req <= 1u && cd->type->param_count > 0u ? list_pattern(cd->type->params[0]) : NULL;
+        if (elem == NULL || cacnt == 0u) return 0;
         for (k = 0u; k < cacnt; ++k) {
-            if (!unify_call_arg(u, p0->tmpl_args[0].type, cargs[k])) return 0;
+            if (!unify_call_arg(u, elem, cargs[k])) return 0;
         }
         return 1;
     }
@@ -975,17 +986,11 @@ static int ctad_try_ctor(cx_unify *u, const cx_declarator *cd, wasmicc_cx_expr *
     return 1;
 }
 
-wasmicc_cx_type *cx_deduce_ctad_class(
-    cx_parser *p, cx_template_def *td, wasmicc_cx_expr **cargs, size_t cacnt, wasmicc_span sp)
+static wasmicc_cx_type *ctad_from_ctors(
+    cx_parser *p, cx_template_def *td, wasmicc_cx_expr **cargs, size_t cacnt, int as_list, wasmicc_span sp)
 {
     size_t scan;
     int bd = 0;
-    td = cx_tmpl_canon(td);
-    if (td == NULL) return NULL;
-    if (td->guides != NULL) {
-        const wasmicc_cx_type *guided = cx_pick_guide(p, td->guides, cargs, cacnt, sp);
-        if (guided != NULL) return (wasmicc_cx_type *)guided;
-    }
     for (scan = td->spec_start; scan < td->spec_end && scan < p->count; ++scan) {
         cx_soft_ctx soft;
         cx_declarator cdecl;
@@ -1003,9 +1008,28 @@ wasmicc_cx_type *cx_deduce_ctad_class(
         cx_parse_declarator(p, wasmicc_cx_type_prim(WASMICC_CX_VOID), 0, &cdecl);
         (void)cx_soft_leave(p, &soft);
         unify_init(&u, p, td->params, td->param_count, NULL);
-        if (ctad_try_ctor(&u, &cdecl, cargs, cacnt) && finish_deduction(&u, td, sp)) {
+        if (ctad_try_ctor(&u, &cdecl, cargs, cacnt, as_list) && finish_deduction(&u, td, sp)) {
             return cx_instantiate_class_template(p, td, u.ded, td->param_count, sp);
         }
     }
     return NULL;
+}
+
+/* Works out the arguments of class template td from its initialiser; listed says that it is in braces. */
+const wasmicc_cx_type *cx_deduce_ctad_class(
+    cx_parser *p, cx_template_def *td, wasmicc_cx_expr **cargs, size_t cacnt, int listed, wasmicc_span sp)
+{
+    const wasmicc_cx_type *ty;
+    td = cx_tmpl_canon(td);
+    if (td == NULL) return NULL;
+    ty = cacnt == 1u ? cargs[0]->type : NULL;
+    if (cx_type_is_record(ty)) cx_complete_class(p, ty, sp);
+    for (; cx_type_is_record(ty); ty = ty->cls != NULL ? ty->cls->base_class : NULL) { /* a copy */
+        if (ty->tmpl_def != NULL && cx_tmpl_canon((cx_template_def *)ty->tmpl_def) == td) {
+            return wasmicc_cx_type_unqual(p->arena, ty);
+        }
+    }
+    ty = listed ? ctad_from_ctors(p, td, cargs, cacnt, 1, sp) : NULL;
+    if (ty == NULL && td->guides != NULL) ty = cx_pick_guide(p, td->guides, cargs, cacnt, sp);
+    return ty != NULL ? ty : ctad_from_ctors(p, td, cargs, cacnt, 0, sp);
 }

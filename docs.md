@@ -400,7 +400,8 @@ C files. The language checks pass; most standard library checks do not.
 - classes: constructors, destructors, copy and move, `friend`, static members, operator overloading;
 - single inheritance, virtual functions, abstract classes, pointers to members;
 - function and class templates, specialisation, variadic templates, fold expressions, deduction guides;
-- lambdas, range-based `for`, structured bindings, `if constexpr`;
+- lambdas, range-based `for`, `if constexpr`, and structured bindings of arrays, members and tuple-like classes;
+- class template arguments deduced from constructors and guides; `auto &`, `auto &&` and `decltype(auto)` results;
 - `constexpr` functions and variables of any literal type, with loops, objects, arrays, pointers and
   references; overflow, a wrong index or division by zero in a constant is an error;
 - temporaries, returned objects and aggregate members are made and destroyed when C++17 says;
@@ -413,8 +414,8 @@ C files. The language checks pass; most standard library checks do not.
 - global objects, C headers and `extern "C"`.
 
 **Working library parts:** `<utility>`, `<initializer_list>`, `<new>`, `<type_traits>`, `<limits>`, `<memory>`,
-`<string>`, `<string_view>`, `<complex>`, all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest),
-`std::cout`, `std::function`, and the basic uses of `std::vector`, `std::map` and `<numeric>`.
+`<string>`, `<string_view>`, `<vector>`, `<array>`, `<span>`, `<complex>`, all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest),
+`std::cout`, `std::function`, and the basic uses of `<iterator>`, `std::map` and `<numeric>`.
 
 - `long double`, `wchar_t`, `char16_t` and `char32_t` are types of their own, as C++ requires.
   `long double` still has the size and precision of `double`, and `std::numeric_limits` reports that.
@@ -426,6 +427,10 @@ C files. The language checks pass; most standard library checks do not.
   object and grows as in libc++. Left out for now: `getline`, `<<` and `>>` for strings, and `std::pmr`.
   `at` or `substr` with a bad position, and `stoi` and its relatives on bad input, print a message such as
   `string at: index 6 out of range for size 5` and stop the program.
+- `<vector>`, including `vector<bool>`, and `<array>` have every C++17 member. `capacity()` grows as in libc++.
+  When a vector grows, it moves its elements if they can be moved. libc++ copies them when the move constructor is
+  not `noexcept`. `at` with a bad index prints a message and stops the program.
+- `<span>` is a C++20 header that `wasmicc++` also offers in C++17 mode.
 - `std::numeric_limits<float>::signaling_NaN()` gives a quiet NaN.
 - Classes have the same size and layout as with Clang, including empty bases and reused padding.
 - A class template is read only when a complete class is needed, so naming `C<int>` as a template
@@ -441,7 +446,7 @@ C files. The language checks pass; most standard library checks do not.
 - `printf` and `strftime` come from the C library, with the limits listed in
   [section 5](#5-c-library).
 
-**Not working yet:** the containers beyond basic `vector` and `map`, `<algorithm>`,
+**Not working yet:** the other containers beyond basic `map`, `<algorithm>`,
 string streams, `<chrono>`, `<random>` and the other library headers. The headers are built into
 `wasmicc++`, but programs that use them fail to compile, crash or print wrong results.
 
@@ -750,7 +755,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 61.7 KB (170,212 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 224.6 KB (754,110 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 234.7 KB (812,669 bytes raw) |
 | `libc` pack | 45.1 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |

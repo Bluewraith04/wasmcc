@@ -1096,9 +1096,8 @@ static const wasmicc_cx_type *deduce_decl_type(
 {
     wasmicc_cx_expr **args = *io_args;
     if (ds->ctad_td != NULL) {
-        const wasmicc_cx_type *ct = *io_form == CXINIT_COPY && cx_type_is_record(args[0]->type)
-            ? wasmicc_cx_type_unqual(p->arena, args[0]->type)
-            : cx_deduce_ctad_class(p, ds->ctad_td, args, *io_acnt, sp);
+        int listed = *io_form == CXINIT_LIST || *io_form == CXINIT_COPY_LIST;
+        const wasmicc_cx_type *ct = cx_deduce_ctad_class(p, ds->ctad_td, args, *io_acnt, listed, sp);
         if (ct == NULL) {
             cx_error_always(p, sp, "cannot deduce the template arguments of this class", NULL);
             return ty;
@@ -1326,11 +1325,30 @@ int cx_is_init_list_type(const wasmicc_cx_type *ty, const wasmicc_cx_type **out_
     return 0;
 }
 
+static cx_template_def *std_template(const cx_parser *p, const char *name)
+{
+    const cx_namespace *ns = cx_find_child_ns(p->global_ns, "std", 1, 0);
+    return ns != NULL ? cx_tmpl_canon(cx_lookup_template_in_scope_rec(ns->scope, name, 0)) : NULL;
+}
+
+/* The class std::name<args>; NULL when it has no definition. */
+const wasmicc_cx_type *cx_std_class(
+    cx_parser *p, const char *name, const wasmicc_cx_targ_desc *args, size_t acnt, wasmicc_span sp)
+{
+    cx_template_def *td = std_template(p, name);
+    return td != NULL ? cx_instantiate_class_template(p, td, args, acnt, sp) : NULL;
+}
+
+/* Says whether ty was made from the class template std::name. */
+int cx_is_std_class(const cx_parser *p, const wasmicc_cx_type *ty, const char *name)
+{
+    return ty->tmpl_def != NULL && cx_tmpl_canon((cx_template_def *)ty->tmpl_def) == std_template(p, name);
+}
+
 /* Finds std::initializer_list<elem>; NULL when <initializer_list> is not included. */
 const wasmicc_cx_type *cx_init_list_of(cx_parser *p, const wasmicc_cx_type *elem, wasmicc_span sp)
 {
-    const cx_namespace *ns = cx_find_child_ns(p->global_ns, "std", 1, 0);
-    cx_template_def *td = ns != NULL ? cx_lookup_template_in_scope_rec(ns->scope, "initializer_list", 0) : NULL;
+    cx_template_def *td = std_template(p, "initializer_list");
     wasmicc_cx_targ_desc arg;
     if (td == NULL) {
         cx_error_always(p, sp, "a list of values needs <initializer_list>", "add #include <initializer_list>");

@@ -1,25 +1,213 @@
 #ifndef WASMICC_CPP_SPAN
 #define WASMICC_CPP_SPAN
+#include <__wasmicc_element_iterator>
+#include <__wasmicc_fail>
 #include <cstddef>
+#include <iterator>
+#include <type_traits>
+
 namespace std {
-template <typename T>
-class span {
-    T *ptr_;
-    size_t len_;
-public:
-    span() : ptr_(nullptr), len_(0) {}
-    span(T *p, size_t n) : ptr_(p), len_(n) {}
-    T *data() const { return ptr_; }
-    size_t size() const { return len_; }
-    bool empty() const { return len_ == 0; }
-    T *begin() const { return ptr_; }
-    T *end() const { return ptr_ + len_; }
-    T &operator[](size_t i) const {
+template <typename T, size_t N>
+struct array;
+
+inline constexpr size_t dynamic_extent = static_cast<size_t>(-1);
+template <typename T, size_t N = dynamic_extent>
+class span;
+}
+
+namespace __wasmicc {
+/* The address and, if the type does not fix it, the number of the elements of a span. */
+template <typename T, std::size_t N>
+struct span_place {
+    T *data;
+    static constexpr std::size_t size = N;
+    constexpr span_place(T *p, std::size_t n) noexcept : data(p) {
 #ifdef __WASMICC_DEBUG__
-        if (i >= len_) __builtin_trap();
+        if (n != N) fail_range("span: extent", N, n);
+#else
+        (void)n;
 #endif
-        return ptr_[i];
     }
 };
+template <typename T>
+struct span_place<T, std::dynamic_extent> {
+    T *data;
+    std::size_t size;
+    constexpr span_place(T *p, std::size_t n) noexcept : data(p), size(n) {}
+};
+
+/* An array of From can be seen as an array of To: To only adds const. */
+template <typename From, typename To>
+inline constexpr bool same_elements = std::is_convertible<From (*)[], To (*)[]>::value;
+
+template <typename T>
+constexpr T *address_of(T *p) noexcept { return p; }
+template <typename T, typename Owner>
+constexpr T *address_of(element_iterator<T, Owner> it) noexcept { return it.base(); }
+
+/* Whether It walks over elements of T that lie next to each other. */
+template <typename It, typename T, typename = void>
+struct walks_over : std::false_type {};
+template <typename It, typename T>
+struct walks_over<It, T, std::void_t<decltype(address_of(std::declval<It>()))>>
+    : std::bool_constant<same_elements<std::remove_pointer_t<decltype(address_of(std::declval<It>()))>, T>> {};
+
+template <typename R>
+struct has_own_overload : std::is_array<R> {};
+template <typename T, std::size_t N>
+struct has_own_overload<std::array<T, N>> : std::true_type {};
+template <typename T, std::size_t N>
+struct has_own_overload<std::span<T, N>> : std::true_type {};
+
+/* Whether R is a container whose elements a span of T can refer to. */
+template <typename R, typename T, typename = void>
+struct is_range_of : std::false_type {};
+template <typename R, typename T>
+struct is_range_of<R, T, std::void_t<decltype(std::data(std::declval<R &>())), decltype(std::size(std::declval<R &>()))>>
+    : std::bool_constant<!has_own_overload<std::remove_cv_t<std::remove_reference_t<R>>>::value &&
+                         (std::is_lvalue_reference<R>::value || std::is_const<T>::value) &&
+                         same_elements<std::remove_pointer_t<decltype(std::data(std::declval<R &>()))>, T>> {};
+
+template <typename T>
+struct itself { using type = T; };
+}
+
+namespace std {
+template <typename T, size_t N>
+class span {
+    __wasmicc::span_place<T, N> my_;
+    static constexpr bool is_fixed = N != dynamic_extent;
+    static constexpr size_t part(size_t from, size_t count) {
+        return count != dynamic_extent ? count : is_fixed ? N - from : dynamic_extent;
+    }
+    constexpr void check(const char *place, size_t n) const noexcept {
+#ifdef __WASMICC_DEBUG__
+        if (n > size()) __wasmicc::fail_range(place, n, size());
+#else
+        (void)place;
+        (void)n;
+#endif
+    }
+public:
+    using element_type = T;
+    using value_type = remove_cv_t<T>;
+    using size_type = size_t;
+    using difference_type = ptrdiff_t;
+    using pointer = T *;
+    using const_pointer = const T *;
+    using reference = T &;
+    using const_reference = const T &;
+    using iterator = __wasmicc::element_iterator<T, span>;
+    using reverse_iterator = std::reverse_iterator<iterator>;
+    static constexpr size_t extent = N;
+
+    template <size_t M = N, enable_if_t<M == 0 || M == dynamic_extent, int> = 0>
+    constexpr span() noexcept : my_(nullptr, 0) {}
+    constexpr span(const span &) noexcept = default;
+    constexpr span &operator=(const span &) noexcept = default;
+
+    /* The constructors that cannot check a fixed extent are explicit for it. */
+    template <typename It, enable_if_t<!is_fixed && __wasmicc::walks_over<It, T>::value, int> = 0>
+    constexpr span(It first, size_t n) : my_(__wasmicc::address_of(first), n) {}
+    template <typename It, enable_if_t<is_fixed && __wasmicc::walks_over<It, T>::value, int> = 0>
+    constexpr explicit span(It first, size_t n) : my_(__wasmicc::address_of(first), n) {}
+    template <typename It, typename End,
+              enable_if_t<!is_fixed && __wasmicc::walks_over<It, T>::value && !is_convertible<End, size_t>::value, int> = 0>
+    constexpr span(It first, End last) : my_(__wasmicc::address_of(first), static_cast<size_t>(last - first)) {}
+    template <typename It, typename End,
+              enable_if_t<is_fixed && __wasmicc::walks_over<It, T>::value && !is_convertible<End, size_t>::value, int> = 0>
+    constexpr explicit span(It first, End last) : my_(__wasmicc::address_of(first), static_cast<size_t>(last - first)) {}
+
+    template <size_t M, enable_if_t<!is_fixed || M == N, int> = 0>
+    constexpr span(typename __wasmicc::itself<T>::type (&a)[M]) noexcept : my_(a, M) {}
+    template <typename U, size_t M, enable_if_t<(!is_fixed || M == N) && __wasmicc::same_elements<U, T>, int> = 0>
+    constexpr span(array<U, M> &a) noexcept : my_(a.data(), M) {}
+    template <typename U, size_t M, enable_if_t<(!is_fixed || M == N) && __wasmicc::same_elements<const U, T>, int> = 0>
+    constexpr span(const array<U, M> &a) noexcept : my_(a.data(), M) {}
+
+    template <typename R, enable_if_t<!is_fixed && __wasmicc::is_range_of<R, T>::value, int> = 0>
+    constexpr span(R &&range) : my_(std::data(range), std::size(range)) {}
+    template <typename R, enable_if_t<is_fixed && __wasmicc::is_range_of<R, T>::value, int> = 0>
+    constexpr explicit span(R &&range) : my_(std::data(range), std::size(range)) {}
+
+    template <typename U, size_t M, enable_if_t<(!is_fixed || M == N) && __wasmicc::same_elements<U, T>, int> = 0>
+    constexpr span(const span<U, M> &other) noexcept : my_(other.data(), other.size()) {}
+    template <typename U, size_t M,
+              enable_if_t<is_fixed && M == dynamic_extent && __wasmicc::same_elements<U, T>, int> = 0>
+    constexpr explicit span(const span<U, M> &other) noexcept : my_(other.data(), other.size()) {}
+
+    template <size_t Count>
+    [[nodiscard]] constexpr span<T, Count> first() const noexcept {
+        static_assert(Count <= N, "the span has fewer elements");
+        check("span first: count", Count);
+        return span<T, Count>(data(), Count);
+    }
+    template <size_t Count>
+    [[nodiscard]] constexpr span<T, Count> last() const noexcept {
+        static_assert(Count <= N, "the span has fewer elements");
+        check("span last: count", Count);
+        return span<T, Count>(data() + (size() - Count), Count);
+    }
+    template <size_t From, size_t Count = dynamic_extent>
+    [[nodiscard]] constexpr span<T, part(From, Count)> subspan() const noexcept {
+        static_assert(From <= N, "the span has fewer elements");
+        static_assert(Count == dynamic_extent || Count <= N - From, "the span has fewer elements");
+        check("span subspan: offset", From);
+        return span<T, part(From, Count)>(data() + From, Count == dynamic_extent ? size() - From : Count);
+    }
+    [[nodiscard]] constexpr span<T> first(size_t count) const noexcept {
+        check("span first: count", count);
+        return span<T>(data(), count);
+    }
+    [[nodiscard]] constexpr span<T> last(size_t count) const noexcept {
+        check("span last: count", count);
+        return span<T>(data() + (size() - count), count);
+    }
+    [[nodiscard]] constexpr span<T> subspan(size_t from, size_t count = dynamic_extent) const noexcept {
+        check("span subspan: offset", from);
+        if (count == dynamic_extent) count = size() - from;
+        check("span subspan: end", from + count);
+        return span<T>(data() + from, count);
+    }
+
+    [[nodiscard]] constexpr size_t size() const noexcept { return my_.size; }
+    [[nodiscard]] constexpr size_t size_bytes() const noexcept { return my_.size * sizeof(T); }
+    [[nodiscard]] constexpr bool empty() const noexcept { return my_.size == 0; }
+
+    [[nodiscard]] constexpr T &operator[](size_t i) const noexcept {
+#ifdef __WASMICC_DEBUG__
+        if (i >= size()) __wasmicc::fail_range("span []: index", i, size());
+#endif
+        return my_.data[i];
+    }
+    [[nodiscard]] constexpr T &front() const noexcept { return my_.data[0]; }
+    [[nodiscard]] constexpr T &back() const noexcept { return my_.data[size() - 1]; }
+    [[nodiscard]] constexpr T *data() const noexcept { return my_.data; }
+
+    [[nodiscard]] constexpr iterator begin() const noexcept { return iterator(my_.data); }
+    [[nodiscard]] constexpr iterator end() const noexcept { return iterator(my_.data + size()); }
+    [[nodiscard]] constexpr reverse_iterator rbegin() const noexcept { return reverse_iterator(end()); }
+    [[nodiscard]] constexpr reverse_iterator rend() const noexcept { return reverse_iterator(begin()); }
+};
+
+template <typename It, typename EndOrSize>
+span(It, EndOrSize) -> span<remove_reference_t<decltype(*declval<It &>())>>;
+template <typename T, size_t N>
+span(T (&)[N]) -> span<T, N>;
+template <typename T, size_t N>
+span(array<T, N> &) -> span<T, N>;
+template <typename T, size_t N>
+span(const array<T, N> &) -> span<const T, N>;
+template <typename R>
+span(R &&) -> span<remove_pointer_t<decltype(std::data(declval<R &>()))>>;
+
+template <typename T, size_t N>
+[[nodiscard]] inline span<const byte, N == dynamic_extent ? N : N * sizeof(T)> as_bytes(span<T, N> s) noexcept {
+    return span<const byte, N == dynamic_extent ? N : N * sizeof(T)>(reinterpret_cast<const byte *>(s.data()), s.size_bytes());
+}
+template <typename T, size_t N, enable_if_t<!is_const<T>::value, int> = 0>
+[[nodiscard]] inline span<byte, N == dynamic_extent ? N : N * sizeof(T)> as_writable_bytes(span<T, N> s) noexcept {
+    return span<byte, N == dynamic_extent ? N : N * sizeof(T)>(reinterpret_cast<byte *>(s.data()), s.size_bytes());
+}
 }
 #endif

@@ -690,6 +690,9 @@ wasmicc_cx_expr *cx_make_addr_of(cx_parser *p, wasmicc_cx_expr *lv, wasmicc_span
     wasmicc_cx_sym *tmp;
     wasmicc_cx_stmt *vd, *es;
     size_t cap = 0u;
+    if (lv->kind == WASMICC_CXEXPR_STR_LIT) {
+        return cx_make_cast(p, wasmicc_cx_type_ptr(p->arena, lv->type), cx_decay(p, lv), sp);
+    }
     if (!modifies_and_yields(lv)) {
         a = cx_alloc_expr(p, WASMICC_CXEXPR_UNARY, sp);
         a->as.unary.op = WASMICC_CUNOP_ADDR;
