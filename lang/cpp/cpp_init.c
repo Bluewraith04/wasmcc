@@ -334,9 +334,9 @@ int cx_type_is_plain(const wasmicc_cx_type *t)
     return 1;
 }
 
-static int is_same_or_derived(const wasmicc_cx_type *from, const wasmicc_cx_type *to)
+static int is_same_or_derived(cx_parser *p, const wasmicc_cx_type *from, const wasmicc_cx_type *to)
 {
-    return from != NULL && (wasmicc_cx_type_equal_unqual(from, to) || cx_is_derived(from, to));
+    return from != NULL && (wasmicc_cx_type_equal_unqual(from, to) || cx_is_derived(p, from, to));
 }
 
 static int is_same_array(const wasmicc_cx_type *a, const wasmicc_cx_type *b)
@@ -797,7 +797,7 @@ static void init_class(
     const wasmicc_cx_type *uty = wasmicc_cx_type_unqual(p->arena, ty);
     int allow_explicit = form != CXINIT_COPY && form != CXINIT_COPY_LIST;
     int listed = form == CXINIT_LIST || form == CXINIT_COPY_LIST;
-    int from_same = acnt == 1u && is_same_or_derived(args[0]->type, uty);
+    int from_same = acnt == 1u && is_same_or_derived(p, args[0]->type, uty);
     const wasmicc_cx_class_info *ci = ty->cls;
     wasmicc_cx_member *cm;
     wasmicc_cx_sym *conv;
@@ -872,7 +872,7 @@ void cx_init_object(
         form = form == CXINIT_COPY ? CXINIT_COPY_LIST : CXINIT_LIST;
     }
     if (cx_is_init_list_type(ty, &elem) && (form == CXINIT_LIST || form == CXINIT_COPY_LIST) &&
-        !(acnt == 1u && is_same_or_derived(args[0]->type, ty))) {
+        !(acnt == 1u && is_same_or_derived(p, args[0]->type, ty))) {
         append_init(p, out, obj, cx_build_initializer_list_expr(p, ty, elem, args, acnt, sp), sp);
         return;
     }
@@ -1037,7 +1037,7 @@ wasmicc_cx_expr *cx_init_static(
         args[0]->kind != WASMICC_CXEXPR_STR_LIT && args[0]->kind != WASMICC_CXEXPR_OVERLOAD_SET) {
         wasmicc_cx_sym *obj = cx_new_local(p, "_robj", wasmicc_cx_type_unqual(p->arena, sym->type->pointee));
         wasmicc_cx_expr *id;
-        if (cx_is_class_prvalue(args[0]) && cx_is_derived(args[0]->type, obj->type)) {
+        if (cx_is_class_prvalue(args[0]) && cx_is_derived(p, args[0]->type, obj->type)) {
             obj->type = wasmicc_cx_type_unqual(p->arena, args[0]->type);
         }
         cx_add_static_object(p, obj, cx_init_static(p, out, obj, args, 1u, form, sp), sp);

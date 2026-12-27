@@ -155,8 +155,11 @@ int cx_type_is_record(const wasmicc_cx_type *ty)
     return ty != NULL && (ty->kind == WASMICC_CX_STRUCT || ty->kind == WASMICC_CX_UNION);
 }
 
-int cx_is_derived(const wasmicc_cx_type *derived, const wasmicc_cx_type *base)
+/* Says whether derived, which is completed for this, has base among its bases. */
+int cx_is_derived(cx_parser *p, const wasmicc_cx_type *derived, const wasmicc_cx_type *base)
 {
+    if (!cx_type_is_record(derived) || !cx_type_is_record(base)) return 0;
+    if (!wasmicc_cx_type_equal_unqual(derived, base)) cx_complete_class(p, derived, cx_peek(p)->span);
     return wasmicc_cx_is_derived_from(derived, base, NULL, NULL);
 }
 
@@ -177,25 +180,25 @@ static int type_same_param_unqual_top(const wasmicc_cx_type *a, const wasmicc_cx
     return cx_type_equal_strict(a, b);
 }
 
-static int is_covariant_return_ok(const wasmicc_cx_type *der_ret, const wasmicc_cx_type *base_ret)
+static int is_covariant_return_ok(cx_parser *p, const wasmicc_cx_type *der_ret, const wasmicc_cx_type *base_ret)
 {
     if (der_ret == NULL || base_ret == NULL) return 0;
     if (cx_type_equal_strict(der_ret, base_ret)) return 1;
     if (der_ret->kind == WASMICC_CX_PTR && base_ret->kind == WASMICC_CX_PTR) {
         if (cx_type_is_record(der_ret->pointee) && cx_type_is_record(base_ret->pointee)) {
-            return cx_is_derived(der_ret->pointee, base_ret->pointee) &&
+            return cx_is_derived(p, der_ret->pointee, base_ret->pointee) &&
                    !(der_ret->pointee->is_const && !base_ret->pointee->is_const);
         }
     }
     if (der_ret->kind == WASMICC_CX_RREF && base_ret->kind == WASMICC_CX_RREF) {
         if (cx_type_is_record(der_ret->pointee) && cx_type_is_record(base_ret->pointee)) {
-            return cx_is_derived(der_ret->pointee, base_ret->pointee) &&
+            return cx_is_derived(p, der_ret->pointee, base_ret->pointee) &&
                    !(der_ret->pointee->is_const && !base_ret->pointee->is_const);
         }
     }
     if (der_ret->kind == WASMICC_CX_LREF && base_ret->kind == WASMICC_CX_LREF) {
         if (cx_type_is_record(der_ret->pointee) && cx_type_is_record(base_ret->pointee)) {
-            return cx_is_derived(der_ret->pointee, base_ret->pointee) &&
+            return cx_is_derived(p, der_ret->pointee, base_ret->pointee) &&
                    !(der_ret->pointee->is_const && !base_ret->pointee->is_const);
         }
     }
@@ -251,7 +254,7 @@ void cx_build_class_vtable(cx_parser *p, wasmicc_cx_type *rec, int has_vt, wasmi
         }
         if (found_slot >= 0) {
             wasmicc_cx_member *bm = vmembers[found_slot];
-            if (m->kind == WASMICC_CXMEM_METHOD && !is_covariant_return_ok(m->type->ret, bm->type->ret)) {
+            if (m->kind == WASMICC_CXMEM_METHOD && !is_covariant_return_ok(p, m->type->ret, bm->type->ret)) {
                 cx_error_always(p, m->sym != NULL ? m->sym->span : sp,
                              "virtual function overrides with an incompatible return type", NULL);
             }

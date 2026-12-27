@@ -186,6 +186,33 @@ int cx_find_pack_len_in_range(const cx_parser *p, size_t start, size_t end, size
     return 0;
 }
 
+/* Finds the base class of rec whose own name is name; a template class goes by the template's name. */
+const wasmicc_cx_type *cx_base_named(const wasmicc_cx_type *rec, const char *name)
+{
+    const wasmicc_cx_type *b = rec != NULL && rec->cls != NULL ? rec->cls->base_class : NULL;
+    while (b != NULL) {
+        const char *own;
+        if (b->unqual_self != NULL) b = b->unqual_self;
+        own = b->tmpl_def != NULL ? ((const cx_template_def *)b->tmpl_def)->name : b->tag;
+        if (own != NULL && strcmp(own, name) == 0) return b;
+        b = b->cls != NULL ? b->cls->base_class : NULL;
+    }
+    return NULL;
+}
+
+/* Gives a type name for the base class called name; the bases of a template class are not searched. */
+static wasmicc_cx_sym *lookup_base_name(const cx_parser *p, const wasmicc_cx_type *rec, const char *name)
+{
+    const wasmicc_cx_type *b = name != NULL && rec != NULL && rec->tmpl_def == NULL ? cx_base_named(rec, name) : NULL;
+    wasmicc_cx_sym *sym;
+    if (b == NULL) return NULL;
+    sym = (wasmicc_cx_sym *)wasmicc_arena_calloc(p->arena, 1u, sizeof(wasmicc_cx_sym));
+    sym->name = name;
+    sym->kind = WASMICC_CXSYM_TYPEDEF;
+    sym->type = b;
+    return sym;
+}
+
 wasmicc_cx_sym *cx_lookup_sym(const cx_parser *p, const char *name)
 {
     const cx_scope *s;
@@ -222,6 +249,7 @@ wasmicc_cx_sym *cx_lookup_sym(const cx_parser *p, const char *name)
     }
     for (s = p->scope; s != NULL; s = s->parent) {
         wasmicc_cx_sym *found = lookup_sym_in_scope_rec(s, name, 0);
+        if (found == NULL) found = lookup_base_name(p, s->class_scope, name);
         if (found != NULL) return found;
     }
     return NULL;
@@ -369,7 +397,7 @@ void cx_collect_ns_parts(const cx_namespace *ns, const char **parts, size_t *out
 }
 
 /* Finds the enumerator of an unscoped enum declared in rec or one of its bases. */
-static const wasmicc_cx_sym *find_class_enumerator(const wasmicc_cx_type *rec, const char *name)
+const wasmicc_cx_sym *cx_find_class_enumerator(const wasmicc_cx_type *rec, const char *name)
 {
     while (rec != NULL) {
         const wasmicc_cx_sym *s;
@@ -408,7 +436,7 @@ static int resolve_in_class_at(
             return cx_resolve_qualified_mut((cx_parser *)p, start_pos, out_end_pos, NULL, out_sym,
                                             out_enum_ty, out_enum_val, out_is_enum_val);
         }
-        es = find_class_enumerator(rec, name);
+        es = cx_find_class_enumerator(rec, name);
         if (es != NULL) {
             *out_is_enum_val = 1;
             *out_enum_ty = es->type;
@@ -1051,7 +1079,7 @@ int cx_resolve_qualified_mut_ex(
                 return 1;
             }
             {
-                const wasmicc_cx_sym *es = find_class_enumerator(cur_rec, mname);
+                const wasmicc_cx_sym *es = cx_find_class_enumerator(cur_rec, mname);
                 if (es != NULL) {
                     *out_is_enum_val = 1;
                     *out_enum_ty = es->type;
@@ -1236,7 +1264,7 @@ int cx_resolve_operator_scope(cx_parser *p, size_t op, cx_namespace **out_ns, co
                 ns = next;
             } else if (rec != NULL) {
                 const wasmicc_cx_member *m = cx_find_member_in_hierarchy(rec, name, WASMICC_CXMEM_TYPEDEF, NULL, NULL);
-                rec = m != NULL ? m->type : NULL;
+                rec = m != NULL ? m->type : cx_base_named(rec, name);
             } else {
                 const wasmicc_cx_sym *s = ns != NULL ? lookup_sym_in_scope_rec(ns->scope, name, 0) : cx_lookup_sym(p, name);
                 rec = s != NULL && s->kind == WASMICC_CXSYM_TYPEDEF ? s->type : NULL;
@@ -1361,6 +1389,7 @@ static void collect_adl(
         if (tmpls != NULL) cx_tmpl_list_add(p, tmpls, cx_lookup_template_in_scope_rec(ns->scope, name, 0));
     }
     if (ty->cls == NULL || is_targ) return;
+    cx_complete_class(p, ty, cx_peek(p)->span);
     for (i = 0u; i < ty->cls->friend_sym_count; ++i) {
         if (strcmp(ty->cls->friend_syms[i]->name, name) == 0) {
             cx_add_cand_sym(cands, cnt, cap, p->arena, ty->cls->friend_syms[i]);

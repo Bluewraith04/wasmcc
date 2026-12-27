@@ -414,7 +414,7 @@ C files. The language checks pass; some standard library checks do not.
 - global objects, C headers and `extern "C"`.
 
 **Working library parts:** `<utility>`, `<initializer_list>`, `<new>`, `<type_traits>`, `<limits>`, `<memory>`,
-`<string>`, `<string_view>`, `<vector>`, `<array>`, `<span>`, `<iterator>`, `<algorithm>`, `<numeric>`, `<functional>`, `<complex>`, all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest),
+`<string>`, `<string_view>`, `<vector>`, `<array>`, `<deque>`, `<list>`, `<forward_list>`, `<span>`, `<iterator>`, `<algorithm>`, `<numeric>`, `<functional>`, `<complex>`, all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest),
 `std::cout`, and the basic uses of `std::map`.
 
 - `long double`, `wchar_t`, `char16_t` and `char32_t` are types of their own, as C++ requires.
@@ -430,6 +430,8 @@ C files. The language checks pass; some standard library checks do not.
 - `<vector>`, including `vector<bool>`, and `<array>` have every C++17 member. `capacity()` grows as in libc++.
   When a vector grows, it moves its elements if they can be moved. libc++ copies them when the move constructor is
   not `noexcept`. `at` with a bad index prints a message and stops the program.
+- `<deque>`, `<list>` and `<forward_list>` have every C++17 member. `at` of a deque with a bad index prints a
+  message and stops the program. Sorting and merging lists compares elements in the same order as libc++.
 - `<algorithm>` and `<numeric>` have every C++17 function except the forms that take an execution policy. `sort`, `nth_element`
   and the heap functions leave equal elements in the same order as libc++, and `shuffle` and `sample` pick the
   same elements.
@@ -441,7 +443,7 @@ C files. The language checks pass; some standard library checks do not.
 - `std::numeric_limits<float>::signaling_NaN()` gives a quiet NaN.
 - Classes have the same size and layout as with Clang, including empty bases and reused padding.
 - A class template is read only when a complete class is needed, so naming `C<int>` as a template
-  argument is not an error by itself.
+  argument, or declaring a pointer or reference to it, is not an error by itself.
 - When there is no memory left, `new` prints `operator new: out of memory` and stops the program, unless a
   new-handler is set or the `std::nothrow` form is used.
 - A local variable cannot be aligned to more than 16 bytes; globals and `new` objects can.
@@ -763,7 +765,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 61.9 KB (170,925 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 249.5 KB (887,402 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 260.5 KB (949,396 bytes raw) |
 | `libc` pack | 48.7 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |

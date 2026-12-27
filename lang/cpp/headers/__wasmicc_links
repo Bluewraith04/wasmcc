@@ -1,0 +1,37 @@
+#ifndef WASMICC_CPP_LINKS
+#define WASMICC_CPP_LINKS
+#include <cstddef>
+
+namespace __wasmicc {
+/* Joins two sorted chains that end with a null `next`; of equal values those of `a` come first. */
+template <typename Link, typename Less>
+Link *merge_links(Link *a, Link *b, Less &less) {
+    Link *first = nullptr, **out = &first;
+    while (a != nullptr && b != nullptr) {
+        while (b != nullptr && less(b, a)) {
+            *out = b;
+            out = &b->next;
+            b = b->next;
+        }
+        *out = a;
+        out = &a->next;
+        a = a->next;
+    }
+    *out = a != nullptr ? a : b;
+    return first;
+}
+
+/* Sorts a chain of n links that ends with a null `next`; equal values keep their order. */
+template <typename Link, typename Less>
+Link *sort_links(Link *first, std::size_t n, Less &less) {
+    if (n < 2) return first;
+    Link *last = first;
+    for (std::size_t i = 1; i < n / 2; ++i) last = last->next;
+    Link *second = last->next;
+    last->next = nullptr;
+    first = sort_links(first, n / 2, less);
+    second = sort_links(second, n - n / 2, less);
+    return merge_links(first, second, less);
+}
+}
+#endif

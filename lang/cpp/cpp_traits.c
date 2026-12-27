@@ -217,12 +217,12 @@ int cx_is_empty_ty(const wasmicc_cx_type *t)
     return t->cls->base_class == NULL || cx_is_empty_ty(unqual(t->cls->base_class));
 }
 
-static int is_base_of(const wasmicc_cx_type *base, const wasmicc_cx_type *derived)
+static int is_base_of(cx_parser *p, const wasmicc_cx_type *base, const wasmicc_cx_type *derived)
 {
     base = unqual(base);
     derived = unqual(derived);
     return base->kind == WASMICC_CX_STRUCT && derived->kind == WASMICC_CX_STRUCT &&
-           (wasmicc_cx_type_equal_unqual(base, derived) || cx_is_derived(derived, base));
+           (wasmicc_cx_type_equal_unqual(base, derived) || cx_is_derived(p, derived, base));
 }
 
 /* ---------- Triviality and layout ---------- */
@@ -524,13 +524,13 @@ static int has_unique_bytes(const wasmicc_cx_type *t)
 }
 
 /* Says whether a t made from one value of type from is that value or its base, not a conversion. */
-static int takes_same(const wasmicc_cx_type *t, const wasmicc_cx_type *from)
+static int takes_same(cx_parser *p, const wasmicc_cx_type *t, const wasmicc_cx_type *from)
 {
     from = unqual(wasmicc_cx_type_strip_ref(from));
     t = unqual(wasmicc_cx_type_strip_ref(t));
     if (!cx_type_is_record(from) && !cx_type_is_record(t)) return 1;
     return cx_type_is_record(from) && cx_type_is_record(t) &&
-           (wasmicc_cx_type_equal_unqual(from, t) || cx_is_derived(from, t));
+           (wasmicc_cx_type_equal_unqual(from, t) || cx_is_derived(p, from, t));
 }
 
 /* Says whether "T t(args...)" is valid and runs no function the program wrote. */
@@ -543,7 +543,7 @@ static int is_trivially_constructible(cx_parser *p, const type_list *types, wasm
     trial t;
     if (!is_constructible(p, types, sp) || !cx_is_trivially_destructible_ty(ty)) return 0;
     if (types->cnt == 1u) return default_is_trivial(ty);
-    if (types->cnt > 2u || !takes_same(ty, types->v[1])) return 0;
+    if (types->cnt > 2u || !takes_same(p, ty, types->v[1])) return 0;
     if (!has_class_info(unqual(ty))) return 1;
     arg = declval_of(p, types->v[1], sp);
     trial_enter(p, &t);
@@ -579,7 +579,7 @@ static int is_trivially_assignable(
     const wasmicc_cx_sym *fn;
     trial t;
     size_t i;
-    if (!is_assignable(p, to, from, sp) || !takes_same(to, from)) return 0;
+    if (!is_assignable(p, to, from, sp) || !takes_same(p, to, from)) return 0;
     if (!has_class_info(ty)) return 1;
     trial_enter(p, &t);
     fn = called_fn(cx_build_assign(p, WASMICC_CBIN_ASSIGN, declval_of(p, to, sp), declval_of(p, from, sp), sp));
@@ -599,7 +599,7 @@ static int eval_trait(cx_parser *p, trait_id id, const type_list *types, wasmicc
     const wasmicc_cx_type *t = types->v[0], *u = unqual(t);
     switch (id) {
     case TRAIT_IS_SAME:                   return cx_type_strict_equal(t, types->v[1]);
-    case TRAIT_IS_BASE_OF:                return is_base_of(t, types->v[1]);
+    case TRAIT_IS_BASE_OF:                return is_base_of(p, t, types->v[1]);
     case TRAIT_IS_CONVERTIBLE:            return is_convertible(p, t, types->v[1], sp);
     case TRAIT_IS_CLASS:                  return u->kind == WASMICC_CX_STRUCT;
     case TRAIT_IS_UNION:                  return u->kind == WASMICC_CX_UNION;

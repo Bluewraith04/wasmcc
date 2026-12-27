@@ -1161,8 +1161,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "lib_deque", stage: 12, area: LIB, title: "std::deque", status: "limitation",
-        note: "compiled program crashes at run time",
+        id: "lib_deque", stage: 12, area: LIB, title: "std::deque", status: "supported",
         code: c`#include "tout.h"
 #include <deque>
 int main() {
@@ -1176,8 +1175,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "lib_list", stage: 12, area: LIB, title: "std::list and std::forward_list", status: "limitation",
-        note: "does not compile yet (no member with that name)",
+        id: "lib_list", stage: 12, area: LIB, title: "std::list and std::forward_list", status: "supported",
         code: c`#include "tout.h"
 #include <list>
 #include <forward_list>

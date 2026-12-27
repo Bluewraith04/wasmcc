@@ -666,6 +666,7 @@ static wasmicc_cx_expr *deleted_pointer(cx_parser *p, wasmicc_cx_expr *e, wasmic
         cx_error_always(p, sp, "delete needs a pointer", NULL);
         e = cx_make_cast(p, void_ptr(p), cx_int_lit(p, 0, wasmicc_cx_type_prim(WASMICC_CX_INT), sp), sp);
     }
+    cx_complete_class(p, e->type->pointee, sp);
     return e;
 }
 

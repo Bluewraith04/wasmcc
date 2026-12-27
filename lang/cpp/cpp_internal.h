@@ -513,6 +513,7 @@ wasmicc_cx_sym *cx_insert_sym(
     wasmicc_cx_sym_kind kind, wasmicc_span sp);
 void cx_insert_existing_sym(cx_parser *p, cx_scope *s, wasmicc_cx_sym *sym);
 wasmicc_cx_type *cx_lookup_tag(const cx_parser *p, const char *name);
+const wasmicc_cx_type *cx_base_named(const wasmicc_cx_type *rec, const char *name);
 void cx_insert_tag(cx_parser *p, const char *name, wasmicc_cx_type *ty, wasmicc_span sp);
 cx_template_def *cx_tmpl_canon(cx_template_def *td);
 void cx_tmpl_list_add(cx_parser *p, cx_template_def **list, cx_template_def *src);
@@ -522,6 +523,7 @@ cx_template_def *cx_lookup_template_in_scope_rec(const cx_scope *s, const char *
 cx_template_def *cx_lookup_template(const cx_parser *p, const char *name);
 cx_template_def *cx_find_class_member_template(const wasmicc_cx_type *rec, const char *name);
 wasmicc_cx_member *cx_find_class_member(const wasmicc_cx_type *rec, const char *name, int kind_filter);
+const wasmicc_cx_sym *cx_find_class_enumerator(const wasmicc_cx_type *rec, const char *name);
 wasmicc_cx_member *cx_find_member_in_hierarchy(
     const wasmicc_cx_type *rec, const char *name, int kind_filter,
     const wasmicc_cx_type **out_owner, wasmicc_cx_access *out_comb_acc);
@@ -697,7 +699,7 @@ wasmicc_cx_expr *cx_emit_vptr_store_expr(
 wasmicc_cx_expr *cx_emit_virtual_call_expr(
     cx_parser *p, int vslot, const wasmicc_cx_type *fty, wasmicc_cx_expr **args, size_t acnt, wasmicc_span sp);
 int cx_type_is_record(const wasmicc_cx_type *ty);
-int cx_is_derived(const wasmicc_cx_type *derived, const wasmicc_cx_type *base);
+int cx_is_derived(cx_parser *p, const wasmicc_cx_type *derived, const wasmicc_cx_type *base);
 void cx_build_class_vtable(cx_parser *p, wasmicc_cx_type *rec, int has_vt, wasmicc_span sp);
 void cx_ensure_implicit_dtor(cx_parser *p, wasmicc_cx_type *rec, wasmicc_span sp);
 uint32_t cx_compute_base_offset(const wasmicc_cx_type *derived, const wasmicc_cx_type *base);

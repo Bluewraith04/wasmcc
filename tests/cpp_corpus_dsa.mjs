@@ -181,8 +181,7 @@ int main() {
 `,
     }),
     dsa({
-        id: "d_std_list_playlist", status: "limitation", title: "D06: Playlist kept in a std::list with splice, sort and merge",
-        note: "<list> is not complete yet",
+        id: "d_std_list_playlist", status: "supported", title: "D06: Playlist kept in a std::list with splice, sort and merge",
         code: c`#include <algorithm>
 #include <cstdio>
 #include <iterator>
@@ -2300,8 +2299,7 @@ int main() {
 `,
     }),
     dsa({
-        id: "d_lru_cache", status: "limitation", title: "D45: Least-recently-used cache with std::list and std::unordered_map",
-        note: "<list> and <unordered_map> are not complete yet",
+        id: "d_lru_cache", status: "supported", title: "D45: Least-recently-used cache with std::list and std::unordered_map",
         code: c`#include <cstdio>
 #include <list>
 #include <optional>

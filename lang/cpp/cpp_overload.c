@@ -484,7 +484,7 @@ wasmicc_cx_expr *cx_bind_ref_arg(
             wasmicc_cx_expr *addr = rhs->as.unary.operand;
             const wasmicc_cx_type *rt = rhs->type;
             if (rt != NULL && cx_type_is_record(rt) && cx_type_is_record(pt) &&
-                !wasmicc_cx_type_equal_unqual(rt, pt) && cx_is_derived(rt, pt)) {
+                !wasmicc_cx_type_equal_unqual(rt, pt) && cx_is_derived(p, rt, pt)) {
                 uint32_t off = cx_compute_base_offset(rt, pt);
                 return cx_adjust_ptr_offset(p, addr, wasmicc_cx_type_ptr(p->arena, pt), (int32_t)off, sp);
             }
@@ -497,7 +497,7 @@ wasmicc_cx_expr *cx_bind_ref_arg(
         wasmicc_cx_expr *addr = cx_make_addr_of(p, rhs, sp);
         const wasmicc_cx_type *rt = rhs->type;
         if (rt != NULL && cx_type_is_record(rt) && cx_type_is_record(pt) &&
-            !wasmicc_cx_type_equal_unqual(rt, pt) && cx_is_derived(rt, pt)) {
+            !wasmicc_cx_type_equal_unqual(rt, pt) && cx_is_derived(p, rt, pt)) {
             uint32_t off = cx_compute_base_offset(rt, pt);
             return cx_adjust_ptr_offset(p, addr, wasmicc_cx_type_ptr(p->arena, pt), (int32_t)off, sp);
         }
@@ -514,7 +514,7 @@ wasmicc_cx_expr *cx_bind_ref_arg(
         wasmicc_cx_expr *addr = cx_make_addr_of(p, val_e, sp);
         wasmicc_cx_expr *se = cx_alloc_expr(p, WASMICC_CXEXPR_STMT_EXPR, sp);
         if (rt != NULL && cx_type_is_record(rt) && cx_type_is_record(pt) &&
-            !wasmicc_cx_type_equal_unqual(rt, pt) && cx_is_derived(rt, pt)) {
+            !wasmicc_cx_type_equal_unqual(rt, pt) && cx_is_derived(p, rt, pt)) {
             uint32_t off = cx_compute_base_offset(rt, pt);
             addr = cx_adjust_ptr_offset(p, addr, wasmicc_cx_type_ptr(p->arena, pt), (int32_t)off, sp);
         } else {
@@ -536,7 +536,7 @@ wasmicc_cx_expr *cx_bind_ref_arg(
             wasmicc_cx_type_is_scalar(pt) && wasmicc_cx_type_is_scalar(val->type)) {
             val = cx_make_cast(p, wasmicc_cx_type_unqual(p->arena, pt), val, sp);
         } else if (val->type != NULL && cx_type_is_record(val->type) && cx_type_is_record(pt) &&
-                   !wasmicc_cx_type_equal_unqual(val->type, pt) && cx_is_derived(val->type, pt)) {
+                   !wasmicc_cx_type_equal_unqual(val->type, pt) && cx_is_derived(p, val->type, pt)) {
             val = cx_step_to_owner_expr(p, val, 0, val->type, pt, sp);
         }
         mt->as.mat_temp.expr = val;
@@ -613,7 +613,7 @@ static void eval_std_ics(
             out->sub = (dst->pointee != NULL && holds_const(dst->pointee) && !st_const) ? 1 : 0;
             return;
         }
-        if (cx_type_is_record(st) && cx_type_is_record(dt) && cx_is_derived(st, dt)) {
+        if (cx_type_is_record(st) && cx_type_is_record(dt) && cx_is_derived(p, st, dt)) {
             out->rank = ICS_CONV;
             out->sub = 0;
             return;
@@ -630,7 +630,7 @@ static void eval_std_ics(
                 return;
             }
             if (cx_type_is_record(st) && cx_type_is_record(dt) &&
-                cx_is_derived(st, dt)) {
+                cx_is_derived(p, st, dt)) {
                 out->rank = ICS_CONV;
                 out->sub = 0;
                 return;
@@ -644,7 +644,7 @@ static void eval_std_ics(
             return;
         }
         if (cx_type_is_record(st) && cx_type_is_record(dt) &&
-            cx_is_derived(st, dt)) {
+            cx_is_derived(p, st, dt)) {
             out->rank = ICS_CONV;
             out->sub = st_lval ? 0 : 1;
             return;
@@ -664,7 +664,7 @@ static void eval_std_ics(
     }
 
     if (cx_type_is_record(st) && cx_type_is_record(dt) &&
-        cx_is_derived(st, dt)) {
+        cx_is_derived(p, st, dt)) {
         out->rank = ICS_CONV;
         out->sub = 0;
         return;
@@ -683,7 +683,7 @@ static void eval_std_ics(
                 return;
             }
             if (cx_type_is_record(st->pointee) && cx_type_is_record(dt->pointee) &&
-                cx_is_derived(st->pointee, dt->pointee)) {
+                cx_is_derived(p, st->pointee, dt->pointee)) {
                 out->rank = ICS_CONV; out->sub = 0; return;
             }
             if (dt->pointee->kind == WASMICC_CX_VOID) {
@@ -710,7 +710,7 @@ static void eval_std_ics(
                 out->rank = ICS_EXACT; out->sub = 0; return;
             }
             if (st->owner_class != NULL && dt->owner_class != NULL &&
-                cx_is_derived(dt->owner_class, st->owner_class)) {
+                cx_is_derived(p, dt->owner_class, st->owner_class)) {
                 out->rank = ICS_CONV; out->sub = 0; return;
             }
         }
@@ -821,6 +821,7 @@ static void eval_expr_ics(cx_parser *p, wasmicc_cx_expr *arg, const wasmicc_cx_t
     out->user_is_ctor = 0;
     if (arg == NULL || dst == NULL) return;
     cx_complete_class(p, arg->type, arg->span);
+    if (arg->type == NULL || !wasmicc_cx_type_equal_unqual(arg->type, dt)) cx_complete_class(p, dt, arg->span);
 
     if (arg->kind == WASMICC_CXEXPR_BRACED_INIT) {
         const wasmicc_cx_type *il_elem = NULL;
@@ -931,7 +932,7 @@ wasmicc_cx_expr *cx_materialize_braced_arg(
 wasmicc_cx_expr *cx_finish_call(cx_parser *p, wasmicc_cx_expr *call)
 {
     wasmicc_cx_expr *d;
-    cx_complete_class(p, call->type, call->span);
+    cx_complete_class(p, wasmicc_cx_type_strip_ref(call->type), call->span);
     if (call->type == NULL || !wasmicc_cx_type_is_ref(call->type)) return cx_own_result(p, call);
     d = cx_alloc_expr(p, WASMICC_CXEXPR_UNARY, call->span);
     d->as.unary.op = WASMICC_CUNOP_DEREF;
@@ -1034,7 +1035,7 @@ static wasmicc_cx_expr *resolve_set(
             cx_type_is_record(bound_this->type->pointee) &&
             cx_type_is_record(fty->params[0]->pointee) &&
             !wasmicc_cx_type_equal_unqual(bound_this->type->pointee, fty->params[0]->pointee) &&
-            cx_is_derived(bound_this->type->pointee, fty->params[0]->pointee)) {
+            cx_is_derived(p, bound_this->type->pointee, fty->params[0]->pointee)) {
             uint32_t off = cx_compute_base_offset(bound_this->type->pointee, fty->params[0]->pointee);
             bound_this = cx_adjust_ptr_offset(p, bound_this, fty->params[0], (int32_t)off, sp);
         }
@@ -1366,13 +1367,13 @@ wasmicc_cx_expr *cx_coerce_for_target(
         if (st != NULL && st->kind == WASMICC_CX_PTR &&
             cx_type_is_record(dst_ty->pointee) && cx_type_is_record(st->pointee) &&
             !wasmicc_cx_type_equal_unqual(st->pointee, dst_ty->pointee) &&
-            cx_is_derived(st->pointee, dst_ty->pointee)) {
+            cx_is_derived(p, st->pointee, dst_ty->pointee)) {
             return cx_make_cast(p, dst_ty, e, sp);
         }
     }
     if (cx_type_is_record(dst_ty) && e->type != NULL && cx_type_is_record(e->type) &&
         !wasmicc_cx_type_equal_unqual(e->type, dst_ty) &&
-        cx_is_derived(e->type, dst_ty)) {
+        cx_is_derived(p, e->type, dst_ty)) {
         return cx_step_to_owner_expr(p, e, 0, e->type, dst_ty, sp);
     }
     eval_expr_ics(p, e, dst_ty, &ics);

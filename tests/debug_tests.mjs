@@ -120,6 +120,45 @@ async function checkContainerIndexes({ WASMICCPP, OUT_DIR, fail }) {
     if (release.includes("[]: index") || release.includes("out of range")) fail("dbg_index: a build without -g must hold no index check");
 }
 
+const DEQUE_AT_CPP = `#include <cstdio>
+#include <deque>
+int main() {
+    int which = 0;
+    std::size_t i = 0;
+    if (std::scanf("%d %zu", &which, &i) != 2) return 2;
+    std::deque<int> d{ 1, 2, 3, 4, 5 };
+    const std::deque<int> cd(300, 4);
+    std::printf("%d", which == 0 ? d.at(i) : cd.at(i));
+    return 0;
+}
+`;
+
+/** Checks that deque::at stops every build with a message for a bad index. */
+async function checkDequeAt({ WASMICCPP, OUT_DIR, fail }) {
+    const src = path.join(OUT_DIR, "dbg_deque_at.cpp");
+    const out = path.join(OUT_DIR, "dbg_deque_at.wasm");
+    const sysroot = path.join(process.cwd(), "build", "dist", "sysroot");
+    fs.writeFileSync(src, DEQUE_AT_CPP, "utf8");
+    for (const flags of [["-g"], []]) {
+        const name = `deque at ${flags.join(" ") || "release"}`;
+        const built = spawnSync(WASMICCPP, [...flags, src, "--sysroot", sysroot, "-lstl_rt", "-lc", "-o", out], { encoding: "utf8" });
+        if (built.status !== 0) {
+            fail(`${name}: compile failed:\n${built.stderr}`);
+            continue;
+        }
+        const bytes = fs.readFileSync(out);
+        for (const [which, size, value] of [[0, 5, 5], [1, 300, 4]]) {
+            const good = await runHosted(bytes, `${which} ${size - 1}\n`);
+            if (good.trapped || good.text !== String(value)) fail(`${name}: expected ${value}, got ${JSON.stringify(good.text)}`);
+            for (const bad of [size, 4294967295]) {
+                const want = `deque at: index ${bad} out of range for size ${size}\n`;
+                const r = await runHosted(bytes, `${which} ${bad}\n`);
+                if (!r.trapped || r.text !== want) fail(`${name}: expected a trap with ${JSON.stringify(want)}, got ${JSON.stringify(r.text)}`);
+            }
+        }
+    }
+}
+
 /** Checks code that only broke in large functions or with -g. */
 async function checkDebugLowering({ WASMICC, OUT_DIR, FEATURES, fail }) {
     const src = path.join(OUT_DIR, "dbg_lowering.c");
@@ -154,6 +193,7 @@ WASMICC_EXPORT("through_pointer") int through_pointer(int x) {
 
 export async function runDebugTests({ WASMICC, WASMICCPP, OUT_DIR, FEATURES, fail }) {
     await checkContainerIndexes({ WASMICCPP, OUT_DIR, fail });
+    await checkDequeAt({ WASMICCPP, OUT_DIR, fail });
     await checkDebugLowering({ WASMICC, OUT_DIR, FEATURES, fail });
     const ROOT = process.cwd();
     const LIBC_INC = path.join(ROOT, "runtime", "libc", "include");

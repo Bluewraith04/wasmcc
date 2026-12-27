@@ -8146,8 +8146,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_list_basics", stage: 12, title: "T181: std::list: adding, removing and walking both ways",
-        note: "<list> is not complete yet",
+        id: "t_list_basics", stage: 12, status: "supported", title: "T181: std::list: adding, removing and walking both ways",
         code: c`#include <algorithm>
 #include <cstdio>
 #include <iterator>
@@ -8190,8 +8189,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_forward_list_basics", stage: 12, title: "T182: std::forward_list and its insert_after, erase_after and before_begin",
-        note: "<forward_list> is not complete yet",
+        id: "t_forward_list_basics", stage: 12, status: "supported", title: "T182: std::forward_list and its insert_after, erase_after and before_begin",
         code: c`#include <cstdio>
 #include <forward_list>
 #include <iterator>
@@ -8234,8 +8232,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_deque_basics", stage: 12, title: "T183: std::deque: both ends, indexing, insert and erase",
-        note: "<deque> is not complete yet",
+        id: "t_deque_basics", stage: 12, status: "supported", title: "T183: std::deque: both ends, indexing, insert and erase",
         code: c`#include <algorithm>
 #include <cstdio>
 #include <deque>
@@ -8878,6 +8875,1388 @@ int main() {
     std::function<int(int)> f = nested;
     std::printf("| %d %d %d\n", nested(6), f(2), std::is_placeholder<decltype(_2)>::value);
     return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_list_members", stage: 12, status: "supported", title: "T199: Every member of std::list",
+        code: c`#include <cstdio>
+#include <functional>
+#include <iterator>
+#include <list>
+#include <memory>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+template <typename L>
+static void show(const char *what, const L &l) {
+    std::printf("%-14s %d:", what, (int)l.size());
+    for (const auto &x : l) std::printf(" %d", (int)x);
+    std::printf(" |");
+    for (auto it = l.rbegin(); it != l.rend(); ++it) std::printf(" %d", (int)*it);
+    std::printf("\n");
+}
+
+using ints = std::list<int>;
+static_assert(std::is_same_v<ints::value_type, int>);
+static_assert(std::is_same_v<ints::reference, int &>);
+static_assert(std::is_same_v<ints::const_reference, const int &>);
+static_assert(std::is_same_v<ints::pointer, int *>);
+static_assert(std::is_same_v<ints::const_pointer, const int *>);
+static_assert(std::is_same_v<ints::allocator_type, std::allocator<int>>);
+static_assert(std::is_same_v<ints::size_type, std::size_t>);
+static_assert(std::is_same_v<ints::difference_type, std::ptrdiff_t>);
+static_assert(std::is_same_v<std::iterator_traits<ints::iterator>::iterator_category, std::bidirectional_iterator_tag>);
+static_assert(std::is_same_v<std::iterator_traits<ints::const_iterator>::reference, const int &>);
+static_assert(std::is_same_v<ints::reverse_iterator, std::reverse_iterator<ints::iterator>>);
+static_assert(std::is_convertible_v<ints::iterator, ints::const_iterator>);
+static_assert(!std::is_convertible_v<ints::const_iterator, ints::iterator>);
+static_assert(!std::is_convertible_v<int, ints>);
+
+/* A list may hold the type that contains it. */
+struct Folder {
+    std::string name;
+    std::list<Folder> inside;
+};
+static int count(const Folder &f) {
+    int n = 1;
+    for (const Folder &g : f.inside) n += count(g);
+    return n;
+}
+
+struct Point {
+    int x, y;
+    Point(int a, int b) : x(a), y(b) {}
+};
+
+int main() {
+    ints empty;
+    show("empty", empty);
+    std::printf("%d %d\n", empty.empty(), empty.begin() == empty.end());
+    show("sized", ints(3));
+    show("filled", ints(3, 7));
+    show("braces", ints{3, 7});
+    const int raw[] = {4, 5, 6, 7};
+    ints a(raw, raw + 4);
+    show("range", a);
+    std::list guessed(raw, raw + 2);
+    std::list listed{1.5, 2.5};
+    static_assert(std::is_same_v<decltype(guessed), std::list<int>>);
+    static_assert(std::is_same_v<decltype(listed), std::list<double>>);
+    show("guessed", guessed);
+    show("listed", listed);
+    ints b(a), c(std::move(a));
+    show("copy", b);
+    show("moved", c);
+    show("moved from", a);
+    a = b;
+    show("assigned", a);
+    a = std::move(b);
+    show("move assigned", a);
+    show("moved from", b);
+    b = {9, 8};
+    show("list assigned", b);
+    b.assign(5, 1);
+    show("assign n", b);
+    b.assign(2, 3);
+    show("assign fewer", b);
+    b.assign(raw, raw + 3);
+    show("assign range", b);
+    b.assign({1, 2});
+    show("assign list", b);
+    a = *&a;
+    show("self", a);
+
+    std::printf("%d %d\n", a.front(), a.back());
+    a.front() = 40;
+    a.back() = 70;
+    const ints &ca = a;
+    std::printf("%d %d %d %d\n", ca.front(), ca.back(), *ca.begin(), *std::prev(ca.end()));
+    std::printf("%d %d %d %d\n", *a.cbegin(), *a.crbegin(), *a.rbegin(), *std::prev(a.crend()));
+
+    a.push_back(1);
+    a.push_front(2);
+    std::printf("%d %d\n", a.emplace_back(3), a.emplace_front(4));
+    show("pushed", a);
+    a.pop_back();
+    a.pop_front();
+    show("popped", a);
+    ints::iterator it = std::next(a.begin(), 2);
+    it = a.insert(it, 100);
+    std::printf("%d\n", *it);
+    it = a.insert(it, 2, 200);
+    std::printf("%d\n", *it);
+    it = a.insert(a.cend(), raw, raw + 2);
+    std::printf("%d\n", *it);
+    it = a.insert(a.begin(), {-1, -2});
+    std::printf("%d\n", *it);
+    it = a.insert(it, 0, 5);
+    std::printf("%d\n", *it);
+    it = a.emplace(it, 55);
+    std::printf("%d\n", *it);
+    show("inserted", a);
+    it = a.erase(a.begin());
+    std::printf("%d\n", *it);
+    it = a.erase(a.begin(), std::next(a.begin(), 3));
+    std::printf("%d\n", *it);
+    std::printf("%d\n", a.erase(std::prev(a.end())) == a.end());
+    std::printf("%d\n", a.erase(a.end(), a.end()) == a.end());
+    show("erased", a);
+    a.resize(4);
+    show("smaller", a);
+    a.resize(6);
+    show("larger", a);
+    a.resize(8, 12);
+    show("larger value", a);
+    ints other{1, 2};
+    a.swap(other);
+    show("swapped", a);
+    std::swap(a, other);
+    show("swapped back", a);
+    ints none;
+    a.swap(none);
+    show("swap empty", a);
+    show("swap empty", none);
+    none.clear();
+    show("cleared", none);
+    none.push_back(1);
+    show("used again", none);
+
+    ints s{1, 2, 3}, t{10, 20, 30, 40, 50};
+    s.splice(std::next(s.begin()), t, std::next(t.begin()));
+    show("splice one", s);
+    s.splice(s.end(), t, std::next(t.begin()), t.end());
+    show("splice range", s);
+    show("left", t);
+    s.splice(s.begin(), t);
+    show("splice all", s);
+    show("left", t);
+    s.splice(s.begin(), ints{7, 8});
+    show("splice temp", s);
+    s.splice(s.begin(), s, std::prev(s.end()));
+    show("splice own", s);
+    s.splice(s.end(), s, s.begin(), std::next(s.begin(), 3));
+    show("splice own", s);
+    s.splice(s.begin(), s, s.begin());
+    show("splice same", s);
+    s.reverse();
+    show("reversed", s);
+    s.sort();
+    show("sorted", s);
+    s.sort(std::greater<int>());
+    show("sorted down", s);
+    ints m{95, 25, 15, 6, 0};
+    s.merge(m, std::greater<>());
+    show("merged down", s);
+    show("left", m);
+    s.reverse();
+    s.merge(ints{-5, 26, 100});
+    show("merged", s);
+    s.merge(s);
+    show("merged self", s);
+    s.insert(s.begin(), {-5, -5});
+    s.push_back(100);
+    s.unique();
+    show("unique", s);
+    s.unique([](int x, int y) { return x / 10 == y / 10; });
+    show("unique tens", s);
+    s.push_front(20);
+    s.remove(20);
+    show("removed", s);
+    s.remove(s.front());
+    show("removed own", s);
+    s.remove_if([](int x) { return x % 2 != 0; });
+    show("removed odd", s);
+
+    std::printf("%d%d%d%d%d%d\n", ints{1, 2} == ints{1, 2}, ints{1, 2} != ints{1, 3}, ints{1, 2} < ints{1, 2, 0},
+                ints{2} > ints{1, 9}, ints{} <= ints{}, ints{1} >= ints{2});
+    std::list<Point> points;
+    points.emplace_back(1, 2);
+    points.emplace_front(3, 4);
+    points.emplace(points.end(), 5, 6);
+    for (const Point &p : points) std::printf("(%d,%d)", p.x, p.y);
+    std::printf(" %d\n", points.begin()->y);
+    Folder root{"root", {{"a", {}}, {"b", {{"c", {}}, {"d", {}}}}}};
+    Folder same = root;
+    same.inside.back().inside.pop_front();
+    std::printf("%d %d %s\n", count(root), count(same), same.inside.back().inside.front().name.c_str());
+
+    std::list<std::unique_ptr<int>> owners;
+    owners.push_back(std::make_unique<int>(3));
+    owners.push_front(std::make_unique<int>(1));
+    owners.insert(owners.end(), std::make_unique<int>(2));
+    owners.sort([](const auto &x, const auto &y) { return *x < *y; });
+    std::list<std::unique_ptr<int>> taken = std::move(owners);
+    for (const auto &p : taken) std::printf("%d ", *p);
+    std::printf("%d\n", (int)owners.size());
+    std::list<std::string> words{"pear", "fig", "apple"};
+    words.sort();
+    std::vector<std::string> copy(words.begin(), words.end());
+    for (const std::string &w : copy) std::printf("%s ", w.c_str());
+    std::printf("%d\n", words.max_size() > 1000);
+    ints::const_iterator post = s.begin();
+    ints::const_iterator old = post++;
+    std::printf("%d %d %d\n", *old, *post--, post == s.begin());
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_list_order", stage: 12, status: "supported", title: "T200: The order in which std::list copies, moves, compares and destroys",
+        code: c`#include <cstdio>
+#include <iterator>
+#include <list>
+#include <utility>
+
+/* Prints every copy, move, comparison and destruction, so that the order of the work is visible. */
+struct Loud {
+    int n;
+    Loud() : n(0) { std::printf("+%d ", n); }
+    Loud(int v) : n(v) { std::printf("+%d ", n); }
+    Loud(int a, int b) : n(a * 10 + b) { std::printf("+%d ", n); }
+    Loud(const Loud &o) : n(o.n) { std::printf("c%d ", n); }
+    Loud(Loud &&o) noexcept : n(o.n) { std::printf("m%d ", n); o.n = -1; }
+    Loud &operator=(const Loud &o) { n = o.n; std::printf("C%d ", n); return *this; }
+    Loud &operator=(Loud &&o) noexcept { n = o.n; o.n = -2; std::printf("M%d ", n); return *this; }
+    ~Loud() { std::printf("~%d ", n); }
+    friend bool operator<(const Loud &a, const Loud &b) { std::printf("%d<%d ", a.n, b.n); return a.n < b.n; }
+    friend bool operator==(const Loud &a, const Loud &b) { std::printf("%d=%d ", a.n, b.n); return a.n == b.n; }
+};
+
+static void line(const char *what, const std::list<Loud> &l) {
+    std::printf("| %s %d:", what, (int)l.size());
+    for (const Loud &x : l) std::printf(" %d", x.n);
+    std::printf("\n");
+}
+
+int main() {
+    const Loud raw[] = {5, 6, 7};
+    line("array", {});
+    {
+        std::list<Loud> l;
+        l.push_back(Loud(1)); line("push", l);
+        const Loud two(2);
+        l.push_back(two); line("push copy", l);
+        l.emplace_back(3); l.emplace_front(4, 5); line("emplace", l);
+        l.push_front(l.back()); line("push own", l);
+        l.insert(std::next(l.begin()), two); line("insert", l);
+        l.insert(l.end(), Loud(9)); line("insert moved", l);
+        l.insert(l.begin(), 3, l.back()); line("insert three", l);
+        l.insert(std::next(l.begin()), raw, raw + 3); line("insert range", l);
+        l.erase(std::next(l.begin()), std::next(l.begin(), 4)); line("erase range", l);
+        l.erase(l.begin()); line("erase", l);
+        l.pop_back(); l.pop_front(); line("pop", l);
+        l.resize(4); line("smaller", l);
+        l.resize(6); line("larger", l);
+        l.resize(7, two); line("larger copy", l);
+        std::list<Loud> k(l); line("copy", k);
+        k.resize(2);
+        k = l; line("copy assign", k);
+        l.resize(3);
+        k = l; line("smaller assign", k);
+        k = std::move(l); line("move assign", k);
+        l = {1, 2}; line("list", l);
+        l.assign(raw, raw + 3); line("assign", l);
+        l.assign(2, two); line("assign n", l);
+        l.swap(k); line("swap", l);
+        l.clear(); line("clear", l);
+        std::list<Loud> three(3); line("three", three);
+        std::list<Loud> filled(2, two); line("filled", filled);
+    }
+    std::printf("\n");
+    {
+        std::list<Loud> l;
+        for (int i = 0; i < 11; ++i) l.emplace_back(i * 7 % 11);
+        line("mixed", l);
+        l.sort(); line("sort", l);
+        l.sort(); line("sort again", l);
+        std::list<Loud> odd;
+        for (int i = 1; i < 14; i += 2) odd.emplace_back(i);
+        line("odd", odd);
+        l.merge(odd); line("merge", l);
+        l.unique(); line("unique", l);
+        l.push_front(4);
+        l.insert(l.end(), 2, 4);
+        l.remove(4); line("remove", l);
+        l.remove_if([](const Loud &x) { std::printf("?%d ", x.n); return x.n > 4 && x.n < 9; }); line("remove_if", l);
+        l.reverse(); line("reverse", l);
+        std::list<Loud> two{l.front(), l.back()};
+        std::printf("%d ", two == l);
+        std::printf("%d ", two < l); line("compare", two);
+    }
+    std::printf("\n");
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_list_deque_allocators", stage: 12, status: "supported", title: "T201: Lists and deques with allocators that do and do not follow the container",
+        code: c`#include <cstdio>
+#include <deque>
+#include <forward_list>
+#include <iterator>
+#include <list>
+#include <memory>
+#include <type_traits>
+#include <utility>
+
+static int live_blocks, live_elements;
+
+/* Remembers which pool it belongs to and counts what is still in use. */
+template <typename T, bool Follow>
+struct Pool {
+    using value_type = T;
+    using propagate_on_container_copy_assignment = std::bool_constant<Follow>;
+    using propagate_on_container_move_assignment = std::bool_constant<Follow>;
+    using propagate_on_container_swap = std::bool_constant<Follow>;
+    using is_always_equal = std::false_type;
+    template <typename U>
+    struct rebind { using other = Pool<U, Follow>; };
+    int id;
+    explicit Pool(int i = 0) : id(i) {}
+    template <typename U>
+    Pool(const Pool<U, Follow> &o) : id(o.id) {}
+    T *allocate(std::size_t n) {
+        ++live_blocks;
+        return static_cast<T *>(::operator new(n * sizeof(T)));
+    }
+    void deallocate(T *p, std::size_t) {
+        --live_blocks;
+        ::operator delete(p);
+    }
+    template <typename U, typename... Args>
+    void construct(U *p, Args &&...args) {
+        ++live_elements;
+        ::new (static_cast<void *>(p)) U(std::forward<Args>(args)...);
+    }
+    template <typename U>
+    void destroy(U *p) {
+        --live_elements;
+        p->~U();
+    }
+    Pool select_on_container_copy_construction() const { return Pool(id + 100); }
+};
+template <typename T, typename U, bool F>
+bool operator==(const Pool<T, F> &a, const Pool<U, F> &b) { return a.id == b.id; }
+template <typename T, typename U, bool F>
+bool operator!=(const Pool<T, F> &a, const Pool<U, F> &b) { return a.id != b.id; }
+
+/* Shows whether it was copied or moved. */
+struct Item {
+    int n;
+    const char *how;
+    Item(int v = 0) : n(v), how("new") {}
+    Item(const Item &o) : n(o.n), how("copied") {}
+    Item(Item &&o) : n(o.n), how("moved") { o.how = "gone"; }
+    Item &operator=(const Item &o) { n = o.n; how = "copy-assigned"; return *this; }
+    Item &operator=(Item &&o) { n = o.n; how = "move-assigned"; o.how = "gone"; return *this; }
+};
+
+template <typename C>
+static void show(const char *what, const C &c) {
+    std::printf("  %-10s pool %d:", what, c.get_allocator().id);
+    for (const Item &x : c) std::printf(" %d-%s", x.n, x.how);
+    std::printf("\n");
+}
+
+template <typename C>
+static void try_all(const char *name) {
+    using A = typename C::allocator_type;
+    std::printf("%s\n", name);
+    {
+        const A one(1), two(2);
+        C none(one);
+        show("none", none);
+        C sized(2, one), filled(2, Item(5), one), listed({1, 2, 3}, one);
+        const int raw[] = {7, 8};
+        C range(raw, raw + 2, two);
+        show("sized", sized);
+        show("filled", filled);
+        show("listed", listed);
+        show("range", range);
+        C copy(listed), copy_two(listed, two);
+        show("copy", copy);
+        show("copy two", copy_two);
+        C moved(std::move(copy)), same(std::move(moved), A(101)), other(std::move(same), two);
+        show("moved", moved);
+        show("same", same);
+        show("other", other);
+        other = listed;
+        show("assigned", other);
+        range = std::move(listed);
+        show("moved", range);
+        show("from", listed);
+        sized = std::move(filled);
+        show("moved same", sized);
+        show("from", filled);
+        filled.assign(3, 4);
+        filled.swap(sized);
+        show("swapped", filled);
+        show("swapped", sized);
+        if (std::allocator_traits<A>::propagate_on_container_swap::value) {
+            swap(filled, range);
+            show("swapped", filled);
+            show("swapped", range);
+        }
+    }
+    std::printf("  left %d %d\n", live_blocks, live_elements);
+}
+
+int main() {
+    try_all<std::list<Item, Pool<Item, false>>>("list");
+    try_all<std::list<Item, Pool<Item, true>>>("list, following");
+    try_all<std::forward_list<Item, Pool<Item, false>>>("forward_list");
+    try_all<std::forward_list<Item, Pool<Item, true>>>("forward_list, following");
+    try_all<std::deque<Item, Pool<Item, false>>>("deque");
+    try_all<std::deque<Item, Pool<Item, true>>>("deque, following");
+    const int raw[] = {3, 1, 2};
+    std::list guess(raw, raw + 3, Pool<int, true>(4));
+    static_assert(std::is_same_v<decltype(guess), std::list<int, Pool<int, true>>>);
+    guess.sort();
+    guess.remove(2);
+    guess.unique();
+    std::printf("%d %d %d %d\n", (int)guess.size(), guess.front(), guess.back(), guess.get_allocator().id);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_forward_list_members", stage: 12, status: "supported", title: "T202: Every member of std::forward_list",
+        code: c`#include <cstdio>
+#include <forward_list>
+#include <functional>
+#include <iterator>
+#include <memory>
+#include <string>
+#include <type_traits>
+#include <utility>
+
+using ints = std::forward_list<int>;
+static_assert(std::is_same_v<ints::value_type, int>);
+static_assert(std::is_same_v<ints::reference, int &>);
+static_assert(std::is_same_v<ints::const_reference, const int &>);
+static_assert(std::is_same_v<ints::pointer, int *>);
+static_assert(std::is_same_v<ints::const_pointer, const int *>);
+static_assert(std::is_same_v<ints::allocator_type, std::allocator<int>>);
+static_assert(std::is_same_v<ints::size_type, std::size_t>);
+static_assert(std::is_same_v<ints::difference_type, std::ptrdiff_t>);
+static_assert(std::is_same_v<std::iterator_traits<ints::iterator>::iterator_category, std::forward_iterator_tag>);
+static_assert(std::is_convertible_v<ints::iterator, ints::const_iterator>);
+static_assert(!std::is_convertible_v<ints::const_iterator, ints::iterator>);
+static_assert(sizeof(ints) == sizeof(void *));
+
+template <typename L>
+static void show(const char *what, const L &l) {
+    std::printf("%-14s:", what);
+    for (const auto &x : l) std::printf(" %d", (int)x);
+    std::printf("\n");
+}
+
+struct Tree {
+    int value;
+    std::forward_list<Tree> children;
+};
+static int sum(const Tree &t) {
+    int n = t.value;
+    for (const Tree &c : t.children) n += sum(c);
+    return n;
+}
+
+int main() {
+    ints empty;
+    show("empty", empty);
+    std::printf("%d %d %d\n", empty.empty(), empty.begin() == empty.end(), std::next(empty.before_begin()) == empty.end());
+    show("sized", ints(3));
+    show("filled", ints(3, 7));
+    show("braces", ints{3, 7});
+    const int raw[] = {4, 5, 6, 7};
+    ints a(raw, raw + 4);
+    show("range", a);
+    std::forward_list guessed(raw, raw + 2);
+    std::forward_list listed{1.5, 2.5};
+    static_assert(std::is_same_v<decltype(guessed), std::forward_list<int>>);
+    static_assert(std::is_same_v<decltype(listed), std::forward_list<double>>);
+    show("guessed", guessed);
+    show("listed", listed);
+    ints b(a), c(std::move(a));
+    show("copy", b);
+    show("moved", c);
+    show("moved from", a);
+    a = b;
+    show("assigned", a);
+    a = std::move(b);
+    show("move assigned", a);
+    show("moved from", b);
+    b = {9, 8};
+    show("list assigned", b);
+    b.assign(5, 1);
+    show("assign n", b);
+    b.assign(2, 3);
+    show("assign fewer", b);
+    b.assign(raw, raw + 3);
+    show("assign range", b);
+    b.assign({1, 2});
+    show("assign list", b);
+
+    a.front() = 40;
+    const ints &ca = a;
+    std::printf("%d %d %d\n", ca.front(), *ca.begin(), *std::next(ca.before_begin()));
+    std::printf("%d %d\n", *a.cbegin(), *std::next(a.cbefore_begin(), 2));
+    a.push_front(1);
+    std::printf("%d\n", a.emplace_front(2));
+    a.pop_front();
+    ints::iterator it = a.insert_after(a.before_begin(), 10);
+    std::printf("%d\n", *it);
+    it = a.insert_after(it, 2, 20);
+    std::printf("%d %d\n", *it, *std::next(it));
+    it = a.insert_after(it, raw, raw + 2);
+    std::printf("%d %d\n", *it, *std::next(it));
+    it = a.insert_after(it, {-1, -2});
+    std::printf("%d %d\n", *it, *std::next(it));
+    it = a.insert_after(it, 0, 3);
+    std::printf("%d\n", *it);
+    it = a.insert_after(it, raw, raw);
+    std::printf("%d\n", *it);
+    it = a.emplace_after(a.cbefore_begin(), 99);
+    std::printf("%d\n", *it);
+    show("inserted", a);
+    it = a.erase_after(a.begin());
+    std::printf("%d\n", *it);
+    it = a.erase_after(a.begin(), std::next(a.begin(), 3));
+    std::printf("%d\n", *it);
+    std::printf("%d\n", a.erase_after(std::next(a.begin(), 7), a.end()) == a.end());
+    show("erased", a);
+    a.resize(4);
+    show("smaller", a);
+    a.resize(6);
+    show("larger", a);
+    a.resize(8, 12);
+    show("larger value", a);
+    a.swap(b);
+    show("swapped", a);
+    std::swap(a, b);
+    show("swapped back", a);
+    b.clear();
+    show("cleared", b);
+
+    ints s{1, 2, 3}, t{10, 20, 30, 40, 50};
+    s.splice_after(s.begin(), t, t.begin());
+    show("splice one", s);
+    s.splice_after(s.before_begin(), t, std::next(t.begin()), t.end());
+    show("splice range", s);
+    show("left", t);
+    s.splice_after(std::next(s.begin(), 4), t);
+    show("splice all", s);
+    show("left", t);
+    s.splice_after(s.before_begin(), ints{7, 8});
+    show("splice temp", s);
+    s.splice_after(s.before_begin(), s, std::next(s.begin(), 2));
+    show("splice own", s);
+    s.splice_after(s.begin(), s, s.begin());
+    show("splice same", s);
+    s.splice_after(s.begin(), s, s.begin(), std::next(s.begin()));
+    show("splice none", s);
+    s.reverse();
+    show("reversed", s);
+    s.sort();
+    show("sorted", s);
+    s.sort(std::greater<int>());
+    show("sorted down", s);
+    ints m{95, 25, 15, 6, 0};
+    s.merge(m, std::greater<>());
+    show("merged down", s);
+    show("left", m);
+    s.reverse();
+    s.merge(ints{-5, 26, 100});
+    show("merged", s);
+    s.merge(s);
+    s.insert_after(s.before_begin(), {-5, -5});
+    s.unique();
+    show("unique", s);
+    s.unique([](int x, int y) { return x / 10 == y / 10; });
+    show("unique tens", s);
+    s.push_front(20);
+    s.remove(20);
+    show("removed", s);
+    s.remove(s.front());
+    show("removed own", s);
+    s.remove_if([](int x) { return x % 2 != 0; });
+    show("removed odd", s);
+
+    std::printf("%d%d%d%d%d%d%d\n", ints{1, 2} == ints{1, 2}, ints{1, 2} != ints{1, 3}, ints{1, 2} < ints{1, 2, 0},
+                ints{2} > ints{1, 9}, ints{} <= ints{}, ints{1} >= ints{2}, ints{1} == ints{1, 2});
+    Tree root{1, {{2, {}}, {3, {{4, {}}, {5, {}}}}}};
+    Tree same = root;
+    same.children.pop_front();
+    std::printf("%d %d\n", sum(root), sum(same));
+    std::forward_list<std::unique_ptr<std::string>> owners;
+    owners.push_front(std::make_unique<std::string>("pear"));
+    owners.emplace_front(new std::string("fig"));
+    owners.insert_after(owners.begin(), std::make_unique<std::string>("apple"));
+    owners.sort([](const auto &x, const auto &y) { return *x < *y; });
+    auto taken = std::move(owners);
+    for (const auto &p : taken) std::printf("%s ", p->c_str());
+    std::printf("%d %d\n", owners.empty(), taken.max_size() > 1000);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_forward_list_order", stage: 12, status: "supported", title: "T203: The order in which std::forward_list copies, moves, compares and destroys",
+        code: c`#include <cstdio>
+#include <forward_list>
+#include <iterator>
+#include <utility>
+
+/* Prints every copy, move, comparison and destruction, so that the order of the work is visible. */
+struct Loud {
+    int n;
+    Loud() : n(0) { std::printf("+%d ", n); }
+    Loud(int v) : n(v) { std::printf("+%d ", n); }
+    Loud(int a, int b) : n(a * 10 + b) { std::printf("+%d ", n); }
+    Loud(const Loud &o) : n(o.n) { std::printf("c%d ", n); }
+    Loud(Loud &&o) noexcept : n(o.n) { std::printf("m%d ", n); o.n = -1; }
+    Loud &operator=(const Loud &o) { n = o.n; std::printf("C%d ", n); return *this; }
+    Loud &operator=(Loud &&o) noexcept { n = o.n; o.n = -2; std::printf("M%d ", n); return *this; }
+    ~Loud() { std::printf("~%d ", n); }
+    friend bool operator<(const Loud &a, const Loud &b) { std::printf("%d<%d ", a.n, b.n); return a.n < b.n; }
+    friend bool operator==(const Loud &a, const Loud &b) { std::printf("%d=%d ", a.n, b.n); return a.n == b.n; }
+};
+
+static void line(const char *what, const std::forward_list<Loud> &l) {
+    std::printf("| %s:", what);
+    for (const Loud &x : l) std::printf(" %d", x.n);
+    std::printf("\n");
+}
+
+int main() {
+    const Loud raw[] = {5, 6, 7};
+    line("array", {});
+    {
+        std::forward_list<Loud> l;
+        l.push_front(Loud(1)); line("push", l);
+        const Loud two(2);
+        l.push_front(two); line("push copy", l);
+        l.emplace_front(3); l.emplace_front(4, 5); line("emplace", l);
+        l.push_front(l.front()); line("push own", l);
+        l.insert_after(l.begin(), two); line("insert", l);
+        l.insert_after(l.before_begin(), Loud(9)); line("insert moved", l);
+        l.emplace_after(l.begin(), 8, 8); line("emplace after", l);
+        l.insert_after(l.begin(), 3, l.front()); line("insert three", l);
+        l.insert_after(l.begin(), raw, raw + 3); line("insert range", l);
+        l.erase_after(l.begin(), std::next(l.begin(), 4)); line("erase range", l);
+        l.erase_after(l.begin()); line("erase", l);
+        l.pop_front(); line("pop", l);
+        l.resize(4); line("smaller", l);
+        l.resize(6); line("larger", l);
+        l.resize(7, two); line("larger copy", l);
+        std::forward_list<Loud> k(l); line("copy", k);
+        k.resize(2);
+        k = l; line("copy assign", k);
+        l.resize(3);
+        k = l; line("smaller assign", k);
+        k = std::move(l); line("move assign", k);
+        l = {1, 2}; line("list", l);
+        l.assign(raw, raw + 3); line("assign", l);
+        l.assign(2, two); line("assign n", l);
+        l.swap(k); line("swap", l);
+        l.clear(); line("clear", l);
+        std::forward_list<Loud> three(3); line("three", three);
+        std::forward_list<Loud> filled(2, two); line("filled", filled);
+    }
+    std::printf("\n");
+    {
+        std::forward_list<Loud> l;
+        for (int i = 0; i < 11; ++i) l.emplace_front(i * 7 % 11);
+        line("mixed", l);
+        l.sort(); line("sort", l);
+        l.sort(); line("sort again", l);
+        std::forward_list<Loud> odd;
+        for (int i = 13; i > 0; i -= 2) odd.emplace_front(i);
+        line("odd", odd);
+        l.merge(odd); line("merge", l);
+        l.unique(); line("unique", l);
+        l.push_front(4);
+        l.insert_after(std::next(l.begin(), 7), 2, 4);
+        l.remove(4); line("remove", l);
+        l.remove_if([](const Loud &x) { std::printf("?%d ", x.n); return x.n > 4 && x.n < 9; }); line("remove_if", l);
+        l.reverse(); line("reverse", l);
+        std::forward_list<Loud> two{l.front(), 3};
+        std::printf("%d ", two == l);
+        std::printf("%d ", two < l); line("compare", two);
+    }
+    std::printf("\n");
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_deque_members", stage: 12, status: "supported", title: "T204: Every member of std::deque and a long run of random edits",
+        code: c`#include <algorithm>
+#include <cstdio>
+#include <deque>
+#include <functional>
+#include <iterator>
+#include <memory>
+#include <numeric>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+using ints = std::deque<int>;
+static_assert(std::is_same_v<ints::value_type, int>);
+static_assert(std::is_same_v<ints::reference, int &>);
+static_assert(std::is_same_v<ints::const_reference, const int &>);
+static_assert(std::is_same_v<ints::pointer, int *>);
+static_assert(std::is_same_v<ints::const_pointer, const int *>);
+static_assert(std::is_same_v<ints::allocator_type, std::allocator<int>>);
+static_assert(std::is_same_v<ints::size_type, std::size_t>);
+static_assert(std::is_same_v<ints::difference_type, std::ptrdiff_t>);
+static_assert(std::is_same_v<std::iterator_traits<ints::iterator>::iterator_category, std::random_access_iterator_tag>);
+static_assert(std::is_same_v<ints::const_reverse_iterator, std::reverse_iterator<ints::const_iterator>>);
+static_assert(std::is_convertible_v<ints::iterator, ints::const_iterator>);
+static_assert(!std::is_convertible_v<ints::const_iterator, ints::iterator>);
+
+template <typename D>
+static void show(const char *what, const D &d) {
+    std::printf("%-14s %d:", what, (int)d.size());
+    for (const auto &x : d) std::printf(" %d", (int)x);
+    std::printf("\n");
+}
+/* A short fingerprint of a long deque. */
+static void mark(const char *what, const ints &d) {
+    unsigned h = 17;
+    for (int x : d) h = h * 31 + (unsigned)x;
+    unsigned k = 17;
+    for (std::size_t i = 0; i < d.size(); ++i) k = k * 31 + (unsigned)d[i];
+    std::printf("%-14s %d %u %d", what, (int)d.size(), h, h == k);
+    if (!d.empty()) std::printf(" %d %d", d.front(), d.back());
+    std::printf("\n");
+}
+
+struct Big {
+    int id;
+    char filler[700];
+    Big(int i) : id(i) { filler[0] = (char)i; }
+};
+
+int main() {
+    ints empty;
+    show("empty", empty);
+    std::printf("%d %d %d\n", empty.empty(), empty.begin() == empty.end(), (int)(empty.end() - empty.begin()));
+    show("sized", ints(3));
+    show("filled", ints(3, 7));
+    show("braces", ints{3, 7});
+    const int raw[] = {4, 5, 6, 7};
+    ints a(raw, raw + 4);
+    show("range", a);
+    std::deque guessed(raw, raw + 2);
+    std::deque listed{1.5, 2.5};
+    static_assert(std::is_same_v<decltype(guessed), std::deque<int>>);
+    static_assert(std::is_same_v<decltype(listed), std::deque<double>>);
+    show("guessed", guessed);
+    show("listed", listed);
+    ints b(a), c(std::move(a));
+    show("copy", b);
+    show("moved", c);
+    show("moved from", a);
+    a.push_front(1);
+    show("used again", a);
+    a = b;
+    a = std::move(b);
+    show("move assigned", a);
+    show("moved from", b);
+    b = {9, 8};
+    show("list assigned", b);
+    b.assign(5, 1);
+    show("assign n", b);
+    b.assign(2, 3);
+    show("assign fewer", b);
+    b.assign(raw, raw + 3);
+    show("assign range", b);
+    b.assign({1, 2});
+    show("assign list", b);
+    const ints &ca = a;
+    a[1] = 50;
+    a.at(2) = 60;
+    std::printf("%d %d %d %d %d\n", ca[1], ca.at(2), ca.front(), ca.back(), *ca.rbegin());
+    std::printf("%d %d\n", a.emplace_back(8), a.emplace_front(3));
+    a.push_back(9);
+    a.push_front(2);
+    show("pushed", a);
+    a.pop_back();
+    a.pop_front();
+    show("popped", a);
+    ints::iterator it = a.insert(a.begin() + 2, 100);
+    std::printf("%d %d\n", *it, (int)(it - a.begin()));
+    it = a.insert(a.end() - 1, 2, 200);
+    std::printf("%d %d\n", *it, (int)(it - a.begin()));
+    it = a.insert(a.begin() + 1, raw, raw + 3);
+    std::printf("%d %d\n", *it, (int)(it - a.begin()));
+    it = a.insert(a.cend(), {-1, -2});
+    std::printf("%d %d\n", *it, (int)(it - a.begin()));
+    it = a.emplace(a.begin() + 3, 55);
+    std::printf("%d %d\n", *it, (int)(it - a.begin()));
+    it = a.insert(a.begin() + 3, 0, 1);
+    std::printf("%d %d\n", *it, (int)(it - a.begin()));
+    show("inserted", a);
+    a.insert(a.begin() + 2, 3, a[1]);
+    a.insert(a.end() - 2, 3, a.back());
+    a.insert(a.begin() + 1, 4, a[9]);
+    show("inserted own", a);
+    it = a.erase(a.begin() + 1);
+    std::printf("%d %d\n", *it, (int)(it - a.begin()));
+    it = a.erase(a.end() - 2);
+    std::printf("%d %d\n", *it, (int)(it - a.begin()));
+    it = a.erase(a.begin() + 1, a.begin() + 5);
+    std::printf("%d %d\n", *it, (int)(it - a.begin()));
+    it = a.erase(a.end() - 5, a.end() - 1);
+    std::printf("%d %d\n", *it, (int)(it - a.begin()));
+    std::printf("%d\n", a.erase(a.begin(), a.begin()) == a.begin());
+    show("erased", a);
+    a.resize(4);
+    a.resize(6);
+    a.resize(8, 12);
+    show("resized", a);
+    a.swap(b);
+    std::swap(a, b);
+    show("swapped", b);
+    a.shrink_to_fit();
+    show("shrunk", a);
+    a.clear();
+    a.shrink_to_fit();
+    show("cleared", a);
+    std::printf("%d%d%d%d%d%d\n", ints{1, 2} == ints{1, 2}, ints{1, 2} != ints{1, 3}, ints{1, 2} < ints{1, 2, 0},
+                ints{2} > ints{1, 9}, ints{} <= ints{}, ints{1} >= ints{2});
+
+    ints d;
+    for (int i = 0; i < 3000; ++i) i % 3 ? d.push_back(i) : d.push_front(-i);
+    mark("grown", d);
+    int *held = &d[1500];
+    const int value = *held;
+    for (int i = 0; i < 2000; ++i) { d.push_front(i); d.push_back(i); }
+    std::printf("%d %d\n", *held == value, &d[3500] == held);
+    std::vector<int> model(d.begin(), d.end());
+    std::printf("%d\n", std::equal(d.begin(), d.end(), model.begin()));
+    unsigned seed = 5;
+    for (int i = 0; i < 300; ++i) {
+        seed = seed * 1103515245u + 12345u;
+        const int at = (int)((seed >> 8) % (model.size() + 1)), n = (int)((seed >> 4) % 90);
+        if (i % 3 == 2) {
+            const int last = std::min(at + n * 2, (int)model.size());
+            d.erase(d.begin() + at, d.begin() + last);
+            model.erase(model.begin() + at, model.begin() + last);
+        } else if (i % 3 == 1) {
+            d.insert(d.begin() + at, n, i);
+            model.insert(model.begin() + at, n, i);
+        } else {
+            const std::vector<int> part(model.begin(), model.begin() + n);
+            d.insert(d.begin() + at, part.begin(), part.end());
+            model.insert(model.begin() + at, part.begin(), part.end());
+        }
+        if (d.size() != model.size() || !std::equal(d.begin(), d.end(), model.begin())) std::printf("wrong %d\n", i);
+    }
+    mark("edited", d);
+    std::sort(d.begin(), d.end());
+    std::printf("%d ", std::is_sorted(d.begin(), d.end()));
+    std::printf("%d ", (int)(std::lower_bound(d.begin(), d.end(), 1000) - d.begin()));
+    std::reverse(d.begin(), d.end());
+    std::rotate(d.begin(), d.begin() + 777, d.end());
+    std::printf("%lld\n", std::accumulate(d.begin(), d.end(), 0ll));
+    mark("rotated", d);
+    ints::iterator i = d.begin(), e = d.end();
+    ints::const_iterator j = i + 700;
+    std::printf("%d %d %d %d\n", (int)(j - i), (int)(i - j), j > i, i[700] == *j);
+    j += -300; j -= 100; --j; j++; ++j; j--;
+    std::printf("%d %d %d\n", (int)(j - d.cbegin()), *(2 + j) == d[302], j <= e);
+    long steps = 0;
+    for (ints::reverse_iterator r = d.rbegin(); r != d.rend(); ++r) steps += *r;
+    for (; e != i; ) steps -= *--e;
+    std::printf("%ld\n", steps);
+    for (int k = 0; k < 20000; ++k) { d.push_back(k); d.pop_front(); }
+    mark("queue", d);
+    for (int k = 0; k < 20000; ++k) { d.push_front(k); d.pop_back(); }
+    mark("backwards", d);
+    while (d.size() > 1) { d.pop_front(); if (d.size() > 1) d.pop_back(); }
+    mark("emptied", d);
+
+    std::deque<Big> bigs;
+    for (int k = 0; k < 40; ++k) k % 2 ? bigs.emplace_back(k) : bigs.emplace_front(k);
+    bigs.erase(bigs.begin() + 5, bigs.begin() + 25);
+    for (const Big &x : bigs) std::printf("%d ", x.id);
+    std::printf("\n");
+    std::deque<std::string> words{"pear", "fig", "a rather long word that needs memory"};
+    words.insert(words.begin() + 1, words.back());
+    words.push_front(words.back());
+    std::sort(words.begin(), words.end());
+    for (const std::string &w : words) std::printf("%s,", w.c_str());
+    std::deque<std::unique_ptr<int>> owners;
+    owners.push_back(std::make_unique<int>(3));
+    owners.push_front(std::make_unique<int>(1));
+    owners.insert(owners.begin() + 1, std::make_unique<int>(2));
+    owners.erase(owners.begin());
+    std::deque<std::unique_ptr<int>> taken = std::move(owners);
+    for (const auto &p : taken) std::printf(" %d", *p);
+    std::printf(" %d %d\n", (int)owners.size(), taken.max_size() > 1000);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_deque_order", stage: 12, status: "supported", title: "T205: The order in which std::deque copies, moves and destroys",
+        code: c`#include <cstdio>
+#include <deque>
+#include <iterator>
+#include <list>
+#include <utility>
+
+/* Prints every copy, move and destruction, so that the order of the work is visible. */
+struct Loud {
+    int n;
+    Loud() : n(0) { std::printf("+%d ", n); }
+    Loud(int v) : n(v) { std::printf("+%d ", n); }
+    Loud(int a, int b) : n(a * 10 + b) { std::printf("+%d ", n); }
+    Loud(const Loud &o) : n(o.n) { std::printf("c%d ", n); }
+    Loud(Loud &&o) noexcept : n(o.n) { std::printf("m%d ", n); o.n = -1; }
+    Loud &operator=(const Loud &o) { n = o.n; std::printf("C%d ", n); return *this; }
+    Loud &operator=(Loud &&o) noexcept { n = o.n; o.n = -2; std::printf("M%d ", n); return *this; }
+    ~Loud() { std::printf("~%d ", n); }
+};
+
+static void line(const char *what, const std::deque<Loud> &d) {
+    std::printf("| %s %d:", what, (int)d.size());
+    for (const Loud &x : d) std::printf(" %d", x.n);
+    std::printf("\n");
+}
+
+/* Gives each number once, as a stream does. */
+struct Source {
+    using iterator_category = std::input_iterator_tag;
+    using value_type = int;
+    using difference_type = std::ptrdiff_t;
+    using pointer = const int *;
+    using reference = int;
+    int at;
+    int operator*() const { return at; }
+    Source &operator++() { ++at; return *this; }
+    Source operator++(int) { Source old = *this; ++at; return old; }
+    bool operator==(const Source &o) const { return at == o.at; }
+    bool operator!=(const Source &o) const { return at != o.at; }
+};
+
+int main() {
+    const Loud raw[] = {5, 6, 7};
+    line("array", {});
+    {
+        std::deque<Loud> d;
+        d.push_back(Loud(1)); line("push", d);
+        const Loud two(2);
+        d.push_back(two); line("push copy", d);
+        d.emplace_back(3); d.emplace_front(4, 5); line("emplace", d);
+        d.push_front(d.back()); d.push_front(Loud(6)); line("push front", d);
+        d.insert(d.begin(), two); line("insert first", d);
+        d.insert(d.end(), two); line("insert last", d);
+        d.insert(d.begin() + 1, two); line("insert second", d);
+        d.insert(d.begin() + 3, Loud(9)); line("insert front half", d);
+        d.insert(d.end() - 1, d[3]); line("insert near end", d);
+        d.emplace(d.end() - 3, 8, 8); line("emplace back half", d);
+        d.insert(d.begin() + 1, 3, two); line("three near start", d);
+        d.insert(d.begin() + 4, 2, d[2]); line("two in front half", d);
+        d.insert(d.end() - 1, 3, two); line("three near end", d);
+        d.insert(d.end() - 4, 2, d.back()); line("two in back half", d);
+        d.insert(d.begin() + 1, raw, raw + 3); line("range near start", d);
+        d.insert(d.begin() + 5, raw, raw + 3); line("range in front half", d);
+        d.insert(d.end() - 1, raw, raw + 3); line("range near end", d);
+        d.insert(d.end() - 5, raw, raw + 3); line("range in back half", d);
+        d.erase(d.begin()); line("erase first", d);
+        d.erase(d.begin() + 2); line("erase front half", d);
+        d.erase(d.end() - 1); line("erase last", d);
+        d.erase(d.end() - 3); line("erase back half", d);
+        d.erase(d.begin() + 2, d.begin() + 8); line("erase front range", d);
+        d.erase(d.end() - 9, d.end() - 2); line("erase back range", d);
+        d.pop_back(); d.pop_front(); line("pop", d);
+        d.resize(4); line("smaller", d);
+        d.resize(6); line("larger", d);
+        d.resize(7, two); line("larger copy", d);
+        d.shrink_to_fit(); line("shrink", d);
+        std::deque<Loud> k(d); line("copy", k);
+        k.resize(2);
+        k = d; line("copy assign", k);
+        d.resize(3);
+        k = d; line("smaller assign", k);
+        k = std::move(d); line("move assign", k);
+        d = {1, 2}; line("list", d);
+        d.assign(raw, raw + 3); line("assign", d);
+        d.assign(2, two); line("assign n", d);
+        const std::list<int> chain{31, 32, 33};
+        d.assign(chain.begin(), chain.end()); line("assign chain", d);
+        d.insert(d.begin() + 1, chain.begin(), chain.end()); line("insert chain", d);
+        d.assign(Source{1}, Source{5}); line("assign source", d);
+        d.swap(k); line("swap", d);
+        d.clear(); line("clear", d);
+        std::deque<Loud> three(3); line("three", three);
+        std::deque<Loud> filled(2, two); line("filled", filled);
+        std::deque<Loud> read(Source{7}, Source{9}); line("read", read);
+    }
+    std::printf("\n");
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_init_list_lifetime", stage: 12, status: "supported", title: "T206: How long the array behind a braced list lives",
+        code: c`#include <cstdio>
+#include <initializer_list>
+struct L {
+    int n;
+    L(int v) : n(v) { std::printf("+%d ", n); }
+    L(const L &o) : n(o.n) { std::printf("c%d ", n); }
+    ~L() { std::printf("~%d ", n); }
+};
+struct Box {
+    int sum = 0;
+    Box(std::initializer_list<L> l) { for (const L &x : l) sum += x.n; std::printf("box "); }
+    Box(int, std::initializer_list<L> l) { for (const L &x : l) sum += x.n; std::printf("box2 "); }
+    ~Box() { std::printf("~box "); }
+};
+struct Holder {
+    Box b{L(7), L(8)};
+    Holder() { std::printf("holder "); }
+};
+static void take(const Box &b) { std::printf("take%d ", b.sum); }
+int main() {
+    L a(1);
+    { Box b{a, a}; std::printf("| "); }
+    std::printf("\n");
+    { Box b = {a, L(3)}; std::printf("| "); }
+    std::printf("\n");
+    { Box b({a, 4}); std::printf("| "); }
+    std::printf("\n");
+    { Box b(1, {a, 5}); std::printf("| "); }
+    std::printf("\n");
+    { Box b = Box{a, 6}; std::printf("| "); }
+    std::printf("\n");
+    { take({a, 7}); std::printf("| "); }
+    std::printf("\n");
+    { const Box &r = {a, 8}; std::printf("| %d ", r.sum); }
+    std::printf("\n");
+    { std::initializer_list<L> l = {a, 9}; std::printf("| %d ", (int)l.size()); }
+    std::printf("\n");
+    { std::initializer_list<L> l{a, 9}; std::printf("| %d ", (int)l.size()); }
+    std::printf("\n");
+    { auto l = {L(1), L(2)}; std::printf("| %d ", (int)l.size()); }
+    std::printf("\n");
+    { Holder h; std::printf("| "); }
+    std::printf("\n");
+    { Box bs[] = {{a, 1}, {a, 2}}; std::printf("| %d ", bs[1].sum); }
+    std::printf("\n");
+    { Box *p = new Box{a, 2}; std::printf("| "); delete p; }
+    std::printf("\n");
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_class_named_early", stage: 12, status: "supported", title: "T207: A template argument class that is still being defined",
+        code: c`#include <cstdio>
+/* A template argument that is a class template name must not complete that class. */
+template <typename T> struct Node { Node *next; T value; };
+template <typename T> struct Alloc { using value_type = T; T *get() { return nullptr; } static int size() { return sizeof(T); } };
+template <typename A> struct Traits {
+    using type = typename A::value_type;
+    using pointer = type *;
+    static pointer none() { return nullptr; }
+};
+template <typename T> struct List {
+    using node = Node<T>;
+    using traits = Traits<Alloc<node>>;
+    typename traits::pointer first = nullptr;
+    int size() const { return Alloc<node>::size(); }
+};
+struct Folder { int id; List<Folder> inside; };
+int main() {
+    Folder f{3, {}};
+    std::printf("%d %d %d\n", f.id, f.inside.first == nullptr, f.inside.size() == (int)sizeof(Node<Folder>));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_class_completed_on_use", stage: 12, status: "supported", title: "T208: Classes that only a pointer or reference named before their use",
+        code: c`#include <cstdio>
+#include <type_traits>
+/* Each kind of use of a pointer or reference to a class that nothing completed before. */
+template <int N> struct Base { int b = N; int base() const { return b; } };
+template <int N> struct C : Base<N> {
+    int v = N * 10;
+    int get() const { return v; }
+    static int s() { return N; }
+    int operator()(int x) const { return x + v; }
+    int operator[](int i) const { return v + i; }
+    C &operator++() { ++v; return *this; }
+    C &operator+=(int x) { v += x; return *this; }
+    operator int() const { return v; }
+    int *begin() { return &v; }
+    int *end() { return &v + 1; }
+    friend int hidden(const C &c) { return c.v + 1; }
+    friend bool operator==(const C &a, const C &b) { return a.v == b.v; }
+    ~C() { std::printf("~%d ", N); }
+};
+template <int N> void *raw() { return ::operator new(sizeof(C<N>) * 3); }
+static char room[64 * 40];
+template <int N> C<N> *at() { return reinterpret_cast<C<N> *>(room + 64 * N); }
+
+static int arrow(C<1> *p) { return p->v; }
+static int method(C<2> *p) { return p->get(); }
+static int ref(C<3> &r) { return r.v; }
+static int call(C<4> &r) { return r(1); }
+static int index(C<5> &r) { return r[2]; }
+static int conv(C<6> &r) { return r; }
+static int inc(C<7> &r) { ++r; r += 2; return r.v; }
+static int adl(C<8> &r) { return hidden(r); }
+static int equal(C<9> &a, C<9> &b) { return a == b; }
+static int up(C<10> *p) { Base<10> *b = p; return b->b; }
+static int up_ref(C<11> &r) { const Base<11> &b = r; return b.b; }
+static int down(Base<12> *b) { return static_cast<C<12> *>(b)->v; }
+static long step(C<13> *p) { return (char *)(p + 2) - (char *)p == 2 * (long)sizeof(int) * 2; }
+static long diff(C<14> *p, C<14> *q) { return q - p; }
+static int sub(C<15> *p) { return p[1].v; }
+static int star(C<16> *p) { return (*p).v; }
+static int copy(C<17> &r) { auto c = r; return c.v; }
+static int loop(C<18> &r) { int n = 0; for (int x : r) n += x; return n; }
+static int destroy(C<19> *p) { p->~C(); return 1; }
+static int member(C<20> *p) { int C<20>::*m = &C<20>::v; return p->*m; }
+static int overload(const void *) { return 0; }
+static int overload(const Base<21> *) { return 1; }
+static int choose(C<21> *p) { return overload(p); }
+static int next(C<22> *p) { ++p; return (int)((char *)p - (room + 64 * 22)) == (int)sizeof(C<22>); }
+static int cond(bool x, C<23> *p, Base<23> *q) { return (x ? p : q)->b; }
+static int compare(C<24> *p, Base<24> *q) { return p == q; }
+static int through(C<25> **p) { return (*p)->v; }
+template <typename T> int deduce(const Base<26> &, T *p) { return p->b; }
+static int infer(C<26> *p) { return deduce(*p, p); }
+struct Keep {
+    C<27> *p;
+    C<28> &r;
+    int sum() const { return p->v + r.v; }
+};
+static int kept(C<27> *p, C<28> &r) { return Keep{p, r}.sum(); }
+static int lambda(C<29> *p) { return [p] { return p->v; }(); }
+static int trait(C<30> *) { return std::is_base_of_v<Base<30>, C<30>>; }
+using P31 = C<31> *;
+static int alias(P31 p) { return p->v; }
+static int assign(C<32> &a, C<32> &b) { b.v = 5; a = b; return a.v; }
+static int comma(C<33> *p) { return (0, p)->base(); }
+static C<34> *give(C<34> *p) { return p; }
+static int given(C<34> *p) { return give(p)->v; }
+static int structured(C<35> *p) { auto &[x] = static_cast<Base<35> &>(*p); return x; }
+
+template <int N> C<N> *make() { return new (at<N>()) C<N>; }
+inline void *operator new(std::size_t, C<36> *p) { return p; }
+#include <new>
+
+int main() {
+    C<9> *nine = make<9>();
+    std::printf("%d %d %d %d %d\n", arrow(make<1>()), method(make<2>()), ref(*make<3>()), call(*make<4>()), index(*make<5>()));
+    std::printf("%d %d %d %d\n", conv(*make<6>()), inc(*make<7>()), adl(*make<8>()), equal(*nine, *nine));
+    std::printf("%d %d %d %ld %ld\n", up(make<10>()), up_ref(*make<11>()), down(make<12>()), step(at<13>()), diff(at<14>(), at<14>() + 3));
+    make<15>();
+    std::printf("%d %d %d %d %d\n", sub(at<15>()) != -1, star(make<16>()), copy(*make<17>()), loop(*make<18>()), destroy(make<19>()));
+    std::printf("%d %d %d %d %d\n", member(make<20>()), choose(make<21>()), next(at<22>()), cond(true, make<23>(), nullptr), compare(at<24>(), at<24>()));
+    C<25> *p25 = make<25>();
+    std::printf("%d %d %d %d %d\n", through(&p25), infer(make<26>()), kept(make<27>(), *make<28>()), lambda(make<29>()), trait(nullptr));
+    C<32> a, b;
+    std::printf("%d %d %d %d %d\n", alias(make<31>()), assign(a, b), comma(make<33>()), given(make<34>()), structured(make<35>()));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_class_completed_in_operators", stage: 12, status: "supported", title: "T209: Operators, captures, bindings and steps that need the whole class",
+        code: c`#include <cstdio>
+#include <new>
+#include <utility>
+/* More uses of classes that only a pointer or reference named so far. */
+template <int N> struct Base { int b = N; virtual ~Base() {} virtual int who() const { return N; } };
+template <int N> struct C : Base<N> {
+    int v = N * 10;
+    int who() const override { return N + 100; }
+    C *self() { return this; }
+    C &me() { return *this; }
+    explicit operator bool() const { return v > 0; }
+    static int count() { return N; }
+    enum { size = N * 2 };
+    using type = int;
+    friend int near(const C *p) { return p->v; }
+    friend C operator+(const C &a, int n) { C r = a; r.v += n; return r; }
+};
+template <int N> struct P { int x, y; };
+template <int N> struct Guard {
+    int *n;
+    explicit Guard(int *p) : n(p) {}
+    ~Guard() { *n += N; }
+};
+
+static void free_it(C<1> *p) { delete p; }
+static void free_all(C<2> *p) { delete[] p; }
+static int friend_of(C<3> *p) { return near(p); }
+static int plus(C<4> &r) { return (r + 5).v; }
+static int truth(C<5> &r) { if (r) return 1; return 0; }
+static int negated(C<6> &r) { return !r; }
+static int copy_capture(C<7> &r) { return [r] { return r.v; }(); }
+static int init_capture(C<8> &r) { return [c = r] { return c.v; }(); }
+static int moved(C<9> &r) { C<9> c = std::move(r); return c.v; }
+static int virt(C<10> *p) { return static_cast<Base<10> *>(p)->who() + p->who(); }
+static int bind(P<11> &r) { auto [x, y] = r; return x * y; }
+static int bind_ref(P<12> *p) { auto &[x, y] = *p; x = 9; return p->x + y; }
+static int minus(P<13> *a, P<13> *b) { return (int)(a - b); }
+static int before(P<14> *a) { a -= 1; a--; --a; return (a + 3)->x; }
+static int plus_assign(P<15> *a) { a += 1; return a->x; }
+static int reversed(P<16> *a) { return 1[a].y; }
+static int size_of(P<17> &r) { return (int)(sizeof r + sizeof(P<18>) + sizeof(P<19> &)); }
+static int fn_ptr(P<20> *(*f)(P<20> *), P<20> *p) { return f(p)->x; }
+static P<20> *same(P<20> *p) { return p; }
+static int nested(P<21> *(&arr)[2]) { return arr[1]->y; }
+static int assign(P<22> &a, const P<22> &b) { a = b; return a.y; }
+static int ternary(bool c, P<23> &a, P<23> &b) { return (c ? a : b).x; }
+static int range(P<24> (&a)[2]) { int n = 0; for (auto &q : a) n += q.x; return n; }
+static int by_value(P<25> q) { return q.x; }
+static int pass(P<25> &r) { return by_value(r); }
+static int name_type(C<26> *p) { typename C<26>::type n = p->v; return n + C<26>::size + C<26>::count(); }
+static int deduced(C<27> *p) { auto *q = p; auto &r = *q; return r.me().self()->v; }
+static int placed(void *m) { Guard<28> *g; int n = 0; g = new (m) Guard<28>(&n); g->~Guard(); return n; }
+static bool null(C<29> *p) { return p == nullptr || !p; }
+template <typename T> int first(T *p) { return p->x; }
+template <typename T> int second(const T &r) { return r.y; }
+static int generic(P<30> *p, P<31> &r) { return first(p) + second(r); }
+static int to_void(C<32> *p) { void *q = p; return static_cast<C<32> *>(q)->v; }
+static int dyn(const C<33> &r) { const Base<33> &b = r; return static_cast<const C<33> &>(b).v; }
+
+int main() {
+    free_it(new C<1>);
+    free_all(new C<2>[3]);
+    C<3> c3; C<4> c4; C<5> c5; C<6> c6; C<7> c7; C<8> c8; C<9> c9; C<10> c10;
+    std::printf("%d %d %d %d %d %d %d %d\n", friend_of(&c3), plus(c4), truth(c5), negated(c6), copy_capture(c7), init_capture(c8), moved(c9), virt(&c10));
+    P<11> p11{3, 4}; P<12> p12{1, 2}; P<13> p13[4]; P<14> p14[4] = {{1, 1}, {2, 2}, {3, 3}, {4, 4}}; P<15> p15[2] = {{1, 2}, {3, 4}};
+    P<16> p16[2] = {{1, 2}, {3, 4}}; P<17> p17{};
+    std::printf("%d %d %d %d %d %d %d\n", bind(p11), bind_ref(&p12), minus(p13 + 3, p13), before(p14 + 3), plus_assign(p15), reversed(p16), size_of(p17));
+    P<20> p20{8, 9}; P<21> p21{5, 6}; P<21> *a21[2] = {&p21, &p21}; P<22> x22{1, 2}, y22{3, 4}; P<23> x23{1, 2}, y23{3, 4};
+    P<24> a24[2] = {{1, 2}, {3, 4}}; P<25> p25{7, 7};
+    std::printf("%d %d %d %d %d %d\n", fn_ptr(same, &p20), nested(a21), assign(x22, y22), ternary(false, x23, y23), range(a24), pass(p25));
+    C<26> c26; C<27> c27; alignas(8) char room[64]; P<30> p30{1, 2}; P<31> p31{3, 4}; C<32> c32; C<33> c33;
+    std::printf("%d %d %d %d %d %d %d\n", name_type(&c26), deduced(&c27), placed(room), null(nullptr), generic(&p30, p31), to_void(&c32), dyn(c33));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_sizeof_and_enumerators", stage: 12, status: "supported", title: "T210: sizeof of references and enumerators of class templates",
+        code: c`#include <cstdio>
+template <int N> struct P { int x, y; };
+template <int N> struct E {
+    enum { size = N * 2 };
+    enum Named { one = N + 1 };
+    static const int fixed = N + 2;
+    int v;
+};
+struct Plain { enum { size = 5 }; };
+static int a(P<1> &r) { return (int)sizeof r; }
+static int b() { return (int)sizeof(P<2>); }
+static int c() { return (int)sizeof(P<3> &); }
+static int d(E<4> *p) { return p != nullptr ? E<4>::size : 0; }
+static int e(E<5> *) { return E<5>::size; }
+static int f() { return E<6>::size; }
+static int g() { E<7> o; o.v = 1; return E<7>::size + o.v; }
+static int h() { return E<8>::one * 100 + E<8>::fixed; }
+static int i(E<9> *) { int n = 1; return n + E<9>::size + E<9>::one; }
+static int j(E<9> *p) { return p->size; }
+int main() {
+    P<1> p{};
+    E<9> n{};
+    std::printf("%d %d %d\n", a(p), b(), c());
+    std::printf("%d %d %d %d %d %d %d %d\n", d(nullptr), e(nullptr), f(), g(), h(), i(nullptr), j(&n), (int)Plain::size);
+    std::printf("%d %d\n", (int)sizeof(char &), (int)sizeof(double &));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_members_through_template", stage: 12, status: "supported", title: "T211: Members named through a class template",
+        code: c`#include <cstdio>
+/* Members named through a class template: Base<N>::member. */
+template <int N> struct Base {
+    enum { size = N * 2 };
+    enum Kind { low = N, high };
+    enum class Tone { soft = N + 5 };
+    int b = N;
+    int list[3] = {N, N + 1, N + 2};
+    static int count;
+    static constexpr int limit = N + 9;
+    int get() const { return b; }
+    static int twice() { return 2 * N; }
+    struct Inner { static constexpr int deep = N + 50; enum { floor = N + 60 }; };
+    using Self = Base;
+};
+template <int N> int Base<N>::count = N * 7;
+template <typename T> using Alias = Base<sizeof(T)>;
+
+struct Plain : Base<3> {
+    int b = 100;
+    int own() const { return b + Base<3>::b + this->Base<3>::b; }
+    int arr() const { return Base<3>::list[2] + Base<3>::get() + Base<3>::twice(); }
+    int more() { Base<3>::b = 8; int *p = &(Base<3>::b); return *p + Base::size; }
+    int put() { return Base<3>::Inner::deep + Base<3>::Inner::floor + Base<3>::Self::size; }
+};
+template <typename T> struct Dep : Base<sizeof(T)> {
+    using B = Base<sizeof(T)>;
+    int f() const { return B::b + Base<sizeof(T)>::b + B::size + Base<sizeof(T)>::high; }
+};
+int global[Base<4>::size];
+int main() {
+    Plain p;
+    std::printf("%d %d %d %d\n", p.own(), p.arr(), p.more(), p.put());
+    std::printf("%d %d %d\n", Dep<int>().f(), Dep<char>().f(), (int)(sizeof global / sizeof global[0]));
+    std::printf("%d %d %d %d\n", Base<5>::size, Base<6>::low, Base<7>::high, Base<7>::Kind::high);
+    std::printf("%d %d %d %d\n", Base<8>::count, Base<8>::limit, Base<8>::twice(), (int)Base<8>::Tone::soft);
+    std::printf("%d %d %d\n", Alias<int>::size, Alias<char>::count, (int)sizeof(Base<9>::list));
+    std::printf("%d %d\n", (int)sizeof(Base<9>::b), p.size + p.Base<3>::high);
+    switch (p.b % 5) { case Base<0>::size: std::printf("zero\n"); }
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_inherited_class_name", stage: 12, status: "supported", title: "T212: The name of a base class template used in derived classes",
+        code: c`#include <cstdio>
+/* A base class template's own name, used without arguments in the classes that derive from it. */
+template <int N> struct Base {
+    int b;
+    enum { size = N };
+    explicit Base(int v = N) : b(v) {}
+    int get() const { return b; }
+    static int twice() { return N * 2; }
+};
+struct Mid : Base<3> {
+    Mid() : Base(30) {}
+    int first() { return Base::size; }
+    int second() { return Base::b + Base::get() + Base::twice(); }
+    Base &up() { return *this; }
+    int copy() { Base c(7); Base d = c; return d.b + (int)sizeof(Base); }
+};
+struct Low : Mid {
+    int third() { return Base::size + Mid::Base::b; }
+};
+namespace far { template <typename T> struct Hidden { T t = 5; static constexpr int k = 6; }; }
+struct User : far::Hidden<int> {
+    int fourth() { return Hidden::t + Hidden::k; }
+};
+int main() {
+    Mid m; Low l; User u;
+    std::printf("%d %d %d %d\n", m.first(), m.second(), m.up().b, m.copy());
+    std::printf("%d %d %d\n", l.third(), u.fourth(), l.Base::b + u.Hidden::t);
 }
 `,
     }),

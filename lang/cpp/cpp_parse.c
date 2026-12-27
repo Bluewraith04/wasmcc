@@ -429,7 +429,17 @@ int cx_is_type_start_at(const cx_parser *p, size_t off)
         }
         if (t->kind == WASMICC_TOK_IDENT) {
             wasmicc_cx_sym *sym = cx_lookup_sym(p, t->text);
-            if (sym != NULL && sym->kind == WASMICC_CXSYM_TYPEDEF) return 1;
+            if (sym != NULL && sym->kind == WASMICC_CXSYM_TYPEDEF) {
+                const wasmicc_tok *next = cx_peek_n(p, off + 1u);
+                if (next->kind == WASMICC_TOK_PUNCT && next->subkind == WASMICC_CPPPUNCT_COLONCOLON &&
+                    cx_type_is_record(sym->type) && cx_peek_n(p, off + 2u)->kind == WASMICC_TOK_IDENT) {
+                    return names_member_type((cx_parser *)p, sym->type, p->pos + off + 2u);
+                }
+                if (next->kind != WASMICC_TOK_PUNCT || next->subkind != WASMICC_CPPPUNCT_LT ||
+                    cx_lookup_template(p, t->text) == NULL) {
+                    return 1;
+                }
+            }
             if (cx_lookup_tpack(p, t->text) != NULL) return 1;
             {
                 cx_template_def *td = cx_lookup_template(p, t->text);
@@ -1565,7 +1575,7 @@ const wasmicc_cx_type *cx_parse_record_spec_into(
                     cx_advance(p); /* '::' */
                     mname = cx_advance(p)->text;
                     cx_expect_punct(p, WASMICC_CPPPUNCT_SEMI, "expected ';'", "insert ';'");
-                    if (bty != NULL && bty->cls != NULL && cx_is_derived(ty, bty)) {
+                    if (bty != NULL && bty->cls != NULL && cx_is_derived(p, ty, bty)) {
                         size_t k;
                         for (k = 0u; k < bty->cls->member_count; ++k) {
                             const wasmicc_cx_member *bm = &bty->cls->members[k];
@@ -2486,8 +2496,10 @@ void cx_parse_decl_specs(cx_parser *p, cx_decl_specs *ds)
             base = wasmicc_cx_type_prim(WASMICC_CX_INT);
         }
     }
-    /* the size of an array, and the types of a function, are taken from complete classes */
-    if (!(only_names || ds->is_typedef) || cx_at_punct(p, WASMICC_CPPPUNCT_LBRACKET) ||
+    /* the size of an array, and the types of a function, are taken from complete classes; a pointer or reference
+       needs nothing before it is used */
+    if (!(only_names || ds->is_typedef || cx_at_punct(p, WASMICC_CPPPUNCT_STAR) || cx_at_punct(p, WASMICC_CPPPUNCT_AMP) ||
+          cx_at_punct(p, WASMICC_CPPPUNCT_ANDAND)) || cx_at_punct(p, WASMICC_CPPPUNCT_LBRACKET) ||
         cx_at_punct(p, WASMICC_CPPPUNCT_LPAREN)) {
         cx_complete_class(p, base, cx_peek(p)->span);
     }
@@ -3089,23 +3101,23 @@ wasmicc_cx_expr *cx_make_cast(cx_parser *p, const wasmicc_cx_type *ty, wasmicc_c
     if (e != NULL && e->type != NULL && ty != NULL) {
         if (ty->kind == WASMICC_CX_PTR && e->type->kind == WASMICC_CX_PTR &&
             cx_type_is_record(ty->pointee) && cx_type_is_record(e->type->pointee)) {
-            if (cx_is_derived(e->type->pointee, ty->pointee)) {
+            if (cx_is_derived(p, e->type->pointee, ty->pointee)) {
                 uint32_t off = cx_compute_base_offset(e->type->pointee, ty->pointee);
                 if (off != 0u) return adjust_ptr_null_safe(p, e, ty, (int32_t)off, sp);
-            } else if (cx_is_derived(ty->pointee, e->type->pointee)) {
+            } else if (cx_is_derived(p, ty->pointee, e->type->pointee)) {
                 uint32_t off = cx_compute_base_offset(ty->pointee, e->type->pointee);
                 if (off != 0u) return adjust_ptr_null_safe(p, e, ty, -(int32_t)off, sp);
             }
         }
         if (cx_type_is_record(ty) && cx_type_is_record(e->type) &&
             !wasmicc_cx_type_equal_unqual(e->type, ty) &&
-            cx_is_derived(e->type, ty)) {
+            cx_is_derived(p, e->type, ty)) {
             return cx_step_to_owner_expr(p, e, 0, e->type, ty, sp);
         }
         if (ty->kind == WASMICC_CX_MEMPTR && e->type->kind == WASMICC_CX_MEMPTR &&
             ty->owner_class != NULL && e->type->owner_class != NULL &&
             !wasmicc_cx_type_equal_unqual(ty->owner_class, e->type->owner_class) &&
-            cx_is_derived(ty->owner_class, e->type->owner_class) &&
+            cx_is_derived(p, ty->owner_class, e->type->owner_class) &&
             (ty->pointee == NULL || ty->pointee->kind != WASMICC_CX_FUNC)) {
             uint32_t off = cx_compute_base_offset(ty->owner_class, e->type->owner_class);
             if (off != 0u) {
@@ -3554,14 +3566,65 @@ static wasmicc_cx_expr *qualified_fn_set(
 static wasmicc_cx_expr *this_as_member_of(cx_parser *p, const wasmicc_cx_type *rec, wasmicc_span sp)
 {
     if (p->cur_this_sym == NULL || p->cur_class == NULL) return NULL;
-    if (rec != NULL && !wasmicc_cx_type_equal_unqual(p->cur_class, rec) && !cx_is_derived(p->cur_class, rec)) {
+    if (rec != NULL && !wasmicc_cx_type_equal_unqual(p->cur_class, rec) && !cx_is_derived(p, p->cur_class, rec)) {
         return NULL;
     }
     return cx_ident_of(p, p->cur_this_sym, sp);
 }
 
-/* Parses a function named through its class, as in C::f or C<T>::f<U>; NULL when that is not here. */
-static wasmicc_cx_expr *parse_class_fn_ref(cx_parser *p)
+static wasmicc_cx_expr *variable_expr(cx_parser *p, wasmicc_cx_sym *sym, wasmicc_span sp);
+
+/* Gives field cm of class owner, named through class rec, in the object that this points to. */
+static wasmicc_cx_expr *field_of_this(
+    cx_parser *p, const wasmicc_cx_type *rec, const wasmicc_cx_type *owner, const wasmicc_cx_member *cm, wasmicc_span sp)
+{
+    const wasmicc_cx_type *from = p->cur_class;
+    wasmicc_cx_expr *self = this_as_member_of(p, rec, sp);
+    wasmicc_cx_expr *base, *me, *d;
+    if (self == NULL) {
+        if (p->in_unevaluated == 0) cx_error_always(p, sp, "this member needs an object", NULL);
+        from = rec;
+        self = cx_make_cast(p, wasmicc_cx_type_ptr(p->arena, rec),
+                            cx_int_lit(p, 0, wasmicc_cx_type_prim(WASMICC_CX_INT), sp), sp);
+    }
+    base = cx_step_to_owner_expr(p, self, 1, from, owner, sp);
+    me = cx_alloc_expr(p, WASMICC_CXEXPR_MEMBER, sp);
+    me->as.member.base = base;
+    me->as.member.field_name = cm->name;
+    me->as.member.field = wasmicc_c_type_find_field(owner->c_type, cm->name);
+    me->as.member.is_arrow = base == self;
+    me->as.member.decl_type = cm->type;
+    me->type = cx_member_type(p, self->type->pointee, owner, cm->name, cm->type);
+    if (!wasmicc_cx_type_is_ref(me->type)) return me;
+    d = cx_alloc_expr(p, WASMICC_CXEXPR_UNARY, sp);
+    d->as.unary.op = WASMICC_CUNOP_DEREF;
+    d->as.unary.operand = me;
+    d->type = me->type->pointee;
+    return d;
+}
+
+/* Gives the field, static member or enumerator of rec whose name is at end, and moves behind it; else NULL. */
+static wasmicc_cx_expr *class_value(cx_parser *p, const wasmicc_cx_type *rec, size_t end, wasmicc_span sp)
+{
+    const char *name = p->toks[end].text;
+    const wasmicc_cx_type *owner = NULL;
+    wasmicc_cx_access acc = WASMICC_CXACC_PUBLIC;
+    const wasmicc_cx_member *cm = cx_find_member_in_hierarchy(rec, name, -1, &owner, &acc);
+    const wasmicc_cx_sym *es = cm == NULL ? cx_find_class_enumerator(rec, name) : NULL;
+    if (es == NULL && (cm == NULL || (cm->kind != WASMICC_CXMEM_FIELD &&
+                                      (cm->kind != WASMICC_CXMEM_STATIC_VAR || cm->sym == NULL)))) {
+        return NULL;
+    }
+    p->pos = end + 1u;
+    p->pending_gt = 0;
+    if (es != NULL) return cx_int_lit(p, es->enum_val, es->type, sp);
+    cx_check_member_access_combined(p, owner, cm, acc, sp);
+    if (cm->kind == WASMICC_CXMEM_STATIC_VAR) return variable_expr(p, cm->sym, sp);
+    return field_of_this(p, rec, owner, cm, sp);
+}
+
+/* Parses a member named through its class, as in C::f or C<T>::f<U>; NULL when that is not here. */
+static wasmicc_cx_expr *parse_class_member_ref(cx_parser *p)
 {
     wasmicc_span sp = cx_peek(p)->span;
     cx_namespace *ns = NULL;
@@ -3583,6 +3646,8 @@ static wasmicc_cx_expr *parse_class_fn_ref(cx_parser *p)
     p->pos = start;
     p->pending_gt = saved_gt;
     if (!ok || rec == NULL) return NULL;
+    oe = class_value(p, rec, end, sp);
+    if (oe != NULL) return oe;
     name = p->toks[end].text;
     cm = cx_find_member_in_hierarchy(rec, name, -1, NULL, NULL);
     td = cx_find_class_member_template(rec, name);
@@ -3744,10 +3809,10 @@ static wasmicc_cx_expr *parse_primary(cx_parser *p)
                     : cx_make_addr_of(p, arg, t->span);
                 if (at != NULL && cx_type_is_record(at) && cx_type_is_record(pt) &&
                     !wasmicc_cx_type_equal_unqual(at, pt)) {
-                    if (cx_is_derived(at, pt)) {
+                    if (cx_is_derived(p, at, pt)) {
                         uint32_t off = cx_compute_base_offset(at, pt);
                         addr = cx_adjust_ptr_offset(p, addr, wasmicc_cx_type_ptr(p->arena, pt), (int32_t)off, t->span);
-                    } else if (cx_is_derived(pt, at)) {
+                    } else if (cx_is_derived(p, pt, at)) {
                         uint32_t off = cx_compute_base_offset(pt, at);
                         addr = cx_adjust_ptr_offset(p, addr, wasmicc_cx_type_ptr(p->arena, pt), -(int32_t)off, t->span);
                     }
@@ -3888,8 +3953,8 @@ static wasmicc_cx_expr *parse_primary(cx_parser *p)
     }
     if (cx_operator_name_at(p, p->pos, &op)) return parse_operator_ref(p, op);
     {
-        wasmicc_cx_expr *fn = parse_class_fn_ref(p);
-        if (fn != NULL) return fn;
+        wasmicc_cx_expr *member = parse_class_member_ref(p);
+        if (member != NULL) return member;
     }
     if (cx_at_punct(p, WASMICC_CPPPUNCT_COLONCOLON) || cx_at_kw(p, WASMICC_CPPKW_DECLTYPE) ||
         (t->kind == WASMICC_TOK_IDENT && cx_peek_n(p, 1u)->kind == WASMICC_TOK_PUNCT &&
@@ -3951,45 +4016,6 @@ static wasmicc_cx_expr *parse_primary(cx_parser *p)
                 return oe;
             }
             if (qsym != NULL) return variable_expr(p, qsym, t->span);
-        } else if (t->kind == WASMICC_TOK_IDENT && p->cur_class != NULL) {
-            const wasmicc_cx_type *rec = cx_lookup_tag(p, t->text);
-            if (rec != NULL && rec->cls != NULL && cx_is_derived(p->cur_class, rec) &&
-                cx_peek_n(p, 2u)->kind == WASMICC_TOK_IDENT) {
-                const char *mname;
-                const wasmicc_cx_type *owner = NULL;
-                wasmicc_cx_access comb_acc = WASMICC_CXACC_PUBLIC;
-                const wasmicc_cx_member *cm;
-                cx_advance(p); /* Base */
-                cx_advance(p); /* :: */
-                mname = cx_advance(p)->text;
-                cm = cx_find_member_in_hierarchy(rec, mname, -1, &owner, &comb_acc);
-                if (cm != NULL) {
-                    cx_check_member_access_combined(p, owner, cm, comb_acc, t->span);
-                    if (cm->kind == WASMICC_CXMEM_FIELD && p->cur_this_sym != NULL) {
-                        wasmicc_cx_expr *th = cx_alloc_expr(p, WASMICC_CXEXPR_IDENT, t->span);
-                        wasmicc_cx_expr *base_obj;
-                        wasmicc_cx_expr *me = cx_alloc_expr(p, WASMICC_CXEXPR_MEMBER, t->span);
-                        int same_cls;
-                        th->as.ident.sym = p->cur_this_sym;
-                        th->type = p->cur_this_sym->type;
-                        base_obj = cx_step_to_owner_expr(p, th, 1, p->cur_class, owner, t->span);
-                        same_cls = (base_obj == th);
-                        me->as.member.base = base_obj;
-                        me->as.member.field_name = cm->name;
-                        me->as.member.field = wasmicc_c_type_find_field(owner->c_type, cm->name);
-                        me->as.member.is_arrow = same_cls ? 1 : 0;
-                        me->as.member.decl_type = cm->type;
-                        me->type = cx_member_type(p, p->cur_this_sym->type->pointee, owner, cm->name, cm->type);
-                        return me;
-                    }
-                    if (cm->kind == WASMICC_CXMEM_STATIC_VAR && cm->sym != NULL) {
-                        wasmicc_cx_expr *e = cx_alloc_expr(p, WASMICC_CXEXPR_IDENT, t->span);
-                        e->as.ident.sym = cm->sym;
-                        e->type = cm->sym->type;
-                        return e;
-                    }
-                }
-            }
         }
     }
     if (t->kind == WASMICC_TOK_IDENT) {
@@ -4175,6 +4201,11 @@ static wasmicc_cx_expr *parse_primary(cx_parser *p)
                 }
                 if (tty != NULL && (cx_at_punct(p, WASMICC_CPPPUNCT_LPAREN) || cx_at_punct(p, WASMICC_CPPPUNCT_LBRACE))) {
                     return parse_temp_or_cast(p, tty, t->span);
+                }
+                if (tty != NULL && !cx_type_is_dependent(tty)) {
+                    cx_error_always(p, t->span, cx_peek_n(p, -1)->kind == WASMICC_TOK_IDENT
+                                    ? "no member with that name" : "expected a value, not a type", NULL);
+                    return cx_int_lit(p, 0, wasmicc_cx_type_prim(WASMICC_CX_INT), t->span);
                 }
             }
             if (top_td != NULL && top_td->kind == CXTMPL_CLASS && cx_lookup_sym(p, t->text) == NULL &&
@@ -4783,10 +4814,17 @@ static wasmicc_cx_expr *object_pointer(
     return cx_bind_ref_arg(p, wasmicc_cx_type_lref(p->arena, wasmicc_cx_type_qual(p->arena, rec, 1, 0)), e, sp);
 }
 
+/* Completes the class that a pointer points to, as steps of that size need it. */
+static void complete_pointee(cx_parser *p, const wasmicc_cx_expr *e, wasmicc_span sp)
+{
+    if (e->type != NULL && e->type->kind == WASMICC_CX_PTR) cx_complete_class(p, e->type->pointee, sp);
+}
+
 /* Reports an operand that the built-in ++ and -- cannot change. */
 static void check_step(cx_parser *p, const wasmicc_cx_expr *e, wasmicc_span sp)
 {
     if (e->type == NULL || cx_type_is_dependent(e->type)) return;
+    complete_pointee(p, e, sp);
     if (e->type->kind == WASMICC_CX_ENUM || e->type->kind == WASMICC_CX_BOOL ||
         !(wasmicc_cx_type_is_arith(e->type) || e->type->kind == WASMICC_CX_PTR)) {
         cx_error_always(p, sp, "this operator does not take an operand of this type", NULL);
@@ -4802,6 +4840,7 @@ static wasmicc_cx_expr *parse_postfix(cx_parser *p)
     wasmicc_cx_expr *e = parse_primary(p);
     for (;;) {
         wasmicc_span sp = cx_peek(p)->span;
+        cx_complete_class(p, e->type, sp);
         if (cx_match_punct(p, WASMICC_CPPPUNCT_LBRACKET)) {
             wasmicc_cx_expr *idx = cx_parse_expr(p);
             cx_expect_punct(p, WASMICC_CPPPUNCT_RBRACKET, "expected ']'", "insert ']'");
@@ -4821,6 +4860,7 @@ static wasmicc_cx_expr *parse_postfix(cx_parser *p)
                     idx = swap;
                 }
                 bt = wasmicc_cx_type_decay(p->arena, e->type);
+                complete_pointee(p, e, sp);
                 if (bt != NULL && idx->type != NULL && !cx_type_is_dependent(bt) && !cx_type_is_dependent(idx->type) &&
                     (bt->kind != WASMICC_CX_PTR || !wasmicc_cx_type_is_int(idx->type))) {
                     cx_error_always(p, sp, "this operator does not take operands of these types", NULL);
@@ -4932,18 +4972,21 @@ static wasmicc_cx_expr *parse_postfix(cx_parser *p)
             if (is_arrow && rec != NULL) {
                 rec = wasmicc_cx_type_decay(p->arena, rec);
                 if (rec->kind == WASMICC_CX_PTR) rec = rec->pointee;
+                cx_complete_class(p, rec, sp);
             }
             if (rec != NULL) urec = (rec->unqual_self != NULL) ? rec->unqual_self : rec;
-            if (urec != NULL && urec->cls != NULL &&
-                cx_peek(p)->kind == WASMICC_TOK_IDENT &&
-                cx_peek_n(p, 1u)->kind == WASMICC_TOK_PUNCT &&
-                cx_peek_n(p, 1u)->subkind == WASMICC_CPPPUNCT_COLONCOLON) {
-                const wasmicc_cx_type *bt = cx_lookup_tag(p, cx_peek(p)->text);
-                if (bt != NULL && bt->cls != NULL && cx_is_derived(urec, bt)) {
-                    is_qual = 1;
-                    qual_rec = bt;
-                    cx_advance(p); /* Base */
-                    cx_advance(p); /* :: */
+            if (urec != NULL && urec->cls != NULL && cx_peek(p)->kind == WASMICC_TOK_IDENT) {
+                const int is_simple = cx_peek_n(p, 1u)->kind == WASMICC_TOK_PUNCT &&
+                                      cx_peek_n(p, 1u)->subkind == WASMICC_CPPPUNCT_COLONCOLON;
+                size_t qend = p->pos + 2u;
+                if (cx_at_outside_name(p, &qend) || is_simple) {
+                    const wasmicc_cx_type *bt = is_simple ? cx_base_named(urec, cx_peek(p)->text) : NULL;
+                    if (bt == NULL) bt = cx_qualifier_class(p, qend);
+                    if (bt != NULL && bt->cls != NULL && cx_is_derived(p, urec, bt)) {
+                        is_qual = 1;
+                        qual_rec = bt;
+                        p->pos = qend;
+                    }
                 }
             }
             mt = cx_peek(p);
@@ -5022,6 +5065,13 @@ static wasmicc_cx_expr *parse_postfix(cx_parser *p)
                             oe->type = wasmicc_cx_type_prim(WASMICC_CX_INT);
                             e = oe;
                             continue;
+                        }
+                        if (cm == NULL) {
+                            const wasmicc_cx_sym *es = cx_find_class_enumerator(lrec, mname);
+                            if (es != NULL) {
+                                e = cx_int_lit(p, es->enum_val, es->type, msp);
+                                continue;
+                            }
                         }
                         if (cm != NULL) {
                             cx_check_member_access_combined(p, owner, cm, comb_acc, msp);
@@ -5339,8 +5389,8 @@ static wasmicc_cx_expr *parse_unary(cx_parser *p)
             !punct_at(p, skip_value_type(p, p->pos + 1u), WASMICC_CPPPUNCT_LBRACE)) {
             wasmicc_cx_expr *n = cx_alloc_expr(p, WASMICC_CXEXPR_SIZEOF_TYPE, sp);
             cx_advance(p);
-            n->as.sizeof_op.target_type = cx_parse_typename(p);
-            (void)cx_require_class(p, wasmicc_cx_type_strip_ref(n->as.sizeof_op.target_type), sp);
+            n->as.sizeof_op.target_type = wasmicc_cx_type_strip_ref(cx_parse_typename(p));
+            (void)cx_require_class(p, n->as.sizeof_op.target_type, sp);
             cx_expect_punct(p, WASMICC_CPPPUNCT_RPAREN, "expected ')'", "insert ')'");
             n->type = wasmicc_cx_type_prim(WASMICC_CX_ULONG);
             return n;
@@ -5349,6 +5399,7 @@ static wasmicc_cx_expr *parse_unary(cx_parser *p)
             size_t mark = p->full_temp_count;
             p->in_unevaluated++;
             n->as.sizeof_op.expr = parse_unary(p);
+            (void)cx_require_class(p, n->as.sizeof_op.expr->type, sp);
             p->in_unevaluated--;
             p->full_temp_count = mark;
             n->type = wasmicc_cx_type_prim(WASMICC_CX_ULONG);
@@ -5390,7 +5441,11 @@ wasmicc_cx_expr *cx_parse_cast(cx_parser *p)
         }
         p->pos = saved_pos;
     }
-    return parse_unary(p);
+    {
+        wasmicc_cx_expr *e = parse_unary(p);
+        cx_complete_class(p, e->type, e->span);
+        return e;
+    }
 }
 
 static int peek_binop(const cx_parser *p, wasmicc_c_binop *out_op, int *out_prec)
@@ -5454,6 +5509,10 @@ static wasmicc_cx_expr *build_bin_node(
     {
         wasmicc_cx_expr *n = cx_alloc_expr(p, WASMICC_CXEXPR_BINARY, sp);
         cx_fit_operands(p, op, &l, &r, sp);
+        if (op == WASMICC_CBIN_ADD || op == WASMICC_CBIN_SUB) {
+            complete_pointee(p, l, sp);
+            complete_pointee(p, r, sp);
+        }
         n->as.binary.op = op;
         n->as.binary.lhs = l;
         n->as.binary.rhs = r;
@@ -5504,10 +5563,10 @@ static wasmicc_cx_expr *parse_pm(cx_parser *p)
             ? mty->owner_class : urec;
         base_ptr = is_arrow ? cx_decay(p, lhs) : cx_make_addr_of(p, lhs, sp);
         if (owner != NULL && urec != NULL && !cx_type_is_dependent(owner) && !cx_type_is_dependent(urec) &&
-            !wasmicc_cx_type_equal_unqual(urec, owner) && !cx_is_derived(urec, owner)) {
+            !wasmicc_cx_type_equal_unqual(urec, owner) && !cx_is_derived(p, urec, owner)) {
             cx_error_always(p, sp, "this object does not have the class of the member pointer", NULL);
         }
-        if (owner != NULL && urec != NULL && urec != owner && cx_is_derived(urec, owner)) {
+        if (owner != NULL && urec != NULL && urec != owner && cx_is_derived(p, urec, owner)) {
             uint32_t off = cx_compute_base_offset(urec, owner);
             if (off != 0u) {
                 base_ptr = cx_adjust_ptr_offset(p, base_ptr, wasmicc_cx_type_ptr(p->arena, owner), (int32_t)off, sp);
@@ -5738,6 +5797,7 @@ wasmicc_cx_expr *cx_build_assign(
     } else if (!cx_type_is_record(lhs->type)) {
         wasmicc_cx_expr *old = lhs;
         cx_fit_operands(p, cx_binop_of_assign(op), &old, &rhs, sp);
+        complete_pointee(p, lhs, sp);
         if (lhs->type->kind == WASMICC_CX_ENUM || lhs->type->kind == WASMICC_CX_ARRAY ||
             (rhs->type != NULL && rhs->type->kind == WASMICC_CX_PTR)) {
             cx_error_always(p, sp, "this operator does not take operands of these types", NULL);
@@ -6199,6 +6259,21 @@ static wasmicc_cx_expr *use_var(cx_parser *p, wasmicc_cx_sym *sym, wasmicc_span 
     return d;
 }
 
+/* Says whether ty is an initializer list, refers to one, or is an aggregate with one inside. */
+static int holds_list(const wasmicc_cx_type *ty)
+{
+    size_t i;
+    if (cx_is_init_list_type(ty, NULL)) return 1;
+    ty = wasmicc_cx_type_strip_ref(ty);
+    while (ty != NULL && ty->kind == WASMICC_CX_ARRAY) ty = ty->elem;
+    if (cx_is_init_list_type(ty, NULL)) return 1;
+    if (!cx_type_is_record(ty) || !cx_is_aggregate_ty(ty)) return 0;
+    for (i = 0u; i < ty->field_count; ++i) {
+        if (holds_list(ty->field_types[i])) return 1;
+    }
+    return 0;
+}
+
 /* Declares and initialises sym, whose initialiser started at temporary mark. */
 static void init_local(
     cx_parser *p, const cx_stmt_list *out, wasmicc_cx_sym *sym, wasmicc_cx_expr **args, size_t acnt,
@@ -6215,7 +6290,7 @@ static void init_local(
     decl->as.var_decl.init = cx_record_constant(p, sym, decl->as.var_decl.init, out, start + 1u, sp);
     if (wasmicc_cx_type_is_ref(sym->type)) cx_extend_temp(p, decl->as.var_decl.init);
     else cx_register_scope_dtor(p, sym, sym->type);
-    cx_extend_list_arrays(p, mark);
+    if (holds_list(sym->type)) cx_extend_list_arrays(p, mark);
     cx_finish_temps(p, mark, out, start, sp);
 }
 
