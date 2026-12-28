@@ -726,7 +726,7 @@ int main() {
 `,
     }),
     num({
-        ...LATER, id: "n_monte_carlo", title: "N22: Monte Carlo estimates with std::mt19937",
+        id: "n_monte_carlo", title: "N22: Monte Carlo estimates with std::mt19937",
         code: c`#include <cmath>
 #include <iomanip>
 #include <iostream>

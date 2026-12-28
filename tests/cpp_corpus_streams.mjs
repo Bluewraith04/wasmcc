@@ -601,7 +601,7 @@ int main() {
 `,
     }),
     tut({
-        ...LATER, id: "t_random_engines", title: "T283: Random engines with fixed seeds",
+        id: "t_random_engines", title: "T283: Random engines with fixed seeds",
         code: c`#include <iostream>
 #include <random>
 #include <sstream>
@@ -643,7 +643,7 @@ int main() {
 `,
     }),
     tut({
-        ...LATER, id: "t_random_distributions", title: "T284: Distributions give the same values as libc++",
+        id: "t_random_distributions", title: "T284: Distributions give the same values as libc++",
         code: c`#include <iomanip>
 #include <iostream>
 #include <random>
@@ -1221,7 +1221,7 @@ int main() {
 `,
     }),
     ex({
-        ...LATER, id: "e_guess_number", title: "E58: Guessing game with a fixed seed",
+        id: "e_guess_number", title: "E58: Guessing game with a fixed seed",
         stdin: "50 25 75 60 1 2 3 101 0",
         code: c`#include <iostream>
 #include <random>
@@ -3223,6 +3223,510 @@ int main() {
     std::printf("%d %d %d\n", lib::counter<int, 3>, lib::counter<char, 3>, lib::counter<char, 4>);
     std::printf("%d %d %d\n", Box::size<int>, Box::size<int[]>, Box::size<int[2][3]>);
     return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_every_engine", title: "T314: Every random engine: seeds, skipping and saving",
+        code: c`#include <cstdint>
+#include <iostream>
+#include <random>
+#include <sstream>
+#include <type_traits>
+#include <vector>
+using namespace std;
+
+template <typename Engine> void check(const char *name) {
+    using Number = typename Engine::result_type;
+    static_assert(is_unsigned_v<Number>);
+    Engine a, b(Number(77)), c;
+    cout << name << ' ' << a() << ' ' << b() << ' ' << uint64_t(Engine::min()) << ' ' << uint64_t(Engine::max());
+    seed_seq words{ 5, -6, 7 };
+    Engine d(words);
+    cout << ' ' << d();
+    a.seed(words);
+    cout << ' ' << (a == d);
+    d.seed(words);
+    cout << (a == d) << (a != c);
+    a.discard(37);
+    for (int i = 0; i < 37; ++i) d();
+    cout << (a == d);
+    stringstream text;
+    text << a << ' ' << 12;
+    Engine e;
+    int after = 0;
+    text >> e >> after;
+    cout << (a == e) << (a() == e()) << ' ' << after;
+    a.seed();
+    cout << (a == c);
+    a.seed(Number(0));
+    cout << ' ' << a();
+    istringstream bad("oops");
+    Engine kept = a;
+    bad >> a;
+    cout << ' ' << bad.fail() << (a == kept) << '\n';
+}
+
+using hexbits = independent_bits_engine<mt19937, 5, unsigned>;
+using widebits = independent_bits_engine<minstd_rand0, 64, unsigned long long>;
+using narrow = independent_bits_engine<mt19937_64, 13, unsigned short>;
+using odd_table = shuffle_order_engine<mt19937_64, 7>;
+using even_table = shuffle_order_engine<mt19937_64, 16>;
+using small_table = shuffle_order_engine<mt19937, 3>;
+using thrifty = discard_block_engine<minstd_rand, 10, 3>;
+using drand = linear_congruential_engine<uint64_t, 25214903917ull, 11, 281474976710656ull>;
+using full = linear_congruential_engine<uint32_t, 1664525, 1013904223, 0>;
+using knuth = linear_congruential_engine<uint64_t, 6364136223846793005ull, 1442695040888963407ull, 18446744073709551557ull>;
+using tiny = linear_congruential_engine<unsigned short, 75, 74, 65521>;
+
+int main() {
+    check<minstd_rand0>("minstd_rand0");
+    check<minstd_rand>("minstd_rand");
+    check<mt19937>("mt19937");
+    check<mt19937_64>("mt19937_64");
+    check<ranlux24_base>("ranlux24_base");
+    check<ranlux48_base>("ranlux48_base");
+    check<ranlux24>("ranlux24");
+    check<ranlux48>("ranlux48");
+    check<knuth_b>("knuth_b");
+    check<default_random_engine>("default");
+    check<hexbits>("hexbits");
+    check<widebits>("widebits");
+    check<narrow>("narrow");
+    check<odd_table>("odd_table");
+    check<even_table>("even_table");
+    check<small_table>("small_table");
+    check<thrifty>("thrifty");
+    check<drand>("drand");
+    check<tiny>("tiny");
+    full f(1);
+    cout << f() << ' ' << f() << ' ' << (full(3) == full(3)) << '\n';
+    knuth k(99);
+    cout << k() << ' ' << k() << ' ' << k() << '\n';
+    cout << minstd_rand::multiplier << ' ' << minstd_rand::increment << ' ' << minstd_rand::modulus << ' ' << minstd_rand::default_seed << '\n';
+    cout << mt19937::word_size << ' ' << mt19937::state_size << ' ' << mt19937::shift_size << ' ' << mt19937::mask_bits << ' ' << mt19937::xor_mask
+         << ' ' << mt19937::tempering_u << ' ' << mt19937::tempering_d << ' ' << mt19937::tempering_s << ' ' << mt19937::tempering_b << ' '
+         << mt19937::tempering_t << ' ' << mt19937::tempering_c << ' ' << mt19937::tempering_l << ' ' << mt19937::initialization_multiplier << '\n';
+    cout << ranlux24_base::word_size << ' ' << ranlux24_base::short_lag << ' ' << ranlux24_base::long_lag << ' ' << ranlux24_base::default_seed
+         << ' ' << ranlux24::block_size << ' ' << ranlux24::used_block << ' ' << knuth_b::table_size << '\n';
+    ranlux24 lux;
+    lux();
+    ranlux24_base inside = lux.base();
+    cout << inside() << ' ' << (knuth_b().base() == minstd_rand0()) << '\n';
+    thrifty from_copy(minstd_rand(8)), from_seed(8);
+    cout << (from_copy == from_seed) << ' ' << from_copy() << '\n';
+
+    vector<int> given{ 1, 2, 3, 4, 5 };
+    seed_seq s1(given.begin(), given.end()), s2;
+    vector<uint32_t> out(6);
+    for (size_t n : { 1, 2, 6, 8, 40, 70, 630 }) {
+        out.assign(n, 0);
+        s1.generate(out.begin(), out.end());
+        cout << n << ' ' << out.front() << ' ' << out.back() << " | ";
+        s2.generate(out.begin(), out.end());
+        cout << out.front() << ' ' << out.back() << '\n';
+    }
+    s1.param(ostream_iterator<unsigned>(cout, ","));
+    cout << s1.size() << s2.size() << '\n';
+    cout << generate_canonical<double, 53>(k) << ' ' << generate_canonical<float, 24>(f) << ' ';
+    minstd_rand m;
+    cout << generate_canonical<double, 10>(m) << ' ' << generate_canonical<double, 53>(m) << '\n';
+}
+`,
+    }),
+    tut({
+        id: "t_every_distribution", title: "T315: Every distribution, saved and restored",
+        code: c`#include <array>
+#include <iomanip>
+#include <iostream>
+#include <random>
+#include <sstream>
+#include <string>
+#include <vector>
+using namespace std;
+
+/* Prints results, their mean, and whether a saved copy goes on in the same way. */
+template <typename Dist> void check(const char *name, Dist d) {
+    mt19937 engine(12345);
+    minstd_rand other(9);
+    cout << left << setw(18) << name << right;
+    for (int i = 0; i < 5; ++i) cout << ' ' << +d(engine);
+    cout << " |";
+    for (int i = 0; i < 3; ++i) cout << ' ' << +d(other);
+    double sum = 0;
+    for (int i = 0; i < 1000; ++i) sum += double(d(engine));
+    cout << " | " << sum / 1000;
+    stringstream text;
+    text << d;
+    Dist e;
+    text >> e;
+    mt19937 same = engine;
+    bool equal = d == e && !(d != e) && !text.fail();
+    for (int i = 0; i < 4; ++i) equal = equal && d(engine) == e(same);
+    typename Dist::param_type p = d.param();
+    Dist f(p), g;
+    g.param(p);
+    equal = equal && f.param() == g.param() && !(p != g.param()) && f == g;
+    d.reset();
+    f.reset();
+    same = engine;
+    for (int i = 0; i < 4; ++i) equal = equal && d(engine, p) == f(same);
+    static_assert(is_same_v<typename Dist::param_type::distribution_type, Dist>);
+    cout << ' ' << equal << '\n';
+}
+
+int main() {
+    check("int", uniform_int_distribution<int>(-5, 5));
+    check("int default", uniform_int_distribution<>());
+    check("short", uniform_int_distribution<short>(1, 1000));
+    check("unsigned", uniform_int_distribution<unsigned>());
+    check("long long", uniform_int_distribution<long long>(-4000000000LL, 9000000000LL));
+    check("uint64", uniform_int_distribution<unsigned long long>());
+    check("one value", uniform_int_distribution<int>(7, 7));
+    check("real", uniform_real_distribution<>(2.5, 7.5));
+    check("float", uniform_real_distribution<float>(-1, 1));
+    check("bernoulli", bernoulli_distribution(0.8));
+    check("binomial", binomial_distribution<int>(40, 0.25));
+    check("binomial all", binomial_distribution<int>(9, 1.0));
+    check("binomial none", binomial_distribution<short>(9, 0.0));
+    check("geometric", geometric_distribution<int>(0.05));
+    check("negative few", negative_binomial_distribution<int>(3, 0.4));
+    check("negative many", negative_binomial_distribution<int>(30, 0.4));
+    check("poisson small", poisson_distribution<int>(2.5));
+    check("poisson large", poisson_distribution<long long>(250));
+    check("poisson ten", poisson_distribution<int>(10.5));
+    check("exponential", exponential_distribution<double>(0.25));
+    check("gamma below 1", gamma_distribution<double>(0.5, 3));
+    check("gamma 1", gamma_distribution<double>(1, 2));
+    check("gamma above 1", gamma_distribution<float>(4.5f, 2));
+    check("weibull", weibull_distribution<double>(2, 5));
+    check("extreme value", extreme_value_distribution<double>(1, 2));
+    check("normal", normal_distribution<double>(-3, 0.5));
+    check("normal float", normal_distribution<float>(10, 2));
+    check("lognormal", lognormal_distribution<double>(1.5, 0.25));
+    check("chi squared", chi_squared_distribution<double>(6));
+    check("cauchy", cauchy_distribution<double>(5, 1));
+    check("fisher f", fisher_f_distribution<double>(5, 9));
+    check("student t", student_t_distribution<double>(4));
+    check("discrete", discrete_distribution<int>({ 40, 10, 0, 50 }));
+    check("discrete one", discrete_distribution<>({ 3 }));
+    check("discrete rule", discrete_distribution<int>(5, 0, 10, [](double x) { return x * x; }));
+    const array<double, 4> edges{ 0, 1, 5, 10 };
+    const vector<int> weights{ 5, 1, 3, 2 };
+    check("steps", piecewise_constant_distribution<double>(edges.begin(), edges.end(), weights.begin()));
+    check("steps list", piecewise_constant_distribution<double>({ -1.0, 0.0, 4.0 }, [](double x) { return 5 - x; }));
+    check("steps rule", piecewise_constant_distribution<float>(4, 0, 8, [](float x) { return x; }));
+    check("steps default", piecewise_constant_distribution<>());
+    check("slopes", piecewise_linear_distribution<double>(edges.begin(), edges.end(), weights.begin()));
+    check("slopes list", piecewise_linear_distribution<double>({ -1.0, 0.0, 4.0 }, [](double x) { return 5 - x; }));
+    check("slopes rule", piecewise_linear_distribution<float>(4, 0, 8, [](float x) { return x; }));
+    check("slopes default", piecewise_linear_distribution<>());
+}
+`,
+    }),
+    tut({
+        id: "t_distribution_parts", title: "T316: Limits, parameters and saved form of distributions",
+        code: c`#include <iomanip>
+#include <iostream>
+#include <limits>
+#include <random>
+#include <vector>
+using namespace std;
+
+template <typename Dist> void limits_of(const char *name, const Dist &d) {
+    cout << name << ' ' << +d.min() << " to " << +d.max() << " saved as " << d << '\n';
+}
+
+template <typename T> void show(const char *name, const vector<T> &values) {
+    cout << name;
+    for (T v : values) cout << ' ' << v;
+    cout << '\n';
+}
+
+int main() {
+    uniform_int_distribution<int> die(1, 6);
+    limits_of("die", die);
+    cout << die.a() << die.b() << ' ' << (die == uniform_int_distribution<int>(1, 6)) << (die != uniform_int_distribution<int>(1, 7)) << '\n';
+    limits_of("real", uniform_real_distribution<double>(0.1, 2));
+    limits_of("bernoulli", bernoulli_distribution(0.3));
+    binomial_distribution<int> tries(12, 0.1);
+    limits_of("binomial", tries);
+    cout << tries.t() << ' ' << tries.p() << '\n';
+    limits_of("geometric", geometric_distribution<short>(0.2));
+    negative_binomial_distribution<int> failures(4, 0.7);
+    limits_of("negative", failures);
+    cout << failures.k() << ' ' << failures.p() << '\n';
+    limits_of("poisson", poisson_distribution<int>(3.3));
+    limits_of("exponential", exponential_distribution<double>(1.7));
+    gamma_distribution<double> gamma(2, 3);
+    limits_of("gamma", gamma);
+    cout << gamma.alpha() << ' ' << gamma.beta() << ' ' << exponential_distribution<>().lambda() << ' ' << poisson_distribution<>(6).mean() << '\n';
+    limits_of("weibull", weibull_distribution<double>());
+    limits_of("extreme", extreme_value_distribution<double>());
+    limits_of("normal", normal_distribution<double>(4, 2));
+    lognormal_distribution<double> log(4, 2);
+    limits_of("lognormal", log);
+    cout << log.m() << ' ' << log.s() << ' ' << normal_distribution<>().mean() << normal_distribution<>().stddev() << '\n';
+    limits_of("chi", chi_squared_distribution<double>(2));
+    limits_of("cauchy", cauchy_distribution<double>());
+    limits_of("fisher", fisher_f_distribution<double>(2, 7));
+    cout << fisher_f_distribution<>(2, 7).m() << fisher_f_distribution<>(2, 7).n() << student_t_distribution<>(3).n() << '\n';
+    limits_of("student", student_t_distribution<double>());
+
+    discrete_distribution<int> loot{ 1, 2, 5 };
+    limits_of("discrete", loot);
+    show("chances", loot.probabilities());
+    show("chances", discrete_distribution<>().probabilities());
+    piecewise_constant_distribution<double> steps({ 0.0, 1.0, 3.0 }, [](double x) { return x + 1; });
+    limits_of("steps", steps);
+    show("intervals", steps.intervals());
+    show("densities", steps.densities());
+    const vector<double> single{ 4 };
+    piecewise_linear_distribution<double> slopes(2, 0, 4, [](double x) { return 4 - x; }), plain(single.begin(), single.end(), single.begin());
+    limits_of("slopes", slopes);
+    show("intervals", slopes.intervals());
+    show("densities", slopes.densities());
+    show("plain", plain.intervals());
+
+    /* A normal distribution makes two numbers at a time and keeps one. */
+    mt19937 engine(4);
+    normal_distribution<double> bell(0, 1);
+    double first = bell(engine);
+    cout << (bell == normal_distribution<double>(0, 1)) << ' ' << first << ' ' << bell << '\n';
+    bell.reset();
+    cout << (bell == normal_distribution<double>(0, 1)) << '\n';
+
+    /* The same distribution object, used with other limits for one call. */
+    using Limits = uniform_int_distribution<int>::param_type;
+    for (int sides : { 4, 6, 20, 100 }) cout << die(engine, Limits(1, sides)) << ' ';
+    cout << die.max() << '\n' << hex << setfill('*') << setw(6) << die << '/' << setw(4) << 255 << '\n';
+}
+`,
+    }),
+    tut({
+        id: "t_random_programs", title: "T317: Dice, a bank queue and an engine of your own",
+        code: c`#include <algorithm>
+#include <functional>
+#include <iomanip>
+#include <iostream>
+#include <map>
+#include <numeric>
+#include <queue>
+#include <random>
+#include <string>
+#include <vector>
+
+/* A source of random numbers with the calls a small game needs. */
+class Random {
+    std::mt19937 engine_;
+public:
+    explicit Random(unsigned seed) : engine_(seed) {}
+    int between(int low, int high) { return std::uniform_int_distribution(low, high)(engine_); }
+    double real(double low, double high) { return std::uniform_real_distribution(low, high)(engine_); }
+    bool chance(double p) { return std::bernoulli_distribution(p)(engine_); }
+    template <typename Items> const auto &pick(const Items &items) { return items[between(0, int(items.size()) - 1)]; }
+    std::mt19937 &engine() { return engine_; }
+};
+
+/* An engine written by hand works with the distributions of the library. */
+struct Counter {
+    using result_type = unsigned char;
+    static constexpr result_type min() { return 0; }
+    static constexpr result_type max() { return 99; }
+    result_type next = 0;
+    result_type operator()() { return next = result_type((next + 37) % 100); }
+};
+
+struct Bank {
+    double waited = 0, idle = 0;
+    int served = 0;
+};
+
+static Bank run_bank(Random &random, double minutes) {
+    std::exponential_distribution<double> gap(1 / 3.0);
+    std::normal_distribution<double> service(2.5, 0.5);
+    std::queue<double> line;
+    Bank bank;
+    double next = gap(random.engine()), free_at = 0;
+    while (next < minutes) {
+        line.push(next);
+        next += gap(random.engine());
+        while (!line.empty() && std::max(free_at, line.front()) < next) {
+            const double start = std::max(free_at, line.front());
+            bank.idle += std::max(0.0, line.front() - free_at);
+            bank.waited += start - line.front();
+            free_at = start + std::max(0.1, service(random.engine()));
+            line.pop();
+            ++bank.served;
+        }
+    }
+    return bank;
+}
+
+int main() {
+    std::cout << std::fixed << std::setprecision(3);
+    Random random(2024);
+    std::vector<int> deck(52);
+    std::iota(deck.begin(), deck.end(), 0);
+    std::shuffle(deck.begin(), deck.end(), random.engine());
+    for (int i = 0; i < 5; ++i) std::cout << "A23456789TJQK"[deck[i] % 13] << "SHDC"[deck[i] / 13] << ' ';
+    std::cout << '\n';
+
+    const std::vector<std::string> names{ "Ada", "Bo", "Cy" };
+    std::map<std::string, int> wins;
+    for (int i = 0; i < 300; ++i) ++wins[random.pick(names)];
+    for (const auto &[name, count] : wins) std::cout << name << '=' << count << ' ';
+    std::cout << random.real(0, 10) << ' ' << random.chance(1.0) << random.chance(0.0) << '\n';
+
+    const Bank bank = run_bank(random, 480);
+    std::cout << bank.served << " served, " << bank.waited / bank.served << " waited, " << bank.idle << " idle\n";
+
+    auto roll = std::bind(std::uniform_int_distribution<int>(1, 6), std::mt19937(5));
+    std::map<int, int> totals;
+    for (int i = 0; i < 2000; ++i) {
+        const int a = roll(), b = roll();
+        ++totals[a + b];
+    }
+    for (const auto &[total, count] : totals) std::cout << std::setw(2) << total << ' ' << std::string(count / 20, '*') << '\n';
+
+    Counter counter;
+    std::uniform_int_distribution<int> digit(0, 9), wide(0, 100000);
+    std::cout << digit(counter) << digit(counter) << digit(counter) << ' ' << wide(counter) << ' '
+              << std::generate_canonical<double, 53>(counter) << '\n';
+
+    double sum = 0, squares = 0;
+    std::normal_distribution bell(10.0, 2.0);
+    for (int i = 0; i < 20000; ++i) {
+        const double x = bell(random.engine());
+        sum += x;
+        squares += x * x;
+    }
+    const double mean = sum / 20000;
+    std::cout << mean << ' ' << std::sqrt(squares / 20000 - mean * mean) << '\n';
+
+    std::random_device device;
+    std::seed_seq seeds{ device(), device(), device() };
+    std::mt19937 unknown(seeds), clock(device());
+    bool varied = false;
+    for (int i = 0; i < 8; ++i) varied = varied || unknown() != clock();
+    std::cout << varied << ' ' << (device.min() == 0) << ' ' << device.max() << ' ' << (device.entropy() >= 0) << '\n';
+}
+`,
+    }),
+    tut({
+        id: "t_list_ctor_templates", title: "T318: Constructor templates that take a list",
+        code: c`#include <cstdio>
+#include <initializer_list>
+#include <type_traits>
+struct A {
+    int n;
+    template <typename T> A(std::initializer_list<T> l) : n(int(l.size())) {}
+};
+struct B {
+    int n;
+    template <typename T, typename = std::enable_if_t<std::is_integral_v<T>>> B(std::initializer_list<T> l) : n(int(l.size())) {}
+};
+struct C {
+    int n;
+    C() : n(0) {}
+    template <typename T> C(std::initializer_list<T> l) : C(l.begin(), l.end()) {}
+    template <typename I> C(I a, I b) : n(int(b - a) * 10) {}
+};
+int main() {
+    A a{ 1, 2, 3 };
+    A a2({ 1.5, 2.5 });
+    B b{ 4, 5 };
+    C c{ 1, 2, 3 }, c2{}, c3{ 7, 8 };
+    std::printf("%d %d %d %d %d %d\n", a.n, a2.n, b.n, c.n, c2.n, c3.n);
+}
+`,
+    }),
+    tut({
+        id: "t_step_operators", title: "T319: ++ and -- on every type, with values that wrap",
+        code: c`#include <cstdio>
+struct bits { unsigned a : 3; int b : 4; unsigned c : 5; unsigned long long d : 40; };
+struct box { unsigned char c; short s; float f; double d; unsigned char *p; };
+int calls = 0;
+static box &use(box &b) { ++calls; return b; }
+template <typename T> static T climb(T v) { v++; T w = ++v; return T(w-- + --v); }
+enum Small : unsigned char { one = 1 };
+int main() {
+    unsigned char u = 255;
+    signed char s = 127;
+    unsigned short h = 65535;
+    int pre = ++u, post = s++;
+    std::printf("%d %d %d %d %d\n", pre, u, post, s, h++);
+    std::printf("%d %d\n", h, u-- == 0 ? u : -1);
+    bits v = { 7, 7, 3, 0 };
+    pre = ++v.a;
+    post = v.c++;
+    v.b++;
+    v.d--;
+    std::printf("%d %d %u %d %u %llu\n", pre, post, v.a, v.b, v.c, (unsigned long long)v.d);
+    box b = { 254, 32767, 1.5f, 2.5, &u };
+    ++use(b).c;
+    use(b).c++;
+    int old = use(b).s++;
+    std::printf("%d %d %d %d\n", b.c, old, b.s, calls);
+    float f = use(b).f++;
+    double d = --use(b).d;
+    (++b.f) += 2;
+    (--b.d) *= 3;
+    std::printf("%g %g %g %g %d\n", f, d, b.f, b.d, calls);
+    unsigned char row[3] = { 255, 0, 255 };
+    unsigned char *at = row;
+    ++*at++;
+    (*at)--;
+    int &&r = ++row[2];
+    std::printf("%d %d %d %d %d\n", row[0], row[1], row[2], r, int(at - row));
+    unsigned char &ref = ++row[0];
+    ref = 255;
+    ref++;
+    std::printf("%d %g %d %d\n", row[0], climb(1.25), climb<signed char>(126), climb<unsigned short>(65534));
+    static unsigned char once = 255;
+    static double total = 1;
+    once++, ++total, total++;
+    char16_t wide = 0xffff;
+    wide++;
+    int n = 0;
+    for (unsigned char i = 250; i != 4; ++i) ++n;
+    for (float x = 0; x < 3; x++) ++n;
+    std::printf("%d %g %d %d\n", once, total, wide, n);
+}
+`,
+    }),
+    tut({
+        id: "t_bit_field_values", title: "T320: The value of an assignment to a bit-field",
+        code: c`#include <cstdio>
+struct Bits {
+    unsigned a : 3;
+    int b : 4;
+    unsigned c : 5;
+    bool on : 1;
+};
+static int calls = 0;
+static Bits kept = { 7, 7, 3, false };
+static Bits &use() { ++calls; return kept; }
+static int next(int v) { return ++calls + v; }
+
+int main() {
+    unsigned char u = 255;
+    signed char s = 127;
+    float f = 1.5f;
+    Bits v = { 7, 7, 3, true };
+    int a = (u += 1), b = (s += 1), c = int(v.a += 1), d = (v.b += 1);
+    f += 1;
+    std::printf("%d %d %d %d %d %d %d %d %g\n", a, u, b, s, c, v.a, d, v.b, f);
+    int e = int(use().a = 9u), g = (use().b = next(20)), h = int(use().c -= 5);
+    std::printf("%d %d %d %d %d %d calls %d\n", e, kept.a, g, kept.b, h, kept.c, calls);
+    int i = use().a++, j = --use().b, k = use().on = next(5);
+    std::printf("%d %d %d %d %d %d calls %d\n", i, kept.a, j, kept.b, k, kept.on, calls);
+    Bits *at = &v;
+    unsigned x = (at->a = at->c = 31);
+    std::printf("%u %d %d %d\n", x, v.a, v.c, v.b);
+    int rounds = 0;
+    for (at->a = 0; at->a != 7; ++at->a) ++rounds;
+    std::printf("%d\n", rounds);
 }
 `,
     }),

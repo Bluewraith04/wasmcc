@@ -59,7 +59,10 @@ static wasmicc_c_sym *elab_sym(wasmicc_arena *arena, wasmicc_cx_sym *sym)
     return cs;
 }
 
+static wasmicc_c_expr *build_expr(elab_ctx *ec, const wasmicc_cx_expr *e);
 static wasmicc_c_expr *elab_expr(elab_ctx *ec, const wasmicc_cx_expr *e);
+static wasmicc_c_stmt *expr_stmt(elab_ctx *ec, wasmicc_c_expr *e, wasmicc_span sp);
+static int is_record(const wasmicc_cx_type *t);
 static wasmicc_c_stmt *elab_stmt(elab_ctx *ec, const wasmicc_cx_stmt *s);
 
 static wasmicc_cx_expr *ret_slot(elab_ctx *ec, const wasmicc_cx_type *type, wasmicc_span sp)
@@ -187,6 +190,78 @@ static wasmicc_c_stmt **keep_right(elab_ctx *ec, wasmicc_c_expr **io_right, wasm
     return stmts;
 }
 
+/* Says whether a place is a bit-field. */
+static int is_bits(const wasmicc_cx_expr *place)
+{
+    const wasmicc_cx_type *rec;
+    const wasmicc_c_field *f;
+    if (place->kind != WASMICC_CXEXPR_MEMBER || place->as.member.field_name == NULL) return 0;
+    rec = wasmicc_cx_type_strip_ref(place->as.member.base->type);
+    if (place->as.member.is_arrow) rec = rec->pointee;
+    f = is_record(rec) ? wasmicc_c_type_find_field(rec->c_type, place->as.member.field_name) : NULL;
+    return f != NULL && f->is_bitfield;
+}
+
+/* Builds ++, -- and assignments whose value C lowering would not wrap to the type; NULL for all others. */
+static wasmicc_c_expr *elab_change(elab_ctx *ec, const wasmicc_cx_expr *e, int wants_value)
+{
+    const int is_step = e->kind == WASMICC_CXEXPR_UNARY;
+    const wasmicc_cx_expr *target = is_step ? e->as.unary.operand : e->as.binary.lhs;
+    const int is_post = is_step && (e->as.unary.op == WASMICC_CUNOP_POST_INC || e->as.unary.op == WASMICC_CUNOP_POST_DEC);
+    const int is_inc = is_step && (e->as.unary.op == WASMICC_CUNOP_PRE_INC || e->as.unary.op == WASMICC_CUNOP_POST_INC);
+    wasmicc_c_expr *place, *right, *value;
+    wasmicc_c_stmt **stmts;
+    wasmicc_c_binop op;
+    size_t n = 0u;
+    if (is_step) {
+        if (!is_inc && !is_post && e->as.unary.op != WASMICC_CUNOP_PRE_DEC) return NULL;
+        if (!wasmicc_cx_type_is_int(target->type) || target->type->c_type->size >= 4u || is_bits(target)) return NULL;
+    } else if (!wants_value || !cx_is_assign(e->as.binary.op) || !is_bits(target)) {
+        return NULL;
+    }
+    place = elab_expr(ec, target);
+    op = !is_step ? e->as.binary.op : is_inc ? WASMICC_CBIN_ADD_ASSIGN : WASMICC_CBIN_SUB_ASSIGN;
+    right = is_step ? wasmicc_c_build_int(ec->arena, 1, wasmicc_c_type_prim(WASMICC_CTYPE_INT), e->span)
+                    : elab_expr(ec, e->as.binary.rhs);
+    if (is_step && (!is_post || !wants_value)) return wasmicc_c_build_binary(ec->arena, op, place, right, e->span);
+    stmts = (wasmicc_c_stmt **)wasmicc_arena_alloc(ec->arena, 3u * sizeof(wasmicc_c_stmt *));
+    if (!is_step && !is_steady(e->as.binary.rhs, 0)) stmts[n++] = keep_right(ec, &right, e->span)[0];
+    if (!is_steady(target, 1)) {
+        const char *err = NULL;
+        wasmicc_c_expr *at;
+        if (is_step) {
+            at = address_of(ec, place, e->span);
+            stmts[n++] = keep_right(ec, &at, e->span)[0];
+            place = wasmicc_c_build_unary(ec->arena, WASMICC_CUNOP_DEREF, at, e->span, &err);
+        } else {
+            stmts[n++] = keep_right(ec, &place->as.member.base, e->span)[0];
+        }
+    }
+    value = place;
+    if (is_post) stmts[n++] = keep_right(ec, &value, e->span)[0];
+    stmts[n++] = expr_stmt(ec, wasmicc_c_build_binary(ec->arena, op, place, right, e->span), e->span);
+    return wasmicc_c_build_stmt_expr(ec->arena, stmts, n, value, e->span);
+}
+
+static int may_change(const wasmicc_cx_expr *e)
+{
+    return e->kind == WASMICC_CXEXPR_UNARY || e->kind == WASMICC_CXEXPR_BINARY;
+}
+
+/* Builds an expression whose value is not used. */
+static wasmicc_c_expr *elab_effect(elab_ctx *ec, const wasmicc_cx_expr *e)
+{
+    wasmicc_c_expr *change = e != NULL && may_change(e) ? elab_change(ec, e, 0) : NULL;
+    return change != NULL ? change : build_expr(ec, e);
+}
+
+/* Builds an expression whose value is used. */
+static wasmicc_c_expr *elab_expr(elab_ctx *ec, const wasmicc_cx_expr *e)
+{
+    wasmicc_c_expr *change = e != NULL && may_change(e) ? elab_change(ec, e, 1) : NULL;
+    return change != NULL ? change : build_expr(ec, e);
+}
+
 /* Builds a call; result is the address where a returned class goes, else NULL. */
 static wasmicc_c_expr *elab_call(elab_ctx *ec, const wasmicc_cx_expr *e, wasmicc_c_expr *result)
 {
@@ -265,7 +340,7 @@ static wasmicc_c_stmt *elab_init(elab_ctx *ec, const wasmicc_cx_expr *dest, cons
     }
     if (value->kind == WASMICC_CXEXPR_BINARY && value->as.binary.op == WASMICC_CBIN_COMMA) {
         s = block_of(ec, 2u, sp);
-        s->as.block.stmts[0] = expr_stmt(ec, elab_expr(ec, value->as.binary.lhs), sp);
+        s->as.block.stmts[0] = expr_stmt(ec, elab_effect(ec, value->as.binary.lhs), sp);
         s->as.block.stmts[1] = elab_init(ec, dest, value->as.binary.rhs);
         return s;
     }
@@ -341,7 +416,7 @@ static void flatten_init_list(
     }
 }
 
-static wasmicc_c_expr *elab_expr(elab_ctx *ec, const wasmicc_cx_expr *e)
+static wasmicc_c_expr *build_expr(elab_ctx *ec, const wasmicc_cx_expr *e)
 {
     wasmicc_arena *arena = ec->arena;
     wasmicc_diag_list *diags = ec->diags;
@@ -384,7 +459,7 @@ static wasmicc_c_expr *elab_expr(elab_ctx *ec, const wasmicc_cx_expr *e)
         }
         return wasmicc_c_build_binary(
             arena, e->as.binary.op,
-            elab_expr(ec, e->as.binary.lhs),
+            e->as.binary.op == WASMICC_CBIN_COMMA ? elab_effect(ec, e->as.binary.lhs) : elab_expr(ec, e->as.binary.lhs),
             elab_expr(ec, e->as.binary.rhs),
             e->span);
     case WASMICC_CXEXPR_TERNARY:
@@ -552,7 +627,7 @@ static wasmicc_c_stmt *elab_stmt(elab_ctx *ec, const wasmicc_cx_stmt *s)
         if (e != NULL && e->is_init && (is_record(e->type) || e->as.binary.rhs->kind == WASMICC_CXEXPR_INIT_LIST)) {
             return elab_init(ec, e->as.binary.lhs, e->as.binary.rhs);
         }
-        return expr_stmt(ec, elab_expr(ec, e), s->span);
+        return expr_stmt(ec, elab_effect(ec, e), s->span);
     }
     case WASMICC_CXSTMT_BLOCK:
         cs = wasmicc_c_new_stmt(arena, WASMICC_CSTMT_BLOCK, s->span);
@@ -608,7 +683,7 @@ static wasmicc_c_stmt *elab_stmt(elab_ctx *ec, const wasmicc_cx_stmt *s)
         cs = wasmicc_c_new_stmt(arena, WASMICC_CSTMT_FOR, s->span);
         cs->as.for_stmt.init = elab_stmt(ec, s->as.for_stmt.init);
         cs->as.for_stmt.cond = elab_expr(ec, s->as.for_stmt.cond);
-        cs->as.for_stmt.step = elab_expr(ec, s->as.for_stmt.step);
+        cs->as.for_stmt.step = elab_effect(ec, s->as.for_stmt.step);
         cs->as.for_stmt.body = elab_stmt(ec, s->as.for_stmt.body);
         return cs;
     case WASMICC_CXSTMT_BREAK:

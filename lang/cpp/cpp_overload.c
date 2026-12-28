@@ -258,6 +258,56 @@ static int may_inherit(
     return !cx_type_is_record(first) || (!wasmicc_cx_type_equal_unqual(first, rec) && !cx_is_derived(p, rec, first));
 }
 
+/* Makes the constructor that the template member m gives for these arguments; NULL when it does not fit. */
+static wasmicc_cx_member *ctor_from_tmpl(
+    cx_parser *p, const wasmicc_cx_type *urec, const wasmicc_cx_member *m, wasmicc_cx_expr *const *args, size_t acnt,
+    int allow_explicit, wasmicc_span sp)
+{
+    cx_template_def *td = m->kind == WASMICC_CXMEM_TEMPLATE ? (cx_template_def *)m->tmpl_def : NULL;
+    const int is_inherited = m->is_inherited;
+    wasmicc_cx_targ_desc *ded = NULL;
+    size_t ded_cnt = 0u;
+    wasmicc_cx_sym *sym;
+    wasmicc_cx_member *made;
+    if (td == NULL || !td->is_ctor) return NULL;
+    if (!cx_deduce_func_template(p, td, NULL, 0u, args, acnt, &ded, &ded_cnt, sp)) return NULL;
+    sym = cx_declare_func_template(p, td, ded, ded_cnt, sp);
+    if (sym == NULL || sym->fn_body == NULL) return NULL;
+    made = ((cx_fn_body *)sym->fn_body)->member;
+    if (made->is_explicit && !allow_explicit) return NULL;
+    if (made->type->param_count == 1u && wasmicc_cx_type_equal_unqual(made->type->params[0], urec)) return NULL;
+    if (!is_inherited) return made;
+    return may_inherit(p, urec, made, acnt) ? cx_inherited_from_tmpl(p, urec, made, td, sp) : NULL;
+}
+
+/* Finds a constructor that takes all the values as one initializer list; a template comes after the others. */
+wasmicc_cx_member *cx_find_list_ctor(
+    cx_parser *p, const wasmicc_cx_type *rec, wasmicc_cx_expr **args, size_t acnt,
+    int allow_explicit, const wasmicc_cx_type **out_elem, wasmicc_span sp)
+{
+    const wasmicc_cx_type *urec = rec->unqual_self != NULL ? rec->unqual_self : rec;
+    wasmicc_cx_expr *list = cx_alloc_expr(p, WASMICC_CXEXPR_BRACED_INIT, sp);
+    int from_tmpl;
+    size_t i, k;
+    list->as.braced_init.elems = args;
+    list->as.braced_init.elem_count = acnt;
+    for (from_tmpl = 0; from_tmpl < 2; ++from_tmpl) {
+        for (i = 0u; i < rec->cls->member_count; ++i) {
+            wasmicc_cx_member *m = &rec->cls->members[i];
+            if (from_tmpl) m = ctor_from_tmpl(p, urec, m, &list, 1u, allow_explicit, sp);
+            else if (m->kind != WASMICC_CXMEM_CTOR) continue;
+            if (m == NULL || m->sym == NULL || m->type == NULL || m->type->param_count == 0u ||
+                !cx_is_init_list_type(m->type->params[0], out_elem) || (m->is_explicit && !allow_explicit)) {
+                continue;
+            }
+            if (m->type->param_count > 1u && (m->sym->default_args == NULL || m->sym->default_args[1] == NULL)) continue;
+            for (k = 0u; k < acnt && cx_can_convert(p, args[k], *out_elem); ++k) {}
+            if (k == acnt) return m;
+        }
+    }
+    return NULL;
+}
+
 /* Picks the constructor of rec for these arguments; the result has no member for a plain copy. */
 static const call_cand *pick_ctor(
     cx_parser *p, const wasmicc_cx_type *rec, wasmicc_cx_expr *const *args, size_t acnt,
@@ -281,28 +331,12 @@ static const call_cand *pick_ctor(
             if (m->is_inherited && !may_inherit(p, urec, m, acnt)) continue;
             c = add_cand(p, &set, m->sym, NULL, 0u);
             c->ctor = m;
-        } else if (m->kind == WASMICC_CXMEM_TEMPLATE && m->tmpl_def != NULL &&
-                   ((cx_template_def *)m->tmpl_def)->is_ctor) {
-            cx_template_def *td = (cx_template_def *)m->tmpl_def;
-            wasmicc_cx_targ_desc *ded = NULL;
-            size_t ded_cnt = 0u;
-            wasmicc_cx_sym *sym;
-            const int is_inherited = m->is_inherited;
-            if (!cx_deduce_func_template(p, td, NULL, 0u, args, acnt, &ded, &ded_cnt, sp)) continue;
-            sym = cx_declare_func_template(p, td, ded, ded_cnt, sp);
-            if (sym == NULL || sym->fn_body == NULL) continue;
-            m = ((cx_fn_body *)sym->fn_body)->member;
-            if (m->is_explicit && !allow_explicit) continue;
-            if (m->type->param_count == 1u && wasmicc_cx_type_equal_unqual(m->type->params[0], urec)) continue;
-            if (is_inherited) {
-                if (!may_inherit(p, urec, m, acnt)) continue;
-                m = cx_inherited_from_tmpl(p, urec, m, td, sp);
-                sym = m->sym;
-            }
-            c = add_cand(p, &set, sym, cx_tmpl_canon(td), 0u);
-            c->ctor = m;
         } else {
-            continue;
+            cx_template_def *td = (cx_template_def *)m->tmpl_def;
+            m = ctor_from_tmpl(p, urec, m, args, acnt, allow_explicit, sp);
+            if (m == NULL) continue;
+            c = add_cand(p, &set, m->sym, cx_tmpl_canon(td), 0u);
+            c->ctor = m;
         }
         c->fty = m->type;
         c->off = 0u;
@@ -851,22 +885,13 @@ static int list_fits_aggregate(cx_parser *p, const wasmicc_cx_type *ty, wasmicc_
 /* Says whether a list of values can initialise a class or an array of type ty. */
 static int list_fits(cx_parser *p, const wasmicc_cx_type *ty, wasmicc_cx_expr **v, size_t cnt, wasmicc_span sp)
 {
-    size_t i, k;
+    const wasmicc_cx_type *elem = NULL;
     int ambiguous = 0;
     if (ty->kind == WASMICC_CX_ARRAY || ty->cls == NULL || !ty->cls->has_user_ctor) {
         return list_fits_aggregate(p, ty, v, cnt);
     }
-    for (i = 0u; i < ty->cls->member_count; ++i) {
-        const wasmicc_cx_member *m = &ty->cls->members[i];
-        const wasmicc_cx_type *elem = NULL;
-        if (m->kind != WASMICC_CXMEM_CTOR || m->type == NULL || m->type->param_count == 0u ||
-            !cx_is_init_list_type(m->type->params[0], &elem)) {
-            continue;
-        }
-        for (k = 0u; k < cnt && cx_can_convert(p, v[k], elem); ++k) {}
-        if (k == cnt) return 1;
-    }
-    return pick_ctor(p, ty, v, cnt, 1, 0, &ambiguous, sp) != NULL;
+    return cx_find_list_ctor(p, ty, v, cnt, 1, &elem, sp) != NULL ||
+           pick_ctor(p, ty, v, cnt, 1, 0, &ambiguous, sp) != NULL;
 }
 
 /* Says whether dst can take the result of a conversion function that returns ret. */

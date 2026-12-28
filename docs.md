@@ -415,7 +415,7 @@ C files. The language checks pass; some standard library checks do not.
 - global objects, C headers and `extern "C"`.
 
 **Working library parts:** `<utility>`, `<initializer_list>`, `<new>`, `<type_traits>`, `<limits>`, `<memory>`,
-`<string>`, `<string_view>`, `<vector>`, `<array>`, `<deque>`, `<list>`, `<forward_list>`, `<stack>`, `<queue>`, `<map>`, `<set>`, `<unordered_map>`, `<unordered_set>`, `<bitset>`, `<optional>`, `<variant>`, `<any>`, `<tuple>`, `<span>`, `<iterator>`, `<algorithm>`, `<numeric>`, `<functional>`, `<iostream>`, `<istream>`, `<ostream>`, `<ios>`, `<iosfwd>`, `<streambuf>`, `<iomanip>`, `<sstream>`, `<fstream>`, `<charconv>`, `<system_error>`, `<ratio>`, `<chrono>`,
+`<string>`, `<string_view>`, `<vector>`, `<array>`, `<deque>`, `<list>`, `<forward_list>`, `<stack>`, `<queue>`, `<map>`, `<set>`, `<unordered_map>`, `<unordered_set>`, `<bitset>`, `<optional>`, `<variant>`, `<any>`, `<tuple>`, `<span>`, `<iterator>`, `<algorithm>`, `<numeric>`, `<functional>`, `<iostream>`, `<istream>`, `<ostream>`, `<ios>`, `<iosfwd>`, `<streambuf>`, `<iomanip>`, `<sstream>`, `<fstream>`, `<charconv>`, `<system_error>`, `<ratio>`, `<chrono>`, `<random>`,
 and all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest).
 
 - `long double`, `wchar_t`, `char16_t` and `char32_t` are types of their own, as C++ requires.
@@ -477,6 +477,9 @@ and all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest).
 - `<chrono>` has every C++17 name. `system_clock` counts microseconds, `steady_clock` counts nanoseconds and
   `high_resolution_clock` is `steady_clock`, as in libc++. How finely they tick depends on the host: its wall
   clock counts milliseconds, and browsers round the steady clock.
+- `<random>` has every C++17 name. Engines and distributions give the same numbers as libc++ for the same seed.
+  The last digit of a `float` result can differ where it goes through `log`, because `logf` rounds differently.
+  `std::random_device` takes its numbers from the host (`sys_random`); `entropy()` returns 0.
 - The host headers (`wasm_sys.h`, `wasm_gfx.h` and the rest), `WASMICC_IMPORT` and `WASMICC_EXPORT` work in C++ as in C.
 - `<span>` is a C++20 header that `wasmicc++` also offers in C++17 mode.
 - `std::numeric_limits<float>::signaling_NaN()` gives a quiet NaN.
@@ -494,7 +497,7 @@ and all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest).
 - `printf`, `scanf` and `strftime` come from the C library ([section 5](#5-c-library)).
 
 **Not working yet:**
-`<random>`, `<complex>` and `<valarray>`. They are built into `wasmicc++`, but
+`<complex>` and `<valarray>`. They are built into `wasmicc++`, but
 programs that use them may fail to compile, crash or print wrong results.
 
 `node scripts/gen_cpp_limitations.mjs` writes a table of every C++ check, with the cause of each
@@ -551,7 +554,7 @@ that the host provides ([section 9](#9-host-abi)).
 | `wasm_gfx.h` | A linear framebuffer and 2D canvas drawing. |
 | `wasm_input.h` | Keyboard, pointer and gamepad state and events. |
 | `wasm_audio.h` | A PCM sample buffer filled at a fixed rate. |
-| `wasm_sys.h` | Monotonic and wall clocks, the frame callback (`sys_on_frame`), key-value storage. |
+| `wasm_sys.h` | Monotonic and wall clocks, random bytes, the frame callback (`sys_on_frame`), key-value storage. |
 | `wasm_js.h` | Calling page JavaScript and being called from it; passing UTF-8 strings and bytes. Not available in the command-line runner. |
 
 The function lists are in the headers themselves, in `runtime/env/`.
@@ -804,7 +807,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 61.9 KB (170,925 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 329.0 KB (1,319,850 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 335.5 KB (1,301,773 bytes raw) |
 | `libc` pack | 48.7 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |

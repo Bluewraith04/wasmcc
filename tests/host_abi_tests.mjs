@@ -8,6 +8,7 @@ import {
 } from "../platform/host_abi/wasmicc_host.mjs";
 
 const HOST_FROM_CPP = String.raw`#include <cstdio>
+#include <random>
 #include <wasm_sys.h>
 #include <wasmicc.h>
 extern "C" { WASMICC_IMPORT("wasmicc_sys", "sys_wall_time_ms") double wall(void); }
@@ -16,6 +17,12 @@ extern "C" int version(void) __attribute__((import_module("wasmicc_sys"), import
 WASMICC_EXPORT("twice") int twice(int x) { return 2 * x; }
 extern "C" WASMICC_EXPORT("triple") int triple(int x) { return 3 * x; }
 WASMICC_EXPORT("main") int main() {
+    std::random_device device;
+    unsigned first = device(), changes = 0;
+    for (int i = 0; i < 20; ++i) changes += device() != first;
+    char byte = 0;
+    int refused = sys_random(&byte, 65537) + sys_random(&byte, -1);
+    std::printf("%d %d %d ", changes > 18, refused, sys_random(&byte, 1));
     std::printf("%d %d %d %d %d\n", sys_abi_version(), wall() > 1e12, sys_wall_time_ms() > 1e12, host::now() >= 0, version());
 }
 `;
@@ -36,7 +43,7 @@ async function checkHostFromCpp({ WASMICCPP, outDir, fail }) {
     host.bindMemory(instance.exports.memory);
     const rc = instance.exports.main(0, 0);
     const got = `${text.trim()} | ${rc} ${instance.exports.twice(21)} ${instance.exports.triple(5)}`;
-    if (got !== "1 1 1 1 1 | 0 42 15") fail(`host_from_cpp printed: ${got}`);
+    if (got !== "1 -2 0 1 1 1 1 1 | 0 42 15") fail(`host_from_cpp printed: ${got}`);
 }
 
 export async function runHostAbiTests({ WASMICC, WASMICCPP, OUT_DIR, FEATURES, fail }) {

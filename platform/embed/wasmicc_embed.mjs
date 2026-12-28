@@ -336,7 +336,7 @@ export function exportStandaloneHtml({ title = "wasmicc app", wasmBytes, entry =
     },
     wasmicc_input: { input_key_down:()=>0, input_key_pressed:()=>0, input_pointer_x:()=>0, input_pointer_y:()=>0, input_pointer_buttons:()=>0, input_gamepad_buttons:()=>0, input_gamepad_axis:()=>0, input_poll_events:()=>0 },
     wasmicc_audio: { audio_init:()=>0, audio_submit_pcm:(_,n)=>n, audio_sample_rate:()=>44100, audio_queued_frames:()=>0 },
-    wasmicc_sys: { sys_abi_version:()=>1, sys_monotonic_ms:()=>performance.now(), sys_wall_time_sec:()=>BigInt(Math.floor(Date.now()/1000)), sys_wall_time_ms:()=>Date.now(), sys_set_frame_cb:(i)=>{ frameIdx = i|0; }, sys_kv_get:()=>-1, sys_kv_set:()=>0, sys_kv_delete:()=>0 },
+    wasmicc_sys: { sys_abi_version:()=>1, sys_monotonic_ms:()=>performance.now(), sys_wall_time_sec:()=>BigInt(Math.floor(Date.now()/1000)), sys_wall_time_ms:()=>Date.now(), sys_random:(p, n)=>{ if (n < 0 || n > 65536 || !ok(p>>>0, n)) return -1; crypto.getRandomValues(new Uint8Array(mem.buffer, p>>>0, n)); return 0; }, sys_set_frame_cb:(i)=>{ frameIdx = i|0; }, sys_kv_get:()=>-1, sys_kv_set:()=>0, sys_kv_delete:()=>0 },
     env: { wasmicc_read_fd: (fd, p, l) => { if (fd|0 || !ok(p>>>0, l|0)) return -1; const n = Math.min(l|0, inBin.length - inPos), u = new Uint8Array(mem.buffer, p>>>0, Math.max(n, 0)); for (let i = 0; i < n; i++) u[i] = inBin.charCodeAt(inPos++); return Math.max(n, 0); },
            wasmicc_write_fd: (fd, p, l) => { if (!ok(p>>>0, l|0)) return -1; out.textContent += dec.decode(new Uint8Array(mem.buffer, p>>>0, l|0)); return l|0; },
            wasmicc_exit: (s) => { throw { wasmiccExit: s|0 }; } },

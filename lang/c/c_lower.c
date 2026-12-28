@@ -404,6 +404,27 @@ static void emit_compound_arith(wasmicc_c_lower_ctx *ctx, wasmicc_c_binop op,
     emit_cast(ctx, ct, lt);
 }
 
+/* Adds one step of ++ or -- to the value of type ty on the stack. */
+static void emit_step(wasmicc_c_lower_ctx *ctx, const wasmicc_c_type *ty, int is_inc)
+{
+    const wasmicc_ir_vtype vt = type_to_ir(ty);
+    const int32_t step = ty != NULL && ty->kind == WASMICC_CTYPE_PTR && ty->pointee != NULL && ty->pointee->size > 0u
+        ? (int32_t)ty->pointee->size : 1;
+    if (vt == WASMICC_IR_F64) {
+        wasmicc_ir_emit_f64(ctx->mod, ctx->cur_fn, WASMICC_OP_CONST_F64, 1.0);
+        wasmicc_ir_emit(ctx->mod, ctx->cur_fn, is_inc ? WASMICC_OP_F64_ADD : WASMICC_OP_F64_SUB);
+    } else if (vt == WASMICC_IR_F32) {
+        wasmicc_ir_emit_f32(ctx->mod, ctx->cur_fn, WASMICC_OP_CONST_F32, 1.0f);
+        wasmicc_ir_emit(ctx->mod, ctx->cur_fn, is_inc ? WASMICC_OP_F32_ADD : WASMICC_OP_F32_SUB);
+    } else if (vt == WASMICC_IR_I64) {
+        wasmicc_ir_emit_i64(ctx->mod, ctx->cur_fn, WASMICC_OP_CONST_I64, (int64_t)step);
+        wasmicc_ir_emit(ctx->mod, ctx->cur_fn, is_inc ? WASMICC_OP_I64_ADD : WASMICC_OP_I64_SUB);
+    } else {
+        wasmicc_ir_emit_i32(ctx->mod, ctx->cur_fn, WASMICC_OP_CONST_I32, step);
+        wasmicc_ir_emit(ctx->mod, ctx->cur_fn, is_inc ? WASMICC_OP_I32_ADD : WASMICC_OP_I32_SUB);
+    }
+}
+
 static void emit_cast(wasmicc_c_lower_ctx *ctx, const wasmicc_c_type *from, const wasmicc_c_type *to)
 {
     wasmicc_ir_vtype fir = type_to_ir(from);
@@ -963,9 +984,6 @@ static void lower_expr(wasmicc_c_lower_ctx *ctx, const wasmicc_c_expr *e)
             const wasmicc_c_expr *opnd = e->as.unary.operand;
             int is_inc = (e->as.unary.op == WASMICC_CUNOP_PRE_INC || e->as.unary.op == WASMICC_CUNOP_POST_INC);
             int is_pre = (e->as.unary.op == WASMICC_CUNOP_PRE_INC || e->as.unary.op == WASMICC_CUNOP_PRE_DEC);
-            int is_i64 = (type_to_ir(e->type) == WASMICC_IR_I64);
-            int32_t step = (e->type != NULL && e->type->kind == WASMICC_CTYPE_PTR && e->type->pointee != NULL && e->type->pointee->size > 0u)
-                ? (int32_t)e->type->pointee->size : 1;
             if (opnd->kind == WASMICC_CEXPR_IDENT) {
                 wasmicc_c_sym_map *m = find_sym_map(ctx, opnd->as.ident.sym);
                 if (m != NULL && !m->is_frame && !m->is_static_data && opnd->as.ident.sym->kind != WASMICC_CSYM_GLOBAL) {
@@ -973,13 +991,7 @@ static void lower_expr(wasmicc_c_lower_ctx *ctx, const wasmicc_c_expr *e)
                         wasmicc_ir_emit_u32(ctx->mod, ctx->cur_fn, WASMICC_OP_LOCAL_GET, m->id);
                     }
                     wasmicc_ir_emit_u32(ctx->mod, ctx->cur_fn, WASMICC_OP_LOCAL_GET, m->id);
-                    if (is_i64) {
-                        wasmicc_ir_emit_i64(ctx->mod, ctx->cur_fn, WASMICC_OP_CONST_I64, (int64_t)step);
-                        wasmicc_ir_emit(ctx->mod, ctx->cur_fn, is_inc ? WASMICC_OP_I64_ADD : WASMICC_OP_I64_SUB);
-                    } else {
-                        wasmicc_ir_emit_i32(ctx->mod, ctx->cur_fn, WASMICC_OP_CONST_I32, step);
-                        wasmicc_ir_emit(ctx->mod, ctx->cur_fn, is_inc ? WASMICC_OP_I32_ADD : WASMICC_OP_I32_SUB);
-                    }
+                    emit_step(ctx, e->type, is_inc);
                     if (is_pre) {
                         wasmicc_ir_emit_u32(ctx->mod, ctx->cur_fn, WASMICC_OP_LOCAL_TEE, m->id);
                     } else {
@@ -987,6 +999,28 @@ static void lower_expr(wasmicc_c_lower_ctx *ctx, const wasmicc_c_expr *e)
                     }
                     break;
                 }
+            }
+            if (opnd->kind == WASMICC_CEXPR_MEMBER && opnd->as.member.field != NULL &&
+                opnd->as.member.field->is_bitfield) {
+                const wasmicc_c_field *bf = opnd->as.member.field;
+                uint32_t addr_tmp = wasmicc_ir_func_add_local(ctx->cur_fn, WASMICC_IR_I32);
+                uint32_t val_tmp = wasmicc_ir_func_add_local(ctx->cur_fn, type_to_ir(bf->type));
+                lower_lvalue(ctx, opnd);
+                wasmicc_ir_emit_u32(ctx->mod, ctx->cur_fn, WASMICC_OP_LOCAL_SET, addr_tmp);
+                if (!is_pre) {
+                    wasmicc_ir_emit_u32(ctx->mod, ctx->cur_fn, WASMICC_OP_LOCAL_GET, addr_tmp);
+                    emit_bitfield_load(ctx, bf);
+                }
+                wasmicc_ir_emit_u32(ctx->mod, ctx->cur_fn, WASMICC_OP_LOCAL_GET, addr_tmp);
+                emit_bitfield_load(ctx, bf);
+                emit_step(ctx, bf->type, is_inc);
+                wasmicc_ir_emit_u32(ctx->mod, ctx->cur_fn, WASMICC_OP_LOCAL_SET, val_tmp);
+                emit_bitfield_store(ctx, bf, addr_tmp, val_tmp);
+                if (is_pre) {
+                    wasmicc_ir_emit_u32(ctx->mod, ctx->cur_fn, WASMICC_OP_LOCAL_GET, addr_tmp);
+                    emit_bitfield_load(ctx, bf);
+                }
+                break;
             }
             {
                 uint32_t addr_tmp = wasmicc_ir_func_add_local(ctx->cur_fn, WASMICC_IR_I32);
@@ -997,24 +1031,10 @@ static void lower_expr(wasmicc_c_lower_ctx *ctx, const wasmicc_c_expr *e)
                 wasmicc_ir_emit_u32(ctx->mod, ctx->cur_fn, WASMICC_OP_LOCAL_SET, val_tmp);
                 wasmicc_ir_emit_u32(ctx->mod, ctx->cur_fn, WASMICC_OP_LOCAL_GET, addr_tmp);
                 wasmicc_ir_emit_u32(ctx->mod, ctx->cur_fn, WASMICC_OP_LOCAL_GET, val_tmp);
-                if (is_i64) {
-                    wasmicc_ir_emit_i64(ctx->mod, ctx->cur_fn, WASMICC_OP_CONST_I64, (int64_t)step);
-                    wasmicc_ir_emit(ctx->mod, ctx->cur_fn, is_inc ? WASMICC_OP_I64_ADD : WASMICC_OP_I64_SUB);
-                } else {
-                    wasmicc_ir_emit_i32(ctx->mod, ctx->cur_fn, WASMICC_OP_CONST_I32, step);
-                    wasmicc_ir_emit(ctx->mod, ctx->cur_fn, is_inc ? WASMICC_OP_I32_ADD : WASMICC_OP_I32_SUB);
-                }
+                emit_step(ctx, e->type, is_inc);
                 emit_store_for_type(ctx, e->type);
                 wasmicc_ir_emit_u32(ctx->mod, ctx->cur_fn, WASMICC_OP_LOCAL_GET, val_tmp);
-                if (is_pre) {
-                    if (is_i64) {
-                        wasmicc_ir_emit_i64(ctx->mod, ctx->cur_fn, WASMICC_OP_CONST_I64, (int64_t)step);
-                        wasmicc_ir_emit(ctx->mod, ctx->cur_fn, is_inc ? WASMICC_OP_I64_ADD : WASMICC_OP_I64_SUB);
-                    } else {
-                        wasmicc_ir_emit_i32(ctx->mod, ctx->cur_fn, WASMICC_OP_CONST_I32, step);
-                        wasmicc_ir_emit(ctx->mod, ctx->cur_fn, is_inc ? WASMICC_OP_I32_ADD : WASMICC_OP_I32_SUB);
-                    }
-                }
+                if (is_pre) emit_step(ctx, e->type, is_inc);
             }
             break;
         }

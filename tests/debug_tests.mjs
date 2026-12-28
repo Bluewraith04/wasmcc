@@ -269,6 +269,17 @@ int main() {
 }
 `;
 
+const RANDOM_ERRORS_CPP = `#include <cstdio>
+#include <random>
+int main() {
+    int which = 0;
+    std::scanf("%d", &which);
+    std::random_device usual("/dev/urandom"), other(which == 1 ? "/dev/dice" : "/dev/urandom");
+    std::printf("%d", usual.min() == other.min());
+    return 0;
+}
+`;
+
 const OPTIONAL_ERRORS_CPP = `#include <cstdio>
 #include <optional>
 #include <utility>
@@ -361,6 +372,7 @@ export async function runDebugTests({ WASMICC, WASMICCPP, OUT_DIR, FEATURES, fai
     await checkMapAt("unordered_map", { WASMICCPP, OUT_DIR, fail });
     await checkBitsetErrors({ WASMICCPP, OUT_DIR, fail });
     await checkTraps("charconv", CHARCONV_ERRORS_CPP, "35", [...Array(2).fill("to_chars: the base must be from 2 to 36"), "from_chars: the base must be from 2 to 36"], { WASMICCPP, OUT_DIR, fail });
+    await checkTraps("random", RANDOM_ERRORS_CPP, "1", ['random_device: the only source is "/dev/urandom"'], { WASMICCPP, OUT_DIR, fail });
     await checkTraps("optional", OPTIONAL_ERRORS_CPP, "15", Array(4).fill("optional value: the optional is empty"), { WASMICCPP, OUT_DIR, fail });
     await checkTraps("any", ANY_ERRORS_CPP, "11", [...Array(3).fill("any_cast: the any holds another type"), "any_cast: the any is empty"], { WASMICCPP, OUT_DIR, fail });
     await checkTraps("variant", VARIANT_ERRORS_CPP, "10", Array(4).fill("variant get: the variant holds another alternative"), { WASMICCPP, OUT_DIR, fail });

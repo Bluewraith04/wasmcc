@@ -1,67 +1,1316 @@
 #ifndef WASMICC_CPP_RANDOM
 #define WASMICC_CPP_RANDOM
+#include <__wasmicc_fail>
+#include <__wasmicc_random_int>
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <initializer_list>
+#include <iosfwd>
+#include <iterator>
+#include <limits>
+#include <numeric>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <vector>
+#include <wasmicc.h>
+/* Engines and distributions follow the same steps as libc++, so the same seed gives the same numbers. */
+namespace __wasmicc {
+extern "C" WASMICC_IMPORT("wasmicc_sys", "sys_random") int __wasmicc_random(void *out, int size);
+
+/* Sets the format of a stream, and puts the old one back at the end. */
+template <typename Stream>
+class format_for_now {
+    Stream &stream_;
+    typename Stream::fmtflags flags_;
+    typename Stream::char_type fill_;
+public:
+    format_for_now(Stream &stream, typename Stream::fmtflags flags)
+        : stream_(stream), flags_(stream.flags(flags)), fill_(stream.fill(stream.widen(' '))) {}
+    format_for_now(const format_for_now &) = delete;
+    ~format_for_now() {
+        stream_.flags(flags_);
+        stream_.fill(fill_);
+    }
+};
+
+/* Writes numbers with spaces between them; fractions in hexadecimal, so that nothing is lost. */
+template <typename Out, typename First, typename... More>
+Out &write_numbers(Out &out, const First &first, const More &... more) {
+    format_for_now<Out> format(out, Out::dec | Out::left | Out::fixed | Out::scientific);
+    out << first;
+    ((out << out.widen(' ') << more), ...);
+    return out;
+}
+
+/* Writes the numbers of a list, each after a space. */
+template <typename Out, typename Number>
+Out &write_each(Out &out, const Number *first, const Number *last) {
+    for (; first != last; ++first) write_numbers(out << out.widen(' '), *first);
+    return out;
+}
+
+/* Reads numbers into the given variables. */
+template <typename In, typename... Number>
+In &read_numbers(In &in, Number &... number) {
+    format_for_now<In> format(in, In::dec | In::skipws);
+    (in >> ... >> number);
+    return in;
+}
+
+template <typename T, typename... List>
+inline constexpr bool is_one_of = (std::is_same_v<T, List> || ...);
+template <typename T>
+inline constexpr bool is_random_int = is_one_of<T, signed char, unsigned char, short, unsigned short, int, unsigned int, long,
+                                                unsigned long, long long, unsigned long long>;
+template <typename Seq, typename Engine>
+using if_seeds = std::enable_if_t<!std::is_convertible_v<Seq, typename Engine::result_type> &&
+                                  !std::is_same_v<std::remove_cv_t<Seq>, Engine>>;
+
+/* The largest number of W bits. */
+template <typename U, std::size_t W>
+inline constexpr U low_bits = U(U(~U(0)) >> (bits_of<U> - W));
+
+/* The remainder of a * x + c divided by m; m = 0 stands for the number of values of U. */
+template <typename U, U A, U C, U M>
+constexpr U next_linear(U x) {
+    using Wide = unsigned long long;
+    if constexpr (M == 0) {
+        return U(Wide(A) * x + C);
+    } else if constexpr (A == 0 || M - 1 <= (~0ull - C) / A) {
+        return U((Wide(A) * x + C) % M);
+    } else { /* the product does not fit, so it is added up bit by bit */
+        Wide sum = C, part = x % M;
+        for (Wide a = A; a != 0; a >>= 1) {
+            if (a & 1) sum = sum >= M - part ? sum - (M - part) : sum + part;
+            part = part >= M - part ? part - (M - part) : part + part;
+        }
+        return U(sum);
+    }
+}
+
+/* Fills a table with numbers of W bits, made from a seed sequence. */
+template <std::size_t W, typename U, std::size_t N, typename Seq>
+void seed_table(U (&table)[N], Seq &seeds) {
+    constexpr std::size_t words = (W + 31) / 32;
+    std::uint32_t raw[N * words];
+    seeds.generate(raw, raw + N * words);
+    for (std::size_t i = 0; i < N; ++i) {
+        std::uint64_t v = raw[i * words];
+        if constexpr (words > 1) v += std::uint64_t(raw[i * words + 1]) << 32;
+        table[i] = U(v & low_bits<U, W>);
+    }
+}
+
+/* Whether two tables used in a circle, from position i and j on, hold the same numbers. */
+template <typename U, std::size_t N>
+bool same_circle(const U (&a)[N], std::size_t i, const U (&b)[N], std::size_t j) {
+    for (std::size_t k = 0; k < N; ++k) {
+        if (a[(i + k) % N] != b[(j + k) % N]) return false;
+    }
+    return true;
+}
+
+/* Writes a table used in a circle, from position i on. */
+template <typename Out, typename U, std::size_t N>
+Out &write_circle(Out &out, const U (&table)[N], std::size_t i) {
+    write_numbers(out, table[i]);
+    write_each(out, table + i + 1, table + N);
+    return write_each(out, table, table + i);
+}
+}
+
+/* What an engine offers besides its own numbers. */
+#define __WASMICC_ENGINE(Name)                                                                                      \
+    Name() { seed(); }                                                                                              \
+    explicit Name(result_type value) { seed(value); }                                                               \
+    template <typename Seq, typename = __wasmicc::if_seeds<Seq, Name>>                                              \
+    explicit Name(Seq &seeds) { seed(seeds); }                                                                      \
+    __WASMICC_ENGINE_END(Name)
+#define __WASMICC_ENGINE_END(Name)                                                                                  \
+    void discard(unsigned long long count) {                                                                        \
+        for (; count != 0; --count) (*this)();                                                                      \
+    }                                                                                                               \
+    friend bool operator!=(const Name &a, const Name &b) { return !(a == b); }
+
+/* What an engine made from another engine, e_, offers; start() makes the rest of its state. */
+#define __WASMICC_ADAPTOR(Name)                                                                                     \
+    Name() { start(); }                                                                                             \
+    explicit Name(const Engine &e) : e_(e) { start(); }                                                             \
+    explicit Name(Engine &&e) : e_(std::move(e)) { start(); }                                                       \
+    explicit Name(result_type value) : e_(value) { start(); }                                                       \
+    template <typename Seq, typename = __wasmicc::if_seeds<Seq, Name>, typename = enable_if_t<!is_convertible_v<Seq, Engine>>> \
+    explicit Name(Seq &seeds) : e_(seeds) { start(); }                                                              \
+    void seed() { e_.seed(), start(); }                                                                             \
+    void seed(result_type value) { e_.seed(value), start(); }                                                       \
+    template <typename Seq, typename = __wasmicc::if_seeds<Seq, Name>>                                              \
+    void seed(Seq &seeds) { e_.seed(seeds), start(); }                                                              \
+    const Engine &base() const noexcept { return e_; }                                                              \
+    __WASMICC_ENGINE_END(Name)
+
 namespace std {
-class mt19937 {
-    uint32_t state_;
+template <typename UInt, UInt A, UInt C, UInt M>
+class linear_congruential_engine {
+    static_assert(is_unsigned_v<UInt>, "linear_congruential_engine needs an unsigned type");
+    static_assert(M == 0 || (A < M && C < M), "linear_congruential_engine needs a multiplier and an increment below the modulus");
+    UInt x_;
 public:
-    mt19937() : state_(5489u) {}
-    explicit mt19937(uint32_t seed) : state_(seed ? seed : 5489u) {}
-    void seed(uint32_t s) { state_ = s ? s : 5489u; }
-    static uint32_t min() { return 0; }
-    static uint32_t max() { return 0xffffffffu; }
-    uint32_t operator()() {
-        uint32_t x = state_;
-        x = x ^ (x << 13);
-        x = x ^ (x >> 17);
-        x = x ^ (x << 5);
-        state_ = x;
-        return x;
+    using result_type = UInt;
+    static constexpr result_type multiplier = A, increment = C, modulus = M, default_seed = 1u;
+    static constexpr result_type min() { return C == 0 ? 1 : 0; }
+    static constexpr result_type max() { return UInt(M - 1); }
+    __WASMICC_ENGINE(linear_congruential_engine)
+    void seed(result_type value = default_seed) {
+        if constexpr (M != 0) value %= M;
+        x_ = C == 0 && value == 0 ? UInt(1) : value;
+    }
+    template <typename Seq, typename = __wasmicc::if_seeds<Seq, linear_congruential_engine>>
+    void seed(Seq &seeds) {
+        constexpr size_t words = M == 0 ? (__wasmicc::bits_of<UInt> + 31) / 32 : M > 0x100000000ull ? 2 : 1;
+        uint32_t raw[words + 3];
+        seeds.generate(raw, raw + words + 3);
+        uint64_t value = raw[3];
+        if constexpr (words > 1) value += uint64_t(raw[4]) << 32;
+        if constexpr (M != 0) value %= M;
+        seed(UInt(value));
+    }
+    result_type operator()() { return x_ = __wasmicc::next_linear<UInt, A, C, M>(x_); }
+    friend bool operator==(const linear_congruential_engine &a, const linear_congruential_engine &b) { return a.x_ == b.x_; }
+    template <typename Char, typename Traits>
+    friend basic_ostream<Char, Traits> &operator<<(basic_ostream<Char, Traits> &out, const linear_congruential_engine &e) {
+        return __wasmicc::write_numbers(out, e.x_);
+    }
+    template <typename Char, typename Traits>
+    friend basic_istream<Char, Traits> &operator>>(basic_istream<Char, Traits> &in, linear_congruential_engine &e) {
+        UInt x{};
+        if (__wasmicc::read_numbers(in, x)) e.x_ = x;
+        return in;
     }
 };
 
-class minstd_rand {
-    uint32_t state_;
+template <typename UInt, size_t W, size_t N, size_t M, size_t R, UInt A, size_t U, UInt D, size_t S, UInt B, size_t T, UInt C,
+          size_t L, UInt F>
+class mersenne_twister_engine {
+    static_assert(is_unsigned_v<UInt>, "mersenne_twister_engine needs an unsigned type");
+    static_assert(0 < M && M <= N, "mersenne_twister_engine needs a shift size from 1 to the state size");
+    static_assert(2 <= W && W <= __wasmicc::bits_of<UInt>, "mersenne_twister_engine needs a word size that fits in its type");
+    static_assert(R <= W && U <= W && S <= W && T <= W && L <= W, "mersenne_twister_engine shifts by more than its word size");
+    static constexpr UInt most = __wasmicc::low_bits<UInt, W>;
+    static_assert(A <= most && B <= most && C <= most && D <= most && F <= most, "mersenne_twister_engine has a constant that is too large");
+    static constexpr UInt upper = __wasmicc::clear_low(UInt(~UInt(0)), R);
+    static constexpr UInt down(UInt v, size_t n) { return n < W ? UInt(v >> n) : UInt(0); }
+    UInt x_[N];
+    size_t i_;
 public:
-    minstd_rand() : state_(1u) {}
-    explicit minstd_rand(uint32_t seed) : state_(seed % 2147483647u) {
-        if (state_ == 0) state_ = 1u;
+    using result_type = UInt;
+    static constexpr size_t word_size = W, state_size = N, shift_size = M, mask_bits = R;
+    static constexpr size_t tempering_u = U, tempering_s = S, tempering_t = T, tempering_l = L;
+    static constexpr result_type xor_mask = A, tempering_d = D, tempering_b = B, tempering_c = C;
+    static constexpr result_type initialization_multiplier = F, default_seed = 5489u;
+    static constexpr result_type min() { return 0; }
+    static constexpr result_type max() { return most; }
+    __WASMICC_ENGINE(mersenne_twister_engine)
+    void seed(result_type value = default_seed) {
+        x_[0] = value & most;
+        for (size_t i = 1; i < N; ++i) x_[i] = UInt(F * (x_[i - 1] ^ (x_[i - 1] >> (W - 2))) + i) & most;
+        i_ = 0;
     }
-    uint32_t operator()() {
-        uint64_t next = static_cast<uint64_t>(state_) * 48271ull % 2147483647ull;
-        state_ = static_cast<uint32_t>(next);
-        return state_;
+    template <typename Seq, typename = __wasmicc::if_seeds<Seq, mersenne_twister_engine>>
+    void seed(Seq &seeds) {
+        __wasmicc::seed_table<W>(x_, seeds);
+        i_ = 0;
+        UInt used = x_[0] & upper;
+        for (size_t i = 1; i < N; ++i) used |= x_[i];
+        if (used == 0) x_[0] = UInt(UInt(1) << (W - 1));
+    }
+    result_type operator()() {
+        const size_t next = i_ + 1 < N ? i_ + 1 : 0;
+        const size_t other = i_ + M < N ? i_ + M : i_ + M - N;
+        const UInt y = (x_[i_] & upper) | (x_[next] & UInt(~upper));
+        UInt z = x_[i_] = x_[other] ^ UInt(y >> 1) ^ UInt(A * (y & 1));
+        i_ = next;
+        z ^= down(z, U) & D;
+        z ^= __wasmicc::shift_up(z, S) & B;
+        z ^= __wasmicc::shift_up(z, T) & C;
+        return z ^ down(z, L);
+    }
+    friend bool operator==(const mersenne_twister_engine &a, const mersenne_twister_engine &b) {
+        return __wasmicc::same_circle(a.x_, a.i_, b.x_, b.i_);
+    }
+    template <typename Char, typename Traits>
+    friend basic_ostream<Char, Traits> &operator<<(basic_ostream<Char, Traits> &out, const mersenne_twister_engine &e) {
+        return __wasmicc::write_circle(out, e.x_, e.i_);
+    }
+    template <typename Char, typename Traits>
+    friend basic_istream<Char, Traits> &operator>>(basic_istream<Char, Traits> &in, mersenne_twister_engine &e) {
+        mersenne_twister_engine made;
+        for (UInt &x : made.x_) __wasmicc::read_numbers(in, x);
+        if (in) e = made;
+        return in;
     }
 };
 
-template <typename IntType = int>
+template <typename UInt, size_t W, size_t S, size_t R>
+class subtract_with_carry_engine {
+    static_assert(is_unsigned_v<UInt>, "subtract_with_carry_engine needs an unsigned type");
+    static_assert(0 < W && W <= __wasmicc::bits_of<UInt>, "subtract_with_carry_engine needs a word size that fits in its type");
+    static_assert(0 < S && S < R, "subtract_with_carry_engine needs a short lag below its long lag");
+    UInt x_[R], carry_;
+    size_t i_;
+    void start() {
+        carry_ = x_[R - 1] == 0;
+        i_ = 0;
+    }
+public:
+    using result_type = UInt;
+    static constexpr size_t word_size = W, short_lag = S, long_lag = R;
+    static constexpr result_type default_seed = 19780503u;
+    static constexpr result_type min() { return 0; }
+    static constexpr result_type max() { return __wasmicc::low_bits<UInt, W>; }
+    __WASMICC_ENGINE(subtract_with_carry_engine)
+    void seed(result_type value = default_seed) {
+        linear_congruential_engine<UInt, 40014u, 0u, 2147483563u> source(value == 0 ? default_seed : value);
+        for (UInt &x : x_) {
+            uint64_t v = source();
+            if constexpr (W > 32) v += uint64_t(source()) << 32;
+            x = UInt(v & max());
+        }
+        start();
+    }
+    template <typename Seq, typename = __wasmicc::if_seeds<Seq, subtract_with_carry_engine>>
+    void seed(Seq &seeds) {
+        __wasmicc::seed_table<W>(x_, seeds);
+        start();
+    }
+    result_type operator()() {
+        const UInt other = x_[(i_ + (R - S)) % R], old = x_[i_];
+        x_[i_] = UInt(other - old - carry_) & max();
+        carry_ = carry_ == 0 ? other < old : other <= old;
+        const size_t made = i_;
+        i_ = (i_ + 1) % R;
+        return x_[made];
+    }
+    friend bool operator==(const subtract_with_carry_engine &a, const subtract_with_carry_engine &b) {
+        return a.carry_ == b.carry_ && __wasmicc::same_circle(a.x_, a.i_, b.x_, b.i_);
+    }
+    template <typename Char, typename Traits>
+    friend basic_ostream<Char, Traits> &operator<<(basic_ostream<Char, Traits> &out, const subtract_with_carry_engine &e) {
+        return __wasmicc::write_each(__wasmicc::write_circle(out, e.x_, e.i_), &e.carry_, &e.carry_ + 1);
+    }
+    template <typename Char, typename Traits>
+    friend basic_istream<Char, Traits> &operator>>(basic_istream<Char, Traits> &in, subtract_with_carry_engine &e) {
+        subtract_with_carry_engine made;
+        for (UInt &x : made.x_) __wasmicc::read_numbers(in, x);
+        if (__wasmicc::read_numbers(in, made.carry_)) e = made;
+        return in;
+    }
+};
+
+/* Uses the first R of every P numbers of another engine. */
+template <typename Engine, size_t P, size_t R>
+class discard_block_engine {
+    static_assert(0 < R && R <= P, "discard_block_engine needs to use from 1 to all numbers of a block");
+    Engine e_;
+    int n_;
+    void start() { n_ = 0; }
+public:
+    using result_type = typename Engine::result_type;
+    static constexpr size_t block_size = P, used_block = R;
+    static constexpr result_type min() { return Engine::min(); }
+    static constexpr result_type max() { return Engine::max(); }
+    __WASMICC_ADAPTOR(discard_block_engine)
+    result_type operator()() {
+        if (n_ >= int(R)) {
+            e_.discard(P - R);
+            n_ = 0;
+        }
+        ++n_;
+        return e_();
+    }
+    friend bool operator==(const discard_block_engine &a, const discard_block_engine &b) { return a.n_ == b.n_ && a.e_ == b.e_; }
+    template <typename Char, typename Traits>
+    friend basic_ostream<Char, Traits> &operator<<(basic_ostream<Char, Traits> &out, const discard_block_engine &e) {
+        return __wasmicc::write_numbers(out, e.e_, e.n_);
+    }
+    template <typename Char, typename Traits>
+    friend basic_istream<Char, Traits> &operator>>(basic_istream<Char, Traits> &in, discard_block_engine &e) {
+        discard_block_engine made;
+        if (__wasmicc::read_numbers(in, made.e_, made.n_)) e = made;
+        return in;
+    }
+};
+
+/* Makes numbers of exactly W bits from another engine. */
+template <typename Engine, size_t W, typename UInt>
+class independent_bits_engine {
+    static_assert(is_unsigned_v<UInt>, "independent_bits_engine needs an unsigned type");
+    static_assert(0 < W && W <= __wasmicc::bits_of<UInt>, "independent_bits_engine needs a number of bits that fits in its type");
+    Engine e_;
+    void start() {}
+public:
+    using result_type = UInt;
+    static constexpr result_type min() { return 0; }
+    static constexpr result_type max() { return __wasmicc::low_bits<UInt, W>; }
+    __WASMICC_ADAPTOR(independent_bits_engine)
+    result_type operator()() { return __wasmicc::random_bits<UInt>(e_, W); }
+    friend bool operator==(const independent_bits_engine &a, const independent_bits_engine &b) { return a.e_ == b.e_; }
+    template <typename Char, typename Traits>
+    friend basic_ostream<Char, Traits> &operator<<(basic_ostream<Char, Traits> &out, const independent_bits_engine &e) {
+        return out << e.e_;
+    }
+    template <typename Char, typename Traits>
+    friend basic_istream<Char, Traits> &operator>>(basic_istream<Char, Traits> &in, independent_bits_engine &e) {
+        return in >> e.e_;
+    }
+};
+
+/* Gives the numbers of another engine in a different order, with a table of K of them. */
+template <typename Engine, size_t K>
+class shuffle_order_engine {
+    static_assert(0 < K, "shuffle_order_engine needs a table");
+    Engine e_;
+    typename Engine::result_type table_[K], y_;
+    void start() {
+        for (auto &x : table_) x = e_();
+        y_ = e_();
+    }
+    /* The place in the table that belongs to the last number. */
+    size_t place() const {
+        constexpr uint64_t span = max() - min(), count = span + 1; /* 0 when every 64-bit value is possible */
+        constexpr bool halved = count == 0 && K % 2 == 0;
+        constexpr uint64_t top = halved ? K / 2 : K, bottom = halved ? 1ull << 63 : count;
+        constexpr uint64_t shared = std::gcd(top, bottom), num = top / shared, den = bottom / shared;
+        const uint64_t v = y_ - min();
+        if constexpr (count == 0 && !halved) return size_t(K / (2. * (1ull << 63)) * v);
+        else if constexpr (num > ~0ull / span) return size_t(num / double(den) * v);
+        else return size_t(num * v / den);
+    }
+public:
+    using result_type = typename Engine::result_type;
+    static constexpr size_t table_size = K;
+    static constexpr result_type min() { return Engine::min(); }
+    static constexpr result_type max() { return Engine::max(); }
+    __WASMICC_ADAPTOR(shuffle_order_engine)
+    result_type operator()() {
+        auto &chosen = table_[place()];
+        y_ = chosen;
+        chosen = e_();
+        return y_;
+    }
+    friend bool operator==(const shuffle_order_engine &a, const shuffle_order_engine &b) {
+        return a.y_ == b.y_ && a.e_ == b.e_ && __wasmicc::same_circle(a.table_, 0, b.table_, 0);
+    }
+    template <typename Char, typename Traits>
+    friend basic_ostream<Char, Traits> &operator<<(basic_ostream<Char, Traits> &out, const shuffle_order_engine &e) {
+        return __wasmicc::write_each(__wasmicc::write_each(out << e.e_, e.table_, e.table_ + K), &e.y_, &e.y_ + 1);
+    }
+    template <typename Char, typename Traits>
+    friend basic_istream<Char, Traits> &operator>>(basic_istream<Char, Traits> &in, shuffle_order_engine &e) {
+        shuffle_order_engine made;
+        in >> made.e_;
+        for (auto &x : made.table_) __wasmicc::read_numbers(in, x);
+        if (__wasmicc::read_numbers(in, made.y_)) e = made;
+        return in;
+    }
+};
+
+using minstd_rand0 = linear_congruential_engine<uint_fast32_t, 16807, 0, 2147483647>;
+using minstd_rand = linear_congruential_engine<uint_fast32_t, 48271, 0, 2147483647>;
+using mt19937 = mersenne_twister_engine<uint_fast32_t, 32, 624, 397, 31, 0x9908b0df, 11, 0xffffffff, 7, 0x9d2c5680, 15, 0xefc60000, 18,
+                                        1812433253>;
+using mt19937_64 = mersenne_twister_engine<uint_fast64_t, 64, 312, 156, 31, 0xb5026f5aa96619e9u, 29, 0x5555555555555555u, 17,
+                                           0x71d67fffeda60000u, 37, 0xfff7eee000000000u, 43, 6364136223846793005u>;
+using ranlux24_base = subtract_with_carry_engine<uint_fast32_t, 24, 10, 24>;
+using ranlux48_base = subtract_with_carry_engine<uint_fast64_t, 48, 5, 12>;
+using ranlux24 = discard_block_engine<ranlux24_base, 223, 23>;
+using ranlux48 = discard_block_engine<ranlux48_base, 389, 11>;
+using knuth_b = shuffle_order_engine<minstd_rand0, 256>;
+using default_random_engine = minstd_rand;
+
+/* Random numbers from the host: different in every run. */
+class random_device {
+public:
+    using result_type = unsigned int;
+    static constexpr result_type min() { return 0; }
+    static constexpr result_type max() { return 0xffffffffu; }
+    random_device() {}
+    explicit random_device(const string &token) {
+        if (token != "/dev/urandom") __wasmicc::fail("random_device", "the only source is \"/dev/urandom\"");
+    }
+    random_device(const random_device &) = delete;
+    void operator=(const random_device &) = delete;
+    result_type operator()() {
+        result_type value;
+        if (__wasmicc::__wasmicc_random(&value, sizeof value) != 0) __wasmicc::fail("random_device", "the host has no random numbers");
+        return value;
+    }
+    double entropy() const noexcept { return 0; }
+};
+
+/* Spreads a few seeds over as many 32-bit numbers as an engine needs. */
+class seed_seq {
+    vector<uint32_t> v_;
+    static uint32_t mix(uint32_t x) { return x ^ (x >> 27); }
+public:
+    using result_type = uint32_t;
+    seed_seq() noexcept {}
+    template <typename Int, typename = enable_if_t<is_integral_v<Int>>>
+    seed_seq(initializer_list<Int> list) : seed_seq(list.begin(), list.end()) {}
+    template <typename Iter>
+    seed_seq(Iter first, Iter last) {
+        for (; first != last; ++first) v_.push_back(uint32_t(*first));
+    }
+    seed_seq(const seed_seq &) = delete;
+    void operator=(const seed_seq &) = delete;
+    template <typename Iter>
+    void generate(Iter first, Iter last) {
+        using Number = typename iterator_traits<Iter>::value_type;
+        static_assert(is_unsigned_v<Number> && sizeof(Number) >= 4, "seed_seq::generate makes unsigned numbers of at least 32 bits");
+        if (first == last) return;
+        std::fill(first, last, Number(0x8b8b8b8b));
+        const size_t n = last - first, s = v_.size();
+        const size_t t = n >= 623 ? 11 : n >= 68 ? 7 : n >= 39 ? 5 : n >= 7 ? 3 : (n - 1) / 2;
+        const size_t p = (n - t) / 2, q = p + t, m = std::max(s + 1, n);
+        for (size_t k = 0; k < m + n; ++k) {
+            Number &a = first[k % n], &b = first[(k + p) % n], &c = first[(k + q) % n];
+            const uint32_t before = uint32_t(first[(k + n - 1) % n]), place = uint32_t(k % n);
+            uint32_t r;
+            if (k < m) {
+                r = 1664525u * mix(uint32_t(a) ^ uint32_t(b) ^ before);
+                b = uint32_t(b + r);
+                r += k == 0 ? uint32_t(s) : k <= s ? place + v_[k - 1] : place;
+                c = uint32_t(c + r);
+            } else {
+                r = 1566083941u * mix(uint32_t(a) + uint32_t(b) + before);
+                b = uint32_t(b) ^ r;
+                r -= place;
+                c = uint32_t(c) ^ r;
+            }
+            a = r;
+        }
+    }
+    size_t size() const noexcept { return v_.size(); }
+    template <typename Iter>
+    void param(Iter to) const { std::copy(v_.begin(), v_.end(), to); }
+};
+
+/* A number from 0 up to 1 with at least the given number of random bits. */
+template <typename Real, size_t Bits, typename Engine>
+Real generate_canonical(Engine &engine) {
+    constexpr uint64_t span = Engine::max() - Engine::min();
+    constexpr size_t wanted = std::min<size_t>(Bits, numeric_limits<Real>::digits);
+    size_t per_call = 0;
+    while (per_call < 64 && span >> per_call != 0) ++per_call;
+    if ((span & (span + 1)) != 0) --per_call;
+    const size_t calls = std::max<size_t>(1, (wanted + per_call - 1) / per_call);
+    const Real range = Real(Engine::max() - Engine::min()) + Real(1);
+    Real base = range, sum = Real(engine() - Engine::min());
+    for (size_t i = 1; i < calls; ++i, base *= range) sum += Real(engine() - Engine::min()) * base;
+    return sum / base;
+}
+}
+
+/* What a distribution offers besides its parameters and its results. */
+#define __WASMICC_DISTRIBUTION(Dist)                                                                                \
+    Dist() {}                                                                                                       \
+    explicit Dist(const param_type &p) : p_(p) {}                                                                   \
+    template <typename Engine>                                                                                      \
+    result_type operator()(Engine &engine) { return (*this)(engine, p_); }                                          \
+    param_type param() const { return p_; }                                                                         \
+    void param(const param_type &p) { p_ = p; }                                                                     \
+    friend bool operator!=(const Dist &x, const Dist &y) { return !(x == y); }                                      \
+private:                                                                                                            \
+    param_type p_;                                                                                                  \
+public:
+
+/* The parameters of a distribution: one number, or two. */
+#define __WASMICC_PARAM_1(Dist, A, a, a0)                                                                           \
+    class param_type {                                                                                              \
+        A a##_;                                                                                                     \
+    public:                                                                                                         \
+        using distribution_type = Dist;                                                                             \
+        explicit param_type(A a = a0) : a##_(a) {}                                                                  \
+        A a() const { return a##_; }                                                                                \
+        friend bool operator==(const param_type &x, const param_type &y) { return x.a() == y.a(); }                 \
+        friend bool operator!=(const param_type &x, const param_type &y) { return !(x == y); }                      \
+    };
+#define __WASMICC_PARAM_2(Dist, A, a, a0, B, b, b0)                                                                 \
+    class param_type {                                                                                              \
+        A a##_;                                                                                                     \
+        B b##_;                                                                                                     \
+    public:                                                                                                         \
+        using distribution_type = Dist;                                                                             \
+        explicit param_type(A a = a0, B b = b0) : a##_(a), b##_(b) {}                                               \
+        A a() const { return a##_; }                                                                                \
+        B b() const { return b##_; }                                                                                \
+        friend bool operator==(const param_type &x, const param_type &y) { return x.a() == y.a() && x.b() == y.b(); } \
+        friend bool operator!=(const param_type &x, const param_type &y) { return !(x == y); }                      \
+    };
+
+/* A distribution that is saved as its one or two numbers. */
+#define __WASMICC_SAVED_1(Dist, A, a)                                                                               \
+    __WASMICC_DISTRIBUTION(Dist)                                                                                    \
+    explicit Dist(A a) : p_(a) {}                                                                                   \
+    A a() const { return p_.a(); }                                                                                  \
+    friend bool operator==(const Dist &x, const Dist &y) { return x.p_ == y.p_; }                                   \
+    template <typename Char, typename Traits>                                                                       \
+    friend basic_ostream<Char, Traits> &operator<<(basic_ostream<Char, Traits> &out, const Dist &d) {               \
+        return __wasmicc::write_numbers(out, d.a());                                                                \
+    }                                                                                                               \
+    template <typename Char, typename Traits>                                                                       \
+    friend basic_istream<Char, Traits> &operator>>(basic_istream<Char, Traits> &in, Dist &d) {                      \
+        A a{};                                                                                                      \
+        if (__wasmicc::read_numbers(in, a)) d.p_ = param_type(a);                                                   \
+        return in;                                                                                                  \
+    }
+#define __WASMICC_SAVED_2(Dist, A, a, B, b, b0)                                                                     \
+    __WASMICC_DISTRIBUTION(Dist)                                                                                    \
+    explicit Dist(A a, B b = b0) : p_(a, b) {}                                                                      \
+    A a() const { return p_.a(); }                                                                                  \
+    B b() const { return p_.b(); }                                                                                  \
+    friend bool operator==(const Dist &x, const Dist &y) { return x.p_ == y.p_; }                                   \
+    template <typename Char, typename Traits>                                                                       \
+    friend basic_ostream<Char, Traits> &operator<<(basic_ostream<Char, Traits> &out, const Dist &d) {               \
+        return __wasmicc::write_numbers(out, d.a(), d.b());                                                         \
+    }                                                                                                               \
+    template <typename Char, typename Traits>                                                                       \
+    friend basic_istream<Char, Traits> &operator>>(basic_istream<Char, Traits> &in, Dist &d) {                      \
+        A a{};                                                                                                      \
+        B b{};                                                                                                      \
+        if (__wasmicc::read_numbers(in, a, b)) d.p_ = param_type(a, b);                                             \
+        return in;                                                                                                  \
+    }
+#define __WASMICC_REAL(Dist) static_assert(is_floating_point_v<Real>, #Dist " needs a floating-point type");
+#define __WASMICC_INT(Dist) static_assert(__wasmicc::is_random_int<Int>, #Dist " needs a type from short to unsigned long long");
+
+namespace std {
+template <typename Int = int>
 class uniform_int_distribution {
-    IntType a_;
-    IntType b_;
+    __WASMICC_INT(uniform_int_distribution)
 public:
-    uniform_int_distribution() : a_(0), b_(1) {}
-    uniform_int_distribution(IntType a, IntType b) : a_(a), b_(b) {}
-    IntType operator()(mt19937 &rng) const {
-        uint32_t span = static_cast<uint32_t>(b_ - a_) + 1u;
-        return a_ + static_cast<IntType>(rng() % span);
-    }
-    IntType operator()(minstd_rand &rng) const {
-        uint32_t span = static_cast<uint32_t>(b_ - a_) + 1u;
-        return a_ + static_cast<IntType>(rng() % span);
+    using result_type = Int;
+    __WASMICC_PARAM_2(uniform_int_distribution, Int, a, 0, Int, b, numeric_limits<Int>::max())
+    __WASMICC_SAVED_2(uniform_int_distribution, Int, a, Int, b, numeric_limits<Int>::max())
+    void reset() {}
+    Int min() const { return a(); }
+    Int max() const { return b(); }
+    template <typename Engine>
+    Int operator()(Engine &engine, const param_type &p) { return __wasmicc::random_between<Int>(engine, p.a(), p.b()); }
+};
+
+template <typename Real = double>
+class uniform_real_distribution {
+    __WASMICC_REAL(uniform_real_distribution)
+public:
+    using result_type = Real;
+    __WASMICC_PARAM_2(uniform_real_distribution, Real, a, 0, Real, b, 1)
+    __WASMICC_SAVED_2(uniform_real_distribution, Real, a, Real, b, 1)
+    void reset() {}
+    Real min() const { return a(); }
+    Real max() const { return b(); }
+    template <typename Engine>
+    Real operator()(Engine &engine, const param_type &p) {
+        return (p.b() - p.a()) * std::generate_canonical<Real, numeric_limits<Real>::digits>(engine) + p.a();
     }
 };
 
-template <typename RealType = double>
-class uniform_real_distribution {
-    RealType a_;
-    RealType b_;
+class bernoulli_distribution {
 public:
-    uniform_real_distribution() : a_(0.0), b_(1.0) {}
-    uniform_real_distribution(RealType a, RealType b) : a_(a), b_(b) {}
-    RealType operator()(mt19937 &rng) const {
-        RealType u = static_cast<RealType>(rng()) / 4294967296.0;
-        return a_ + (b_ - a_) * u;
+    using result_type = bool;
+    __WASMICC_PARAM_1(bernoulli_distribution, double, p, 0.5)
+    __WASMICC_SAVED_1(bernoulli_distribution, double, p)
+    void reset() {}
+    bool min() const { return false; }
+    bool max() const { return true; }
+    template <typename Engine>
+    bool operator()(Engine &engine, const param_type &p) { return std::generate_canonical<double, 53>(engine) < p.p(); }
+};
+
+template <typename Int = int>
+class binomial_distribution {
+    __WASMICC_INT(binomial_distribution)
+public:
+    using result_type = Int;
+    class param_type {
+        friend class binomial_distribution;
+        Int t_, likeliest_ = 0;
+        double p_, chance_ = 0, odds_ = 0; /* the chance of the likeliest result */
+    public:
+        using distribution_type = binomial_distribution;
+        explicit param_type(Int t = 1, double p = 0.5) : t_(t), p_(p) {
+            if (0 < p && p < 1) {
+                const Int r = likeliest_ = Int((t + 1) * p);
+                chance_ = std::exp(std::lgamma(t + 1.) - std::lgamma(r + 1.) - std::lgamma(t - r + 1.) + r * std::log(p) +
+                                   (t - r) * std::log(1 - p));
+                odds_ = p / (1 - p);
+            }
+        }
+        Int t() const { return t_; }
+        double p() const { return p_; }
+        friend bool operator==(const param_type &x, const param_type &y) { return x.t_ == y.t_ && x.p_ == y.p_; }
+        friend bool operator!=(const param_type &x, const param_type &y) { return !(x == y); }
+    };
+    __WASMICC_SAVED_2(binomial_distribution, Int, t, double, p, 0.5)
+    void reset() {}
+    Int min() const { return 0; }
+    Int max() const { return t(); }
+    template <typename Engine>
+    Int operator()(Engine &engine, const param_type &p) {
+        if (p.t_ == 0 || p.p_ == 0) return 0;
+        if (p.p_ == 1) return p.t_;
+        double u = std::generate_canonical<double, 53>(engine) - p.chance_;
+        if (u < 0) return p.likeliest_;
+        double up_chance = p.chance_, down_chance = p.chance_;
+        Int up = p.likeliest_, down = up;
+        for (bool done = false; !done;) { /* takes away the chances of the results on both sides, nearest first */
+            done = true;
+            if (down >= 1) {
+                down_chance *= down / (p.odds_ * (p.t_ - down + 1));
+                u -= down_chance;
+                done = false;
+                if (u < 0) return Int(down - 1);
+            }
+            if (down != 0) --down;
+            ++up;
+            if (up <= p.t_) {
+                up_chance *= (p.t_ - up + 1) * p.odds_ / up;
+                u -= up_chance;
+                done = false;
+                if (u < 0) return up;
+            }
+        }
+        return 0;
+    }
+};
+
+template <typename Real = double>
+class exponential_distribution {
+    __WASMICC_REAL(exponential_distribution)
+public:
+    using result_type = Real;
+    __WASMICC_PARAM_1(exponential_distribution, Real, lambda, 1)
+    __WASMICC_SAVED_1(exponential_distribution, Real, lambda)
+    void reset() {}
+    Real min() const { return 0; }
+    Real max() const { return numeric_limits<Real>::infinity(); }
+    template <typename Engine>
+    Real operator()(Engine &engine, const param_type &p) {
+        return -std::log(Real(1) - std::generate_canonical<Real, numeric_limits<Real>::digits>(engine)) / p.lambda();
+    }
+};
+
+template <typename Real = double>
+class normal_distribution {
+    __WASMICC_REAL(normal_distribution)
+    Real spare_ = 0;
+    bool has_spare_ = false;
+public:
+    using result_type = Real;
+    __WASMICC_PARAM_2(normal_distribution, Real, mean, 0, Real, stddev, 1)
+    __WASMICC_DISTRIBUTION(normal_distribution)
+    explicit normal_distribution(Real mean, Real stddev = 1) : p_(mean, stddev) {}
+    Real mean() const { return p_.mean(); }
+    Real stddev() const { return p_.stddev(); }
+    void reset() { has_spare_ = false; }
+    Real min() const { return -numeric_limits<Real>::infinity(); }
+    Real max() const { return numeric_limits<Real>::infinity(); }
+    template <typename Engine>
+    Real operator()(Engine &engine, const param_type &p) {
+        Real result = spare_;
+        has_spare_ = !has_spare_;
+        if (has_spare_) { /* a random point in a circle gives two results */
+            uniform_real_distribution<Real> side(-1, 1);
+            Real u, v, s;
+            do {
+                u = side(engine);
+                v = side(engine);
+                s = u * u + v * v;
+            } while (s > 1 || s == 0);
+            const Real f = std::sqrt(-2 * std::log(s) / s);
+            spare_ = v * f;
+            result = u * f;
+        }
+        return result * p.stddev() + p.mean();
+    }
+    friend bool operator==(const normal_distribution &x, const normal_distribution &y) {
+        return x.p_ == y.p_ && x.has_spare_ == y.has_spare_ && (!x.has_spare_ || x.spare_ == y.spare_);
+    }
+    template <typename Char, typename Traits>
+    friend basic_ostream<Char, Traits> &operator<<(basic_ostream<Char, Traits> &out, const normal_distribution &d) {
+        __wasmicc::write_numbers(out, d.mean(), d.stddev(), d.has_spare_);
+        return __wasmicc::write_each(out, &d.spare_, &d.spare_ + d.has_spare_);
+    }
+    template <typename Char, typename Traits>
+    friend basic_istream<Char, Traits> &operator>>(basic_istream<Char, Traits> &in, normal_distribution &d) {
+        Real mean{}, stddev{}, spare{};
+        bool has_spare = false;
+        __wasmicc::read_numbers(in, mean, stddev, has_spare);
+        if (has_spare) __wasmicc::read_numbers(in, spare);
+        if (in) {
+            d.p_ = param_type(mean, stddev);
+            d.spare_ = spare;
+            d.has_spare_ = has_spare;
+        }
+        return in;
+    }
+};
+
+template <typename Real = double>
+class lognormal_distribution {
+    __WASMICC_REAL(lognormal_distribution)
+    using Normal = normal_distribution<Real>;
+    Normal normal_;
+public:
+    using result_type = Real;
+    __WASMICC_PARAM_2(lognormal_distribution, Real, m, 0, Real, s, 1)
+    lognormal_distribution() {}
+    explicit lognormal_distribution(Real m, Real s = 1) : normal_(m, s) {}
+    explicit lognormal_distribution(const param_type &p) : normal_(p.m(), p.s()) {}
+    Real m() const { return normal_.mean(); }
+    Real s() const { return normal_.stddev(); }
+    param_type param() const { return param_type(m(), s()); }
+    void param(const param_type &p) { normal_.param(typename Normal::param_type(p.m(), p.s())); }
+    void reset() { normal_.reset(); }
+    Real min() const { return 0; }
+    Real max() const { return numeric_limits<Real>::infinity(); }
+    template <typename Engine>
+    Real operator()(Engine &engine) { return std::exp(normal_(engine)); }
+    template <typename Engine>
+    Real operator()(Engine &engine, const param_type &p) {
+        return std::exp(normal_(engine, typename Normal::param_type(p.m(), p.s())));
+    }
+    friend bool operator==(const lognormal_distribution &x, const lognormal_distribution &y) { return x.normal_ == y.normal_; }
+    friend bool operator!=(const lognormal_distribution &x, const lognormal_distribution &y) { return !(x == y); }
+    template <typename Char, typename Traits>
+    friend basic_ostream<Char, Traits> &operator<<(basic_ostream<Char, Traits> &out, const lognormal_distribution &d) {
+        return out << d.normal_;
+    }
+    template <typename Char, typename Traits>
+    friend basic_istream<Char, Traits> &operator>>(basic_istream<Char, Traits> &in, lognormal_distribution &d) {
+        return in >> d.normal_;
+    }
+};
+
+template <typename Int = int>
+class poisson_distribution {
+    __WASMICC_INT(poisson_distribution)
+public:
+    using result_type = Int;
+    class param_type {
+        friend class poisson_distribution;
+        double mean_, s_ = 0, d_ = 0, l_ = 0, omega_ = 0, c0_ = 0, c1_ = 0, c2_ = 0, c3_ = 0, c_ = 0;
+    public:
+        using distribution_type = poisson_distribution;
+        explicit param_type(double mean = 1) : mean_(std::isinf(mean) ? numeric_limits<double>::max() : mean) {
+            if (mean_ < 10) {
+                l_ = std::exp(-mean_);
+                return;
+            }
+            s_ = std::sqrt(mean_);
+            d_ = 6 * mean_ * mean_;
+            l_ = std::trunc(mean_ - 1.1484);
+            omega_ = .3989423 / s_;
+            const double b1 = .4166667E-1 / mean_, b2 = .3 * b1 * b1;
+            c3_ = .1428571 * b1 * b2;
+            c2_ = b2 - 15. * c3_;
+            c1_ = b1 - 6. * b2 + 45. * c3_;
+            c0_ = 1. - b1 + 3. * b2 - 15. * c3_;
+            c_ = .1069 / mean_;
+        }
+        double mean() const { return mean_; }
+        friend bool operator==(const param_type &x, const param_type &y) { return x.mean_ == y.mean_; }
+        friend bool operator!=(const param_type &x, const param_type &y) { return !(x == y); }
+    };
+    __WASMICC_SAVED_1(poisson_distribution, double, mean)
+    void reset() {}
+    Int min() const { return 0; }
+    Int max() const { return numeric_limits<Int>::max(); }
+    template <typename Engine>
+    Int operator()(Engine &engine, const param_type &p) {
+        const double x = draw(engine, p);
+        return x >= 2.0 * double(max() / 2 + 1) ? max() : Int(x);
+    }
+private:
+    /* Counts events for a small mean; for a large one, corrects a normal result (Ahrens and Dieter, 1982). */
+    template <typename Engine>
+    static double draw(Engine &engine, const param_type &p) {
+        uniform_real_distribution<double> uniform;
+        double x = 0;
+        if (p.mean_ < 10) {
+            for (double chance = uniform(engine); chance > p.l_; ++x) chance *= uniform(engine);
+            return x;
+        }
+        const double g = p.mean_ + p.s_ * normal_distribution<double>()(engine);
+        double away = 0, u = 0, e = 0;
+        if (g > 0) {
+            x = std::trunc(g);
+            if (x >= p.l_) return x;
+            away = p.mean_ - x;
+            u = uniform(engine);
+            if (p.d_ * u >= away * away * away) return x;
+        }
+        exponential_distribution<double> exponential;
+        for (bool again = g <= 0;; again = true) {
+            if (again) {
+                double t;
+                do {
+                    e = exponential(engine);
+                    u = uniform(engine);
+                    u += u - 1;
+                    t = 1.8 + (u < 0 ? -e : e);
+                } while (t <= -.6744);
+                x = std::trunc(p.mean_ + p.s_ * t);
+                away = p.mean_ - x;
+            }
+            double px, py;
+            if (x < 10 && x >= 0) {
+                const double factorials[] = { 1, 1, 2, 6, 24, 120, 720, 5040, 40320, 362880 };
+                px = -p.mean_;
+                py = std::pow(p.mean_, x) / factorials[int(x)];
+            } else {
+                double del = .8333333E-1 / x;
+                del -= 4.8 * del * del * del;
+                const double v = away / x;
+                if (std::abs(v) > 0.25) {
+                    px = x * std::log(1 + v) - away - del;
+                } else {
+                    double sum = .1250060;
+                    for (double c : { -.1384794, .1421878, -.1661269, .2000118, -.2500068, .3333333, -.5 }) sum = sum * v + c;
+                    px = x * v * v * sum - del;
+                }
+                py = .3989423 / std::sqrt(x);
+            }
+            const double r = (0.5 - away) / p.s_, r2 = r * r, fx = -0.5 * r2;
+            const double fy = p.omega_ * (((p.c3_ * r2 + p.c2_) * r2 + p.c1_) * r2 + p.c0_);
+            if (again ? p.c_ * std::abs(u) <= py * std::exp(px + e) - fy * std::exp(fx + e) : fy - u * fy <= py * std::exp(px - fx)) {
+                return x;
+            }
+        }
+    }
+};
+
+template <typename Real = double>
+class gamma_distribution {
+    __WASMICC_REAL(gamma_distribution)
+public:
+    using result_type = Real;
+    __WASMICC_PARAM_2(gamma_distribution, Real, alpha, 1, Real, beta, 1)
+    __WASMICC_SAVED_2(gamma_distribution, Real, alpha, Real, beta, 1)
+    void reset() {}
+    Real min() const { return 0; }
+    Real max() const { return numeric_limits<Real>::infinity(); }
+    template <typename Engine>
+    Real operator()(Engine &engine, const param_type &p) { return draw(engine, p.alpha()) * p.beta(); }
+private:
+    /* A result for beta = 1. */
+    template <typename Engine>
+    static Real draw(Engine &engine, Real a) {
+        uniform_real_distribution<Real> uniform;
+        exponential_distribution<Real> exponential;
+        if (a == 1) return exponential(engine);
+        if (a > 1) {
+            const Real b = a - 1, c = 3 * a - Real(0.75);
+            while (true) {
+                const Real u = uniform(engine), v = uniform(engine), w = u * (1 - u);
+                if (w == 0) continue;
+                const Real y = std::sqrt(c / w) * (u - Real(0.5)), x = b + y;
+                if (x < 0) continue;
+                const Real z = 64 * w * w * w * v * v;
+                if (z <= 1 - 2 * y * y / x || std::log(z) <= 2 * (b * std::log(x / b) - y)) return x;
+            }
+        }
+        while (true) {
+            const Real u = uniform(engine), limit = exponential(engine);
+            const Real e = u <= 1 - a ? Real(0) : -std::log((1 - u) / a);
+            const Real x = std::pow(u <= 1 - a ? u : 1 - a + a * e, 1 / a);
+            if (x <= e + limit) return x;
+        }
+    }
+};
+
+template <typename Int = int>
+class negative_binomial_distribution {
+    __WASMICC_INT(negative_binomial_distribution)
+public:
+    using result_type = Int;
+    __WASMICC_PARAM_2(negative_binomial_distribution, Int, k, 1, double, p, 0.5)
+    __WASMICC_SAVED_2(negative_binomial_distribution, Int, k, double, p, 0.5)
+    void reset() {}
+    Int min() const { return 0; }
+    Int max() const { return numeric_limits<Int>::max(); }
+    template <typename Engine>
+    Int operator()(Engine &engine, const param_type &p) {
+        if (p.k() > 21 * p.p() || sizeof(Int) == 1) {
+            const double mean = gamma_distribution<double>(p.k(), (1 - p.p()) / p.p())(engine);
+            return poisson_distribution<Int>(mean)(engine);
+        }
+        bernoulli_distribution succeeds(p.p());
+        Int failures = 0;
+        for (Int successes = 0; successes < p.k();) ++(succeeds(engine) ? successes : failures);
+        return failures;
+    }
+};
+
+template <typename Int = int>
+class geometric_distribution {
+    __WASMICC_INT(geometric_distribution)
+public:
+    using result_type = Int;
+    __WASMICC_PARAM_1(geometric_distribution, double, p, 0.5)
+    __WASMICC_SAVED_1(geometric_distribution, double, p)
+    void reset() {}
+    Int min() const { return 0; }
+    Int max() const { return numeric_limits<Int>::max(); }
+    template <typename Engine>
+    Int operator()(Engine &engine, const param_type &p) { return negative_binomial_distribution<Int>(1, p.p())(engine); }
+};
+
+template <typename Real = double>
+class weibull_distribution {
+    __WASMICC_REAL(weibull_distribution)
+public:
+    using result_type = Real;
+    __WASMICC_PARAM_2(weibull_distribution, Real, a, 1, Real, b, 1)
+    __WASMICC_SAVED_2(weibull_distribution, Real, a, Real, b, 1)
+    void reset() {}
+    Real min() const { return 0; }
+    Real max() const { return numeric_limits<Real>::infinity(); }
+    template <typename Engine>
+    Real operator()(Engine &engine, const param_type &p) {
+        return p.b() * std::pow(exponential_distribution<Real>()(engine), 1 / p.a());
+    }
+};
+
+template <typename Real = double>
+class extreme_value_distribution {
+    __WASMICC_REAL(extreme_value_distribution)
+public:
+    using result_type = Real;
+    __WASMICC_PARAM_2(extreme_value_distribution, Real, a, 0, Real, b, 1)
+    __WASMICC_SAVED_2(extreme_value_distribution, Real, a, Real, b, 1)
+    void reset() {}
+    Real min() const { return -numeric_limits<Real>::infinity(); }
+    Real max() const { return numeric_limits<Real>::infinity(); }
+    template <typename Engine>
+    Real operator()(Engine &engine, const param_type &p) {
+        return p.a() - p.b() * std::log(-std::log(1 - uniform_real_distribution<Real>()(engine)));
+    }
+};
+
+template <typename Real = double>
+class cauchy_distribution {
+    __WASMICC_REAL(cauchy_distribution)
+public:
+    using result_type = Real;
+    __WASMICC_PARAM_2(cauchy_distribution, Real, a, 0, Real, b, 1)
+    __WASMICC_SAVED_2(cauchy_distribution, Real, a, Real, b, 1)
+    void reset() {}
+    Real min() const { return -numeric_limits<Real>::infinity(); }
+    Real max() const { return numeric_limits<Real>::infinity(); }
+    template <typename Engine>
+    Real operator()(Engine &engine, const param_type &p) {
+        return p.a() + p.b() * std::tan(3.1415926535897932384626433832795 * uniform_real_distribution<Real>()(engine));
+    }
+};
+
+template <typename Real = double>
+class chi_squared_distribution {
+    __WASMICC_REAL(chi_squared_distribution)
+public:
+    using result_type = Real;
+    __WASMICC_PARAM_1(chi_squared_distribution, Real, n, 1)
+    __WASMICC_SAVED_1(chi_squared_distribution, Real, n)
+    void reset() {}
+    Real min() const { return 0; }
+    Real max() const { return numeric_limits<Real>::infinity(); }
+    template <typename Engine>
+    Real operator()(Engine &engine, const param_type &p) { return gamma_distribution<Real>(p.n() / 2, 2)(engine); }
+};
+
+template <typename Real = double>
+class fisher_f_distribution {
+    __WASMICC_REAL(fisher_f_distribution)
+public:
+    using result_type = Real;
+    __WASMICC_PARAM_2(fisher_f_distribution, Real, m, 1, Real, n, 1)
+    __WASMICC_SAVED_2(fisher_f_distribution, Real, m, Real, n, 1)
+    void reset() {}
+    Real min() const { return 0; }
+    Real max() const { return numeric_limits<Real>::infinity(); }
+    template <typename Engine>
+    Real operator()(Engine &engine, const param_type &p) {
+        const Real top = gamma_distribution<Real>(p.m() / 2)(engine), bottom = gamma_distribution<Real>(p.n() / 2)(engine);
+        return p.n() * top / (p.m() * bottom);
+    }
+};
+
+template <typename Real = double>
+class student_t_distribution {
+    __WASMICC_REAL(student_t_distribution)
+    normal_distribution<Real> normal_;
+public:
+    using result_type = Real;
+    __WASMICC_PARAM_1(student_t_distribution, Real, n, 1)
+    __WASMICC_SAVED_1(student_t_distribution, Real, n)
+    void reset() { normal_.reset(); }
+    Real min() const { return -numeric_limits<Real>::infinity(); }
+    Real max() const { return numeric_limits<Real>::infinity(); }
+    template <typename Engine>
+    Real operator()(Engine &engine, const param_type &p) {
+        const Real top = normal_(engine);
+        return top * std::sqrt(p.n() / gamma_distribution<Real>(p.n() / 2, 2)(engine));
     }
 };
 }
+
+namespace __wasmicc {
+/* Writes the length of a list and its numbers. */
+template <typename Out, typename Real>
+Out &write_list(Out &out, const std::vector<Real> &list) {
+    return write_each(write_numbers(out, list.size()), list.data(), list.data() + list.size());
+}
+
+/* Reads what write_list has written. */
+template <typename In, typename Real>
+In &read_list(In &in, std::vector<Real> &list) {
+    std::size_t count = 0;
+    read_numbers(in, count);
+    list.clear();
+    for (Real x{}; list.size() < count && read_numbers(in, x);) list.push_back(x);
+    return in;
+}
+
+/* The place in a list of rising sums that a number from 0 to 1 belongs to. */
+template <typename Real>
+std::size_t find_part(const std::vector<Real> &sums, Real u) {
+    return std::upper_bound(sums.begin(), sums.end(), u) - sums.begin();
+}
+
+/* Densities over intervals: one for each interval, or one for each limit with straight lines between them. */
+template <typename Dist, typename Real, bool Lines>
+class piecewise_param {
+    template <typename, typename, bool> friend class piecewise;
+    std::vector<Real> limits_, densities_, sums_;
+
+    /* Makes the densities from weights, so that all areas together are 1. */
+    void scale() {
+        const std::size_t n = limits_.size() - 1;
+        sums_.assign(n, Real(0));
+        Real total = 0;
+        if constexpr (Lines) {
+            for (std::size_t i = 0; i < n; ++i) {
+                sums_[i] = (densities_[i + 1] + densities_[i]) * (limits_[i + 1] - limits_[i]) * .5;
+                total += sums_[i];
+            }
+            for (std::size_t i = n - 1; i > 0; --i) sums_[i] = sums_[i - 1] / total;
+            sums_[0] = 0;
+            for (std::size_t i = 1; i < n; ++i) sums_[i] += sums_[i - 1];
+            for (Real &x : densities_) x /= total;
+        } else {
+            for (Real x : densities_) total += x;
+            for (Real &x : densities_) x /= total;
+            for (std::size_t i = 1; i < n; ++i) sums_[i] = sums_[i - 1] + densities_[i - 1];
+            densities_[n - 1] = 1 - sums_[n - 1];
+            for (std::size_t i = 0; i < n; ++i) densities_[i] /= limits_[i + 1] - limits_[i];
+        }
+    }
+    /* Uses the numbers from 0 to 1 evenly when there is no interval. */
+    bool lacks_interval() {
+        if (limits_.size() >= 2) return false;
+        limits_ = { Real(0), Real(1) };
+        densities_.assign(1 + Lines, Real(1));
+        sums_.assign(1, Real(0));
+        return true;
+    }
+    template <typename Engine>
+    Real draw(Engine &engine) const {
+        Real u = std::uniform_real_distribution<Real>()(engine);
+        const std::size_t k = find_part(sums_, u) - 1;
+        u -= sums_[k];
+        const Real low = limits_[k], d = densities_[k];
+        if constexpr (Lines) {
+            const Real d1 = densities_[k + 1], rise = d1 - d, high = limits_[k + 1], width = high - low;
+            if (rise != 0) return (low * d1 - high * d + std::sqrt(width * (width * d * d + 2 * rise * u))) / rise;
+        }
+        return u / d + low;
+    }
+public:
+    using distribution_type = Dist;
+    piecewise_param() { lacks_interval(); }
+    template <typename Limit, typename Weight>
+    piecewise_param(Limit first, Limit last, Weight weight) : limits_(first, last) {
+        if (lacks_interval()) return;
+        for (std::size_t n = limits_.size() - !Lines; n != 0; --n, ++weight) densities_.push_back(*weight);
+        scale();
+    }
+    template <typename Rule>
+    piecewise_param(std::initializer_list<Real> limits, Rule rule) : limits_(limits) {
+        if (lacks_interval()) return;
+        for (std::size_t i = !Lines; i < limits_.size(); ++i) {
+            if constexpr (Lines) densities_.push_back(rule(limits_[i]));
+            else densities_.push_back(rule((limits_[i] + limits_[i - 1]) * .5));
+        }
+        scale();
+    }
+    template <typename Rule>
+    piecewise_param(std::size_t count, Real low, Real high, Rule rule) : limits_(count == 0 ? 2 : count + 1) {
+        const std::size_t n = limits_.size() - 1;
+        const Real width = (high - low) / n;
+        for (std::size_t i = 0; i < n; ++i) {
+            limits_[i] = low + i * width;
+            if constexpr (Lines) densities_.push_back(rule(limits_[i]));
+            else densities_.push_back(rule(limits_[i] + width * .5));
+        }
+        limits_[n] = high;
+        if constexpr (Lines) densities_.push_back(rule(high));
+        scale();
+    }
+    std::vector<Real> intervals() const { return limits_; }
+    std::vector<Real> densities() const { return densities_; }
+    friend bool operator==(const piecewise_param &x, const piecewise_param &y) {
+        return x.densities_ == y.densities_ && x.limits_ == y.limits_;
+    }
+    friend bool operator!=(const piecewise_param &x, const piecewise_param &y) { return !(x == y); }
+};
+
+/* What both piecewise distributions share. */
+template <typename Dist, typename Real, bool Lines>
+class piecewise {
+public:
+    using result_type = Real;
+    using param_type = piecewise_param<Dist, Real, Lines>;
+    explicit piecewise(const param_type &p) : p_(p) {}
+    void reset() {}
+    template <typename Engine>
+    Real operator()(Engine &engine) { return p_.draw(engine); }
+    template <typename Engine>
+    Real operator()(Engine &engine, const param_type &p) { return p.draw(engine); }
+    std::vector<Real> intervals() const { return p_.intervals(); }
+    std::vector<Real> densities() const { return p_.densities(); }
+    param_type param() const { return p_; }
+    void param(const param_type &p) { p_ = p; }
+    Real min() const { return p_.limits_.front(); }
+    Real max() const { return p_.limits_.back(); }
+    friend bool operator==(const Dist &x, const Dist &y) { return x.p_ == y.p_; }
+    friend bool operator!=(const Dist &x, const Dist &y) { return !(x == y); }
+    template <typename Char, typename Traits>
+    friend std::basic_ostream<Char, Traits> &operator<<(std::basic_ostream<Char, Traits> &out, const Dist &d) {
+        const param_type &p = d.p_;
+        write_list(write_list(out, p.limits_) << out.widen(' '), p.densities_) << out.widen(' ');
+        return write_list(out, p.sums_);
+    }
+    template <typename Char, typename Traits>
+    friend std::basic_istream<Char, Traits> &operator>>(std::basic_istream<Char, Traits> &in, Dist &d) {
+        param_type p;
+        if (read_list(read_list(read_list(in, p.limits_), p.densities_), p.sums_)) d.p_ = p;
+        return in;
+    }
+protected:
+    param_type p_;
+};
+}
+
+#define __WASMICC_PIECEWISE(Dist, lines)                                                                            \
+template <typename Real = double>                                                                                   \
+class Dist : public __wasmicc::piecewise<Dist<Real>, Real, lines> {                                                 \
+    __WASMICC_REAL(Dist)                                                                                            \
+    using Base = __wasmicc::piecewise<Dist<Real>, Real, lines>;                                                     \
+public:                                                                                                             \
+    using param_type = typename Base::param_type;                                                                   \
+    Dist() : Base(param_type()) {}                                                                                  \
+    template <typename Limit, typename Weight>                                                                      \
+    Dist(Limit first, Limit last, Weight weight) : Base(param_type(first, last, weight)) {}                         \
+    template <typename Rule>                                                                                        \
+    Dist(initializer_list<Real> limits, Rule rule) : Base(param_type(limits, rule)) {}                              \
+    template <typename Rule>                                                                                        \
+    Dist(size_t count, Real low, Real high, Rule rule) : Base(param_type(count, low, high, rule)) {}                \
+    explicit Dist(const param_type &p) : Base(p) {}                                                                 \
+};
+
+namespace std {
+__WASMICC_PIECEWISE(piecewise_constant_distribution, false)
+__WASMICC_PIECEWISE(piecewise_linear_distribution, true)
+
+template <typename Int = int>
+class discrete_distribution {
+    __WASMICC_INT(discrete_distribution)
+public:
+    using result_type = Int;
+    class param_type {
+        friend class discrete_distribution;
+        vector<double> sums_; /* the chance of a result at or below each place; the last one, 1, is left out */
+
+        /* Makes the sums from weights. */
+        void scale() {
+            if (sums_.empty()) return;
+            double total = 0, sum = 0;
+            for (double w : sums_) total += w;
+            for (double &w : sums_) w = sum += w / total;
+            sums_.pop_back();
+        }
+    public:
+        using distribution_type = discrete_distribution;
+        param_type() {}
+        template <typename Iter>
+        param_type(Iter first, Iter last) : sums_(first, last) { scale(); }
+        param_type(initializer_list<double> weights) : sums_(weights) { scale(); }
+        template <typename Rule>
+        param_type(size_t count, double low, double high, Rule rule) {
+            const double width = (high - low) / count;
+            for (size_t i = 0; i < count; ++i) sums_.push_back(rule(low + i * width + width / 2));
+            scale();
+        }
+        vector<double> probabilities() const {
+            vector<double> chances;
+            double before = 0;
+            for (double sum : sums_) {
+                chances.push_back(sum - before);
+                before = sum;
+            }
+            chances.push_back(1 - before);
+            return chances;
+        }
+        friend bool operator==(const param_type &x, const param_type &y) { return x.sums_ == y.sums_; }
+        friend bool operator!=(const param_type &x, const param_type &y) { return !(x == y); }
+    };
+    __WASMICC_DISTRIBUTION(discrete_distribution)
+    template <typename Iter>
+    discrete_distribution(Iter first, Iter last) : p_(first, last) {}
+    discrete_distribution(initializer_list<double> weights) : p_(weights) {}
+    template <typename Rule>
+    discrete_distribution(size_t count, double low, double high, Rule rule) : p_(count, low, high, rule) {}
+    void reset() {}
+    vector<double> probabilities() const { return p_.probabilities(); }
+    Int min() const { return 0; }
+    Int max() const { return Int(p_.sums_.size()); }
+    template <typename Engine>
+    Int operator()(Engine &engine, const param_type &p) {
+        return Int(__wasmicc::find_part(p.sums_, std::generate_canonical<double, 53>(engine)));
+    }
+    friend bool operator==(const discrete_distribution &x, const discrete_distribution &y) { return x.p_ == y.p_; }
+    template <typename Char, typename Traits>
+    friend basic_ostream<Char, Traits> &operator<<(basic_ostream<Char, Traits> &out, const discrete_distribution &d) {
+        return __wasmicc::write_list(out, d.p_.sums_);
+    }
+    template <typename Char, typename Traits>
+    friend basic_istream<Char, Traits> &operator>>(basic_istream<Char, Traits> &in, discrete_distribution &d) {
+        param_type p;
+        if (__wasmicc::read_list(in, p.sums_)) d.p_ = p;
+        return in;
+    }
+};
+}
+#undef __WASMICC_ENGINE
+#undef __WASMICC_ENGINE_END
+#undef __WASMICC_ADAPTOR
+#undef __WASMICC_DISTRIBUTION
+#undef __WASMICC_PARAM_1
+#undef __WASMICC_PARAM_2
+#undef __WASMICC_SAVED_1
+#undef __WASMICC_SAVED_2
+#undef __WASMICC_REAL
+#undef __WASMICC_INT
+#undef __WASMICC_PIECEWISE
 #endif

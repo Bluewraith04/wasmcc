@@ -33,7 +33,10 @@ typedef struct wasmicc_cpp_header_entry {
 const entries = [];
 for (let i = 0; i < files.length; i++) {
     const fname = files[i];
-    const data = fs.readFileSync(path.join(HEADERS_DIR, fname), "utf8").replace(/\r\n/g, "\n");
+    const text = fs.readFileSync(path.join(HEADERS_DIR, fname), "utf8").replace(/\r\n/g, "\n");
+    if (/[^ ]\\\n/.test(text)) throw new Error(`${fname}: a continued line needs a space before its backslash`);
+    if (/R"/.test(text)) throw new Error(`${fname}: raw strings are not supported here, as indentation is removed`);
+    const data = text.replace(/^[ \t]+/gm, ""); // indentation takes about 75 KB of the compiler
     const sym = `cpp_hdr_${i}`;
     const bytes = Buffer.from(data, "utf8");
     const hexLines = [];

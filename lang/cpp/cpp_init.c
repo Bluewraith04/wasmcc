@@ -864,30 +864,19 @@ static int init_from_list_ctor(
     cx_parser *p, const cx_stmt_list *out, wasmicc_cx_expr *obj,
     wasmicc_cx_expr **args, size_t acnt, int allow_explicit, wasmicc_span sp)
 {
-    const wasmicc_cx_type *ty = obj->type;
-    size_t i, k;
-    for (i = 0u; i < ty->cls->member_count; ++i) {
-        wasmicc_cx_member *m = &ty->cls->members[i];
-        const wasmicc_cx_type *elem = NULL;
-        wasmicc_cx_expr *list;
-        wasmicc_cx_expr **cargs = &list;
-        size_t ccnt = 1u;
-        if (m->kind != WASMICC_CXMEM_CTOR || m->sym == NULL || m->type == NULL || m->type->param_count == 0u ||
-            !cx_is_init_list_type(m->type->params[0], &elem) || (m->is_explicit && !allow_explicit)) {
-            continue;
-        }
-        if (m->type->param_count > 1u && (m->sym->default_args == NULL || m->sym->default_args[1] == NULL)) continue;
-        for (k = 0u; k < acnt && cx_can_convert(p, args[k], elem); ++k) {}
-        if (k < acnt) continue;
-        cx_check_member_access(p, ty, m, sp);
-        cx_use_fn(p, m->sym);
-        list = cx_build_initializer_list_expr(p, m->type->params[0], elem, args, acnt, sp);
-        cx_add_default_args(p, m->type, m->sym, &cargs, &ccnt);
-        cx_append_expr(p, out, cx_make_ctor_call_with_this(
-            p, m->sym, m->type, cx_make_addr_of(p, obj, sp), cargs, ccnt, sp), sp);
-        return 1;
-    }
-    return 0;
+    const wasmicc_cx_type *ty = obj->type, *elem = NULL;
+    wasmicc_cx_member *m = cx_find_list_ctor(p, ty, args, acnt, allow_explicit, &elem, sp);
+    wasmicc_cx_expr *list;
+    wasmicc_cx_expr **cargs = &list;
+    size_t ccnt = 1u;
+    if (m == NULL) return 0;
+    cx_check_member_access(p, ty, m, sp);
+    cx_use_fn(p, m->sym);
+    list = cx_build_initializer_list_expr(p, m->type->params[0], elem, args, acnt, sp);
+    cx_add_default_args(p, m->type, m->sym, &cargs, &ccnt);
+    cx_append_expr(p, out, cx_make_ctor_call_with_this(
+        p, m->sym, m->type, cx_make_addr_of(p, obj, sp), cargs, ccnt, sp), sp);
+    return 1;
 }
 
 /* Says whether the program wrote the body of the default constructor. */

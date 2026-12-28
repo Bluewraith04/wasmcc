@@ -22,6 +22,10 @@ int64_t sys_wall_time_sec(void);
 WASMICC_IMPORT("wasmicc_sys", "sys_wall_time_ms")
 double sys_wall_time_ms(void);
 
+/* Fills size bytes (at most 65536) with random bytes from the host; returns 0, or -1 on failure. */
+WASMICC_IMPORT("wasmicc_sys", "sys_random")
+int sys_random(void *out, int size);
+
 /* Registers a function the host calls once per display frame after main returns; 0 stops. */
 WASMICC_IMPORT("wasmicc_sys", "sys_set_frame_cb")
 void sys_set_frame_cb(int fn_idx);

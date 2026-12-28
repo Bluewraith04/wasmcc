@@ -1358,8 +1358,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "lib_random", stage: 13, area: LIB, title: "std::mt19937 and std::minstd_rand engines (fixed sequences)", status: "limitation",
-        note: "compiles but prints wrong results",
+        id: "lib_random", stage: 13, area: LIB, title: "std::mt19937 and std::minstd_rand engines (fixed sequences)", status: "supported",
         code: c`#include "tout.h"
 #include <random>
 int main() {

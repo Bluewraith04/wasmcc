@@ -382,6 +382,12 @@ export function wasmiccCreateHost(options = {}) {
         sys_monotonic_ms: safe(() => (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0, 0.0),
         sys_wall_time_sec: safe(() => BigInt(Math.floor(Date.now() / 1000)), 0n),
         sys_wall_time_ms: safe(() => Number(Date.now()), 0.0),
+        sys_random: safe((ptr, size) => {
+            const n = size | 0;
+            if (n < 0 || n > 65536 || !checkRange(ptr >>> 0, n)) return -1;
+            new Uint8Array(memory.buffer, ptr >>> 0, n).set(crypto.getRandomValues(new Uint8Array(n)));
+            return 0;
+        }, -1),
         sys_set_frame_cb: safe((fnIdx) => { frameCbIdx = fnIdx | 0; }, undefined),
         sys_kv_get: safe((kPtr, kLen, vPtr, vCap) => {
             const kl = kLen | 0, vc = vCap | 0;

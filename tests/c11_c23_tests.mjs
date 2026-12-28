@@ -185,6 +185,30 @@ int entry(void) {
 }
 `,
         },
+        {
+            name: "c_step_operators",
+            stdFlag: "-std=c17",
+            code: `#include <wasmicc.h>
+struct bits { unsigned a : 3; int b : 4; unsigned c : 5; };
+static double total = 2.5;
+WASMICC_EXPORT("entry")
+int entry(void) {
+    double x = 0, y[2] = { 1, 2 };
+    float f = 7;
+    struct bits v = { 7, 6, 3 };
+    int n = 0;
+    for (double left = 20; left > 1; ++x) left /= 2;
+    f--;
+    y[1]++;
+    n += (int)(x + y[1] + --y[0] + f + total++ * 2 + total);
+    ++v.a;
+    n = n * 100 + (int)v.c++;
+    v.b--;
+    n = n * 100 + (int)(v.a * 10 + v.c);
+    return n * 10 + v.b;
+}
+`,
+        },
     ];
 
     for (const tc of cases) {

@@ -607,6 +607,9 @@ wasmicc_cx_expr *cx_fit_operand(cx_parser *p, wasmicc_c_unop op, wasmicc_cx_expr
 wasmicc_cx_member *cx_select_class_ctor_ex(
     cx_parser *p, const wasmicc_cx_type *rec, wasmicc_cx_expr ***io_args, size_t *io_acnt,
     int allow_explicit, wasmicc_span sp);
+wasmicc_cx_member *cx_find_list_ctor(
+    cx_parser *p, const wasmicc_cx_type *rec, wasmicc_cx_expr **args, size_t acnt,
+    int allow_explicit, const wasmicc_cx_type **out_elem, wasmicc_span sp);
 void cx_add_default_args(
     cx_parser *p, const wasmicc_cx_type *fty, const wasmicc_cx_sym *sym, wasmicc_cx_expr ***io_args, size_t *io_acnt);
 int cx_can_convert(cx_parser *p, wasmicc_cx_expr *arg, const wasmicc_cx_type *dst);
