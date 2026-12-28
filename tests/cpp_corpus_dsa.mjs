@@ -2343,8 +2343,7 @@ int main() {
 `,
     }),
     dsa({
-        id: "d_expression_tree", status: "limitation", title: "D46: Expression tree with std::variant: evaluate, differentiate and print",
-        note: "<variant> is not complete yet",
+        id: "d_expression_tree", status: "supported", title: "D46: Expression tree with std::variant: evaluate, differentiate and print",
         code: c`#include <cstdio>
 #include <map>
 #include <memory>

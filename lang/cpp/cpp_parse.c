@@ -61,7 +61,11 @@ const wasmicc_tok *cx_peek_n(const cx_parser *p, size_t off)
     }
     eff_pos = p->pos + off;
     if (eff_pos >= p->count) {
-        return p->count > 0u ? &p->toks[p->count - 1u] : &eof_tok;
+        static wasmicc_tok end_tok;
+        if (p->count == 0u) return &eof_tok;
+        end_tok = eof_tok;
+        end_tok.span = p->toks[p->count - 1u].span;
+        return &end_tok;
     }
     return &p->toks[eff_pos];
 }
@@ -82,7 +86,7 @@ const wasmicc_tok *cx_advance(cx_parser *p)
         return &gt_tok;
     }
     t = cx_peek(p);
-    if (p->pos + 1u < p->count) p->pos++;
+    if (p->pos < p->count && p->pos + 1u < p->total) p->pos++; /* count is less than total inside a pack expansion */
     return t;
 }
 
@@ -1279,27 +1283,101 @@ static int bodies_are_lazy(const cx_parser *p)
     return p->inst_depth > 0u && p->cur_func_name == NULL && p->in_outside != CXOUT_EXPLICIT;
 }
 
+/* Makes the record of what sym, a member of the template class rec, leaves at pos until it is used. */
+static cx_fn_body *keep_for_use(cx_parser *p, wasmicc_cx_type *rec, wasmicc_cx_sym *sym, size_t pos)
+{
+    cx_fn_body *b = (cx_fn_body *)wasmicc_arena_calloc(p->arena, 1u, sizeof(cx_fn_body));
+    b->sym = sym;
+    b->rec = rec;
+    b->scope = p->scope;
+    b->ns = p->cur_ns;
+    b->has_body = 1;
+    b->body_pos = pos;
+    b->desc = p->inst_stack[p->inst_depth - 1u].desc;
+    b->span = p->inst_stack[p->inst_depth - 1u].span;
+    sym->fn_body = b;
+    return b;
+}
+
+static int body_waits(const cx_parser *p, const wasmicc_cx_member *m)
+{
+    return bodies_are_lazy(p) && !m->is_virtual && !m->sym->is_virtual && !m->is_auto_ret;
+}
+
 /* Parses the body of a member function now, or keeps it until the function is used. */
 void cx_finish_method_body(cx_parser *p, wasmicc_cx_type *rec, wasmicc_cx_member *m)
 {
     cx_fn_body *b;
-    if (m->sym == NULL || m->body_end <= m->body_start) return;
-    if (!bodies_are_lazy(p) || m->is_virtual || m->sym->is_virtual || m->is_auto_ret) {
+    if (m->sym == NULL || m->body_end <= m->body_start || m->sym->fn_body != NULL) return;
+    if (!body_waits(p, m)) {
         cx_parse_method_body(p, rec, m, NULL);
         return;
     }
-    b = (cx_fn_body *)wasmicc_arena_calloc(p->arena, 1u, sizeof(cx_fn_body));
-    b->sym = m->sym;
-    b->rec = rec;
+    b = keep_for_use(p, rec, m->sym, m->body_start);
     b->member = (wasmicc_cx_member *)wasmicc_arena_alloc(p->arena, sizeof(wasmicc_cx_member));
     *b->member = *m;
-    b->scope = p->scope;
-    b->ns = p->cur_ns;
-    b->has_body = 1;
-    b->body_pos = m->body_start;
-    b->desc = p->inst_stack[p->inst_depth - 1u].desc;
-    b->span = p->inst_stack[p->inst_depth - 1u].span;
-    m->sym->fn_body = b;
+}
+
+/* Lets the member functions declared so far be called while the template class rec is still being read. */
+void cx_keep_bodies_so_far(cx_parser *p, wasmicc_cx_type *rec)
+{
+    size_t i;
+    for (i = 0u; i < rec->cls->member_count; ++i) {
+        wasmicc_cx_member *m = &rec->cls->members[i];
+        if (m->sym != NULL && m->kind == WASMICC_CXMEM_METHOD && body_waits(p, m)) cx_finish_method_body(p, rec, m);
+    }
+}
+
+/* Steps over the initialiser here, up to the ',' or ';' behind it. */
+static void skip_initialiser(cx_parser *p)
+{
+    int depth = 0;
+    size_t after;
+    for (; p->pos < p->count && p->toks[p->pos].kind != WASMICC_TOK_EOF; ++p->pos) {
+        const wasmicc_tok *t = &p->toks[p->pos];
+        if (t->kind == WASMICC_TOK_IDENT && p->pos + 1u < p->count &&
+            p->toks[p->pos + 1u].kind == WASMICC_TOK_PUNCT && p->toks[p->pos + 1u].subkind == WASMICC_CPPPUNCT_LT &&
+            (cx_lookup_sym(p, t->text) == NULL || cx_lookup_template(p, t->text) != NULL) &&
+            cx_skip_tmpl_angle_pos(p, p->pos + 1u, &after)) {
+            p->pos = after - 1u;
+            continue;
+        }
+        if (t->kind != WASMICC_TOK_PUNCT) continue;
+        switch ((wasmicc_cpp_punct_id)t->subkind) {
+        case WASMICC_CPPPUNCT_LPAREN:
+        case WASMICC_CPPPUNCT_LBRACKET:
+        case WASMICC_CPPPUNCT_LBRACE:
+            depth++;
+            break;
+        case WASMICC_CPPPUNCT_RPAREN:
+        case WASMICC_CPPPUNCT_RBRACKET:
+        case WASMICC_CPPPUNCT_RBRACE:
+            if (depth-- == 0) return;
+            break;
+        case WASMICC_CPPPUNCT_COMMA:
+        case WASMICC_CPPPUNCT_SEMI:
+            if (depth == 0) return;
+            break;
+        default:
+            break;
+        }
+    }
+}
+
+/* Steps over the initialiser of a static member that waits until the member is used; returns 0 if it cannot wait. */
+static int initialiser_waits(cx_parser *p, const cx_decl_specs *ds, const wasmicc_cx_type *ty)
+{
+    if (!bodies_are_lazy(p) || ds->is_auto || ds->ctad_td != NULL || ty == NULL) return 0;
+    if (ty->kind == WASMICC_CX_ARRAY && ty->array_len == 0u) return 0;
+    if (!cx_at_punct(p, WASMICC_CPPPUNCT_ASSIGN) && !cx_at_punct(p, WASMICC_CPPPUNCT_LBRACE)) return 0;
+    skip_initialiser(p);
+    return 1;
+}
+
+/* Keeps the initialiser at pos of a static data member of rec until the member is used. */
+static void keep_initialiser(cx_parser *p, wasmicc_cx_type *rec, wasmicc_cx_sym *sym, size_t pos)
+{
+    keep_for_use(p, rec, sym, pos)->is_var = 1;
 }
 
 /* Leaves the function bodies of rec to the class around it when that one is not complete yet. */
@@ -1559,7 +1637,8 @@ const wasmicc_cx_type *cx_parse_record_spec_into(
                     base_cnt++;
                     continue;
                 }
-                if (cx_peek(p)->kind == WASMICC_TOK_IDENT || cx_at_punct(p, WASMICC_CPPPUNCT_COLONCOLON)) {
+                if (cx_peek(p)->kind == WASMICC_TOK_IDENT || cx_at_punct(p, WASMICC_CPPPUNCT_COLONCOLON) ||
+                    cx_at_kw(p, WASMICC_CPPKW_DECLTYPE)) {
                     wasmicc_cx_sym *qsym = NULL;
                     const wasmicc_cx_type *qet = NULL;
                     int64_t qev = 0;
@@ -1568,7 +1647,9 @@ const wasmicc_cx_type *cx_parse_record_spec_into(
                     int qgt = 0;
                     const wasmicc_cx_type *bt = NULL;
                     size_t b_start = p->pos;
-                    if (cx_resolve_qualified_mut(p, p->pos, &qend, &qgt, &qsym, &qet, &qev, &qiev) &&
+                    if (cx_at_kw(p, WASMICC_CPPKW_DECLTYPE)) {
+                        bt = cx_parse_typename(p);
+                    } else if (cx_resolve_qualified_mut(p, p->pos, &qend, &qgt, &qsym, &qet, &qev, &qiev) &&
                         qsym != NULL && qsym->kind == WASMICC_CXSYM_TYPEDEF) {
                         bt = qsym->type;
                         p->pos = qend;
@@ -1636,6 +1717,7 @@ const wasmicc_cx_type *cx_parse_record_spec_into(
                         }
                     }
                 } else {
+                    cx_error_at(p, cx_peek(p)->span, "expected a base class", NULL);
                     cx_advance(p);
                 }
             }
@@ -2090,10 +2172,11 @@ const wasmicc_cx_type *cx_parse_record_spec_into(
                         }
                         goto next_class_member;
                     } else if (fds.is_static) {
-                        wasmicc_cx_expr **sargs;
-                        size_t sacnt;
-                        cx_init_form sform;
-                        int has_init = cx_parse_init_clause(p, &sargs, &sacnt, &sform);
+                        wasmicc_cx_expr **sargs = NULL;
+                        size_t sacnt = 0u, init_pos = p->pos;
+                        cx_init_form sform = CXINIT_DEFAULT;
+                        int waits = initialiser_waits(p, &fds, mdecl.type);
+                        int has_init = waits || cx_parse_init_clause(p, &sargs, &sacnt, &sform);
                         const wasmicc_cx_type *sty = cx_complete_decl_type(
                             p, &fds, mdecl.type, &sargs, &sacnt, &sform, mdecl.span);
                         wasmicc_cx_sym *ssym = (wasmicc_cx_sym *)wasmicc_arena_calloc(
@@ -2108,7 +2191,8 @@ const wasmicc_cx_type *cx_parse_record_spec_into(
                         cx_set_align(p, ssym, &fds);
                         ssym->is_inline = fds.is_inline || fds.is_constexpr || has_init;
                         ssym->is_constexpr = fds.is_constexpr;
-                        if (ssym->is_inline) cx_define_global(p, ssym, sargs, sacnt, sform, mdecl.span);
+                        if (waits) keep_initialiser(p, ty, ssym, init_pos);
+                        else if (ssym->is_inline) cx_define_global(p, ssym, sargs, sacnt, sform, mdecl.span);
                         cm = cx_add_class_member(p, ty->cls);
                         cm->kind = WASMICC_CXMEM_STATIC_VAR;
                         cm->access = access;
@@ -3352,7 +3436,10 @@ static wasmicc_cx_expr *parse_temp_or_cast(cx_parser *p, const wasmicc_cx_type *
             if (acnt > 1u) cx_error_at(p, sp, "too many initializers", NULL);
             arg = args[0];
             if (arg->kind == WASMICC_CXEXPR_BRACED_INIT) arg = cx_materialize_braced_arg(p, arg, ty);
+            if (braced) cx_check_narrowing(p, ty, arg);
             if (braced && !cx_can_convert(p, arg, ty) && !cx_type_is_dependent(ty) && !cx_type_is_dependent(arg->type) &&
+                !(ty->kind == WASMICC_CX_BOOL && arg->type->kind == WASMICC_CX_NULLPTR) &&
+                !(cx_type_is_record(arg->type) && cx_find_conv_op_sym(arg->type, ty, 1) != NULL) &&
                 !(ty->kind == WASMICC_CX_ENUM && ty->is_fixed_enum && cx_can_convert(p, arg, ty->enum_underlying))) {
                 cx_error_at(p, sp, "this value does not convert to the type that is needed here", NULL);
             }
@@ -3616,6 +3703,7 @@ static wasmicc_cx_expr *name_expr(cx_parser *p, const char *name, wasmicc_span s
     {
         wasmicc_cx_expr *e = cx_alloc_expr(p, WASMICC_CXEXPR_IDENT, sp);
         e->as.ident.sym = sym;
+        cx_use_fn(p, sym);
         e->type = sym != NULL ? sym->type : wasmicc_cx_type_prim(WASMICC_CX_INT);
         if (sym != NULL && sym->type != NULL && wasmicc_cx_type_is_ref(sym->type)) {
             wasmicc_cx_expr *d = cx_alloc_expr(p, WASMICC_CXEXPR_UNARY, sp);
@@ -3805,6 +3893,7 @@ static wasmicc_cx_expr *variable_expr(cx_parser *p, wasmicc_cx_sym *sym, wasmicc
 {
     wasmicc_cx_expr *e = cx_alloc_expr(p, WASMICC_CXEXPR_IDENT, sp);
     wasmicc_cx_expr *d;
+    cx_use_fn(p, sym);
     e->as.ident.sym = sym;
     e->type = sym->type;
     if (sym->type == NULL || !wasmicc_cx_type_is_ref(sym->type)) return e;
@@ -4369,6 +4458,7 @@ static wasmicc_cx_expr *parse_primary(cx_parser *p)
                                 }
                                 if (cm->kind == WASMICC_CXMEM_STATIC_VAR && cm->sym != NULL) {
                                     wasmicc_cx_expr *e = cx_alloc_expr(p, WASMICC_CXEXPR_IDENT, t->span);
+                                    cx_use_fn(p, cm->sym);
                                     e->as.ident.sym = cm->sym;
                                     e->type = cm->sym->type;
                                     if (cm->sym->type != NULL && wasmicc_cx_type_is_ref(cm->sym->type)) {
@@ -5243,6 +5333,7 @@ static wasmicc_cx_expr *parse_postfix(cx_parser *p)
                             }
                             if (cm->kind == WASMICC_CXMEM_STATIC_VAR && cm->sym != NULL) {
                                 wasmicc_cx_expr *si = cx_alloc_expr(p, WASMICC_CXEXPR_IDENT, msp);
+                                cx_use_fn(p, cm->sym);
                                 si->as.ident.sym = cm->sym;
                                 si->type = cm->sym->type;
                                 e = si;
@@ -5261,6 +5352,7 @@ static wasmicc_cx_expr *parse_postfix(cx_parser *p)
                                 if (cm->is_static && mcnt == 1u && mtd == NULL) {
                                     wasmicc_cx_expr *si = cx_alloc_expr(p, WASMICC_CXEXPR_IDENT, msp);
                                     cx_check_member_access_combined(p, owner, cm, comb_acc, msp);
+                                    cx_use_fn(p, cm->sym);
                                     si->as.ident.sym = cm->sym;
                                     si->type = cm->sym->type;
                                     e = si;
@@ -6533,6 +6625,7 @@ static int64_t tuple_parts(cx_parser *p, const wasmicc_cx_type *ty, wasmicc_span
     info = cx_std_class(p, "tuple_size", &arg, 1u, sp);
     m = info != NULL ? cx_find_member_in_hierarchy(info, "value", WASMICC_CXMEM_STATIC_VAR, NULL, NULL) : NULL;
     if (m == NULL || m->sym == NULL) return -1;
+    cx_use_fn(p, m->sym);
     if (!cx_eval_int(cx_ident_of(p, m->sym, sp), &n) || n < 0) {
         cx_error_always(p, sp, "std::tuple_size of this class is not a constant", NULL);
     }

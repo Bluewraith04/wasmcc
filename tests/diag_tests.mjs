@@ -67,11 +67,113 @@ int main() {
 }
 `;
 
+const NARROW_VALUES_CPP = `#include <cstddef>
+#include <initializer_list>
+#include <vector>
+struct Point { int x, y; };
+struct Pair { Point a; float f; };
+struct Made { Made(int, float); };
+struct Late { char c = 300; };
+struct Init { short s; Init(int v) : s{v} {} };              /* bad */
+struct Field { char c{1000}; };                              /* bad */
+struct Bits { unsigned five : 5; int nine : 9; };
+struct ToInt { constexpr operator int() const { return 70; } };
+enum class Tiny : unsigned char { none };
+void take(char);
+void takes(std::initializer_list<int>);
+void point(Point);
+short give(int v) { return {v}; }                            /* bad */
+int main() {
+    int n = 1;
+    double d = 1.5;
+    unsigned u = 2;
+    const int fixed = 9;
+    constexpr double exact = 2.0;
+    char c1{n};                                              /* bad */
+    char c2{fixed};
+    char c3{300};                                            /* bad */
+    unsigned char c4{255}, c5{256};                          /* bad */
+    unsigned u1{-1};                                         /* bad */
+    unsigned u2{n};                                          /* bad */
+    int i1{d};                                               /* bad */
+    int i2{exact};                                           /* bad */
+    int i3 = {u};                                            /* bad */
+    int i4 = {3u};
+    float f1{d};                                             /* bad */
+    float f2{0.1}, f3{16777217};                             /* bad */
+    float f4{1e39};                                          /* bad */
+    double d1{n};                                            /* bad */
+    double d2{9007199254740993};                             /* bad */
+    bool b1{n};                                              /* bad */
+    bool b2{2};                                              /* bad */
+    bool b3{&n};                                             /* bad */
+}
+`;
+
+const NARROW_LISTS_CPP = `#include <cstddef>
+#include <initializer_list>
+#include <vector>
+struct Point { int x, y; };
+struct Pair { Point a; float f; };
+struct Made { Made(int, float); };
+struct Late { char c = 300; };
+struct Bits { unsigned five : 5; int nine : 9; };
+struct ToInt { constexpr operator int() const { return 70; } };
+enum class Tiny : unsigned char { none };
+void take(char);
+void takes(std::initializer_list<int>);
+void point(Point);
+int main() {
+    int n = 1;
+    double d = 1.5;
+    unsigned u = 2;
+    const int fixed = 9;
+    constexpr double exact = 2.0;
+    char c1{fixed};
+    int arr[] = {1, 2, 3.0};                                 /* bad */
+    int grid[2][2] = {{1, 2}, {3, d}};                       /* bad */
+    Point p1{1, 2.5};                                        /* bad */
+    Point p2 = {u, 1};                                       /* bad */
+    Pair q{{1, 2}, d};                                       /* bad */
+    Pair q2{1, d, 1};                                        /* bad */
+    Made m1{1, d};                                           /* bad */
+    Made m2(1, d);
+    std::vector<int> v1{1, 2.5};                             /* bad */
+    std::vector<char> v2{'a', 98};
+    std::vector<unsigned char> v3{1, n};                     /* bad */
+    take({n});                                               /* bad */
+    takes({1, d});                                           /* bad */
+    point({1, d});                                           /* bad */
+    c1 = {n};                                                /* bad */
+    c1 = char{n};                                            /* bad */
+    int *heap = new int{d};                                  /* bad */
+    Point *made = new Point{1, u};                           /* bad */
+    const char &ref{n};                                      /* bad */
+    Bits bits{3, 4};
+    short s1{bits.five}, s2{bits.nine};
+    unsigned char s3{bits.five};
+    unsigned char s4{bits.nine};                             /* bad */
+    ToInt seventy;
+    char t1{ToInt{}};
+    long long t2{seventy};
+    std::byte y1{200};
+    std::byte y2{256};                                       /* bad */
+    Tiny y3{n};                                              /* bad */
+    char pick{n ? 'a' : 'b'};
+    char pick2{n ? 1 : 2};                                   /* bad */
+    char sum{'a' + 1};
+    char sum2{c1 + 1};                                       /* bad */
+    std::size_t size{sizeof(int)};
+    int size2{sizeof(int)};
+    float quiet{1.0 / 3.0};
+}
+`;
+
 /** Checks that a program gives the wanted errors on exactly the lines marked "bad". */
 function checkBadLines(id, code, message, { WASMICCPP, OUT_DIR, fail }) {
     const p = path.join(OUT_DIR, `diag_${id}.cpp`);
     fs.writeFileSync(p, code, "utf8");
-    const res = spawnSync(WASMICCPP, [p, "-o", path.join(OUT_DIR, `diag_${id}.wasm`)], { encoding: "utf8" });
+    const res = spawnSync(WASMICCPP, ["-ferror-limit=100", p, "-o", path.join(OUT_DIR, `diag_${id}.wasm`)], { encoding: "utf8" });
     const want = code.split("\n").flatMap((l, i) => (l.includes("/* bad */") ? [i + 1] : []));
     const got = [...res.stderr.matchAll(new RegExp(`:(\\d+):\\d+: error: (?:${message})`, "g"))].map((m) => +m[1]);
     if (res.status === 0 || got.join() !== want.join() || countSubstr(res.stderr, ": error: ") !== want.length) {
@@ -82,6 +184,8 @@ function checkBadLines(id, code, message, { WASMICCPP, OUT_DIR, fail }) {
 export async function runDiagTests({ WASMICC, WASMICCPP, OUT_DIR, fail }) {
     checkBadLines("private_use", PRIVATE_USE_CPP, "cannot access private or protected member", { WASMICCPP, OUT_DIR, fail });
     checkBadLines("union_use", UNION_USE_CPP, "no matching constructor|call to deleted constructor", { WASMICCPP, OUT_DIR, fail });
+    checkBadLines("narrow_values", NARROW_VALUES_CPP, "a value in braces must fit", { WASMICCPP, OUT_DIR, fail });
+    checkBadLines("narrow_lists", NARROW_LISTS_CPP, "a value in braces must fit", { WASMICCPP, OUT_DIR, fail });
     // 1. Macro expansion backtrace: use site + definition site note (FR-DIAG-02)
     {
         const p = path.join(OUT_DIR, "diag_macro_bt.c");

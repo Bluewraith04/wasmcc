@@ -7,7 +7,7 @@ typedef struct cx_ics {
     cx_ics_rank_fwd rank;
     int sub;
     int by_const_ref;        /* a new value would bind to const T &, which T && beats */
-    int to_list;             /* a braced list becomes a std::initializer_list, which beats other classes */
+    int to_list;             /* a braced list becomes a std::initializer_list, which beats all other types */
     wasmicc_cx_sym *user_fn;
     int user_is_ctor;
 } cx_ics;
@@ -110,12 +110,12 @@ static int cmp_bases(cx_parser *p, const cx_ics *a, const wasmicc_cx_type *da, c
 /* Negative when conversion a is better than b, positive when it is worse. */
 static int cmp_ics(cx_parser *p, const cx_ics *a, const wasmicc_cx_type *da, const cx_ics *b, const wasmicc_cx_type *db)
 {
+    if (a->to_list != b->to_list && a->rank != ICS_BAD && b->rank != ICS_BAD) return b->to_list - a->to_list;
     if (a->rank != b->rank) return a->rank < b->rank ? -1 : 1;
     if (a->rank == ICS_CONV && da != NULL && db != NULL) {
         const int c = cmp_bases(p, a, da, b, db);
         if (c != 0) return c;
     }
-    if (a->to_list != b->to_list && a->rank == ICS_USER) return b->to_list - a->to_list;
     if (a->rank == ICS_USER && a->user_fn != b->user_fn) return 0;
     if (a->sub != b->sub && (da == NULL || db == NULL || wasmicc_cx_type_is_ref(da) == wasmicc_cx_type_is_ref(db))) {
         return a->sub < b->sub ? -1 : 1;
@@ -384,6 +384,19 @@ static wasmicc_cx_expr *encode_memptr_func(
     }
 }
 
+/* Deduces the arguments that make td a function of type fty; a result type that needs the body is checked last. */
+static int deduce_for_target(
+    cx_parser *p, cx_template_def *td, const wasmicc_cx_targ_desc *exp, size_t exp_cnt,
+    const wasmicc_cx_type *fty, wasmicc_cx_targ_desc **out_args, size_t *out_cnt, wasmicc_span sp)
+{
+    wasmicc_cx_sym *sym;
+    if (!cx_deduce_from_func_type(p, td, exp, exp_cnt, fty, out_args, out_cnt, sp)) return 0;
+    if (fty == NULL) return 1;
+    sym = cx_declare_func_template(p, td, *out_args, *out_cnt, sp);
+    cx_use_fn(p, sym);
+    return sym != NULL && wasmicc_cx_type_equal_unqual(sym->type->ret, fty->ret);
+}
+
 /* Picks the function template instance of type fty, or the only one its explicit arguments name. */
 static wasmicc_cx_sym *pick_tmpl_for_target(cx_parser *p, const wasmicc_cx_expr *e, const wasmicc_cx_type *fty)
 {
@@ -396,7 +409,7 @@ static wasmicc_cx_sym *pick_tmpl_for_target(cx_parser *p, const wasmicc_cx_expr 
     for (td = (cx_template_def *)e->as.overload_set.tmpl_cands; td != NULL; td = td->next_overload) {
         wasmicc_cx_targ_desc *args = NULL;
         size_t cnt = 0u;
-        if (!cx_deduce_from_func_type(p, td, exp, exp_cnt, is_fn ? fty : NULL, &args, &cnt, e->span)) continue;
+        if (!deduce_for_target(p, td, exp, exp_cnt, is_fn ? fty : NULL, &args, &cnt, e->span)) continue;
         if (best != NULL && (!is_fn || cx_tmpl_compare(p, td, best, fty->param_count) <= 0)) {
             if (!is_fn) return NULL;
             continue;
@@ -601,12 +614,7 @@ static wasmicc_cx_sym *lambda_call_as(
         cx_template_def *td;
         call = cx_find_class_member(closure, "operator()", WASMICC_CXMEM_TEMPLATE);
         td = call != NULL ? (cx_template_def *)call->tmpl_def : NULL;
-        if (!cx_deduce_from_func_type(p, td, NULL, 0u, fty, &args, &cnt, sp)) {
-            /* the result type is void until the body is read */
-            const wasmicc_cx_type *open = wasmicc_cx_type_func(
-                p->arena, wasmicc_cx_type_prim(WASMICC_CX_VOID), fty->params, fty->param_count, fty->is_variadic);
-            if (!cx_deduce_from_func_type(p, td, NULL, 0u, open, &args, &cnt, sp)) return NULL;
-        }
+        if (!deduce_for_target(p, td, NULL, 0u, fty, &args, &cnt, sp)) return NULL;
         sym = cx_declare_func_template(p, td, args, cnt, sp);
         cx_use_fn(p, sym);
     }
@@ -965,6 +973,7 @@ wasmicc_cx_expr *cx_materialize_braced_arg(
     if (b->as.braced_init.elem_count >= 1u) {
         wasmicc_cx_expr *v = b->as.braced_init.elems[0];
         if (v->kind == WASMICC_CXEXPR_BRACED_INIT) return cx_materialize_braced_arg(p, v, target_ty);
+        cx_check_narrowing(p, dt, v);
         return cx_decay(p, cx_coerce_for_target(p, dt, v, b->span));
     }
     return cx_make_cast(p, dt, cx_alloc_expr(p, WASMICC_CXEXPR_INT_LIT, b->span), b->span);

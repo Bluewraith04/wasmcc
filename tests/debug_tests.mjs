@@ -220,6 +220,24 @@ int main() {
 }
 `;
 
+const VARIANT_ERRORS_CPP = `#include <cstdio>
+#include <utility>
+#include <variant>
+int main() {
+    int which = 0;
+    if (std::scanf("%d", &which) != 1) return 2;
+    std::variant<int, char> v(5);
+    const std::variant<int, char> c('a');
+    int got = std::get<0>(v) + std::get<int>(std::move(v));
+    if (which == 1) got += std::get<1>(v);
+    if (which == 2) got += std::get<char>(v);
+    if (which == 3) got += std::get<0>(c);
+    if (which == 4) got += std::get<int>(std::move(c));
+    std::printf("%d", got);
+    return 0;
+}
+`;
+
 const OPTIONAL_ERRORS_CPP = `#include <cstdio>
 #include <optional>
 #include <utility>
@@ -312,6 +330,7 @@ export async function runDebugTests({ WASMICC, WASMICCPP, OUT_DIR, FEATURES, fai
     await checkMapAt("unordered_map", { WASMICCPP, OUT_DIR, fail });
     await checkBitsetErrors({ WASMICCPP, OUT_DIR, fail });
     await checkTraps("optional", OPTIONAL_ERRORS_CPP, "15", Array(4).fill("optional value: the optional is empty"), { WASMICCPP, OUT_DIR, fail });
+    await checkTraps("variant", VARIANT_ERRORS_CPP, "10", Array(4).fill("variant get: the variant holds another alternative"), { WASMICCPP, OUT_DIR, fail });
     await checkDebugLowering({ WASMICC, OUT_DIR, FEATURES, fail });
     const ROOT = process.cwd();
     const LIBC_INC = path.join(ROOT, "runtime", "libc", "include");

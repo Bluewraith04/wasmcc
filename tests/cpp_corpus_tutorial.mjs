@@ -8688,8 +8688,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_variant_basics", stage: 12, title: "T195: std::variant, std::get, std::get_if and std::visit",
-        note: "<variant> is not complete yet",
+        id: "t_variant_basics", stage: 12, status: "supported", title: "T195: std::variant, std::get, std::get_if and std::visit",
         code: c`#include <cstdio>
 #include <string>
 #include <type_traits>
@@ -14217,6 +14216,844 @@ int main() {
     if (p) std::printf("%d %d ", *p.p, i);
     std::printf("%d %.1f\n", pick({nullptr}), 0.5 + ToInt{2});
 }
+`,
+    }),
+    tut({
+        id: "t_variant_members", stage: 12, status: "supported", title: "T249: every member of std::variant with a type that reports its copies",
+        code: c`/* Every member of std::variant with a type that reports its copies. */
+#include <cstdio>
+#include <initializer_list>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <variant>
+#include <vector>
+
+struct Loud {
+    int id;
+    explicit Loud(int i) : id(i) { std::printf("+%d ", id); }
+    Loud(std::initializer_list<int> l, int more) : id(more) {
+        for (int i : l) id += i;
+        std::printf("+list%d ", id);
+    }
+    Loud(const Loud &o) : id(o.id) { std::printf("c%d ", id); }
+    Loud(Loud &&o) : id(o.id) { o.id = -o.id; std::printf("m%d ", id); }
+    Loud &operator=(const Loud &o) { id = o.id; std::printf("=c%d ", id); return *this; }
+    Loud &operator=(Loud &&o) { id = o.id; o.id = -o.id; std::printf("=m%d ", id); return *this; }
+    ~Loud() { std::printf("~%d ", id); }
+};
+struct Quiet {
+    Loud inner;
+    Quiet(int i) : inner(i) { std::printf("Q "); }
+    Quiet &operator=(int i) { inner.id = i; std::printf("Q=%d ", i); return *this; }
+};
+void swap(Loud &a, Loud &b) { std::printf("swap%d,%d ", a.id, b.id); std::swap(a.id, b.id); }
+
+using V = std::variant<int, Loud, std::string>;
+
+static void show(const char *name, const V &v) {
+    std::printf("| %s: %d ", name, (int)v.index());
+    if (const int *i = std::get_if<int>(&v)) std::printf("int %d", *i);
+    else if (const Loud *l = std::get_if<Loud>(&v)) std::printf("loud %d", l->id);
+    else std::printf("text %s", std::get<std::string>(v).c_str());
+    std::printf("\n");
+}
+
+struct Report {
+    int operator()(int &i) const { std::printf("int&%d ", i); return 1; }
+    int operator()(const int &i) const { std::printf("const int&%d ", i); return 2; }
+    int operator()(int &&i) const { std::printf("int&&%d ", i); return 3; }
+    int operator()(Loud &l) const { std::printf("Loud&%d ", l.id); return 4; }
+    int operator()(const Loud &l) const { std::printf("const Loud&%d ", l.id); return 5; }
+    int operator()(Loud &&l) const { std::printf("Loud&&%d ", l.id); return 6; }
+    template <typename T> int operator()(T &&) const { std::printf("other "); return 7; }
+};
+
+int main() {
+    {
+        V a;
+        show("default", a);
+        V b(std::in_place_index<1>, 5);
+        show("in place index", b);
+        V c(std::in_place_type<Loud>, {1, 2, 3}, 4);
+        show("in place list", c);
+        V d(std::in_place_index<2>, 3, 'x');
+        show("text", d);
+        V e("words");
+        show("from chars", e);
+        V f(b);
+        show("copy", f);
+        V g(std::move(b));
+        show("move", g);
+        show("moved from", b);
+        a = g;
+        show("copy assign to int", a);
+        a = c;
+        show("copy assign same", a);
+        a = std::move(g);
+        show("move assign same", a);
+        d = std::move(a);
+        show("move assign to text", d);
+        d = 12;
+        show("assign int", d);
+        d = "again";
+        show("assign chars", d);
+        d = Loud(7);
+        show("assign loud", d);
+        d = Loud(8);
+        show("assign loud again", d);
+        std::printf("%d ", d.emplace<Loud>(9).id);
+        show("emplace type", d);
+        std::printf("%d ", d.emplace<1>({4, 5}, 6).id);
+        show("emplace list", d);
+        std::printf("%s ", d.emplace<2>("abcdef", 3).c_str());
+        show("emplace text", d);
+        std::printf("%s ", d.emplace<std::string>({'h', 'i'}).c_str());
+        show("emplace letters", d);
+        std::printf("%d ", d.emplace<int>());
+        show("emplace int", d);
+        std::printf("%d %d\n", d.valueless_by_exception(), (int)V().index());
+    }
+    std::printf("| end\n");
+    {
+        V a(std::in_place_index<1>, 20), b(std::in_place_index<1>, 21), c(3), d(4);
+        a.swap(b);
+        show("swap same", a);
+        swap(a, c);
+        show("swap other", a);
+        show("swap other", c);
+        std::swap(c, d);
+        show("swap back", c);
+        a.swap(a);
+        c = c;
+        show("self", c);
+    }
+    std::printf("| end\n");
+    {
+        std::variant<Quiet, int *> q(30);
+        q = 31;
+        q = nullptr;
+        q = 32;
+        std::printf("%d ", std::get<0>(q).inner.id);
+    }
+    std::printf("| end\n");
+    {
+        V a(std::in_place_index<1>, 40);
+        const V b(41);
+        V c(42);
+        int sum = std::visit(Report(), a);
+        sum = sum * 10 + std::visit(Report(), std::as_const(a));
+        sum = sum * 10 + std::visit(Report(), std::move(a));
+        sum = sum * 10 + std::visit(Report(), b);
+        sum = sum * 10 + std::visit(Report(), std::move(b));
+        sum = sum * 10 + std::visit(Report(), c);
+        sum = sum * 10 + std::visit(Report(), V(43));
+        c = "x";
+        sum = sum * 10 + std::visit(Report(), c);
+        std::printf("%d\n", sum);
+        Loud taken(std::get<1>(std::move(a)));
+        Loud kept(std::get<Loud>(a));
+        std::visit([](auto &x) { if constexpr (std::is_default_constructible<std::decay_t<decltype(x)>>::value) x = {}; }, c);
+        show("cleared", c);
+    }
+    std::printf("| end\n");
+    {
+        std::vector<V> list;
+        list.reserve(4);
+        list.emplace_back(std::in_place_index<1>, 50);
+        list.push_back(51);
+        list.emplace_back("fifty");
+        list.insert(list.begin(), V(std::in_place_type<Loud>, 52));
+        for (const V &v : list) show("item", v);
+        list.erase(list.begin() + 1);
+        for (const V &v : list) show("left", v);
+    }
+    std::printf("| end\n");
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_variant_types", stage: 12, status: "supported", title: "T250: conversions, comparisons and compile-time use of std::variant",
+        code: c`/* Types, conversions, comparisons and compile-time use of std::variant. */
+#include <cstdio>
+#include <functional>
+#include <memory>
+#include <string>
+#include <type_traits>
+#include <unordered_set>
+#include <utility>
+#include <variant>
+#include <vector>
+
+struct Plain { int a; char b; };
+struct NoDefault { constexpr explicit NoDefault(int v) : v(v) {} int v; };
+struct NoCopy { NoCopy() = default; NoCopy(NoCopy &&) = default; NoCopy &operator=(NoCopy &&) = default; };
+struct NoMove { NoMove() = default; NoMove(NoMove &&) = delete; };
+struct NoAssign { const int x = 1; };
+struct Dtor { ~Dtor() {} };
+struct ToInt { operator int() const { return 9; } };
+enum Color { red, green };
+
+template <typename T> constexpr int ops() {
+    return std::is_default_constructible<T>::value * 100000 + std::is_copy_constructible<T>::value * 10000 +
+           std::is_move_constructible<T>::value * 1000 + std::is_copy_assignable<T>::value * 100 +
+           std::is_move_assignable<T>::value * 10 + std::is_swappable<T>::value;
+}
+template <typename T> constexpr int trivial() {
+    return std::is_trivially_destructible<T>::value * 10000 + std::is_trivially_copy_constructible<T>::value * 1000 +
+           std::is_trivially_move_constructible<T>::value * 100 + std::is_trivially_copy_assignable<T>::value * 10 +
+           std::is_trivially_move_assignable<T>::value;
+}
+template <typename V> void traits(const char *name) {
+    std::printf("%s: %06d %05d size %d\n", name, ops<V>(), trivial<V>(), (int)sizeof(V));
+}
+
+/* The alternative that a value of type U picks, or -1. */
+template <typename U> U make() { return U(); }
+template <> const char *make<const char *>() { return "text"; }
+template <typename V, typename U> int picks() {
+    if constexpr (std::is_constructible<V, U>::value) return (int)V(make<U>()).index();
+    else return -1;
+}
+template <typename V> void row() {
+    std::printf("%d %d %d %d %d %d %d %d %d %d %d %d %d\n", picks<V, bool>(), picks<V, char>(), picks<V, short>(),
+                picks<V, int>(), picks<V, unsigned>(), picks<V, long>(), picks<V, long long>(), picks<V, float>(),
+                picks<V, double>(), picks<V, const char *>(), picks<V, std::string>(), picks<V, ToInt>(), picks<V, Color>());
+}
+
+/* ---------- Compile time ---------- */
+
+using Num = std::variant<int, double, NoDefault>;
+constexpr Num one(1), half(0.5), nine(std::in_place_index<2>, 9), zero;
+static_assert(one.index() == 0 && half.index() == 1 && nine.index() == 2 && zero.index() == 0, "");
+static_assert(std::get<0>(one) == 1 && std::get<double>(half) == 0.5 && std::get<2>(nine).v == 9, "");
+static_assert(std::get_if<int>(&half) == nullptr && *std::get_if<1>(&half) == 0.5, "");
+static_assert(std::holds_alternative<NoDefault>(nine) && !nine.valueless_by_exception(), "");
+struct Twice {
+    constexpr double operator()(int i) const { return i * 2; }
+    constexpr double operator()(double d) const { return d * 2; }
+    constexpr double operator()(const NoDefault &n) const { return n.v * 2; }
+};
+static_assert(std::visit(Twice(), one) == 2 && std::visit(Twice(), half) == 1 && std::visit(Twice(), nine) == 18, "");
+struct Both {
+    template <typename A, typename B>
+    constexpr int operator()(const A &, const B &) const { return (int)(sizeof(A) * 100 + sizeof(B)); }
+};
+using Two = std::variant<char, short, double>;
+using Pick = std::variant<int, char>;
+constexpr Two small('a'), large(2.0);
+constexpr Pick letter('b'), number(7);
+static_assert(std::visit(Both(), small, letter) == 101 && std::visit(Both(), large, number) == 804, "");
+static_assert(std::visit([] { return 5; }) == 5, "");
+static_assert(small < large && large > small && small != large && small <= small && !(small >= large) && small == Two('a'), "");
+static_assert(std::monostate() == std::monostate() && !(std::monostate() < std::monostate()) && std::monostate() <= std::monostate(), "");
+
+static_assert(std::variant_size<Num>::value == 3 && std::variant_size_v<const Num> == 3 && std::variant_npos == (std::size_t)-1, "");
+static_assert(std::is_same<std::variant_alternative_t<1, Num>, double>::value, "");
+static_assert(std::is_same<std::variant_alternative_t<1, const Num>, const double>::value, "");
+static_assert(std::is_same<std::variant_alternative<0, volatile Num>::type, volatile int>::value, "");
+static_assert(std::is_same<decltype(std::get<0>(std::declval<Num &>())), int &>::value, "");
+static_assert(std::is_same<decltype(std::get<0>(std::declval<const Num &>())), const int &>::value, "");
+static_assert(std::is_same<decltype(std::get<int>(std::declval<Num>())), int &&>::value, "");
+static_assert(std::is_same<decltype(std::get<int>(std::declval<const Num>())), const int &&>::value, "");
+static_assert(std::is_same<decltype(std::get_if<0>(std::declval<const Num *>())), const int *>::value, "");
+static_assert(!std::is_constructible<Num, std::in_place_index_t<3>, int>::value, "");
+static_assert(!std::is_constructible<Num, std::in_place_type_t<char>, int>::value, "");
+static_assert(!std::is_convertible<std::in_place_index_t<0>, Num>::value, "");
+static_assert(!std::is_constructible<std::variant<int, int>, int>::value, "");
+static_assert(std::is_constructible<std::variant<int, int>, std::in_place_index_t<1>, int>::value, "");
+static_assert(!std::is_constructible<std::variant<int, int>, std::in_place_type_t<int>, int>::value, "");
+static_assert(!std::is_assignable<std::variant<int, int> &, int>::value && std::is_assignable<Num &, float>::value, "");
+static_assert(!std::is_default_constructible<std::hash<std::variant<int, Plain>>>::value, "");
+static_assert(std::is_default_constructible<std::hash<std::variant<int, std::string>>>::value, "");
+
+struct Derived : std::variant<int, std::string> {
+    using variant::variant;
+};
+
+int main() {
+    traits<std::variant<int>>("int");
+    traits<std::variant<char, Plain>>("plain");
+    traits<std::variant<std::string, int>>("string");
+    traits<std::variant<NoDefault, int>>("no default");
+    traits<std::variant<int, NoDefault>>("no default second");
+    traits<std::variant<int, NoCopy>>("no copy");
+    traits<std::variant<int, NoMove>>("no move");
+    traits<std::variant<int, NoAssign>>("no assign");
+    traits<std::variant<int, Dtor>>("destructor");
+    traits<std::variant<std::unique_ptr<int>, long long>>("unique_ptr");
+    traits<std::variant<std::monostate>>("monostate");
+    traits<std::variant<const int, char>>("const");
+
+    row<std::variant<std::string, bool>>();
+    row<std::variant<int, std::string>>();
+    row<std::variant<float, long long>>();
+    row<std::variant<char, short, int, long long>>();
+    row<std::variant<double, int, std::string>>();
+    row<std::variant<unsigned, float, std::string>>();
+    row<std::variant<bool, int, double>>();
+    row<std::variant<std::vector<int>, Color, std::string>>();
+    std::printf("%d %d\n", (int)std::variant<std::string, void const *>("abc").index(), (int)std::variant<bool, std::string>("abc").index());
+
+    std::variant<int, std::string> a(3), b("text"), c(4), d("more");
+    std::printf("%d%d%d%d%d%d ", a == b, a != b, a < b, a > b, a <= b, a >= b);
+    std::printf("%d%d%d%d%d%d ", a == c, a != c, a < c, a > c, a <= c, a >= c);
+    std::printf("%d%d%d%d%d%d\n", b == d, b != d, b < d, b > d, b <= d, b >= d);
+
+    std::unordered_set<std::variant<int, std::string, std::monostate>> seen;
+    for (int i = 0; i < 6; ++i) {
+        seen.insert(i * 37);
+        seen.insert(std::string((std::size_t)i, 'q'));
+        seen.insert(std::monostate());
+    }
+    for (const auto &v : seen) {
+        std::visit([](const auto &x) {
+            using T = std::decay_t<decltype(x)>;
+            if constexpr (std::is_same<T, int>::value) std::printf("%d ", x);
+            else if constexpr (std::is_same<T, std::string>::value) std::printf("'%s' ", x.c_str());
+            else std::printf("none ");
+        }, v);
+    }
+    std::printf("%d\n", (int)seen.size());
+
+    Derived e("derived"), f(12);
+    std::printf("%d ", std::visit([](const auto &x) { return (int)sizeof(x); }, e) == (int)sizeof(std::string));
+    int n = 5;
+    std::variant<int, char> r(n);
+    int &same = std::visit([&n](auto &) -> int & { return n; }, r);
+    same = 6;
+    std::visit([](auto &x, auto &y) { x = 1; (void)y; }, r, a);
+    std::printf("%d %d %d %d\n", n, std::get<0>(r), std::get<int>(f), (int)e.index());
+    std::visit([](auto &&x, auto &&y, auto &&z) {
+        std::printf("%d %d %d\n", (int)sizeof(x), std::is_rvalue_reference<decltype(y)>::value,
+                    std::is_const<std::remove_reference_t<decltype(z)>>::value);
+    }, r, std::move(r), std::as_const(b));
+    std::variant<std::unique_ptr<int>, int> own(std::make_unique<int>(8));
+    auto moved = std::move(own);
+    std::printf("%d %d\n", *std::get<0>(moved), std::get<0>(own) == nullptr);
+    std::printf("%d\n", std::visit(&Plain::a, std::variant<Plain>(Plain{44, 'c'})));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_variant_programs", stage: 12, status: "supported", title: "T251: programs that use std::variant",
+        code: c`/* Programs that use std::variant: a JSON-like value, a state machine and a small stack machine. */
+#include <algorithm>
+#include <cstdio>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+/* ---------- A value that can hold lists of itself ---------- */
+
+struct Value;
+using List = std::vector<Value>;
+using Table = std::map<std::string, Value>;
+struct Value {
+    std::variant<std::monostate, bool, double, std::string, List, Table> data;
+    template <typename T> Value(T v) : data(std::move(v)) {}
+    Value(const char *s) : data(std::string(s)) {}
+    Value(int i) : data((double)i) {}
+    Value() = default;
+};
+
+static std::string text(const Value &v) {
+    struct Writer {
+        std::string operator()(std::monostate) const { return "null"; }
+        std::string operator()(bool b) const { return b ? "true" : "false"; }
+        std::string operator()(double d) const {
+            char buf[32];
+            std::snprintf(buf, sizeof buf, "%g", d);
+            return buf;
+        }
+        std::string operator()(const std::string &s) const { return '"' + s + '"'; }
+        std::string operator()(const List &l) const {
+            std::string out = "[";
+            for (const Value &v : l) out += (out.size() > 1 ? "," : "") + text(v);
+            return out + "]";
+        }
+        std::string operator()(const Table &t) const {
+            std::string out = "{";
+            for (const auto &[key, v] : t) out += (out.size() > 1 ? "," : "") + key + ":" + text(v);
+            return out + "}";
+        }
+    };
+    return std::visit(Writer(), v.data);
+}
+
+static int depth(const Value &v) {
+    int most = 0;
+    if (auto *l = std::get_if<List>(&v.data)) {
+        for (const Value &x : *l) most = std::max(most, depth(x));
+        return most + 1;
+    }
+    if (auto *t = std::get_if<Table>(&v.data)) {
+        for (const auto &entry : *t) most = std::max(most, depth(entry.second));
+        return most + 1;
+    }
+    return 0;
+}
+
+/* ---------- A door whose states and events are types ---------- */
+
+struct Open {};
+struct Closed { int times; };
+struct Locked { int code; };
+struct Push {};
+struct Pull {};
+struct Key { int code; };
+using State = std::variant<Open, Closed, Locked>;
+using Event = std::variant<Push, Pull, Key>;
+
+struct Rules {
+    std::optional<State> operator()(Open, Push) const { return Closed{1}; }
+    std::optional<State> operator()(Closed, Pull) const { return Open{}; }
+    std::optional<State> operator()(Closed, Key k) const { return Locked{k.code}; }
+    std::optional<State> operator()(Locked l, Key k) const {
+        if (l.code == k.code) return Closed{0};
+        return std::nullopt;
+    }
+    template <typename S, typename E> std::optional<State> operator()(S, E) const { return std::nullopt; }
+};
+
+/* ---------- A stack machine ---------- */
+
+struct Number { long long v; };
+struct Add {};
+struct Mul {};
+struct Dup {};
+struct JumpIfLess { long long limit; std::size_t to; };
+using Op = std::variant<Number, Add, Mul, Dup, JumpIfLess>;
+
+static long long run(const std::vector<Op> &code) {
+    std::vector<long long> st;
+    auto pop = [&st] { long long v = st.back(); st.pop_back(); return v; };
+    for (std::size_t pc = 0; pc < code.size();) {
+        pc = std::visit([&](const auto &op) -> std::size_t {
+            using T = std::decay_t<decltype(op)>;
+            if constexpr (std::is_same_v<T, Number>) st.push_back(op.v);
+            else if constexpr (std::is_same_v<T, Dup>) st.push_back(st.back());
+            else if constexpr (std::is_same_v<T, JumpIfLess>) return st.back() < op.limit ? op.to : pc + 1;
+            else {
+                long long b = pop(), a = pop();
+                if constexpr (std::is_same_v<T, Add>) st.push_back(a + b);
+                else st.push_back(a * b);
+            }
+            return pc + 1;
+        }, code[pc]);
+    }
+    return st.back();
+}
+
+int main() {
+    Value v(Table{{"name", "door"}, {"size", 2.5}, {"tags", List{1, "two", true, Value(), List{List{}}}}, {"empty", Table{}}});
+    std::printf("%s %d\n", text(v).c_str(), depth(v));
+    Value copy = v;
+    std::get<Table>(copy.data)["name"] = List{3, 4};
+    std::get<List>(std::get<Table>(copy.data)["tags"].data).pop_back();
+    std::printf("%s\n%s\n", text(copy).c_str(), text(std::get<Table>(v.data).at("name")).c_str());
+
+    State state = Open{};
+    const Event events[] = {Push{}, Key{7}, Pull{}, Key{8}, Key{7}, Pull{}, Pull{}};
+    for (const Event &e : events) {
+        if (auto next = std::visit(Rules(), state, e)) state = *next;
+        else std::printf("no ");
+        std::printf("%d ", (int)state.index());
+    }
+    std::printf("\n");
+
+    std::vector<Op> code{Number{1}, Number{3}, Mul{}, Number{1}, Add{}, JumpIfLess{100000, 1}, Dup{}, Add{}};
+    std::printf("%lld\n", run(code));
+    long long total = 0;
+    for (int i = 0; i < 2000; ++i) {
+        std::get<Number>(code[3]).v = i % 7;
+        total += run(code);
+    }
+    std::printf("%lld\n", total);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_braces_fit", stage: 12, status: "supported", title: "T252: which conversions braces accept",
+        code: c`/* Conversions that lose values are not allowed in braces, and templates can ask about them. */
+#include <cstdio>
+#include <type_traits>
+#include <utility>
+
+template <typename T> struct Array { T x[1]; };
+template <typename T, typename U, typename = void> struct Fits : std::false_type {};
+template <typename T, typename U>
+struct Fits<T, U, std::void_t<decltype(Array<T>{{std::declval<U>()}})>> : std::true_type {};
+template <typename T, typename U, typename = void> struct Braces : std::false_type {};
+template <typename T, typename U>
+struct Braces<T, U, std::void_t<decltype(T{std::declval<U>()})>> : std::true_type {};
+
+template <typename T> std::true_type takes(T (&&)[1]);
+template <typename T, typename U, typename = void> struct Binds : std::false_type {};
+template <typename T, typename U>
+struct Binds<T, U, std::void_t<decltype(takes<T>({std::declval<U>()}))>> : std::true_type {};
+
+enum Color { red, green };
+enum class Level : char { low };
+struct ToInt { operator int() const { return 1; } };
+struct ToBool { explicit operator bool() const { return true; } };
+
+template <typename T, typename U> void show() {
+    std::printf("%d%d%d ", Fits<T, U>::value, Braces<T, U>::value, Binds<T, U>::value);
+}
+template <typename T> void row() {
+    show<T, bool>(); show<T, char>(); show<T, signed char>(); show<T, unsigned char>(); show<T, short>();
+    show<T, unsigned short>(); show<T, int>(); show<T, unsigned>(); show<T, long>(); show<T, unsigned long>();
+    show<T, long long>(); show<T, unsigned long long>(); show<T, float>(); show<T, double>();
+    show<T, wchar_t>(); show<T, char16_t>(); show<T, char32_t>();
+    show<T, Color>(); show<T, Level>(); show<T, ToInt>(); show<T, ToBool>(); show<T, const char *>();
+    show<T, std::nullptr_t>();
+    std::printf("\n");
+}
+
+int main() {
+    row<bool>(); row<char>(); row<signed char>(); row<unsigned char>(); row<short>(); row<unsigned short>();
+    row<int>(); row<unsigned>(); row<long>(); row<unsigned long>(); row<long long>(); row<unsigned long long>();
+    row<float>(); row<double>(); row<wchar_t>(); row<char16_t>(); row<char32_t>(); row<Color>();
+    const int small = 5;
+    constexpr double half = 0.5;
+    char a{small}, b[] = {'x', 65, small + 1};
+    float f{half}, g{16777216}, h{1e10};
+    unsigned u{7};
+    signed char low{-128};
+    double d{3};
+    bool yes{1}, no{0};
+    std::printf("%d %c%c%d %g %g %g %u %d %g %d%d\n", a, b[0], b[1], b[2], f, g, h, u, low, d, yes, no);
+}
+`,
+    }),
+    tut({
+        id: "t_braces_choice", stage: 12, status: "supported", title: "T253: what a list in braces selects, and static members made on first use",
+        code: c`/* Which constructor or function a list in braces selects, and when static members of templates are made. */
+#include <cstdio>
+#include <initializer_list>
+#include <string>
+#include <vector>
+
+struct Node {
+    std::vector<Node> kids;
+    Node() {}
+    Node(std::vector<Node> k) : kids(std::move(k)) {}
+    int count() const { int n = 1; for (const Node &k : kids) n += k.count(); return n; }
+};
+struct Text {
+    std::string s;
+    Text(const char *t) : s(t) {}
+    Text(std::initializer_list<Text> l) : s("(") { for (const Text &t : l) s += t.s; s += ")"; }
+};
+static const char *which(int) { return "int"; }
+static const char *which(std::initializer_list<int>) { return "list"; }
+static const char *kind(const char *) { return "pointer"; }
+static const char *kind(std::initializer_list<char>) { return "list"; }
+static const char *kind(const std::string &) { return "string"; }
+static Text give(Text t) { return {t}; }
+
+/* ---------- Static members of templates ---------- */
+
+struct Loud {
+    int v;
+    Loud(int n) : v(n) { std::printf("made %d\n", n); }
+};
+template <typename T, int N> struct Info {
+    static constexpr int twice(int n) { return n * 2 + shift; }
+    static constexpr int size = twice(N), next = size + 1;
+    static constexpr int shift = 1;
+    static constexpr bool small = twice(N) < 10;
+    int room[size];
+    static inline Loud loud{N};
+    static inline Loud never{N + 100};
+    static constexpr T bad = T::missing;
+    static constexpr const char *names[2] = {"a", "b"};
+    static int later;
+    enum { third = next + 1 };
+};
+template <typename T, int N> int Info<T, N>::later = twice(N) + 5;
+template <typename T> struct Traits { static const int id = sizeof(T) * 10; };
+template <typename T> const int Traits<T>::id;
+static_assert(Info<int, 3>::size == 7 && Info<int, 3>::next == 8 && Info<int, 3>::small && !Info<int, 9>::small, "");
+static_assert(sizeof(Info<int, 3>) == 28 && Info<int, 3>::third == 9, "");
+
+int main() {
+    std::vector<Node> two(2);
+    std::printf("%d %d %d\n", Node(two).count(), (int)std::vector<Node>{two}.size(), (int)std::vector<Node>{std::vector<Node>{}}.size());
+    std::vector<Node> copy{two}, same(two);
+    std::printf("%d %d\n", (int)copy.size(), (int)same.size());
+    Text a{"x"}, b{a}, c(a), d = {a, "y"};
+    std::printf("%s %s %s %s %s\n", a.s.c_str(), b.s.c_str(), c.s.c_str(), d.s.c_str(), give(a).s.c_str());
+    std::printf("%s %s %s %s\n", which(1), which({1}), which({}), which({1, 2}));
+    std::printf("%s %s %s\n", kind({}), kind("a"), kind({'a', 'b'}));
+    std::string s("abc");
+    s = {};
+    std::printf("[%s]\n", s.c_str());
+    std::vector<std::string> words{std::string("one")}, from{words.begin(), words.end()};
+    std::printf("%d %d\n", (int)words.size(), (int)from.size());
+
+    const int *p = &Traits<char>::id;
+    std::printf("%d %d %d\n", Info<int, 4>::later, Info<int, 4>::loud.v, *p + Traits<double>::id);
+    std::printf("%s%s\n", Info<int, 4>::names[0], Info<int, 5>::names[1]);
+}
+`,
+    }),
+    tut({
+        id: "t_template_choices", stage: 12, status: "supported", title: "T254: overloads, function tables and unions made from packs",
+        code: c`#include <cstdio>
+#include <type_traits>
+#include <utility>
+#include <tuple>
+using size = std::size_t;
+constexpr size npos = (size)-1;
+
+/* 1: a list of tests in a constexpr function */
+template <typename T, typename... U>
+constexpr size only() {
+    const bool same[] = {std::is_same<T, U>::value...};
+    size found = npos;
+    for (size i = 0; i < sizeof...(U); ++i) {
+        if (same[i] && found != npos) return npos;
+        if (same[i]) found = i;
+    }
+    return found;
+}
+static_assert(only<int, char, int>() == 1, "1a");
+static_assert(only<int, char>() == npos, "1b");
+static_assert(only<int, int, int>() == npos, "1c");
+
+/* 2: default argument that needs a function of packs */
+template <typename... T>
+struct Two {
+    template <typename A, typename... Args, size I = only<A, T...>(), std::enable_if_t<I != npos, int> = 0>
+    constexpr Two(std::in_place_type_t<A>, Args &&...) : i(I) {}
+    size i;
+};
+static_assert(Two<char, int>(std::in_place_type<int>, 5, 6).i == 1, "2");
+
+/* 3: overloads through using, one for each type */
+template <typename T> void listed(T (&&)[1]);
+template <typename T, typename U, bool = std::is_arithmetic<T>::value, typename = void>
+struct keeps : std::bool_constant<!std::is_arithmetic<T>::value> {};
+template <typename T, typename U>
+struct keeps<T, U, true, std::void_t<decltype(listed<T>({std::declval<U>()}))>> : std::true_type {};
+static_assert(keeps<int, int>::value, "3a");
+static_assert(!keeps<int, double>::value, "3b");
+static_assert(keeps<long long, int &>::value, "3c");
+template <typename U, size I, typename... T> struct picks { static void pick(); };
+template <bool, typename U, size I, typename T, typename... Rest> struct pick1 : picks<U, I + 1, Rest...> {};
+template <typename U, size I, typename T, typename... Rest>
+struct pick1<true, U, I, T, Rest...> : picks<U, I + 1, Rest...> {
+    using picks<U, I + 1, Rest...>::pick;
+    static std::integral_constant<size, I> pick(T);
+};
+template <typename U, size I, typename T, typename... Rest>
+struct picks<U, I, T, Rest...> : pick1<keeps<T, U>::value, U, I, T, Rest...> {};
+static_assert(decltype(picks<int, 0, char, int, double>::pick(std::declval<int>()))::value == 1, "3d");
+template <typename... T> struct list {};
+template <typename L, typename U, typename = void> struct choice : std::integral_constant<size, npos> {};
+template <typename... T, typename U>
+struct choice<list<T...>, U, std::void_t<decltype(picks<U, 0, T...>::pick(std::declval<U>()))>>
+    : decltype(picks<U, 0, T...>::pick(std::declval<U>())) {};
+static_assert(choice<list<char, int, double>, int>::value == 1, "3e");
+static_assert(choice<list<char, int, double>, double &&>::value == 2, "3f");
+static_assert(choice<list<char, int *>, double &&>::value == npos, "3g");
+template <typename U, typename... T>
+constexpr size takes() {
+    constexpr size at = choice<list<T...>, U>::value;
+    if constexpr (at == npos) return at;
+    else return at + 10;
+}
+static_assert(takes<int &&, char, int>() == 11, "3h");
+
+/* 4: a table of functions */
+template <typename Sizes, typename F, typename... V> struct calls;
+template <size... Size, typename F, typename... V>
+struct calls<std::index_sequence<Size...>, F, V...> {
+    template <size Cell> static constexpr decltype(auto) call(F f, V... v) { return static_cast<F>(f)(static_cast<V>(v)..., Cell); }
+    using result = decltype(call<0>(std::declval<F>(), std::declval<V>()...));
+    using function = result (*)(F, V...);
+    template <typename Cells> struct table;
+    template <size... Cell>
+    struct table<std::index_sequence<Cell...>> {
+        static constexpr function cells[] = {&calls::template call<Cell>...};
+    };
+    using all = table<std::make_index_sequence<(Size * ... * 1)>>;
+};
+struct Sum { constexpr int operator()(const int &a, size n) const { return a + (int)n; } };
+static_assert(calls<std::index_sequence<2, 3>, const Sum &, const int &>::all::cells[4](Sum(), 10) == 14, "4a");
+
+/* 5: a delegating constructor and a union in a constant */
+struct tag {};
+template <typename... T> union U5 {};
+template <typename T, typename... R>
+union U5<T, R...> {
+    char none;
+    T head;
+    U5<R...> tail;
+    constexpr explicit U5(tag) : none() {}
+    template <typename... A> constexpr explicit U5(std::in_place_index_t<0>, A &&...a) : head(std::forward<A>(a)...) {}
+    template <size I, typename... A> constexpr explicit U5(std::in_place_index_t<I>, A &&...a) : tail(std::in_place_index<I - 1>, std::forward<A>(a)...) {}
+};
+template <typename... T>
+struct S5 {
+    U5<T...> values;
+    unsigned index;
+    constexpr S5() : S5(tag()) {}
+    constexpr explicit S5(tag t) : values(t), index(9) {}
+    template <size I, typename... A> constexpr explicit S5(std::in_place_index_t<I> at, A &&...a) : values(at, std::forward<A>(a)...), index(I) {}
+};
+constexpr S5<char, int, double> five(std::in_place_index<1>, 5), none5;
+static_assert(five.index == 1 && none5.index == 9, "5a");
+static_assert(five.values.tail.head == 5, "5b");
+constexpr S5<char, int, double> dbl(std::in_place_index<2>, 0.5);
+static_assert(dbl.values.tail.tail.head == 0.5, "5c");
+
+int main() { std::printf("ok\n"); }
+`,
+    }),
+    tut({
+        id: "t_static_member_functions", stage: 12, status: "supported", title: "T255: static members set by functions of their own template class",
+        code: c`#include <cstdio>
+#include <functional>
+#include <memory>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+using size = std::size_t;
+constexpr size npos = (size)-1;
+template <typename... T> struct list {};
+template <size I, typename... T> struct at { static_assert(I != I, "range"); };
+template <typename T, typename... R> struct at<0, T, R...> { using type = T; };
+template <size I, typename T, typename... R> struct at<I, T, R...> : at<I - 1, R...> {};
+
+/* 1: a static member whose value comes from a member function */
+template <typename L, size I, typename... A> struct builds;
+template <typename... T, size I, typename... A>
+struct builds<list<T...>, I, A...> {
+    static constexpr bool test() {
+        if constexpr (I < sizeof...(T)) return std::is_constructible<typename at<I, T...>::type, A...>::value;
+        else return false;
+    }
+    static constexpr bool value = test();
+};
+static_assert(builds<list<int, char>, 1, int>::value, "1a");
+static_assert(!builds<list<int, char>, 2, int>::value, "1b");
+static_assert(!builds<list<int, int *>, 1, double>::value, "1c");
+
+/* 2: functions that choose at compile time and call each other */
+template <typename U, typename... T>
+constexpr size takes() {
+    constexpr size where = std::is_same<U, int>::value ? 0 : 1;
+    if constexpr (where == npos) return where;
+    else if constexpr (sizeof(typename at<where, T...>::type) == 100) return npos;
+    else return builds<list<T...>, where, U>::value ? where : npos;
+}
+template <typename U, typename... T>
+constexpr size assigns() {
+    constexpr size where = takes<U, T...>();
+    if constexpr (where == npos) return where;
+    else return std::is_assignable<typename at<where, T...>::type &, U>::value ? where : npos;
+}
+static_assert(takes<int, int, char>() == 0, "2a");
+static_assert(assigns<int, int, char>() == 0, "2b");
+static_assert(assigns<double, int, char>() == 1, "2c");
+
+/* 3: the function table with a digit function and two packs */
+template <size... Size>
+constexpr size digit(size cell, size place) {
+    const size sizes[] = {Size...};
+    for (size i = sizeof...(Size) - 1; i > place; --i) cell /= sizes[i];
+    return cell % sizes[place];
+}
+struct access {
+    template <size I, typename V> static constexpr auto &&at(V &&v) noexcept { return std::get<I>(std::forward<V>(v)); }
+};
+template <typename Places, typename Sizes, typename F, typename... V> struct calls;
+template <size... Place, size... Size, typename F, typename... V>
+struct calls<std::index_sequence<Place...>, std::index_sequence<Size...>, F, V...> {
+    template <size Cell>
+    static constexpr decltype(auto) call(F f, V... v) {
+        return static_cast<F>(f)(access::at<digit<Size...>(Cell, Place)>(static_cast<V>(v))...);
+    }
+    using result = decltype(call<0>(std::declval<F>(), std::declval<V>()...));
+    using function = result (*)(F, V...);
+    template <typename Cells> struct table;
+    template <size... Cell>
+    struct table<std::index_sequence<Cell...>> {
+        static_assert((std::is_same<result, decltype(call<Cell>(std::declval<F>(), std::declval<V>()...))>::value && ...), "same");
+        static constexpr function cells[] = {&calls::template call<Cell>...};
+    };
+    using all = table<std::make_index_sequence<(Size * ... * 1)>>;
+};
+struct Add {
+    template <typename A, typename B> constexpr int operator()(const A &a, const B &b) const { return (int)a * 10 + (int)b; }
+};
+template <typename F, typename... V>
+constexpr decltype(auto) visit(size cell, F &&f, V &&...v) {
+    using c = calls<std::index_sequence_for<V...>, std::index_sequence<std::tuple_size<std::remove_cv_t<std::remove_reference_t<V>>>::value...>, F &&, V &&...>;
+    return c::all::cells[cell](std::forward<F>(f), std::forward<V>(v)...);
+}
+constexpr std::tuple<int, char> t2(1, 2);
+constexpr std::tuple<int, char, long> t3(3, 4, 5);
+static_assert(visit(0, Add(), t2, t3) == 13, "3a");
+static_assert(visit(5, Add(), t2, t3) == 25, "3b");
+
+int main() {
+    std::printf("%d\n", visit(4, Add(), t2, t3));
+}
+`,
+    }),
+    tut({
+        id: "t_template_addresses", stage: 12, status: "supported", title: "T256: addresses of function templates with a deduced result",
+        code: c`#include <type_traits>
+#include <utility>
+template <typename T> struct Box { T v; };
+template <int I> struct pick { template <typename V> static constexpr auto &&at(V &&v) noexcept { return v.v; } };
+template <typename F, typename... V> struct A {
+    template <int N> static constexpr decltype(auto) call(F f, V... v) { return static_cast<F>(f)(static_cast<V>(v)...); }
+    template <int N> static constexpr double plain(F f, V... v) { return N; }
+    template <int N> static constexpr decltype(auto) mid(F f, V... v) { return static_cast<F>(f)(pick<N>::at(static_cast<V>(v))...); }
+};
+struct One { constexpr double operator()(double) const { return 1; } constexpr double operator()(const Box<int> &) const { return 1; } };
+constexpr double (*a)(One &&, double) = A<One &&, double>::call<0>;
+constexpr double (*b)(One &&, const Box<int> &) = A<One &&, const Box<int> &>::plain<0>;
+constexpr double (*c)(One &&, const Box<int> &) = A<One &&, const Box<int> &>::call<0>;
+constexpr double (*d)(One &&, const Box<int> &) = A<One &&, const Box<int> &>::mid<0>;
+using X = A<One &&, const Box<double> &>;
+constexpr double (*f)(One &&, const Box<double> &) = X::mid<0>;
+constexpr double (*g)(One &&, const Box<double> &) = &X::mid<0>;
+static_assert(std::is_same<decltype(X::mid<1>(std::declval<One>(), std::declval<const Box<double> &>())), double>::value, "call");
+constexpr double (*h)(One &&, const Box<double> &) = X::mid<1>;
+
+template <typename F> struct H {
+    template <int N> static constexpr int call(F f) { return f + N; }
+    template <int N> static constexpr decltype(auto) any(F f) { return f + N; }
+    using fn = int (*)(F);
+    static constexpr fn one = &H::template call<1>;
+    static constexpr fn two = &H::template any<2>;
+    static constexpr fn list[] = {&H::template call<3>, &H::template any<4>};
+    template <int... N> struct In { static constexpr fn list[] = {&H::template call<N>...}; };
+    template <int... N> struct In2 { static constexpr fn list[] = {H::template call<N>...}; };
+};
+using P = int (*)(int);
+constexpr P direct = &H<int>::call<5>;
+constexpr P direct2[] = {&H<int>::call<5>, H<int>::any<6>};
+static_assert(direct(1) == 6 && direct2[1](1) == 7, "0");
+static_assert(H<int>::one(1) == 2, "1");
+static_assert(H<int>::two(1) == 3, "2");
+static_assert(H<int>::list[1](1) == 5, "3");
+static_assert(H<int>::In2<1, 2>::list[1](1) == 3, "5");
+static_assert(H<int>::In<1, 2>::list[1](1) == 3, "4");
+int main() {}
 `,
     }),
 ];

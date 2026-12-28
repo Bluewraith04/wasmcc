@@ -1,24 +1,563 @@
 #ifndef WASMICC_CPP_VARIANT
 #define WASMICC_CPP_VARIANT
+#include <__wasmicc_fail>
+#include <__wasmicc_hash>
+#include <__wasmicc_special_members>
 #include <cstddef>
-namespace std {
-struct monostate {};
+#include <initializer_list>
+#include <memory>
+#include <tuple>
+#include <type_traits>
+#include <utility>
 
-template <typename T0, typename T1>
-class variant {
-    size_t idx_;
-    T0 v0_;
-    T1 v1_;
-public:
-    variant() : idx_(0), v0_(), v1_() {}
-    variant(const T0 &v) : idx_(0), v0_(v), v1_() {}
-    variant(const T1 &v) : idx_(1), v0_(), v1_(v) {}
-    variant(const variant &o) : idx_(o.idx_), v0_(o.v0_), v1_(o.v1_) {}
-    size_t index() const { return idx_; }
-    T0 &as0() { if (idx_ != 0) __builtin_trap(); return v0_; }
-    T1 &as1() { if (idx_ != 1) __builtin_trap(); return v1_; }
-    const T0 &as0() const { if (idx_ != 0) __builtin_trap(); return v0_; }
-    const T1 &as1() const { if (idx_ != 1) __builtin_trap(); return v1_; }
+namespace std {
+template <typename... T>
+class variant;
+
+inline constexpr size_t variant_npos = static_cast<size_t>(-1);
+
+template <typename V>
+struct variant_size;
+template <typename... T>
+struct variant_size<variant<T...>> : integral_constant<size_t, sizeof...(T)> {};
+template <typename V>
+struct variant_size<const V> : variant_size<V> {};
+template <typename V>
+struct variant_size<volatile V> : variant_size<V> {};
+template <typename V>
+struct variant_size<const volatile V> : variant_size<V> {};
+template <typename V>
+inline constexpr size_t variant_size_v = variant_size<V>::value;
+}
+
+namespace __wasmicc {
+/* The type at position I. */
+template <std::size_t I, typename... T>
+struct type_at {
+    static_assert(I != I, "the index is out of range for this variant");
 };
+template <typename T, typename... Rest>
+struct type_at<0, T, Rest...> { using type = T; };
+template <std::size_t I, typename T, typename... Rest>
+struct type_at<I, T, Rest...> : type_at<I - 1, Rest...> {};
+}
+
+namespace std {
+template <size_t I, typename V>
+struct variant_alternative;
+template <size_t I, typename... T>
+struct variant_alternative<I, variant<T...>> : __wasmicc::type_at<I, T...> {};
+template <size_t I, typename V>
+struct variant_alternative<I, const V> : add_const<typename variant_alternative<I, V>::type> {};
+template <size_t I, typename V>
+struct variant_alternative<I, volatile V> : add_volatile<typename variant_alternative<I, V>::type> {};
+template <size_t I, typename V>
+struct variant_alternative<I, const volatile V> : add_cv<typename variant_alternative<I, V>::type> {};
+template <size_t I, typename V>
+using variant_alternative_t = typename variant_alternative<I, V>::type;
+}
+
+namespace __wasmicc {
+/* ---------- Storage ---------- */
+
+/* Room for one of T. */
+template <bool Trivial, typename... T>
+union variant_union {};
+template <typename T, typename... Rest>
+union variant_union<true, T, Rest...> {
+    char none_;
+    T head_;
+    variant_union<true, Rest...> tail_;
+
+    constexpr explicit variant_union(holds_nothing) noexcept : none_() {}
+    template <typename... Args>
+    constexpr explicit variant_union(std::in_place_index_t<0>, Args &&...args) : head_(std::forward<Args>(args)...) {}
+    template <std::size_t I, typename... Args>
+    constexpr explicit variant_union(std::in_place_index_t<I>, Args &&...args)
+        : tail_(std::in_place_index<I - 1>, std::forward<Args>(args)...) {}
+};
+template <typename T, typename... Rest>
+union variant_union<false, T, Rest...> {
+    char none_;
+    T head_;
+    variant_union<false, Rest...> tail_;
+
+    constexpr explicit variant_union(holds_nothing) noexcept : none_() {}
+    template <typename... Args>
+    constexpr explicit variant_union(std::in_place_index_t<0>, Args &&...args) : head_(std::forward<Args>(args)...) {}
+    template <std::size_t I, typename... Args>
+    constexpr explicit variant_union(std::in_place_index_t<I>, Args &&...args)
+        : tail_(std::in_place_index<I - 1>, std::forward<Args>(args)...) {}
+    ~variant_union() {}
+};
+
+template <std::size_t I, typename Union>
+constexpr auto &&union_at(Union &&u) noexcept {
+    if constexpr (I == 0) return std::forward<Union>(u).head_;
+    else return __wasmicc::union_at<I - 1>(std::forward<Union>(u).tail_);
+}
+
+/* Calls f with index as a type; index is less than N. */
+template <std::size_t N, std::size_t I = 0, typename F>
+constexpr decltype(auto) at_index(std::size_t index, F &&f) {
+    if constexpr (I + 1 < N) {
+        if (index != I) return __wasmicc::at_index<N, I + 1>(index, f);
+    }
+    return f(std::integral_constant<std::size_t, I>());
+}
+
+/* The index is an unsigned int, as in libc++; its largest value means that there is no value. */
+template <bool Trivial, typename... T>
+struct variant_storage {
+    variant_union<true, T...> values_;
+    unsigned index_;
+
+    constexpr variant_storage() noexcept : variant_storage(holds_nothing()) {}
+    constexpr explicit variant_storage(holds_nothing tag) noexcept : values_(tag), index_(static_cast<unsigned>(-1)) {}
+    template <std::size_t I, typename... Args>
+    constexpr explicit variant_storage(std::in_place_index_t<I> at, Args &&...args)
+        : values_(at, std::forward<Args>(args)...), index_(I) {}
+
+    void clear() noexcept { index_ = static_cast<unsigned>(-1); }
+};
+template <typename... T>
+struct variant_storage<false, T...> {
+    variant_union<false, T...> values_;
+    unsigned index_;
+
+    constexpr variant_storage() noexcept : variant_storage(holds_nothing()) {}
+    constexpr explicit variant_storage(holds_nothing tag) noexcept : values_(tag), index_(static_cast<unsigned>(-1)) {}
+    template <std::size_t I, typename... Args>
+    constexpr explicit variant_storage(std::in_place_index_t<I> at, Args &&...args)
+        : values_(at, std::forward<Args>(args)...), index_(I) {}
+    ~variant_storage() { clear(); }
+
+    void clear() noexcept {
+        if (index_ == static_cast<unsigned>(-1)) return;
+        __wasmicc::at_index<sizeof...(T)>(index_, [this](auto i) {
+            std::destroy_at(std::addressof(__wasmicc::union_at<decltype(i)::value>(values_)));
+        });
+        index_ = static_cast<unsigned>(-1);
+    }
+};
+
+template <typename... T>
+struct variant_operations : variant_storage<(std::is_trivially_destructible<T>::value && ...), T...> {
+    using storage = variant_storage<(std::is_trivially_destructible<T>::value && ...), T...>;
+    using storage::storage;
+
+    /* Makes alternative I, when there is no value. */
+    template <std::size_t I, typename... Args>
+    void build(Args &&...args) {
+        using values = std::remove_reference_t<decltype(this->values_)>;
+        ::new (static_cast<void *>(std::addressof(this->values_))) values(std::in_place_index<I>, std::forward<Args>(args)...);
+        this->index_ = I;
+    }
+    template <typename Other>
+    void make_from(Other &&other) {
+        if (other.index_ == static_cast<unsigned>(-1)) return;
+        __wasmicc::at_index<sizeof...(T)>(other.index_, [&](auto i) {
+            constexpr std::size_t at = decltype(i)::value;
+            this->template build<at>(__wasmicc::union_at<at>(std::forward<Other>(other).values_));
+        });
+    }
+    /* Gives alternative I the value of from. */
+    template <std::size_t I, typename U>
+    void set(U &&from) {
+        if (this->index_ == I) {
+            __wasmicc::union_at<I>(this->values_) = std::forward<U>(from);
+        } else {
+            this->clear();
+            build<I>(std::forward<U>(from));
+        }
+    }
+    template <typename Other>
+    void assign_from(Other &&other) {
+        if (other.index_ == static_cast<unsigned>(-1)) {
+            this->clear();
+            return;
+        }
+        __wasmicc::at_index<sizeof...(T)>(other.index_, [&](auto i) {
+            constexpr std::size_t at = decltype(i)::value;
+            this->template set<at>(__wasmicc::union_at<at>(std::forward<Other>(other).values_));
+        });
+    }
+    /* Says whether the value moves without code of its own. */
+    bool moves_trivially() const {
+        const bool trivial[] = {std::is_trivially_move_constructible<T>::value...};
+        return this->index_ != static_cast<unsigned>(-1) && trivial[this->index_];
+    }
+};
+
+struct variant_access {
+    template <std::size_t I, typename V>
+    static constexpr auto &&at(V &&v) noexcept { return __wasmicc::union_at<I>(std::forward<V>(v).values_); }
+};
+
+/* ---------- Which alternative a value picks ---------- */
+
+/* The position of T among U, or variant_npos if it does not stand there exactly once. */
+template <typename T, typename... U>
+constexpr std::size_t only_index_of() {
+    const bool same[] = {std::is_same<T, U>::value...};
+    std::size_t found = std::variant_npos;
+    for (std::size_t i = 0; i < sizeof...(U); ++i) {
+        if (same[i] && found != std::variant_npos) return std::variant_npos;
+        if (same[i]) found = i;
+    }
+    return found;
+}
+
+/* Says whether alternative I can be made from Args. */
+template <typename List, std::size_t I, typename... Args>
+struct variant_builds;
+template <typename... T, std::size_t I, typename... Args>
+struct variant_builds<types<T...>, I, Args...> {
+    static constexpr bool test() {
+        if constexpr (I < sizeof...(T)) return std::is_constructible<typename type_at<I, T...>::type, Args...>::value;
+        else return false;
+    }
+    static constexpr bool value = test();
+};
+
+/* Says whether a number of type T takes a U without a conversion that can change it. */
+template <typename T>
+void takes_listed(T (&&)[1]);
+template <typename T, typename U, bool = std::is_arithmetic<T>::value, typename = void>
+struct keeps_value : std::bool_constant<!std::is_arithmetic<T>::value> {};
+template <typename T, typename U>
+struct keeps_value<T, U, true, std::void_t<decltype(__wasmicc::takes_listed<T>({std::declval<U>()}))>> : std::true_type {};
+
+/* One function pick for each alternative that takes part. */
+template <typename U, std::size_t I, typename... T>
+struct variant_picks {
+    static void pick();
+};
+template <bool, typename U, std::size_t I, typename T, typename... Rest>
+struct variant_pick : variant_picks<U, I + 1, Rest...> {};
+template <typename U, std::size_t I, typename T, typename... Rest>
+struct variant_pick<true, U, I, T, Rest...> : variant_picks<U, I + 1, Rest...> {
+    using variant_picks<U, I + 1, Rest...>::pick;
+    static std::integral_constant<std::size_t, I> pick(T);
+};
+template <typename U, std::size_t I, typename T, typename... Rest>
+struct variant_picks<U, I, T, Rest...> : variant_pick<keeps_value<T, U>::value, U, I, T, Rest...> {};
+
+template <typename List, typename U, typename = void>
+struct variant_choice : std::integral_constant<std::size_t, std::variant_npos> {};
+template <typename... T, typename U>
+struct variant_choice<types<T...>, U, std::void_t<decltype(variant_picks<U, 0, T...>::pick(std::declval<U>()))>>
+    : decltype(variant_picks<U, 0, T...>::pick(std::declval<U>())) {};
+
+template <typename T>
+struct is_in_place : std::false_type {};
+template <typename T>
+struct is_in_place<std::in_place_type_t<T>> : std::true_type {};
+template <std::size_t I>
+struct is_in_place<std::in_place_index_t<I>> : std::true_type {};
+
+/* The alternative that a variant of T takes a U as, or variant_npos. */
+template <typename U, typename... T>
+constexpr std::size_t variant_takes() {
+    using plain = std::remove_cv_t<std::remove_reference_t<U>>;
+    if constexpr (std::is_same<plain, std::variant<T...>>::value || is_in_place<plain>::value) {
+        return std::variant_npos;
+    } else {
+        constexpr std::size_t at = variant_choice<types<T...>, U>::value;
+        if constexpr (at == std::variant_npos) return at;
+        else if constexpr (__wasmicc::only_index_of<typename type_at<at, T...>::type, T...>() != at) return std::variant_npos;
+        else return variant_builds<types<T...>, at, U>::value ? at : std::variant_npos;
+    }
+}
+template <typename U, typename... T>
+constexpr std::size_t variant_assigns() {
+    constexpr std::size_t at = __wasmicc::variant_takes<U, T...>();
+    if constexpr (at == std::variant_npos) return at;
+    else return std::is_assignable<typename type_at<at, T...>::type &, U>::value ? at : std::variant_npos;
+}
+}
+
+namespace std {
+template <typename... T>
+class variant : private __wasmicc::with_special_members<__wasmicc::variant_operations<T...>, T...> {
+    using base = __wasmicc::with_special_members<__wasmicc::variant_operations<T...>, T...>;
+    using list = __wasmicc::types<T...>;
+    friend struct __wasmicc::variant_access;
+
+    static_assert(sizeof...(T) != 0, "variant needs at least one alternative");
+    static_assert(((is_object<T>::value && !is_array<T>::value && is_destructible<T>::value) && ...),
+                  "the alternatives of a variant must be object types that are not arrays");
+public:
+    template <size_t I = 0, enable_if_t<is_default_constructible<variant_alternative_t<I, variant>>::value, int> = 0>
+    constexpr variant() noexcept : base(in_place_index<0>) {}
+    constexpr variant(const variant &) = default;
+    constexpr variant(variant &&) = default;
+    template <typename U, size_t I = __wasmicc::variant_takes<U &&, T...>(), enable_if_t<I != variant_npos, int> = 0>
+    constexpr variant(U &&value) : base(in_place_index<I>, std::forward<U>(value)) {}
+    template <size_t I, typename... Args, enable_if_t<__wasmicc::variant_builds<list, I, Args...>::value, int> = 0>
+    constexpr explicit variant(in_place_index_t<I> at, Args &&...args) : base(at, std::forward<Args>(args)...) {}
+    template <size_t I, typename U, typename... Args,
+              enable_if_t<__wasmicc::variant_builds<list, I, initializer_list<U> &, Args...>::value, int> = 0>
+    constexpr explicit variant(in_place_index_t<I> at, initializer_list<U> values, Args &&...args)
+        : base(at, values, std::forward<Args>(args)...) {}
+    template <typename A, typename... Args, size_t I = __wasmicc::only_index_of<A, T...>(),
+              enable_if_t<__wasmicc::variant_builds<list, I, Args...>::value, int> = 0>
+    constexpr explicit variant(in_place_type_t<A>, Args &&...args) : base(in_place_index<I>, std::forward<Args>(args)...) {}
+    template <typename A, typename U, typename... Args, size_t I = __wasmicc::only_index_of<A, T...>(),
+              enable_if_t<__wasmicc::variant_builds<list, I, initializer_list<U> &, Args...>::value, int> = 0>
+    constexpr explicit variant(in_place_type_t<A>, initializer_list<U> values, Args &&...args)
+        : base(in_place_index<I>, values, std::forward<Args>(args)...) {}
+
+    variant &operator=(const variant &) = default;
+    variant &operator=(variant &&) = default;
+    template <typename U, size_t I = __wasmicc::variant_assigns<U &&, T...>(), enable_if_t<I != variant_npos, int> = 0>
+    variant &operator=(U &&value) {
+        this->template set<I>(std::forward<U>(value));
+        return *this;
+    }
+
+    template <size_t I, typename... Args, enable_if_t<__wasmicc::variant_builds<list, I, Args...>::value, int> = 0>
+    variant_alternative_t<I, variant> &emplace(Args &&...args) {
+        this->clear();
+        this->template build<I>(std::forward<Args>(args)...);
+        return __wasmicc::variant_access::at<I>(*this);
+    }
+    template <size_t I, typename U, typename... Args,
+              enable_if_t<__wasmicc::variant_builds<list, I, initializer_list<U> &, Args...>::value, int> = 0>
+    variant_alternative_t<I, variant> &emplace(initializer_list<U> values, Args &&...args) {
+        this->clear();
+        this->template build<I>(values, std::forward<Args>(args)...);
+        return __wasmicc::variant_access::at<I>(*this);
+    }
+    template <typename A, typename... Args, size_t I = __wasmicc::only_index_of<A, T...>(),
+              enable_if_t<__wasmicc::variant_builds<list, I, Args...>::value, int> = 0>
+    A &emplace(Args &&...args) { return this->template emplace<I>(std::forward<Args>(args)...); }
+    template <typename A, typename U, typename... Args, size_t I = __wasmicc::only_index_of<A, T...>(),
+              enable_if_t<__wasmicc::variant_builds<list, I, initializer_list<U> &, Args...>::value, int> = 0>
+    A &emplace(initializer_list<U> values, Args &&...args) {
+        return this->template emplace<I>(values, std::forward<Args>(args)...);
+    }
+
+    constexpr bool valueless_by_exception() const noexcept { return this->index_ == static_cast<unsigned>(-1); }
+    constexpr size_t index() const noexcept { return valueless_by_exception() ? variant_npos : this->index_; }
+
+    void swap(variant &other) noexcept {
+        if (this->index_ == other.index_) {
+            if (valueless_by_exception()) return;
+            __wasmicc::at_index<sizeof...(T)>(this->index_, [&](auto i) {
+                using std::swap;
+                swap(__wasmicc::variant_access::at<decltype(i)::value>(*this),
+                     __wasmicc::variant_access::at<decltype(i)::value>(other));
+            });
+            return;
+        }
+        /* the value that is cheaper to move takes the extra step */
+        const bool other_first = !this->moves_trivially() || other.moves_trivially();
+        variant &first = other_first ? other : *this;
+        variant &second = other_first ? *this : other;
+        base kept(std::move(static_cast<base &>(first)));
+        first.clear();
+        first.make_from(std::move(static_cast<base &>(second)));
+        second.clear();
+        second.make_from(std::move(kept));
+    }
+};
+
+/* ---------- Access ---------- */
+
+template <typename T, typename... U>
+constexpr bool holds_alternative(const variant<U...> &v) noexcept { return v.index() == __wasmicc::index_of<T, U...>(); }
+}
+
+namespace __wasmicc {
+template <std::size_t I, typename V>
+constexpr auto &&variant_get(V &&v) {
+    if (v.index() != I) __wasmicc::fail("variant get", "the variant holds another alternative");
+    return variant_access::at<I>(std::forward<V>(v));
+}
+}
+
+namespace std {
+template <size_t I, typename... T>
+constexpr variant_alternative_t<I, variant<T...>> &get(variant<T...> &v) { return __wasmicc::variant_get<I>(v); }
+template <size_t I, typename... T>
+constexpr variant_alternative_t<I, variant<T...>> &&get(variant<T...> &&v) { return __wasmicc::variant_get<I>(std::move(v)); }
+template <size_t I, typename... T>
+constexpr const variant_alternative_t<I, variant<T...>> &get(const variant<T...> &v) { return __wasmicc::variant_get<I>(v); }
+template <size_t I, typename... T>
+constexpr const variant_alternative_t<I, variant<T...>> &&get(const variant<T...> &&v) {
+    return __wasmicc::variant_get<I>(std::move(v));
+}
+template <typename T, typename... U>
+constexpr T &get(variant<U...> &v) { return std::get<__wasmicc::index_of<T, U...>()>(v); }
+template <typename T, typename... U>
+constexpr T &&get(variant<U...> &&v) { return std::get<__wasmicc::index_of<T, U...>()>(std::move(v)); }
+template <typename T, typename... U>
+constexpr const T &get(const variant<U...> &v) { return std::get<__wasmicc::index_of<T, U...>()>(v); }
+template <typename T, typename... U>
+constexpr const T &&get(const variant<U...> &&v) { return std::get<__wasmicc::index_of<T, U...>()>(std::move(v)); }
+
+template <size_t I, typename... T>
+constexpr add_pointer_t<variant_alternative_t<I, variant<T...>>> get_if(variant<T...> *v) noexcept {
+    return v != nullptr && v->index() == I ? std::addressof(__wasmicc::variant_access::at<I>(*v)) : nullptr;
+}
+template <size_t I, typename... T>
+constexpr add_pointer_t<const variant_alternative_t<I, variant<T...>>> get_if(const variant<T...> *v) noexcept {
+    return v != nullptr && v->index() == I ? std::addressof(__wasmicc::variant_access::at<I>(*v)) : nullptr;
+}
+template <typename T, typename... U>
+constexpr add_pointer_t<T> get_if(variant<U...> *v) noexcept { return std::get_if<__wasmicc::index_of<T, U...>()>(v); }
+template <typename T, typename... U>
+constexpr add_pointer_t<const T> get_if(const variant<U...> *v) noexcept {
+    return std::get_if<__wasmicc::index_of<T, U...>()>(v);
+}
+}
+
+namespace __wasmicc {
+/* ---------- Visiting: one function for each combination of alternatives, in one table ---------- */
+
+/* The variant that v is or is derived from. */
+template <typename... T>
+constexpr std::variant<T...> &as_variant(std::variant<T...> &v) noexcept { return v; }
+template <typename... T>
+constexpr const std::variant<T...> &as_variant(const std::variant<T...> &v) noexcept { return v; }
+template <typename... T>
+constexpr std::variant<T...> &&as_variant(std::variant<T...> &&v) noexcept { return std::move(v); }
+template <typename... T>
+constexpr const std::variant<T...> &&as_variant(const std::variant<T...> &&v) noexcept { return std::move(v); }
+
+/* The alternative of the variant at position place in a combination; the last variant changes fastest. */
+template <std::size_t... Size>
+constexpr std::size_t visit_index(std::size_t cell, std::size_t place) {
+    const std::size_t sizes[] = {Size...};
+    for (std::size_t i = sizeof...(Size) - 1; i > place; --i) cell /= sizes[i];
+    return cell % sizes[place];
+}
+
+/* F and V are reference types. */
+template <typename Places, typename Sizes, typename F, typename... V>
+struct visit_calls;
+template <std::size_t... Place, std::size_t... Size, typename F, typename... V>
+struct visit_calls<std::index_sequence<Place...>, std::index_sequence<Size...>, F, V...> {
+    template <std::size_t Cell>
+    static constexpr decltype(auto) call(F f, V... v) {
+        return __wasmicc::invoke(static_cast<F>(f),
+                                 variant_access::at<__wasmicc::visit_index<Size...>(Cell, Place)>(static_cast<V>(v))...);
+    }
+    using result = decltype(call<0>(std::declval<F>(), std::declval<V>()...));
+    using function = result (*)(F, V...);
+
+    template <typename Cells>
+    struct table;
+    template <std::size_t... Cell>
+    struct table<std::index_sequence<Cell...>> {
+        static_assert((std::is_same<result, decltype(call<Cell>(std::declval<F>(), std::declval<V>()...))>::value && ...),
+                      "visit needs a function with the same result type for every alternative");
+        static constexpr function cells[] = {&visit_calls::template call<Cell>...};
+    };
+    using all = table<std::make_index_sequence<(Size * ... * 1)>>;
+};
+
+template <typename F, typename... V>
+constexpr decltype(auto) visit(F &&f, V &&...v) {
+    using calls = visit_calls<std::index_sequence_for<V...>, std::index_sequence<std::variant_size<std::remove_reference_t<V>>::value...>,
+                              F &&, V &&...>;
+    std::size_t cell = 0;
+    if ((v.valueless_by_exception() || ...)) __wasmicc::fail("visit", "a variant has no value");
+    ((cell = cell * std::variant_size<std::remove_reference_t<V>>::value + v.index()), ...);
+    return calls::all::cells[cell](std::forward<F>(f), std::forward<V>(v)...);
+}
+
+/* Compares the values of two variants that hold the same alternative. */
+template <typename Compare, typename... T>
+constexpr bool compare_values(const std::variant<T...> &a, const std::variant<T...> &b, Compare compare) {
+    return __wasmicc::at_index<sizeof...(T)>(a.index(), [&](auto i) -> bool {
+        return compare(variant_access::at<decltype(i)::value>(a), variant_access::at<decltype(i)::value>(b));
+    });
+}
+}
+
+namespace std {
+template <typename F, typename... V, typename = void_t<decltype(__wasmicc::as_variant(std::declval<V>()))...>>
+constexpr decltype(auto) visit(F &&f, V &&...v) {
+    return __wasmicc::visit(std::forward<F>(f), __wasmicc::as_variant(std::forward<V>(v))...);
+}
+
+/* ---------- Comparisons: first the index, then the value; index() + 1 is 0 without a value ---------- */
+
+template <typename... T>
+constexpr bool operator==(const variant<T...> &a, const variant<T...> &b) {
+    if (a.index() != b.index()) return false;
+    return a.valueless_by_exception() || __wasmicc::compare_values(a, b, [](const auto &x, const auto &y) -> bool { return x == y; });
+}
+template <typename... T>
+constexpr bool operator!=(const variant<T...> &a, const variant<T...> &b) {
+    if (a.index() != b.index()) return true;
+    return !a.valueless_by_exception() && __wasmicc::compare_values(a, b, [](const auto &x, const auto &y) -> bool { return x != y; });
+}
+template <typename... T>
+constexpr bool operator<(const variant<T...> &a, const variant<T...> &b) {
+    if (a.index() != b.index()) return a.index() + 1 < b.index() + 1;
+    return !a.valueless_by_exception() && __wasmicc::compare_values(a, b, [](const auto &x, const auto &y) -> bool { return x < y; });
+}
+template <typename... T>
+constexpr bool operator>(const variant<T...> &a, const variant<T...> &b) {
+    if (a.index() != b.index()) return a.index() + 1 > b.index() + 1;
+    return !a.valueless_by_exception() && __wasmicc::compare_values(a, b, [](const auto &x, const auto &y) -> bool { return x > y; });
+}
+template <typename... T>
+constexpr bool operator<=(const variant<T...> &a, const variant<T...> &b) {
+    if (a.index() != b.index()) return a.index() + 1 < b.index() + 1;
+    return a.valueless_by_exception() || __wasmicc::compare_values(a, b, [](const auto &x, const auto &y) -> bool { return x <= y; });
+}
+template <typename... T>
+constexpr bool operator>=(const variant<T...> &a, const variant<T...> &b) {
+    if (a.index() != b.index()) return a.index() + 1 > b.index() + 1;
+    return a.valueless_by_exception() || __wasmicc::compare_values(a, b, [](const auto &x, const auto &y) -> bool { return x >= y; });
+}
+
+template <typename... T, enable_if_t<((is_move_constructible<T>::value && is_swappable<T>::value) && ...), int> = 0>
+inline void swap(variant<T...> &a, variant<T...> &b) noexcept { a.swap(b); }
+
+/* ---------- monostate ---------- */
+
+struct monostate {};
+constexpr bool operator==(monostate, monostate) noexcept { return true; }
+constexpr bool operator!=(monostate, monostate) noexcept { return false; }
+constexpr bool operator<(monostate, monostate) noexcept { return false; }
+constexpr bool operator>(monostate, monostate) noexcept { return false; }
+constexpr bool operator<=(monostate, monostate) noexcept { return true; }
+constexpr bool operator>=(monostate, monostate) noexcept { return true; }
+
+template <>
+struct hash<monostate> : __wasmicc::hash_types<monostate> {
+    size_t operator()(monostate) const noexcept { return 66740831u; }
+};
+}
+
+namespace __wasmicc {
+/* The hash of a variant exists when the hashes of all its alternatives do. */
+template <bool, typename... T>
+struct variant_hash {
+    variant_hash() = delete;
+    variant_hash(const variant_hash &) = delete;
+    variant_hash &operator=(const variant_hash &) = delete;
+};
+template <typename... T>
+struct variant_hash<true, T...> : hash_types<std::variant<T...>> {
+    std::size_t operator()(const std::variant<T...> &v) const {
+        std::size_t value = 299792458u;
+        if (!v.valueless_by_exception()) {
+            value = __wasmicc::visit([](const auto &x) -> std::size_t { return std::hash<std::decay_t<decltype(x)>>()(x); }, v);
+        }
+        return hash_both(value, v.index());
+    }
+};
+}
+
+namespace std {
+template <typename... T>
+struct hash<variant<T...>>
+    : __wasmicc::variant_hash<(is_default_constructible<hash<remove_const_t<T>>>::value && ...), T...> {};
 }
 #endif

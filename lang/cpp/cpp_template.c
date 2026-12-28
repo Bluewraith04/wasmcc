@@ -780,7 +780,10 @@ static void instantiate_body(cx_parser *p, wasmicc_cx_type *rec, wasmicc_span sp
             (void)cx_push_tmpl_scope(p, td, td->params, td->param_count, args, acnt, sp);
             p->pos = td->spec_start;
         }
-        cx_parse_record_spec_into(p, td->is_union, !td->is_struct, rec);
+        /* the body follows its own keyword, which a specialization may choose anew */
+        rec->cls->is_class = p->toks[p->pos - 1u].kind == WASMICC_TOK_KEYWORD &&
+                             p->toks[p->pos - 1u].subkind == WASMICC_CPPKW_CLASS;
+        cx_parse_record_spec_into(p, td->is_union, rec->cls->is_class, rec);
         instantiate_ooms(p, td, slot_idx, sp);
     }
     (void)cx_inst_leave(p, &ctx);
@@ -1141,7 +1144,19 @@ static void find_late_definition(cx_parser *p, cx_fn_body *b)
     }
 }
 
-/* Parses or writes the body of a function that waits until it is used, once. */
+/* Reads the initialiser of a static data member that waited until it was used. */
+static void define_waiting_var(cx_parser *p, const cx_fn_body *b)
+{
+    wasmicc_cx_expr **args;
+    size_t acnt;
+    cx_init_form form;
+    if (!b->rec->is_complete) cx_keep_bodies_so_far(p, b->rec);
+    p->pos = b->body_pos;
+    (void)cx_parse_init_clause(p, &args, &acnt, &form);
+    cx_define_global(p, b->sym, args, acnt, form, b->sym->span);
+}
+
+/* Parses or writes what a function or static data member leaves until it is used, once. */
 void cx_complete_fn(cx_parser *p, wasmicc_cx_sym *sym)
 {
     cx_fn_body *b = sym != NULL ? (cx_fn_body *)sym->fn_body : NULL;
@@ -1156,7 +1171,9 @@ void cx_complete_fn(cx_parser *p, wasmicc_cx_sym *sym)
     cx_inst_enter(p, &ctx, b->ns, b->rec, CXSOFT_NONE);
     if (push_inst_frame(p, b->desc, b->span)) {
         p->scope = b->scope;
-        if (b->is_copy) {
+        if (b->is_var) {
+            define_waiting_var(p, b);
+        } else if (b->is_copy) {
             cx_write_special_body(p, b);
         } else if (b->inherited != NULL) {
             cx_write_inherited_ctor(p, b);
@@ -1178,7 +1195,7 @@ void cx_use_fn(cx_parser *p, wasmicc_cx_sym *sym)
 {
     const cx_fn_body *b = sym != NULL ? (const cx_fn_body *)sym->fn_body : NULL;
     if (b == NULL || b->done) return;
-    if (b->is_auto || ((sym->is_constexpr || b->is_copy) && p->in_unevaluated == 0)) cx_complete_fn(p, sym);
+    if (b->is_var || b->is_auto || ((sym->is_constexpr || b->is_copy) && p->in_unevaluated == 0)) cx_complete_fn(p, sym);
 }
 
 /* ---------- Completing used functions ---------- */

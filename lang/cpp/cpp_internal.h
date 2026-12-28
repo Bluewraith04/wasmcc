@@ -364,6 +364,7 @@ typedef struct cx_fn_body {
     int is_auto;
     int is_decltype_auto;
     int has_body;
+    int is_var;  /* a static data member; body_pos is where its initialiser starts */
     int is_copy; /* a generated copy or move function, described by is_init and is_move */
     int is_init;
     int is_move;
@@ -467,6 +468,7 @@ wasmicc_cx_expr *cx_use_deferred(cx_parser *p, wasmicc_cx_expr *e, wasmicc_cx_sy
 void cx_parse_arg_list(
     cx_parser *p, wasmicc_cpp_punct_id close_p, wasmicc_cx_expr ***out_args, size_t *out_cnt);
 void cx_finish_method_body(cx_parser *p, wasmicc_cx_type *rec, wasmicc_cx_member *m);
+void cx_keep_bodies_so_far(cx_parser *p, wasmicc_cx_type *rec);
 void cx_keep_fn_pack(cx_parser *p, wasmicc_cx_member *m, const cx_declarator *decl);
 const wasmicc_cx_type *cx_parse_conversion_type(cx_parser *p);
 void cx_parse_top_decl(cx_parser *p, wasmicc_cx_tu *tu, size_t *tu_cap);
@@ -570,6 +572,9 @@ int cx_eval_object(
     wasmicc_arena *arena, wasmicc_cx_sym *sym, const wasmicc_cx_expr *init,
     wasmicc_cx_stmt *const *stmts, size_t stmt_count);
 int cx_eval_int(const wasmicc_cx_expr *e, int64_t *out);
+int cx_eval_number(const wasmicc_cx_expr *e, int64_t *out_int, double *out_float);
+const wasmicc_c_field *cx_bitfield_of(const wasmicc_cx_expr *e);
+void cx_check_narrowing(cx_parser *p, const wasmicc_cx_type *ty, wasmicc_cx_expr *e);
 wasmicc_c_binop cx_binop_of_assign(wasmicc_c_binop op);
 int cx_is_assign(wasmicc_c_binop op);
 

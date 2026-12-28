@@ -27,6 +27,12 @@ inline std::size_t hash_bytes(const void *data, std::size_t n) {
     return h ^ (h >> 15);
 }
 
+/* One hash made of two. */
+inline std::size_t hash_both(std::size_t a, std::size_t b) {
+    const std::size_t both[] = {a, b};
+    return hash_bytes(both, sizeof(both));
+}
+
 template <typename T>
 struct hash_types {
     using argument_type = T;

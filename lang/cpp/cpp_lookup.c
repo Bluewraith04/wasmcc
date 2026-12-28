@@ -1269,7 +1269,9 @@ int cx_resolve_operator_scope(cx_parser *p, size_t op, cx_namespace **out_ns, co
         pos++;
     }
     while (pos < op) {
-        const char *name = p->toks[pos].text;
+        const char *name;
+        if (p->toks[pos].kind == WASMICC_TOK_KEYWORD && p->toks[pos].subkind == WASMICC_CPPKW_TEMPLATE && ++pos == op) break;
+        name = p->toks[pos].text;
         if (is_punct_at(p, pos + 1u, WASMICC_CPPPUNCT_LT)) {
             cx_template_def *td = rec != NULL ? cx_find_class_member_template(rec, name)
                 : ns != NULL ? cx_lookup_template_in_scope_rec(ns->scope, name, 0) : cx_lookup_template(p, name);
@@ -1463,7 +1465,10 @@ wasmicc_cx_sym *cx_find_conv_op_sym(
             }
             ret = wasmicc_cx_type_strip_ref(m->type->ret);
             if (near == NULL && wasmicc_cx_type_equal_unqual(ret, wasmicc_cx_type_strip_ref(dst))) near = m->sym;
-            if (second == NULL && !m->is_explicit && wasmicc_cx_type_is_arith(ret) && wasmicc_cx_type_is_arith(dst)) second = m->sym;
+            if (second == NULL && !m->is_explicit && dst->kind != WASMICC_CX_ENUM && wasmicc_cx_type_is_arith(ret) &&
+                wasmicc_cx_type_is_arith(dst)) {
+                second = m->sym;
+            }
         }
         src_cls = src_cls->cls->base_class;
     }

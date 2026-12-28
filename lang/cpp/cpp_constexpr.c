@@ -1151,6 +1151,28 @@ int cx_eval_object(
     return sym->const_data != NULL;
 }
 
+/* Evaluates a constant number: returns 1 for an integer, 2 for a floating-point value and 0 when it is no constant. */
+int cx_eval_number(const wasmicc_cx_expr *e, int64_t *out_int, double *out_float)
+{
+    ce_ctx ctx;
+    ce_val v;
+    int kind = 0;
+    ce_init(&ctx);
+    if (ce_eval(&ctx, e, &v) && v.type->kind != WASMICC_CTYPE_VOID) {
+        kind = ce_is_float(v.type) ? 2 : ce_is_address(v.type) ? 0 : 1;
+    }
+    ce_end(&ctx);
+    if (kind == 1) *out_int = v.i;
+    if (kind == 2) *out_float = v.f;
+    return kind;
+}
+
+/* Gives the bit-field that e names, or NULL. */
+const wasmicc_c_field *cx_bitfield_of(const wasmicc_cx_expr *e)
+{
+    return e->kind == WASMICC_CXEXPR_MEMBER ? ce_bitfield_of(e) : NULL;
+}
+
 /* Evaluates an integer constant expression. */
 int cx_eval_int(const wasmicc_cx_expr *e, int64_t *out)
 {

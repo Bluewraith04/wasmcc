@@ -864,7 +864,8 @@ int cx_deduce_func_template(
     return 1;
 }
 
-/* Finds the template arguments that give a function template the type fty; NULL asks for exp_args alone. */
+/* Finds the template arguments that give a function template the type fty, up to a result type that its body
+   decides; NULL asks for exp_args alone. */
 int cx_deduce_from_func_type(
     cx_parser *p, cx_template_def *td, const wasmicc_cx_targ_desc *exp_args, size_t exp_cnt,
     const wasmicc_cx_type *fty, wasmicc_cx_targ_desc **out_args, size_t *out_cnt, wasmicc_span sp)
@@ -883,6 +884,9 @@ int cx_deduce_from_func_type(
     cx_parse_tmpl_signature(p, td, &ds, &decl, NULL, NULL);
     (void)cx_soft_leave(p, &soft);
     if (decl.type == NULL || decl.type->kind != WASMICC_CX_FUNC) return 0;
+    if (fty != NULL && ds.is_auto && !decl.has_trailing_ret) {
+        fty = wasmicc_cx_type_func(p->arena, decl.type->ret, fty->params, fty->param_count, fty->is_variadic);
+    }
     if ((fty != NULL && !unify_func_type(&u, decl.type, fty)) || !finish_deduction(&u, td, sp)) return 0;
     *out_args = u.ded;
     *out_cnt = td->param_count;

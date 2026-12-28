@@ -1229,8 +1229,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "lib_variant", stage: 12, area: LIB, title: "std::variant and std::visit", status: "limitation",
-        note: "does not compile yet (use of undeclared identifier)",
+        id: "lib_variant", stage: 12, area: LIB, title: "std::variant and std::visit", status: "supported",
         code: c`#include "tout.h"
 #include <variant>
 #include <string>

@@ -34,6 +34,7 @@ static int scan_qualifier(const cx_parser *p, size_t pos, size_t *end, size_t *l
         if (!punct_at(p, next, WASMICC_CPPPUNCT_COLONCOLON)) break;
         *last = pos;
         pos = next + 1u;
+        if (kw_at(p, pos, WASMICC_CPPKW_TEMPLATE)) pos++; /* it only says that the next name is a template */
         *end = pos;
         found = 1;
     }
@@ -300,6 +301,7 @@ static void define_static_member(cx_parser *p, cx_decl_specs *ds, cx_declarator 
         return;
     }
     m->is_defined = 1;
+    cx_use_fn(p, m->sym);
     cx_inst_enter(p, &ctx, p->cur_ns, rec, p->soft_mode);
     if (cx_parse_init_clause(p, &args, &acnt, &form) || !m->sym->is_constexpr) {
         decl->type = cx_complete_decl_type(p, ds, decl->type, &args, &acnt, &form, decl->span);

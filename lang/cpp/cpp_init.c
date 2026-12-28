@@ -357,6 +357,105 @@ static int is_same_array(const wasmicc_cx_type *a, const wasmicc_cx_type *b)
            a->array_len == b->array_len && wasmicc_cx_type_equal_unqual(a->elem, b->elem);
 }
 
+/* ---------- Conversions in braces, which must keep the value ---------- */
+
+/* The integers a type can hold: their number of bits, and whether they can be negative. */
+typedef struct int_range {
+    unsigned bits;
+    int is_signed;
+} int_range;
+
+static int_range range_of(const wasmicc_cx_type *ty)
+{
+    int_range r;
+    size_t i;
+    if (ty->kind == WASMICC_CX_ENUM && !ty->is_fixed_enum) {
+        r.bits = 32u;
+        r.is_signed = 0;
+        for (i = 0u; i < ty->enum_count; ++i) {
+            if (ty->enum_vals[i] < 0) r.is_signed = 1;
+        }
+        return r;
+    }
+    if (ty->kind == WASMICC_CX_ENUM) ty = ty->enum_underlying;
+    r.bits = ty->kind == WASMICC_CX_BOOL ? 1u : ty->c_type->size * 8u;
+    r.is_signed = wasmicc_cx_type_is_signed(ty);
+    return r;
+}
+
+/* Says whether range r holds the integer val, whose type may be unsigned. */
+static int range_holds(int_range r, int64_t val, int val_signed)
+{
+    unsigned bits = r.is_signed ? r.bits - 1u : r.bits;
+    if (val_signed && val < 0) return r.is_signed && (bits >= 63u || val >= -((int64_t)1 << bits));
+    return bits >= 64u || ((uint64_t)val >> bits) == 0u;
+}
+
+/* Says whether floating-point type ty holds the integer val exactly. */
+static int float_holds(const wasmicc_cx_type *ty, int64_t val, int val_signed)
+{
+    uint64_t mag = val_signed && val < 0 ? 0u - (uint64_t)val : (uint64_t)val;
+    const unsigned digits = ty->kind == WASMICC_CX_FLOAT ? 24u : 53u;
+    while (mag != 0u && (mag & 1u) == 0u) mag >>= 1u;
+    return (mag >> digits) == 0u;
+}
+
+/* Says whether the implicit conversion of e to ty may change its value. */
+static int narrows(cx_parser *p, const wasmicc_cx_type *ty, const wasmicc_cx_expr *e)
+{
+    const wasmicc_cx_type *st = wasmicc_cx_type_decay(p->arena, wasmicc_cx_type_strip_ref(e->type));
+    const wasmicc_c_field *bits;
+    int_range from, to;
+    int64_t val = 0;
+    double real = 0.0;
+    int from_float;
+    if (ty->kind == WASMICC_CX_BOOL && (st->kind == WASMICC_CX_PTR || st->kind == WASMICC_CX_MEMPTR)) return 1;
+    if (ty->kind == WASMICC_CX_ENUM && ty->is_fixed_enum && wasmicc_cx_type_is_int(st)) ty = ty->enum_underlying;
+    if (!wasmicc_cx_type_is_arith(ty) || ty->kind == WASMICC_CX_ENUM || wasmicc_cx_type_equal_unqual(st, ty) ||
+        !(wasmicc_cx_type_is_arith(st) || (st->kind == WASMICC_CX_ENUM && !st->is_scoped_enum))) {
+        return 0;
+    }
+    from_float = wasmicc_cx_type_is_float(st);
+    if (from_float && !wasmicc_cx_type_is_float(ty)) return 1;
+    if (from_float) {
+        if (ty->kind != WASMICC_CX_FLOAT) return 0;
+        if (cx_eval_number(e, &val, &real) != 2) return 1;
+        return (real > 3.4028234663852886e38 && real <= 1.7976931348623157e308) ||
+               (real < -3.4028234663852886e38 && real >= -1.7976931348623157e308);
+    }
+    if (wasmicc_cx_type_is_float(ty)) {
+        return cx_eval_number(e, &val, &real) != 1 || !float_holds(ty, val, wasmicc_cx_type_is_signed(st));
+    }
+    from = range_of(st);
+    to = range_of(ty);
+    bits = cx_bitfield_of(e);
+    if (bits != NULL && bits->bit_width < from.bits) from.bits = bits->bit_width;
+    if (from.is_signed == to.is_signed ? from.bits <= to.bits : to.is_signed && from.bits < to.bits) return 0;
+    if (st->kind == WASMICC_CX_ENUM && !st->is_fixed_enum && ty->kind == WASMICC_CX_INT) return 0; /* a promotion */
+    return cx_eval_number(e, &val, &real) != 1 || !range_holds(to, val, wasmicc_cx_type_is_signed(st));
+}
+
+/* Reports value e, written in braces, when its conversion to ty may change it. */
+void cx_check_narrowing(cx_parser *p, const wasmicc_cx_type *ty, wasmicc_cx_expr *e)
+{
+    size_t mark = p->full_temp_count;
+    ty = wasmicc_cx_type_strip_ref(ty);
+    if (ty == NULL || e->type == NULL || e->kind == WASMICC_CXEXPR_BRACED_INIT || e->kind == WASMICC_CXEXPR_OVERLOAD_SET ||
+        !wasmicc_cx_type_is_scalar(ty) || cx_type_is_dependent(ty) || cx_type_is_dependent(e->type)) {
+        return;
+    }
+    if (cx_type_is_record(e->type)) { /* only what follows the conversion function counts */
+        wasmicc_cx_sym *conv = cx_find_conv_op_sym(e->type, ty, 0);
+        if (conv == NULL || wasmicc_cx_type_equal_unqual(wasmicc_cx_type_strip_ref(conv->type->ret), ty)) return;
+        e = cx_apply_conv_op(p, conv, e, e->span);
+        p->full_temp_count = mark;
+    }
+    if (narrows(p, ty, e)) {
+        cx_error_always(p, e->span, "a value in braces must fit its new type without a change",
+                        "convert it with static_cast");
+    }
+}
+
 /* Says whether e is a string literal that can fill an array of type ty. */
 static int is_string_for(const wasmicc_cx_expr *e, const wasmicc_cx_type *ty)
 {
@@ -521,6 +620,7 @@ static void init_part(
         return;
     }
     (*io_next)++;
+    cx_check_narrowing(p, part->type, a);
     cx_init_object(p, out, part, &a, 1u, CXINIT_COPY, a->span);
 }
 
@@ -665,6 +765,7 @@ static void list_part(
         add_item(p, items, offset, fld, ty, a);
         return;
     }
+    cx_check_narrowing(p, ty, a);
     add_item(p, items, offset, fld, ty, convert_init(p, ty, a));
 }
 
@@ -699,6 +800,7 @@ static void list_values(
         di = default_member_init(ty, fld->name);
         if (di != NULL) {
             di = cx_use_deferred(p, di, NULL);
+            if (wasmicc_cx_type_is_scalar(ft)) di = convert_init(p, ft, di); /* it need not stand in braces */
             list_part(p, items, ft, offset + fld->offset, fld, &di, 1u, &next);
             if (ty->kind == WASMICC_CX_UNION) return;
         } else if (wasmicc_cx_type_is_ref(ft)) {
@@ -813,6 +915,11 @@ static void init_class(
     const wasmicc_cx_class_info *ci = ty->cls;
     wasmicc_cx_member *cm;
     wasmicc_cx_sym *conv;
+    size_t written = acnt, k;
+    if (listed && acnt > 0u && ci->has_user_ctor &&
+        init_from_list_ctor(p, out, obj, args, acnt, allow_explicit, sp)) {
+        return;
+    }
     if (from_same && cx_is_class_prvalue(args[0]) && wasmicc_cx_type_equal_unqual(args[0]->type, uty)) {
         append_init(p, out, obj, cx_take_prvalue(p, args[0]), sp);
         return;
@@ -825,10 +932,6 @@ static void init_class(
             return;
         }
     }
-    if (listed && acnt > 0u && ci->has_user_ctor &&
-        init_from_list_ctor(p, out, obj, args, acnt, allow_explicit, sp)) {
-        return;
-    }
     if (acnt == 0u && form != CXINIT_DEFAULT && !has_own_default_ctor(ci)) {
         append_init(p, out, obj, empty_list(p, ty, sp), sp);
     }
@@ -840,6 +943,9 @@ static void init_class(
     }
     cm = cx_select_class_ctor_ex(p, ty, &args, &acnt, allow_explicit, sp);
     if (cm != NULL && cm->sym != NULL) {
+        for (k = 0u; listed && k < written && k < cm->type->param_count; ++k) {
+            cx_check_narrowing(p, cm->type->params[k], args[k]);
+        }
         cx_append_expr(p, out, cx_make_ctor_call_with_this(
             p, cm->sym, cm->type, cx_make_addr_of(p, obj, sp), args, acnt, sp), sp);
     } else if (acnt == 0u && ci->def_ctor_sym != NULL) {
@@ -900,6 +1006,7 @@ void cx_init_object(
         if (acnt != 1u && (form == CXINIT_LIST || form == CXINIT_COPY_LIST)) {
             value = cx_make_object(p, ty->pointee, args, acnt, form, sp);
         }
+        else if (form == CXINIT_LIST || form == CXINIT_COPY_LIST) cx_check_narrowing(p, ty, value);
         if (value == NULL) cx_error_at(p, sp, "a reference needs one initializer", NULL);
         else append_init(p, out, obj, cx_convert_arg(p, ty, value), sp);
         return;
@@ -945,6 +1052,7 @@ void cx_init_object(
         append_init(p, out, obj, cx_type_is_record(ty) ? empty_list(p, ty, sp) : cx_make_cast(p, ut, z, sp), sp);
     } else {
         wasmicc_cx_expr *value = args[0];
+        if (form == CXINIT_LIST || form == CXINIT_COPY_LIST) cx_check_narrowing(p, ty, value);
         if (form == CXINIT_DIRECT || form == CXINIT_LIST) { /* explicit conversions count too */
             wasmicc_cx_sym *conv = cx_type_is_record(value->type) ? cx_find_conv_op_sym(value->type, ty, 1) : NULL;
             if (conv != NULL) value = cx_apply_conv_op(p, conv, value, sp);
@@ -986,7 +1094,8 @@ wasmicc_cx_expr *cx_make_object(
     cx_stmt_list out;
     wasmicc_cx_sym *tmp;
     ty = wasmicc_cx_type_unqual(p->arena, ty);
-    if (acnt == 1u && cx_is_class_prvalue(args[0]) && wasmicc_cx_type_equal_unqual(args[0]->type, ty)) {
+    if (acnt == 1u && !(form == CXINIT_LIST && ty->cls != NULL && ty->cls->has_user_ctor) &&
+        cx_is_class_prvalue(args[0]) && wasmicc_cx_type_equal_unqual(args[0]->type, ty)) {
         return args[0];
     }
     if (ty->cls != NULL && ty->cls->is_abstract) {
@@ -1419,6 +1528,7 @@ wasmicc_cx_expr *cx_build_initializer_list_expr(
             for (k = 0u; k < ecnt; ++k) {
                 items[k].offset = (uint32_t)(k * elem_ty->c_type->size);
                 items[k].target_type = elem_ty;
+                cx_check_narrowing(p, elem_ty, elems[k]);
                 items[k].value = cx_convert_arg(p, wasmicc_cx_type_unqual(p->arena, elem_ty), elems[k]);
             }
             il->as.init_list.items = items;
