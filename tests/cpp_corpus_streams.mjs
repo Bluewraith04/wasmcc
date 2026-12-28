@@ -4326,4 +4326,149 @@ int main() {
 }
 `,
     }),
+    tut({
+        id: "t_access_and_casts", title: "T330: access through friends, nested classes and private bases, and every kind of cast",
+        code: c`#include <cstdio>
+#include <memory>
+#include <vector>
+
+class Pool;
+class Item {
+    ~Item() { std::printf("item %d gone\n", id); }
+    explicit Item(int i) : id(i) {}
+    int id;
+    friend class Pool;
+    friend struct Freer;
+    friend void drop(Item *i);
+public:
+    int number() const { return id; }
+    static Item *make(int i) { return new Item(i); }
+    void release() { delete this; }
+};
+struct Freer { void operator()(Item *i) const { delete i; } };
+void drop(Item *i) { delete i; }
+class Pool {
+    Item a{1}, b{2};
+public:
+    int sum() const { return a.number() + b.number(); }
+};
+class Base {
+protected:
+    ~Base() { std::puts("base"); }
+    enum { low = 3, high = 9 };
+    using number = long;
+    typedef int small;
+    int kept = 4;
+public:
+    int common() const { return kept; }
+};
+class Kid : public Base {
+public:
+    number wide() const { return high; }
+    small tight() const { return low; }
+    int both(const Kid &o) const { return o.kept + kept; }
+};
+class Hidden : private Base {
+public:
+    using Base::common;
+    using Base::low;
+    const Base &as_base() const { return *this; }
+    int read() const { const Base *b = this; return b->common() + static_cast<const Base &>(*this).common(); }
+    friend int peek(const Hidden &h);
+};
+int peek(const Hidden &h) { const Base &b = h; return b.common() + h.kept; }
+class Outer {
+    enum class Mode { off, on };
+    struct Node { int v; Node *next = nullptr; };
+    enum { limit = 7 };
+    static int count;
+    using list = std::vector<Node>;
+    list items;
+    Mode mode = Mode::on;
+    static Node first(int v);
+    Node *find(int v);
+public:
+    struct View {
+        const Outer &o;
+        int size() const { return (int)o.items.size() + limit; }
+        Node top() const { return o.items.back(); }
+    };
+    void add(int v) { items.push_back(Node{v}); count++; }
+    bool on() const { return mode == Mode::on; }
+    int find_value(int v) { Node *n = find(v); return n ? n->v : -1; }
+    static int one() { return first(1).v; }
+    static int total() { return count; }
+    friend Node make_node(int v);
+};
+int Outer::count = Outer::limit;
+Outer::Node Outer::first(int v) { return Node{v}; }
+Outer::Node *Outer::find(int v) { for (Node &n : items) if (n.v == v) return &n; return nullptr; }
+Outer::Node make_node(int v) { return Outer::Node{v}; }
+template <typename T> class Box {
+    struct Impl { T v; };
+    Impl i;
+    enum { tag = 5 };
+public:
+    explicit Box(T v) : i{v} {}
+    Impl copy() const;
+    int marked() const;
+    T get() const { return copy().v; }
+};
+template <typename T> typename Box<T>::Impl Box<T>::copy() const { return i; }
+template <typename T> int Box<T>::marked() const { return Box<T>::tag; }
+class Shy {
+    Shy() = default;
+    ~Shy() = default;
+public:
+    static int use() { Shy s; (void)s; return 6; }
+    static Shy &only() { static Shy s; return s; }
+    int v = 8;
+};
+int main() {
+    { std::unique_ptr<Item, Freer> p(Item::make(10)); std::printf("%d\n", p->number()); }
+    Item::make(11)->release();
+    drop(Item::make(12));
+    { Pool p; std::printf("%d\n", p.sum()); }
+    { Kid k; std::printf("%ld %d %d %d\n", k.wide(), k.tight(), k.both(k), k.common()); }
+    { Hidden h; std::printf("%d %d %d %d %d\n", h.common(), (int)Hidden::low, h.read(), peek(h), h.as_base().common()); }
+    Outer o;
+    o.add(5);
+    o.add(6);
+    Outer::View w{o};
+    auto n = w.top();
+    std::printf("%d %d %d %d %d %d %d\n", w.size(), n.v, o.on(), o.find_value(5), Outer::one(), Outer::total(), make_node(3).v);
+    Box<int> b(9);
+    std::printf("%d %d\n", b.get(), b.marked());
+    std::printf("%d %d\n", Shy::use(), Shy::only().v);
+    double d = 2.75;
+    const int c = 5;
+    const char *text = "abc";
+    long bits = reinterpret_cast<long>(&d);
+    void *any = static_cast<void *>(&d);
+    unsigned char *raw = reinterpret_cast<unsigned char *>(&d);
+    const void *cv = static_cast<const void *>(text);
+    std::printf("%d %d %d %d %d\n", static_cast<int>(d), *const_cast<int *>(&c), (int)d, raw[7], *static_cast<double *>(any) == d);
+    std::printf("%d %d %s\n", bits != 0, bool(text), static_cast<const char *>(cv));
+    std::printf("%d %d\n", (int)(char)c, reinterpret_cast<const unsigned char &>(c));
+    std::printf("%d\n", static_cast<int &&>(3) + static_cast<const int &>(d) + (int &)c);
+}
+`,
+    }),
+    tut({
+        id: "t_rvalue_conversion", title: "T331: static_cast to an rvalue reference passes over conversions to other references",
+        code: c`#include <cstdio>
+struct N {
+    int v = 7;
+    operator int &() { std::puts("int &"); return v; }
+    operator double() const { std::puts("double"); return 2.5; }
+};
+int main() {
+    N n;
+    double &&d = static_cast<double &&>(n);
+    std::printf("%.1f\n", d);
+    int &r = static_cast<int &>(n);
+    std::printf("%d\n", r);
+}
+`,
+    }),
 ];

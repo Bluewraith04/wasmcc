@@ -168,6 +168,8 @@ void cx_inst_enter(
     ctx->inst_depth = p->inst_depth;
     ctx->pack_elem_cursor = p->pack_elem_cursor;
     ctx->in_outside = p->in_outside;
+    ctx->holds_access = p->holds_access;
+    p->holds_access = 0;
     p->in_outside = CXOUT_NONE;
     if (ns != NULL) p->cur_ns = ns;
     p->in_extern_c = 0;
@@ -200,6 +202,7 @@ int cx_inst_leave(cx_parser *p, const cx_inst_ctx *ctx)
     p->inst_depth = ctx->inst_depth;
     p->pack_elem_cursor = ctx->pack_elem_cursor;
     p->in_outside = ctx->in_outside;
+    p->holds_access = ctx->holds_access;
     return cx_soft_leave(p, &ctx->soft);
 }
 

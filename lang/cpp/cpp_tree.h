@@ -64,6 +64,7 @@ typedef struct wasmicc_cx_sym {
     const wasmicc_cx_const_data *const_data; /* the value of a constexpr object, when it is known */
     const struct wasmicc_cx_decl *constexpr_decl;
     int64_t enum_val;
+    wasmicc_cx_access access; /* of an enumerator of a class */
     const wasmicc_cx_type *binding_type; /* what decltype gives for a structured binding, else NULL */
     uint32_t explicit_align; /* from alignas, else 0 */
     wasmicc_span span;

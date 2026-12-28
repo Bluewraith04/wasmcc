@@ -259,6 +259,14 @@ typedef struct cx_soft_ctx {
     size_t count;
 } cx_soft_ctx;
 
+/* A refused access that is checked again once the declaration's own class is known. */
+typedef struct cx_held_access {
+    const wasmicc_cx_type *named_in;
+    const wasmicc_cx_member *member;
+    wasmicc_span span;
+    struct cx_held_access *next;
+} cx_held_access;
+
 typedef struct cx_parser {
     wasmicc_arena *arena;
     wasmicc_diag_list *diags;
@@ -311,6 +319,8 @@ typedef struct cx_parser {
     wasmicc_cx_sym **hidden_friends; /* functions known only from friend declarations */
     size_t hidden_friend_count;
     cx_outside_kind in_outside;
+    int holds_access;    /* the class a declaration belongs to is not known yet, so a refused access waits */
+    cx_held_access *held;
 } cx_parser;
 
 /* What __attribute__ says about the host side of a function; NULL where it says nothing. */
@@ -418,6 +428,7 @@ typedef struct cx_inst_ctx {
     size_t inst_depth;
     int pack_elem_cursor;
     cx_outside_kind in_outside;
+    int holds_access;
 } cx_inst_ctx;
 
 /* Array length index of a bound that uses template parameters but cannot be deduced. */
@@ -575,11 +586,18 @@ wasmicc_cx_member *cx_find_member_in_hierarchy(
     const wasmicc_cx_type **out_owner, wasmicc_cx_access *out_comb_acc);
 void cx_check_member_access(
     cx_parser *p, const wasmicc_cx_type *rec, const wasmicc_cx_member *m, wasmicc_span sp);
+void cx_check_base_access(cx_parser *p, const wasmicc_cx_type *from, const wasmicc_cx_type *to, wasmicc_span sp);
+void cx_check_enumerator_access(cx_parser *p, const wasmicc_cx_type *rec, const wasmicc_cx_sym *es, wasmicc_span sp);
+void cx_check_held_access(cx_parser *p, const char *fn_name);
+void cx_check_object_access(cx_parser *p, const wasmicc_cx_type *obj, const wasmicc_cx_member *m, wasmicc_span sp);
+void cx_check_dtor(cx_parser *p, const wasmicc_cx_type *ty, wasmicc_span sp);
+void cx_check_parts_dtor(cx_parser *p, const wasmicc_cx_type *rec, wasmicc_span sp);
+void cx_check_type_name_access(cx_parser *p, const wasmicc_cx_sym *sym, wasmicc_span sp);
 void cx_check_member_access_combined(
     cx_parser *p, const wasmicc_cx_type *named_in, const wasmicc_cx_type *owner, const wasmicc_cx_member *m,
     wasmicc_cx_access comb_acc, wasmicc_span sp);
 void cx_check_fn_access(
-    cx_parser *p, const wasmicc_cx_type *rec, const wasmicc_cx_sym *fn, const cx_template_def *td, wasmicc_span sp);
+    cx_parser *p, const wasmicc_cx_type *rec, const wasmicc_cx_sym *fn, const cx_template_def *td, int on_object, wasmicc_span sp);
 int cx_resolve_qualified_mut_ex(
     cx_parser *p, size_t start_pos, size_t *out_end_pos, int *out_end_gt,
     wasmicc_cx_sym **out_sym, const wasmicc_cx_type **out_enum_ty,

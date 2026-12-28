@@ -208,6 +208,7 @@ static wasmicc_cx_stmt *destroy_if_active(cx_parser *p, const cx_temp_item *it, 
         p, cx_make_addr_of(p, cx_ident_of(p, it->sym, sp), sp), it->ty, sp);
     wasmicc_cx_stmt *if_s;
     if (ds == NULL) return NULL;
+    cx_check_dtor(p, it->ty, sp);
     if_s = cx_alloc_stmt(p, WASMICC_CXSTMT_IF, sp);
     if_s->as.if_stmt.cond = cx_ident_of(p, it->active_sym, sp);
     if_s->as.if_stmt.then_branch = ds;
@@ -1195,6 +1196,7 @@ void cx_add_static_object(cx_parser *p, wasmicc_cx_sym *sym, wasmicc_cx_expr *in
 void cx_register_exit_dtor(cx_parser *p, const cx_stmt_list *out, wasmicc_cx_sym *sym, wasmicc_span sp)
 {
     wasmicc_cx_expr **args;
+    cx_check_dtor(p, sym->type, sp);
     if (!wasmicc_cx_type_has_dtor(sym->type)) return;
     args = (wasmicc_cx_expr **)wasmicc_arena_alloc(p->arena, sizeof(wasmicc_cx_expr *));
     args[0] = cx_make_addr_of(p, cx_ident_of(p, cx_synth_global_dtor_fn(p, sym, sym->type, sp), sp), sp);

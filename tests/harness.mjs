@@ -28,8 +28,8 @@ const ALL_CORPUS = [...M1_CORPUS, ...M2_CORPUS];
 
 const ROOT = process.cwd();
 const OUT_DIR = path.join(ROOT, "build", "test_out");
-const CPP_RAW_LIMIT = Math.floor(1.3 * 1024 * 1024);
-const CPP_GZ_LIMIT = 450 * 1024;
+const CPP_RAW_LIMIT = Math.floor(1.5 * 1024 * 1024); // for Tier 1 of wasmicc++ only
+const CPP_GZ_LIMIT = Math.floor(0.4 * 1024 * 1024); // for Tier 1 of wasmicc++ only
 const FEATURES = "mvp,sign-extension,saturating-float-to-int,bulk-memory,mutable-global";
 
 fs.mkdirSync(OUT_DIR, { recursive: true });

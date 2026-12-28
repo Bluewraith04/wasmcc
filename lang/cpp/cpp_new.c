@@ -714,7 +714,6 @@ static void delete_object(
     const wasmicc_cx_type *rec = class_of(elem);
     wasmicc_cx_sym *dtor = rec != NULL ? rec->cls->dtor_sym : NULL;
     usual_delete fn;
-    if (dtor != NULL && dtor->is_deleted) cx_error_types(p, sp, "the destructor of '%1' is deleted", NULL, rec, NULL);
     if (dtor != NULL && dtor->is_virtual && dtor->vslot >= 0) {
         wasmicc_cx_expr **args = new_args(p, 1u);
         args[0] = cx_ident_of(p, ptr, sp);
@@ -751,6 +750,7 @@ wasmicc_cx_expr *cx_parse_delete(cx_parser *p, int global, wasmicc_span sp)
     out.cap = &cap;
     inner = list_of(body, &bcap);
     append(p, &out, cx_var_decl(p, ptr, value, sp));
+    cx_check_dtor(p, ptr->type->pointee, sp);
     if (is_array) {
         usual_delete fn;
         memset(&fn, 0, sizeof(fn));

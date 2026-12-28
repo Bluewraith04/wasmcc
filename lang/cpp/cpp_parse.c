@@ -1088,6 +1088,7 @@ void cx_parse_method_body(
     wasmicc_span saved_pg_span = p->pending_gt_span;
     int saved_pg = p->pending_gt;
     int saved_da = p->deduce_ret_auto;
+    const int saved_holds = p->holds_access;
     const wasmicc_cx_type *saved_shape = p->deduce_ret_shape;
     const wasmicc_cx_type *saved_drt = p->deduced_ret_type;
     wasmicc_cx_decl *d;
@@ -1105,6 +1106,7 @@ void cx_parse_method_body(
     }
 
     p->cur_class = rec;
+    p->holds_access = 0;
     p->cur_func_name = method_own_name(p, m);
     cx_push_scope_kind(p, CXSCOPE_FUNC);
 
@@ -1165,6 +1167,7 @@ void cx_parse_method_body(
     }
     if (m->kind == WASMICC_CXMEM_DTOR && rec->cls != NULL && body != NULL && body->kind == WASMICC_CXSTMT_BLOCK) {
         size_t i;
+        cx_check_parts_dtor(p, rec, sym->span);
         if (rec->cls->has_vtable && rec->cls->vtable_sym != NULL && params != NULL) {
             wasmicc_cx_expr *th = cx_alloc_expr(p, WASMICC_CXEXPR_IDENT, sym->span);
             wasmicc_cx_expr *vstore;
@@ -1236,6 +1239,7 @@ void cx_parse_method_body(
     cx_pop_scope(p);
     p->pos = saved_pos;
     p->cur_class = saved_cls;
+    p->holds_access = saved_holds;
     p->cur_this_sym = saved_this;
     p->cur_func_name = saved_fn;
     p->cur_ret_type = saved_ret;
@@ -1608,8 +1612,11 @@ static wasmicc_cx_type *lookup_head_tag(const cx_parser *p, const char *tag, int
 }
 
 /* Makes the classes and enums declared in this scope since from members of the class. */
-static void add_nested_types(cx_parser *p, wasmicc_cx_type *rec, size_t from, wasmicc_cx_access access)
+static void add_nested_types(cx_parser *p, wasmicc_cx_type *rec, size_t from, size_t first_sym, wasmicc_cx_access access)
 {
+    for (; first_sym < p->scope->sym_count; ++first_sym) {
+        if (p->scope->syms[first_sym]->kind == WASMICC_CXSYM_ENUM_CONST) p->scope->syms[first_sym]->access = access;
+    }
     for (; from < p->scope->tag_count; ++from) {
         wasmicc_cx_member *cm = cx_add_class_member(p, rec->cls);
         cm->kind = WASMICC_CXMEM_TYPEDEF;
@@ -1637,6 +1644,7 @@ static size_t use_members(
                 (conv_to != NULL && !cx_type_strict_equal(bm->type->ret, conv_to))) {
                 continue;
             }
+            cx_check_member_access_combined(p, from, from, bm, bm->access, cx_peek_n(p, -1)->span);
             cm = cx_add_class_member(p, ty->cls);
             *cm = *bm;
             cm->access = access;
@@ -1650,6 +1658,20 @@ static size_t use_members(
         }
     }
     return found;
+}
+
+/* Gives the class being read the enumerator called name of class from; returns 0 when there is none. */
+static int use_enumerator(cx_parser *p, const wasmicc_cx_type *from, const char *name, wasmicc_cx_access access)
+{
+    const wasmicc_cx_sym *es = name != NULL ? cx_find_class_enumerator(from, name) : NULL;
+    wasmicc_cx_sym *copy;
+    if (es == NULL) return 0;
+    cx_check_enumerator_access(p, from, es, cx_peek_n(p, -1)->span);
+    copy = (wasmicc_cx_sym *)wasmicc_arena_alloc(p->arena, sizeof(*copy));
+    *copy = *es;
+    copy->access = access;
+    cx_insert_existing_sym(p, p->scope, copy);
+    return 1;
 }
 
 /* Parses the rest of "using Base::name, ...;" in class ty; returns 1 when it names the base's constructors. */
@@ -1690,7 +1712,7 @@ static int parse_class_using(cx_parser *p, wasmicc_cx_type *ty, wasmicc_cx_acces
         } else {
             name = cx_advance(p)->text;
         }
-        if (use_members(p, ty, from, name, conv_to, access) == 0u && cx_find_class_enumerator(from, name) == NULL &&
+        if (use_members(p, ty, from, name, conv_to, access) == 0u && !use_enumerator(p, from, name, access) &&
             cx_find_class_member_template(from, name) == NULL) {
             if (name == NULL) cx_error_types(p, sp, "'%1' has no such member", NULL, from, NULL);
             else cx_error_no_member(p, from, name, sp);
@@ -1919,7 +1941,7 @@ const wasmicc_cx_type *cx_parse_record_spec_into(
         size_t fcnt = 0u, fcap = 0u;
         wasmicc_cx_access access = is_class ? WASMICC_CXACC_PRIVATE : WASMICC_CXACC_PUBLIC;
         const wasmicc_cx_type *saved_cls = p->cur_class;
-        const int saved_quiet = p->is_quiet;
+        const int saved_quiet = p->is_quiet, saved_holds = p->holds_access;
         int takes_ctors = 0;
         size_t i, loop_start = p->pos;
 
@@ -1933,6 +1955,7 @@ const wasmicc_cx_type *cx_parse_record_spec_into(
         }
 
         p->is_quiet = 0;
+        p->holds_access = 0;
         while (next_member(p, &loop_start)) {
             if (cx_match_punct(p, WASMICC_CPPPUNCT_SEMI)) continue;
             if (cx_match_kw(p, WASMICC_CPPKW_PUBLIC)) {
@@ -2231,9 +2254,9 @@ const wasmicc_cx_type *cx_parse_record_spec_into(
 
             {
                 cx_decl_specs fds;
-                size_t old_tags = p->scope->tag_count;
+                size_t old_tags = p->scope->tag_count, old_syms = p->scope->sym_count;
                 cx_parse_decl_specs(p, &fds);
-                add_nested_types(p, ty, old_tags, access);
+                add_nested_types(p, ty, old_tags, old_syms, access);
                 if (ends_type_decl(p, &fds)) {
                     /* Nested struct/union/enum or anonymous struct/union field */
                     if (fds.type != NULL && (fds.type->kind == WASMICC_CX_STRUCT || fds.type->kind == WASMICC_CX_UNION)) {
@@ -2467,6 +2490,7 @@ next_class_member:
             if (p->pos == loop_start && !p->panic && !cx_at_eof(p)) cx_advance(p);
         }
         p->is_quiet = saved_quiet;
+        p->holds_access = saved_holds;
         cx_expect_punct(p, WASMICC_CPPPUNCT_RBRACE, "expected '}' to close the class", "insert '}'");
         cx_drop_hidden_members(ty->cls);
         {
@@ -2935,7 +2959,7 @@ void cx_parse_decl_specs(cx_parser *p, cx_decl_specs *ds)
                         base = cx_parse_and_instantiate_tmpl_type(p, td, tsp);
                     } else if (lsym != NULL && lsym->kind == WASMICC_CXSYM_TYPEDEF) {
                         base = lsym->type;
-                        cx_advance(p);
+                        cx_check_type_name_access(p, lsym, cx_advance(p)->span);
                     } else if (td != NULL && td->kind == CXTMPL_CLASS &&
                                !(cx_peek_n(p, 1u)->kind == WASMICC_TOK_PUNCT &&
                                  cx_peek_n(p, 1u)->subkind == WASMICC_CPPPUNCT_LT)) {
@@ -3678,6 +3702,10 @@ void cx_check_assign_types(
 {
     const wasmicc_cx_type *st;
     if (dst == NULL || rhs == NULL || rhs->type == NULL || !wasmicc_cx_type_is_scalar(dst)) return;
+    if (dst->kind == WASMICC_CX_PTR && rhs->type->kind == WASMICC_CX_PTR && cx_type_is_record(dst->pointee) &&
+        cx_type_is_record(rhs->type->pointee) && cx_is_derived(p, rhs->type->pointee, dst->pointee)) {
+        cx_check_base_access(p, rhs->type->pointee, dst->pointee, sp);
+    }
     if (rhs->kind == WASMICC_CXEXPR_OVERLOAD_SET || rhs->kind == WASMICC_CXEXPR_BRACED_INIT ||
         cx_type_is_dependent(rhs->type) || cx_type_is_dependent(dst) || cx_can_convert(p, rhs, dst)) {
         return;
@@ -3713,9 +3741,108 @@ static int is_simple_type_kw(const wasmicc_tok *t)
     }
 }
 
-typedef enum ref_cast_kind { REFCAST_STATIC, REFCAST_REINTERPRET, REFCAST_C } ref_cast_kind;
+typedef enum ref_cast_kind { REFCAST_STATIC, REFCAST_REINTERPRET, REFCAST_CONST, REFCAST_C } ref_cast_kind;
 
-/* Makes the cast of e to reference type ty; a const_cast counts as REFCAST_REINTERPRET. */
+/* Says whether a pointer to "from" turned into a pointer to "to" could change a const object. */
+static int drops_const(const wasmicc_cx_type *from, const wasmicc_cx_type *to)
+{
+    while (from != NULL && to != NULL) {
+        if ((from->is_const && !to->is_const) || (from->is_volatile && !to->is_volatile)) return 1;
+        if (from->kind != WASMICC_CX_PTR || to->kind != WASMICC_CX_PTR) return 0;
+        from = from->pointee;
+        to = to->pointee;
+    }
+    return 0;
+}
+
+/* Says whether a and b differ only in const and volatile. */
+static int is_same_but_const(const wasmicc_cx_type *a, const wasmicc_cx_type *b)
+{
+    while (a->kind == WASMICC_CX_PTR && b->kind == WASMICC_CX_PTR) {
+        a = a->pointee;
+        b = b->pointee;
+    }
+    return wasmicc_cx_type_equal_unqual(a, b);
+}
+
+static int is_number(const wasmicc_cx_type *t) { return wasmicc_cx_type_is_arith(t) || t->kind == WASMICC_CX_ENUM; }
+
+/* Says whether static_cast may turn e of type s into the scalar type t. */
+static int static_cast_fits(cx_parser *p, const wasmicc_cx_type *t, wasmicc_cx_expr *e, const wasmicc_cx_type *s)
+{
+    if (cx_type_is_record(s)) return cx_find_conv_op_sym(s, t, 1) != NULL;
+    if (is_number(t) && is_number(s)) return 1;
+    if (t->kind == WASMICC_CX_BOOL) return s->kind != WASMICC_CX_VOID;
+    if (t->kind == WASMICC_CX_PTR && s->kind == WASMICC_CX_PTR) {
+        const wasmicc_cx_type *a = s->pointee, *b = t->pointee;
+        if (a->kind == WASMICC_CX_VOID && b->kind != WASMICC_CX_FUNC) return 1;
+        if (cx_type_is_record(a) && cx_type_is_record(b) && (cx_is_derived(p, a, b) || cx_is_derived(p, b, a))) return 1;
+    }
+    if (t->kind == WASMICC_CX_MEMPTR && s->kind == WASMICC_CX_MEMPTR) return 1;
+    return cx_can_convert(p, e, t);
+}
+
+/* Says whether reinterpret_cast may turn type s into the scalar type t. */
+static int reinterpret_fits(const wasmicc_cx_type *t, const wasmicc_cx_type *s)
+{
+    const int from_ptr = s->kind == WASMICC_CX_PTR || s->kind == WASMICC_CX_NULLPTR;
+    if (t->kind == WASMICC_CX_PTR) return s->kind == WASMICC_CX_PTR || wasmicc_cx_type_is_int(s) || s->kind == WASMICC_CX_ENUM;
+    if (t->kind == WASMICC_CX_MEMPTR) return s->kind == WASMICC_CX_MEMPTR;
+    if (from_ptr) return wasmicc_cx_type_is_int(t) && t->kind != WASMICC_CX_BOOL && t->c_type->size >= 4u;
+    return wasmicc_cx_type_equal_unqual(t, s) && !cx_type_is_record(s);
+}
+
+/* Reports a cast of e to the scalar type t that the language does not allow; returns 0 then. */
+static int check_cast(cx_parser *p, const wasmicc_cx_type *t, wasmicc_cx_expr *e, ref_cast_kind kind, wasmicc_span sp)
+{
+    const wasmicc_cx_type *s;
+    int fits, drops;
+    if (t == NULL || e->type == NULL || e->kind == WASMICC_CXEXPR_OVERLOAD_SET || e->kind == WASMICC_CXEXPR_BRACED_INIT ||
+        p->soft_mode == CXSOFT_PLACEHOLDER || cx_type_is_dependent(t) || cx_type_is_dependent(e->type)) {
+        return 1;
+    }
+    if (t->kind == WASMICC_CX_VOID && (kind == REFCAST_STATIC || kind == REFCAST_C)) return 1;
+    s = wasmicc_cx_type_decay(p->arena, e->type);
+    if (kind == REFCAST_CONST) {
+        fits = (t->kind == WASMICC_CX_PTR || t->kind == WASMICC_CX_MEMPTR) && t->kind == s->kind && is_same_but_const(s, t);
+        if (!fits) cx_error_types(p, sp, "const_cast cannot turn '%1' into '%2'; it only changes const", NULL, s, t);
+        return fits;
+    }
+    if (s->kind == WASMICC_CX_VOID) {
+        cx_error_types(p, sp, "a value of type 'void' cannot be cast to '%1'", NULL, t, NULL);
+        return 0;
+    }
+    fits = kind == REFCAST_REINTERPRET ? reinterpret_fits(t, s)
+        : static_cast_fits(p, t, e, s) || (kind == REFCAST_C && (reinterpret_fits(t, s) || (t->kind == WASMICC_CX_PTR && s->kind == WASMICC_CX_PTR)));
+    drops = kind != REFCAST_C && t->kind == WASMICC_CX_PTR && s->kind == WASMICC_CX_PTR && drops_const(s->pointee, t->pointee);
+    if (!fits && !(drops && is_same_but_const(s, t))) {
+        const int is_static = kind == REFCAST_STATIC;
+        cx_error_types(p, sp, is_static ? "static_cast cannot turn '%1' into '%2'"
+                              : kind == REFCAST_REINTERPRET ? "reinterpret_cast cannot turn '%1' into '%2'" : "'%1' cannot be cast to '%2'",
+                       is_static && reinterpret_fits(t, s) ? "use reinterpret_cast<%2>"
+                       : kind == REFCAST_REINTERPRET && static_cast_fits(p, t, e, s) ? "use static_cast<%2>" : NULL, s, t);
+        return 0;
+    }
+    if (drops) {
+        cx_error_types(p, sp, "this cast would remove const from '%1'", "use const_cast", s, NULL);
+        return 0;
+    }
+    if (kind == REFCAST_STATIC && t->kind == WASMICC_CX_PTR && s->kind == WASMICC_CX_PTR &&
+        cx_type_is_record(t->pointee) && cx_type_is_record(s->pointee)) {
+        if (cx_is_derived(p, s->pointee, t->pointee)) cx_check_base_access(p, s->pointee, t->pointee, sp);
+        else if (cx_is_derived(p, t->pointee, s->pointee)) cx_check_base_access(p, t->pointee, s->pointee, sp);
+    }
+    return 1;
+}
+
+/* Casts e to ty, which is neither a reference nor a class. */
+static wasmicc_cx_expr *cast_to_value(cx_parser *p, const wasmicc_cx_type *ty, wasmicc_cx_expr *e, ref_cast_kind kind, wasmicc_span sp)
+{
+    if (!check_cast(p, ty, e, kind, sp)) return cx_int_lit(p, 0, p->soft_mode == CXSOFT_NONE ? cx_unknown_type(p) : ty, sp);
+    return cx_make_cast(p, ty, cx_decay(p, e), sp);
+}
+
+/* Makes the cast of e to reference type ty. */
 static wasmicc_cx_expr *cast_to_ref(
     cx_parser *p, const wasmicc_cx_type *ty, wasmicc_cx_expr *e, ref_cast_kind kind, wasmicc_span sp)
 {
@@ -3730,11 +3857,14 @@ static wasmicc_cx_expr *cast_to_ref(
         same = 0;
     } else {
         same = wasmicc_cx_type_equal_unqual(from, pt);
-        if (!same && kind != REFCAST_REINTERPRET && cx_type_is_record(from)) {
+        if (kind == REFCAST_CONST && !is_same_but_const(from, pt)) {
+            cx_error_types(p, sp, "const_cast cannot turn '%1' into '%2'; it only changes const", NULL, from, ty);
+        }
+        if (!same && (kind == REFCAST_STATIC || kind == REFCAST_C) && cx_type_is_record(from)) {
             up = cx_type_is_record(pt) && cx_is_derived(p, from, pt);
             down = cx_type_is_record(pt) && cx_is_derived(p, pt, from);
             if (!up && !down) {
-                wasmicc_cx_sym *conv = cx_find_conv_op_sym(from, pt, 1);
+                wasmicc_cx_sym *conv = cx_find_conv_op_sym(from, ty->kind == WASMICC_CX_RREF ? ty : pt, 1);
                 if (conv != NULL) {
                     e = cx_apply_conv_op(p, conv, e, sp);
                     from = e->type;
@@ -3746,6 +3876,16 @@ static wasmicc_cx_expr *cast_to_ref(
             cx_can_convert(p, e, wasmicc_cx_type_unqual(p->arena, pt))) {
             kind = REFCAST_STATIC; /* refers to a new value */
         }
+        if (kind == REFCAST_STATIC && !same && !up && !down && ty->kind == WASMICC_CX_LREF && !pt->is_const) {
+            cx_error_types(p, sp, "static_cast cannot turn '%1' into '%2'", NULL, from, ty);
+            return cx_int_lit(p, 0, p->soft_mode == CXSOFT_NONE ? cx_unknown_type(p) : pt, sp);
+        }
+        if ((kind == REFCAST_STATIC || kind == REFCAST_REINTERPRET) && (same || up || down || kind == REFCAST_REINTERPRET) &&
+            drops_const(from, pt) && cx_is_lvalue_expr(e)) {
+            cx_error_types(p, sp, "this cast would remove const from '%1'", "use const_cast", from, NULL);
+        }
+        if (kind == REFCAST_STATIC && up) cx_check_base_access(p, from, pt, sp);
+        if (kind == REFCAST_STATIC && down) cx_check_base_access(p, pt, from, sp);
         if ((same || up || down || kind != REFCAST_STATIC) && (cx_is_lvalue_expr(e) || e->is_xvalue)) {
             addr = e->is_xvalue && e->kind == WASMICC_CXEXPR_UNARY && e->as.unary.op == WASMICC_CUNOP_DEREF
                 ? e->as.unary.operand : cx_make_addr_of(p, e, sp);
@@ -3802,7 +3942,7 @@ static wasmicc_cx_expr *parse_temp_or_cast(cx_parser *p, const wasmicc_cx_type *
                 cx_error_convert(p, ty, arg, arg->span);
             }
         }
-        return cx_make_cast(p, ty, cx_decay(p, arg), sp);
+        return cast_to_value(p, ty, arg, REFCAST_C, sp);
     }
 }
 
@@ -4159,6 +4299,7 @@ static wasmicc_cx_expr *name_expr(cx_parser *p, const char *name, wasmicc_span s
     }
     if (sym != NULL && sym->kind == WASMICC_CXSYM_ENUM_CONST && !sym->is_tparam_nontype) {
         wasmicc_cx_expr *e = cx_alloc_expr(p, WASMICC_CXEXPR_INT_LIT, sp);
+        if (p->cur_class != NULL) cx_check_enumerator_access(p, p->cur_class, sym, sp);
         e->as.int_lit.val = sym->enum_val;
         e->type = sym->type;
         return e;
@@ -4286,7 +4427,10 @@ static wasmicc_cx_expr *class_value(cx_parser *p, const wasmicc_cx_type *rec, si
     }
     p->pos = end + 1u;
     p->pending_gt = 0;
-    if (es != NULL) return cx_int_lit(p, es->enum_val, es->type, sp);
+    if (es != NULL) {
+        cx_check_enumerator_access(p, rec, es, p->toks[end].span);
+        return cx_int_lit(p, es->enum_val, es->type, sp);
+    }
     cx_check_member_access_combined(p, rec, owner, cm, acc, sp);
     if (cm->kind == WASMICC_CXMEM_STATIC_VAR) return variable_expr(p, cm->sym, sp);
     return field_of_this(p, rec, owner, cm, sp);
@@ -4553,6 +4697,8 @@ static wasmicc_cx_expr *parse_primary(cx_parser *p)
         cx_match_kw(p, WASMICC_CPPKW_REINTERPRET_CAST)) {
         const wasmicc_cx_type *ty;
         wasmicc_cx_expr *arg;
+        const ref_cast_kind kind = t->subkind == WASMICC_CPPKW_STATIC_CAST ? REFCAST_STATIC
+            : t->subkind == WASMICC_CPPKW_CONST_CAST ? REFCAST_CONST : REFCAST_REINTERPRET;
         cx_expect_punct(p, WASMICC_CPPPUNCT_LT, "expected '<' before the type of the cast", "insert '<'");
         ty = parse_cast_type(p);
         cx_expect_punct(p, WASMICC_CPPPUNCT_GT, "expected '>' after the type of the cast", "insert '>'");
@@ -4560,10 +4706,10 @@ static wasmicc_cx_expr *parse_primary(cx_parser *p)
         arg = cx_parse_expr(p);
         cx_expect_punct(p, WASMICC_CPPPUNCT_RPAREN, "expected ')'", "insert ')'");
         if (ty != NULL && wasmicc_cx_type_is_ref(ty)) {
-            return cast_to_ref(p, ty, arg, t->subkind == WASMICC_CPPKW_STATIC_CAST ? REFCAST_STATIC : REFCAST_REINTERPRET, t->span);
+            return cast_to_ref(p, ty, arg, kind, t->span);
         }
         if (ty != NULL && cx_type_is_record(ty)) return cx_make_object(p, ty, &arg, 1u, CXINIT_DIRECT, t->span);
-        return cx_make_cast(p, ty, cx_decay(p, arg), t->span);
+        return cast_to_value(p, ty, arg, kind, t->span);
     }
     if (cx_at_kw(p, WASMICC_CPPKW_TYPENAME) ||
         (cx_at_kw(p, WASMICC_CPPKW_DECLTYPE) && !cx_decltype_scope_at(p, p->pos, NULL))) {
@@ -4573,7 +4719,11 @@ static wasmicc_cx_expr *parse_primary(cx_parser *p)
     }
     if (is_simple_type_kw(t)) {
         cx_decl_specs ds;
+        const size_t start = p->pos;
         cx_parse_decl_specs(p, &ds);
+        if (p->pos > start + 1u) {
+            cx_error_types(p, t->span, "only a type of one word can stand before '('", "write (%1)value or static_cast<%1>(value)", ds.type, NULL);
+        }
         return parse_temp_or_cast(p, ds.type, t->span);
     }
     if (cx_match_punct(p, WASMICC_CPPPUNCT_LPAREN)) {
@@ -5747,6 +5897,7 @@ static wasmicc_cx_expr *parse_postfix(cx_parser *p)
                 cx_expect_punct(p, WASMICC_CPPPUNCT_LPAREN, "expected '('", "insert '('");
                 if (cx_at_kw(p, WASMICC_CPPKW_VOID)) cx_advance(p);
                 cx_expect_punct(p, WASMICC_CPPPUNCT_RPAREN, "expected ')'", "insert ')'");
+                cx_check_dtor(p, drec, sp);
                 if (is_qual && drec != NULL && urec != NULL && urec != drec) {
                     uint32_t off = cx_compute_base_offset(urec, drec);
                     if (off != 0u) {
@@ -5818,6 +5969,7 @@ static wasmicc_cx_expr *parse_postfix(cx_parser *p)
                         if (cm == NULL) {
                             const wasmicc_cx_sym *es = cx_find_class_enumerator(lrec, mname);
                             if (es != NULL) {
+                                cx_check_enumerator_access(p, lrec, es, msp);
                                 e = cx_int_lit(p, es->enum_val, es->type, msp);
                                 continue;
                             }
@@ -5825,6 +5977,7 @@ static wasmicc_cx_expr *parse_postfix(cx_parser *p)
                         if (cm != NULL) {
                             if (cm->kind != WASMICC_CXMEM_METHOD) { /* of functions, the chosen one is checked */
                                 cx_check_member_access_combined(p, lrec, owner, cm, comb_acc, msp);
+                                if (!is_qual) cx_check_object_access(p, lrec, cm, msp);
                             }
                             if (cm->kind == WASMICC_CXMEM_STATIC_VAR && cm->sym != NULL) {
                                 wasmicc_cx_expr *si = cx_alloc_expr(p, WASMICC_CXEXPR_IDENT, msp);
@@ -6197,7 +6350,7 @@ wasmicc_cx_expr *cx_parse_cast(cx_parser *p)
                 return cx_make_object(p, ty, &arg, 1u, CXINIT_DIRECT, sp);
             }
             if (ty != NULL && wasmicc_cx_type_is_ref(ty)) return cast_to_ref(p, ty, cx_parse_cast(p), REFCAST_C, sp);
-            return cx_make_cast(p, ty, cx_parse_cast(p), sp);
+            return cast_to_value(p, ty, cx_parse_cast(p), REFCAST_C, sp);
         }
         p->pos = saved_pos;
     }
@@ -7337,6 +7490,7 @@ static void declare_bindings(
     }
     for (k = 0u; k < n && k < parts; ++k) {
         wasmicc_cx_expr *part;
+        const wasmicc_cx_member *m;
         wasmicc_cx_stmt *vd = cx_alloc_stmt(p, WASMICC_CXSTMT_VAR_DECL, names[k]->span);
         const wasmicc_cx_type *pt = ty->kind == WASMICC_CX_ARRAY ? ty->elem : ty->field_types[k], *declared = pt;
         if (ty->kind == WASMICC_CX_ARRAY) {
@@ -7350,6 +7504,8 @@ static void declare_bindings(
             part->as.member.base = obj;
             part->as.member.field_name = ty->c_type->fields[k].name;
             part->as.member.field = &ty->c_type->fields[k];
+            m = cx_find_class_member(ty, ty->c_type->fields[k].name, WASMICC_CXMEM_FIELD);
+            if (m != NULL) cx_check_member_access_combined(p, ty, ty, m, m->access, names[k]->span);
         }
         part->type = pt;
         if (!wasmicc_cx_type_is_ref(pt)) {
@@ -8308,12 +8464,15 @@ void cx_parse_top_decl(cx_parser *p, wasmicc_cx_tu *tu, size_t *tu_cap)
 
     {
         cx_decl_specs ds;
+        p->holds_access = 1;
         cx_parse_decl_specs(p, &ds);
         if (first_attrs.export_name != NULL) ds.attrs.export_name = first_attrs.export_name;
         if (first_attrs.import_module != NULL) ds.attrs.import_module = first_attrs.import_module;
         if (first_attrs.import_name != NULL) ds.attrs.import_name = first_attrs.import_name;
-        if (ends_type_decl(p, &ds)) return;
-        if (ds.has_no_type && report_no_type(p, p->pos)) return;
+        if (ends_type_decl(p, &ds) || (ds.has_no_type && report_no_type(p, p->pos))) {
+            cx_check_held_access(p, NULL);
+            return;
+        }
         do {
             cx_declarator decl;
             cx_place place;
@@ -8321,12 +8480,14 @@ void cx_parse_top_decl(cx_parser *p, wasmicc_cx_tu *tu, size_t *tu_cap)
             int ended;
             cx_parse_declarator(p, ds.type, 0, &decl);
             if (decl.name == NULL) {
+                cx_check_held_access(p, NULL);
                 cx_error_at(p, cx_peek(p)->span, "expected a name to declare", NULL);
                 return;
             }
             parse_attributes(p, &attrs);
             cx_save_place(p, &place);
             if (decl.qual_rec != NULL || decl.qual_ns != NULL) cx_enter_place(p, decl.qual_ns, decl.qual_rec);
+            cx_check_held_access(p, decl.name);
             ended = decl.qual_rec != NULL ? cx_define_member_outside(p, &ds, &decl)
                                           : parse_ns_member(p, tu, tu_cap, &ds, &decl, &attrs);
             cx_restore_place(p, &place);

@@ -937,6 +937,11 @@ static int code_may_access(const cx_parser *p, const wasmicc_cx_type *rec, wasmi
     return 0;
 }
 
+static const char *member_text(cx_parser *p, const wasmicc_cx_member *m)
+{
+    return m->is_conversion ? cx_join(p, "operator ", cx_type_text(p, m->type->ret), "") : m->name;
+}
+
 /* Reports a member of rec that the code being read may not use. */
 void cx_check_member_access(
     cx_parser *p, const wasmicc_cx_type *rec, const wasmicc_cx_member *m, wasmicc_span sp)
@@ -949,12 +954,12 @@ void cx_check_member_access(
     }
     cx_error_with(p, sp, m->access == WASMICC_CXACC_PRIVATE ? "'%1' is private in '%2'"
                          : m->access == WASMICC_CXACC_PROTECTED ? "'%1' is protected in '%2'" : "'%1' cannot be used outside '%2'",
-                  NULL, m->is_conversion ? "operator" : m->name, cx_type_text(p, rec), NULL);
+                  NULL, member_text(p, m), cx_type_text(p, rec), NULL);
 }
 
-/* Checks access to function fn of rec or a base class, or to the template td that it was made from. */
+/* Checks access to function fn of rec or a base class, or to the template td that it was made from; on_object: called on a rec. */
 void cx_check_fn_access(
-    cx_parser *p, const wasmicc_cx_type *rec, const wasmicc_cx_sym *fn, const cx_template_def *td, wasmicc_span sp)
+    cx_parser *p, const wasmicc_cx_type *rec, const wasmicc_cx_sym *fn, const cx_template_def *td, int on_object, wasmicc_span sp)
 {
     const wasmicc_cx_type *named_in = rec;
     wasmicc_cx_access inherited = WASMICC_CXACC_PUBLIC;
@@ -970,9 +975,67 @@ void cx_check_fn_access(
             if (!is_it) continue;
             cx_check_member_access_combined(p, named_in, m->owner_class != NULL ? m->owner_class : rec, m,
                 wasmicc_cx_combine_access(inherited, m->access), sp);
+            if (on_object) cx_check_object_access(p, named_in, m, sp);
             return;
         }
     }
+}
+
+static const wasmicc_cx_type *base_of(const wasmicc_cx_type *t)
+{
+    t = t->cls != NULL ? t->cls->base_class : NULL;
+    return t != NULL && t->unqual_self != NULL ? t->unqual_self : t;
+}
+
+/* The access that something of base class found has as a member of n; 0 when n cannot name it at all. */
+static int access_from(
+    const wasmicc_cx_type *n, const wasmicc_cx_type *found, wasmicc_cx_access access, wasmicc_cx_access *out)
+{
+    if (n == NULL) return 0;
+    if (n == found) {
+        *out = access;
+        return 1;
+    }
+    if (!access_from(base_of(n), found, access, out) || *out == WASMICC_CXACC_PRIVATE) return 0;
+    *out = wasmicc_cx_combine_access(n->cls->base_access, *out);
+    return 1;
+}
+
+/* Says whether the code being read may use something of base class found through class n. */
+static int may_reach(const cx_parser *p, const wasmicc_cx_type *n, const wasmicc_cx_type *found, wasmicc_cx_access access)
+{
+    for (; n != NULL; n = base_of(n)) {
+        wasmicc_cx_access acc;
+        if (access_from(n, found, access, &acc) && code_may_access(p, n, acc)) return 1;
+        if (n == found || !code_may_access(p, n, n->cls->base_access)) return 0;
+    }
+    return 1;
+}
+
+/* Reports that the first base class on the way from n to found is not public. */
+static void report_hidden_base(cx_parser *p, const char *name, const wasmicc_cx_type *n, const wasmicc_cx_type *found, wasmicc_span sp)
+{
+    while (n != found && n->cls->base_access == WASMICC_CXACC_PUBLIC && base_of(n) != NULL) n = base_of(n);
+    if (n == found) return;
+    if (name != NULL) {
+        cx_error_with(p, sp, n->cls->base_access == WASMICC_CXACC_PRIVATE
+                          ? "'%1' cannot be used here, because '%2' inherits '%3' privately"
+                          : "'%1' cannot be used here, because '%2' inherits '%3' as protected",
+                      NULL, name, cx_type_text(p, n), cx_type_text(p, base_of(n)));
+    } else {
+        cx_error_types(p, sp, n->cls->base_access == WASMICC_CXACC_PRIVATE ? "'%1' inherits '%2' privately, so it does not convert here"
+                                                                           : "'%1' inherits '%2' as protected, so it does not convert here",
+                       "write 'public %2'", n, base_of(n));
+    }
+}
+
+/* Checks a conversion from class from to its base class to. */
+void cx_check_base_access(cx_parser *p, const wasmicc_cx_type *from, const wasmicc_cx_type *to, wasmicc_span sp)
+{
+    if (from->unqual_self != NULL) from = from->unqual_self;
+    if (to->unqual_self != NULL) to = to->unqual_self;
+    if (from->cls == NULL || from == to || may_reach(p, from, to, WASMICC_CXACC_PUBLIC)) return;
+    report_hidden_base(p, NULL, from, to, sp);
 }
 
 /* Checks access to member m of owner, found through its derived class named_in, where its access is comb_acc. */
@@ -980,19 +1043,156 @@ void cx_check_member_access_combined(
     cx_parser *p, const wasmicc_cx_type *named_in, const wasmicc_cx_type *owner, const wasmicc_cx_member *m,
     wasmicc_cx_access comb_acc, wasmicc_span sp)
 {
-    if (m == NULL) return;
-    if (named_in != NULL && named_in->unqual_self != NULL) named_in = named_in->unqual_self;
-    if (named_in != NULL && m->access != WASMICC_CXACC_PRIVATE && code_may_access(p, named_in, comb_acc)) return;
-    if (p->cur_class != NULL) {
-        if (owner != NULL && p->cur_class->c_type != NULL && owner->c_type == p->cur_class->c_type) return;
-        if (m->access == WASMICC_CXACC_PROTECTED && owner != NULL &&
-            wasmicc_cx_is_derived_from(p->cur_class, owner, NULL, NULL)) {
+    const wasmicc_cx_type *found;
+    if (m == NULL || named_in == NULL) return;
+    if (named_in->unqual_self != NULL) named_in = named_in->unqual_self;
+    for (found = named_in; found != NULL && found->cls != NULL; found = base_of(found)) {
+        if (m >= found->cls->members && m < found->cls->members + found->cls->member_count) break;
+    }
+    if (found == NULL || found->cls == NULL) {
+        if (comb_acc != WASMICC_CXACC_PUBLIC && !code_may_access(p, named_in, comb_acc)) cx_check_member_access(p, owner, m, sp);
+        return;
+    }
+    if (may_reach(p, named_in, found, m->access)) return;
+    if (p->holds_access && p->soft_mode == CXSOFT_NONE) {
+        cx_held_access *h = (cx_held_access *)wasmicc_arena_calloc(p->arena, 1u, sizeof(cx_held_access));
+        h->named_in = named_in;
+        h->member = m;
+        h->span = sp;
+        h->next = p->held;
+        p->held = h;
+        return;
+    }
+    if (m->access == WASMICC_CXACC_PUBLIC || code_may_access(p, found, m->access)) {
+        report_hidden_base(p, member_text(p, m), named_in, found, sp);
+    } else {
+        cx_check_member_access(p, found, m, sp);
+    }
+}
+
+/* Checks each refused access again, now that the function called fn_name and its class are known. */
+void cx_check_held_access(cx_parser *p, const char *fn_name)
+{
+    const cx_held_access *h = p->held;
+    const char *saved_fn = p->cur_func_name;
+    p->holds_access = 0;
+    p->held = NULL;
+    if (fn_name != NULL) p->cur_func_name = fn_name;
+    for (; h != NULL; h = h->next) {
+        cx_check_member_access_combined(p, h->named_in, NULL, h->member, h->member->access, h->span);
+    }
+    p->cur_func_name = saved_fn;
+}
+
+/* Checks access to enumerator es of rec, if it is one. */
+void cx_check_enumerator_access(cx_parser *p, const wasmicc_cx_type *rec, const wasmicc_cx_sym *es, wasmicc_span sp)
+{
+    const wasmicc_cx_type *c = rec->unqual_self != NULL ? rec->unqual_self : rec;
+    for (rec = c; c != NULL && c->cls != NULL; c = base_of(c)) {
+        wasmicc_cx_member m;
+        if (cx_lookup_sym_in((const cx_scope *)c->cls->scope, es->name) != es) continue;
+        if (may_reach(p, rec, c, es->access)) return;
+        if (es->access == WASMICC_CXACC_PUBLIC || code_may_access(p, c, es->access)) {
+            report_hidden_base(p, es->name, rec, c, sp);
             return;
         }
+        memset(&m, 0, sizeof(m));
+        m.kind = WASMICC_CXMEM_STATIC_VAR;
+        m.access = es->access;
+        m.name = es->name;
+        cx_check_member_access(p, c, &m, sp);
+        return;
     }
-    if (comb_acc == WASMICC_CXACC_PUBLIC) return;
-    cx_check_member_access(p, owner, m, sp);
 }
+
+/* Checks access to a type called by its plain name, which a class around this code may have from a base class. */
+void cx_check_type_name_access(cx_parser *p, const wasmicc_cx_sym *sym, wasmicc_span sp)
+{
+    const cx_scope *s;
+    for (s = p->scope; s != NULL && sym->name != NULL && cx_lookup_sym_in(s, sym->name) == NULL; s = s->parent) {
+        const wasmicc_cx_type *owner = NULL;
+        const wasmicc_cx_member *m = s->class_scope == NULL ? NULL
+            : cx_find_member_in_hierarchy(s->class_scope, sym->name, WASMICC_CXMEM_TYPEDEF, &owner, NULL);
+        if (m == NULL) continue;
+        if (m->type == sym->type) cx_check_member_access_combined(p, s->class_scope, owner, m, m->access, sp);
+        return;
+    }
+}
+
+/* A derived class may use a protected member only through objects of its own type; checks that for member m of obj. */
+void cx_check_object_access(cx_parser *p, const wasmicc_cx_type *obj, const wasmicc_cx_member *m, wasmicc_span sp)
+{
+    const wasmicc_cx_type *c = obj;
+    if (m->access != WASMICC_CXACC_PROTECTED || m->is_static ||
+        (m->kind != WASMICC_CXMEM_FIELD && m->kind != WASMICC_CXMEM_METHOD && m->kind != WASMICC_CXMEM_TEMPLATE)) {
+        return;
+    }
+    if (c->unqual_self != NULL) c = c->unqual_self;
+    for (; c != NULL && c->cls != NULL; c = base_of(c)) {
+        if (code_may_access(p, c, WASMICC_CXACC_PRIVATE)) return;
+        if (m >= c->cls->members && m < c->cls->members + c->cls->member_count) break;
+    }
+    if (c == NULL || c->cls == NULL) return;
+    cx_error_with(p, sp, "'%1' is protected in '%2', so a derived class can only use it on objects of its own type", NULL,
+                  member_text(p, m), cx_type_text(p, c), NULL);
+}
+
+typedef enum dtor_state { DTOR_USABLE, DTOR_DELETED, DTOR_PRIVATE, DTOR_PROTECTED } dtor_state;
+
+static const wasmicc_cx_type *class_in(const wasmicc_cx_type *t)
+{
+    while (t != NULL && t->kind == WASMICC_CX_ARRAY) t = t->elem;
+    if (t == NULL || !cx_type_is_record(t)) return NULL;
+    if (t->unqual_self != NULL) t = t->unqual_self;
+    return t->cls != NULL ? t : NULL;
+}
+
+/* Says whether the code being read, or class user when it is not NULL, can destroy a rec; *out_part is then the part it cannot. */
+static dtor_state dtor_state_of(
+    const cx_parser *p, const wasmicc_cx_type *user, const wasmicc_cx_type *rec, int parts_only, const wasmicc_cx_type **out_part)
+{
+    const wasmicc_cx_class_info *ci = rec->cls;
+    const wasmicc_cx_type *part = class_in(ci->base_class);
+    dtor_state st = DTOR_USABLE;
+    size_t i;
+    for (i = 0u; !parts_only && i < ci->member_count; ++i) {
+        const wasmicc_cx_member *m = &ci->members[i];
+        if (m->kind != WASMICC_CXMEM_DTOR) continue;
+        *out_part = rec;
+        if (m->is_deleted) return DTOR_DELETED;
+        if (m->access != WASMICC_CXACC_PUBLIC &&
+            !(user != NULL ? class_may_access(user, rec, m->access) : code_may_access(p, rec, m->access))) {
+            return m->access == WASMICC_CXACC_PRIVATE ? DTOR_PRIVATE : DTOR_PROTECTED;
+        }
+        if (!m->is_defaulted) return DTOR_USABLE; /* checked where its body is */
+    }
+    if (part != NULL) st = dtor_state_of(p, rec, part, 0, out_part);
+    for (i = 0u; st == DTOR_USABLE && i < ci->member_count; ++i) {
+        part = cx_lives_with(rec, &ci->members[i]) ? class_in(ci->members[i].type) : NULL;
+        if (part != NULL) st = dtor_state_of(p, rec, part, 0, out_part);
+    }
+    return st;
+}
+
+static void check_dtor(cx_parser *p, const wasmicc_cx_type *ty, int parts_only, wasmicc_span sp)
+{
+    static const char *const own[] = { NULL, "the destructor of '%1' is deleted", "the destructor of '%1' is private",
+                                       "the destructor of '%1' is protected" };
+    static const char *const inner[] = { NULL, "'%1' cannot be destroyed, because the destructor of '%2' in it is deleted",
+                                         "'%1' cannot be destroyed, because the destructor of '%2' in it is private",
+                                         "'%1' cannot be destroyed, because the destructor of '%2' in it is protected" };
+    const wasmicc_cx_type *rec = class_in(ty), *part = NULL;
+    dtor_state st;
+    if (rec == NULL || p->in_unevaluated || cx_type_is_dependent(rec)) return;
+    st = dtor_state_of(p, NULL, rec, parts_only, &part);
+    if (st != DTOR_USABLE) cx_error_types(p, sp, part == rec ? own[st] : inner[st], NULL, rec, part);
+}
+
+/* Checks that the code being read can destroy an object of type ty. */
+void cx_check_dtor(cx_parser *p, const wasmicc_cx_type *ty, wasmicc_span sp) { check_dtor(p, ty, 0, sp); }
+
+/* Checks that the destructor of rec can destroy its base class and members. */
+void cx_check_parts_dtor(cx_parser *p, const wasmicc_cx_type *rec, wasmicc_span sp) { check_dtor(p, rec, 1, sp); }
 
 static int is_punct_at(const cx_parser *p, size_t pos, wasmicc_cpp_punct_id pu)
 {
@@ -1142,6 +1342,9 @@ int cx_resolve_qualified_mut_ex(
             const char *mname = p->toks[pos].text;
             const wasmicc_cx_type *owner = NULL;
             const wasmicc_cx_member *cm = cx_find_member_in_hierarchy(cur_rec, mname, -1, &owner, NULL);
+            if (cm != NULL && cm->kind == WASMICC_CXMEM_TYPEDEF) {
+                cx_check_member_access_combined(p, cur_rec, owner, cm, cm->access, p->toks[pos].span);
+            }
             if (cm != NULL && cm->kind == WASMICC_CXMEM_TYPEDEF && cm->type != NULL &&
                 pos + 1u < p->count && p->toks[pos + 1u].kind == WASMICC_TOK_PUNCT &&
                 p->toks[pos + 1u].subkind == WASMICC_CPPPUNCT_COLONCOLON) {
@@ -1161,6 +1364,7 @@ int cx_resolve_qualified_mut_ex(
             {
                 const wasmicc_cx_sym *es = cx_find_class_enumerator(cur_rec, mname);
                 if (es != NULL) {
+                    cx_check_enumerator_access(p, cur_rec, es, p->toks[pos].span);
                     *out_is_enum_val = 1;
                     *out_enum_ty = es->type;
                     *out_enum_val = es->enum_val;
@@ -1504,6 +1708,7 @@ void cx_collect_adl_cands_for_type(
 static wasmicc_cx_sym *find_conv_op(
     const wasmicc_cx_type *src_cls, const wasmicc_cx_type *dst, int allow_explicit, int is_const)
 {
+    const wasmicc_cx_type *to = wasmicc_cx_type_strip_ref(dst);
     wasmicc_cx_sym *near = NULL, *second = NULL;
     size_t i;
     while (src_cls != NULL) {
@@ -1518,9 +1723,9 @@ static wasmicc_cx_sym *find_conv_op(
             }
             if (wasmicc_cx_type_equal_unqual(m->type->ret, dst)) return m->sym;
             ret = wasmicc_cx_type_strip_ref(m->type->ret);
-            if (near == NULL && wasmicc_cx_type_equal_unqual(ret, wasmicc_cx_type_strip_ref(dst))) near = m->sym;
-            if (second == NULL && !m->is_explicit && dst->kind != WASMICC_CX_ENUM && wasmicc_cx_type_is_arith(ret) &&
-                wasmicc_cx_type_is_arith(dst)) {
+            if (near == NULL && wasmicc_cx_type_equal_unqual(ret, to)) near = m->sym;
+            if (second == NULL && !m->is_explicit && to->kind != WASMICC_CX_ENUM && wasmicc_cx_type_is_arith(ret) &&
+                wasmicc_cx_type_is_arith(to) && !(dst->kind == WASMICC_CX_RREF && m->type->ret->kind == WASMICC_CX_LREF)) {
                 second = m->sym;
             }
         }

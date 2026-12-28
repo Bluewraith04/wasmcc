@@ -1054,7 +1054,9 @@ wasmicc_cx_stmt *cx_emit_dtor_call_stmt(
 void cx_register_scope_dtor(cx_parser *p, wasmicc_cx_sym *sym, const wasmicc_cx_type *ty)
 {
     cx_scope *s = p->scope;
-    if (s == NULL || sym == NULL || !wasmicc_cx_type_has_dtor(ty)) return;
+    if (s == NULL || sym == NULL) return;
+    cx_check_dtor(p, ty, sym->span);
+    if (!wasmicc_cx_type_has_dtor(ty)) return;
     if (s->dtor_count == s->dtor_cap) {
         size_t nc = s->dtor_cap == 0u ? 8u : s->dtor_cap * 2u;
         cx_dtor_var *nd = (cx_dtor_var *)wasmicc_arena_alloc(p->arena, nc * sizeof(cx_dtor_var));

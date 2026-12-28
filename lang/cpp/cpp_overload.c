@@ -469,7 +469,7 @@ static wasmicc_cx_sym *pick_tmpl_for_target(cx_parser *p, const wasmicc_cx_expr 
         best_cnt = cnt;
     }
     if (best == NULL) return NULL;
-    cx_check_fn_access(p, e->as.overload_set.obj_type, NULL, cx_tmpl_canon(best), e->span);
+    cx_check_fn_access(p, e->as.overload_set.obj_type, NULL, cx_tmpl_canon(best), 0, e->span);
     return cx_declare_func_template(p, best, best_args, best_cnt, e->span);
 }
 
@@ -507,7 +507,7 @@ wasmicc_cx_expr *cx_coerce_overload_for_target(
             }
         }
         if (pick == NULL) pick = e->as.overload_set.syms[0];
-        cx_check_fn_access(p, e->as.overload_set.owner_class, pick, NULL, e->span);
+        cx_check_fn_access(p, e->as.overload_set.owner_class, pick, NULL, 0, e->span);
         if (mp_ty == NULL || mp_ty->kind != WASMICC_CX_MEMPTR) {
             mp_ty = (e->type != NULL && e->type->kind == WASMICC_CX_MEMPTR)
                 ? e->type : wasmicc_cx_type_memptr(p->arena, e->as.overload_set.owner_class, pick->type);
@@ -534,7 +534,7 @@ wasmicc_cx_expr *cx_coerce_overload_for_target(
         cx_error_always(p, e->span, "cannot tell which function template instance is meant", NULL);
         return cx_alloc_expr(p, WASMICC_CXEXPR_INT_LIT, e->span);
     }
-    cx_check_fn_access(p, e->as.overload_set.obj_type, pick, NULL, e->span);
+    cx_check_fn_access(p, e->as.overload_set.obj_type, pick, NULL, 0, e->span);
     cx_use_fn(p, pick);
     {
         wasmicc_cx_expr *id = cx_alloc_expr(p, WASMICC_CXEXPR_IDENT, e->span);
@@ -1040,6 +1040,7 @@ wasmicc_cx_expr *cx_apply_conv_op(
     cx_parser *p, wasmicc_cx_sym *conv_sym, wasmicc_cx_expr *obj, wasmicc_span sp)
 {
     wasmicc_cx_expr **aa = (wasmicc_cx_expr **)wasmicc_arena_alloc(p->arena, sizeof(wasmicc_cx_expr *));
+    cx_check_fn_access(p, obj->type, conv_sym, NULL, 1, sp);
     cx_use_fn(p, conv_sym);
     aa[0] = cx_is_lvalue_expr(obj) ? cx_make_addr_of(p, obj, sp)
         : cx_bind_ref_arg(p, wasmicc_cx_type_lref(p->arena, wasmicc_cx_type_qual(p->arena, obj->type, 1, 0)), obj, sp);
@@ -1053,6 +1054,16 @@ wasmicc_cx_expr *cx_apply_conv_op(
 static wasmicc_cx_expr *convert_arg(
     cx_parser *p, const wasmicc_cx_type *pt, wasmicc_cx_expr *a, const cx_ics *ics)
 {
+    const wasmicc_cx_type *to = pt == NULL ? NULL : wasmicc_cx_type_is_ref(pt) || pt->kind == WASMICC_CX_PTR ? pt->pointee : pt;
+    const wasmicc_cx_type *from = a->type != NULL && pt != NULL && pt->kind == WASMICC_CX_PTR ? a->type->pointee : a->type;
+    if (to != NULL && from != NULL && cx_type_is_record(to) && cx_type_is_record(from) &&
+        !wasmicc_cx_type_equal_unqual(from, to) && cx_is_derived(p, from, to)) {
+        cx_check_base_access(p, from, to, a->span);
+    }
+    if (pt != NULL && pt->kind == WASMICC_CX_LREF && a->type != NULL && a->type->is_const && !pt->pointee->is_const &&
+        cx_is_lvalue_expr(a) && (wasmicc_cx_type_equal_unqual(a->type, pt->pointee) || cx_is_derived(p, a->type, pt->pointee))) {
+        cx_error_types(p, a->span, "'%1' could change this value, but it is const", "write 'const %2 &'", pt, pt->pointee);
+    }
     if (pt == NULL) return cx_decay(p, a);
     if (wasmicc_cx_type_is_ref(pt)) {
         if (a->kind == WASMICC_CXEXPR_BRACED_INIT) {
@@ -1178,7 +1189,7 @@ static wasmicc_cx_expr *resolve_set(
         cx_error_with(p, sp, "'%1' needs an object, because it is not static", NULL, chosen->name, NULL, NULL);
         return cx_int_lit(p, 0, p->soft_mode == CXSOFT_NONE ? cx_unknown_type(p) : wasmicc_cx_type_prim(WASMICC_CX_INT), sp);
     }
-    cx_check_fn_access(p, obj_ty, chosen, best->td, sp);
+    cx_check_fn_access(p, obj_ty, chosen, best->td, chosen->is_member_func && !is_qualified, sp);
     cx_use_fn(p, chosen);
 
     fty = chosen->type;
@@ -1405,6 +1416,17 @@ static int operands_fit(cx_parser *p, wasmicc_c_binop op, wasmicc_cx_expr *l, wa
     }
 }
 
+/* Checks the conversion of one of two pointers to the base class that the other one points to. */
+static void check_pointer_pair(cx_parser *p, const wasmicc_cx_type *a, const wasmicc_cx_type *b, wasmicc_span sp)
+{
+    if (a->kind != WASMICC_CX_PTR || b->kind != WASMICC_CX_PTR) return;
+    a = a->pointee;
+    b = b->pointee;
+    if (!cx_type_is_record(a) || !cx_type_is_record(b)) return;
+    if (cx_is_derived(p, a, b)) cx_check_base_access(p, a, b, sp);
+    else if (cx_is_derived(p, b, a)) cx_check_base_access(p, b, a, sp);
+}
+
 /* Converts both operands of a built-in operator to values and reports the ones it does not take. */
 void cx_fit_operands(cx_parser *p, wasmicc_c_binop op, wasmicc_cx_expr **io_l, wasmicc_cx_expr **io_r, wasmicc_span sp)
 {
@@ -1416,7 +1438,13 @@ void cx_fit_operands(cx_parser *p, wasmicc_c_binop op, wasmicc_cx_expr **io_l, w
     *io_l = cx_decay(p, *io_l);
     *io_r = cx_decay(p, *io_r);
     if ((*io_l)->type == NULL || (*io_r)->type == NULL || cx_type_is_dependent((*io_l)->type) ||
-        cx_type_is_dependent((*io_r)->type) || operands_fit(p, op, *io_l, *io_r)) {
+        cx_type_is_dependent((*io_r)->type)) {
+        return;
+    }
+    if (operands_fit(p, op, *io_l, *io_r)) {
+        if (op != WASMICC_CBIN_COMMA && op != WASMICC_CBIN_LOGAND && op != WASMICC_CBIN_LOGOR) {
+            check_pointer_pair(p, (*io_l)->type, (*io_r)->type, sp);
+        }
         return;
     }
     cx_error_operands(p, sp, cx_binop_to_opname(op) != NULL ? cx_binop_to_opname(op) + 8 : ",", (*io_l)->type, (*io_r)->type);
@@ -1538,12 +1566,14 @@ wasmicc_cx_expr *cx_coerce_for_target(
             cx_type_is_record(dst_ty->pointee) && cx_type_is_record(st->pointee) &&
             !wasmicc_cx_type_equal_unqual(st->pointee, dst_ty->pointee) &&
             cx_is_derived(p, st->pointee, dst_ty->pointee)) {
+            cx_check_base_access(p, st->pointee, dst_ty->pointee, e->span);
             return cx_make_cast(p, dst_ty, e, sp);
         }
     }
     if (cx_type_is_record(dst_ty) && e->type != NULL && cx_type_is_record(e->type) &&
         !wasmicc_cx_type_equal_unqual(e->type, dst_ty) &&
         cx_is_derived(p, e->type, dst_ty)) {
+        cx_check_base_access(p, e->type, dst_ty, e->span);
         return cx_step_to_owner_expr(p, e, 0, e->type, dst_ty, sp);
     }
     eval_expr_ics(p, e, dst_ty, &ics);
