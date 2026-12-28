@@ -184,6 +184,21 @@ typedef struct cx_ppack_binding {
     size_t count;
 } cx_ppack_binding;
 
+/* A local variable that gets its value where it is declared, so no jump may pass it. */
+typedef struct cx_started_var {
+    const char *name;
+    size_t pos;      /* the token after its declaration */
+    int is_reported; /* a jump past it was reported */
+} cx_started_var;
+
+/* A label or goto of a function. */
+typedef struct cx_jump_point {
+    const char *name;
+    size_t pos;
+    const struct cx_scope *scope;
+    wasmicc_span span;
+} cx_jump_point;
+
 typedef struct cx_scope {
     cx_scope_kind kind;
     int is_tparams; /* holds the arguments of a template */
@@ -212,6 +227,16 @@ typedef struct cx_scope {
     int64_t *cases; /* the values that the switch of this scope has */
     size_t case_count;
     size_t case_cap;
+    int has_default;
+    cx_started_var *started;
+    size_t started_count;
+    size_t started_cap;
+    cx_jump_point *fn_labels; /* of the function that this scope starts */
+    size_t fn_label_count;
+    size_t fn_label_cap;
+    cx_jump_point *fn_gotos;
+    size_t fn_goto_count;
+    size_t fn_goto_cap;
     cx_tpack_binding *tpacks;
     size_t tpack_count;
     size_t tpack_cap;
@@ -816,6 +841,8 @@ const wasmicc_cx_member *cx_find_special(const wasmicc_cx_type *rec, cx_special_
 int cx_copy_is_trivial(const wasmicc_cx_type *t, cx_special_op op);
 int cx_lives_with(const wasmicc_cx_type *rec, const wasmicc_cx_member *m);
 int cx_type_is_nontrivial(const wasmicc_cx_type *ty);
+int cx_is_bits(const wasmicc_cx_expr *place);
+int cx_check_pointee_size(cx_parser *p, const wasmicc_cx_type *t, wasmicc_span sp);
 wasmicc_cx_expr *cx_make_xvalue_wrap(cx_parser *p, wasmicc_cx_expr *lval, wasmicc_span sp);
 void cx_ensure_implicit_special_members(cx_parser *p, wasmicc_cx_type *rec, wasmicc_span sp);
 wasmicc_cx_member *cx_match_class_ctor_decl(const wasmicc_cx_type *rec, const wasmicc_cx_type *fty);

@@ -598,6 +598,8 @@ wasmicc_cx_expr *cx_bind_ref_arg(
         if (cx_is_lvalue_expr(rhs)) {
             cx_error_types(p, sp, "'%1' needs a value that may be moved from, not a variable", "use std::move", ref_ty, NULL);
         }
+    } else if (cx_is_bits(rhs)) { /* a const reference names a copy */
+        if (!pt->is_const) cx_error_types(p, sp, "'%1' cannot refer to a bit-field, which has no address", NULL, ref_ty, NULL);
     } else if (cx_is_lvalue_expr(rhs)) {
         wasmicc_cx_expr *addr = cx_make_addr_of(p, rhs, sp);
         const wasmicc_cx_type *rt = rhs->type;
@@ -609,7 +611,7 @@ wasmicc_cx_expr *cx_bind_ref_arg(
         addr->type = wasmicc_cx_type_ptr(p->arena, pt);
         return addr;
     }
-    if (ref_ty->kind == WASMICC_CX_LREF && !holds_const(pt)) {
+    if (ref_ty->kind == WASMICC_CX_LREF && !holds_const(pt) && !cx_is_bits(rhs)) {
         cx_error_types(p, sp, "'%1' needs a variable, not a value", NULL, ref_ty, NULL);
     }
     if (rhs->kind == WASMICC_CXEXPR_STMT_EXPR && rhs->as.stmt_expr.value != NULL &&
@@ -1427,6 +1429,16 @@ static void check_pointer_pair(cx_parser *p, const wasmicc_cx_type *a, const was
     else if (cx_is_derived(p, b, a)) cx_check_base_access(p, b, a, sp);
 }
 
+/* Reports a step from a pointer of type t when what it points to has no size; 0 after an error. */
+int cx_check_pointee_size(cx_parser *p, const wasmicc_cx_type *t, wasmicc_span sp)
+{
+    if (t->kind != WASMICC_CX_PTR || t->pointee == NULL) return 1;
+    if (t->pointee->kind != WASMICC_CX_VOID && t->pointee->kind != WASMICC_CX_FUNC) return 1;
+    cx_error_types(p, sp, "arithmetic on '%1' is not possible, because what it points to has no size",
+                   t->pointee->kind == WASMICC_CX_VOID ? "cast it to 'char *'" : NULL, t, NULL);
+    return 0;
+}
+
 /* Converts both operands of a built-in operator to values and reports the ones it does not take. */
 void cx_fit_operands(cx_parser *p, wasmicc_c_binop op, wasmicc_cx_expr **io_l, wasmicc_cx_expr **io_r, wasmicc_span sp)
 {
@@ -1442,6 +1454,10 @@ void cx_fit_operands(cx_parser *p, wasmicc_c_binop op, wasmicc_cx_expr **io_l, w
         return;
     }
     if (operands_fit(p, op, *io_l, *io_r)) {
+        if ((op == WASMICC_CBIN_ADD || op == WASMICC_CBIN_SUB) &&
+            (!cx_check_pointee_size(p, (*io_l)->type, sp) || !cx_check_pointee_size(p, (*io_r)->type, sp))) {
+            return;
+        }
         if (op != WASMICC_CBIN_COMMA && op != WASMICC_CBIN_LOGAND && op != WASMICC_CBIN_LOGOR) {
             check_pointer_pair(p, (*io_l)->type, (*io_r)->type, sp);
         }
@@ -1475,6 +1491,9 @@ wasmicc_cx_expr *cx_fit_operand(cx_parser *p, wasmicc_c_unop op, wasmicc_cx_expr
     case WASMICC_CUNOP_BITNOT: ok = wasmicc_cx_type_is_int(t); break;
     case WASMICC_CUNOP_POS:    ok = wasmicc_cx_type_is_arith(t) || t->kind == WASMICC_CX_PTR; break;
     default:                   ok = wasmicc_cx_type_is_arith(t); break;
+    }
+    if (ok && op == WASMICC_CUNOP_DEREF && t->pointee->kind == WASMICC_CX_VOID) {
+        cx_error_types(p, sp, "'*' cannot read through '%1'", "cast it to a pointer to the type it points to", t, NULL);
     }
     if (!ok && op == WASMICC_CUNOP_DEREF) cx_error_types(p, sp, "'*' needs a pointer, not '%1'", NULL, t, NULL);
     else if (!ok) cx_error_operands(p, sp, op == WASMICC_CUNOP_BITNOT ? "~" : op == WASMICC_CUNOP_POS ? "+" : "-", t, NULL);

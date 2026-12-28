@@ -180,6 +180,9 @@ static void merge_default_args(cx_parser *p, wasmicc_cx_sym *sym, const cx_decla
     args = (wasmicc_cx_expr **)wasmicc_arena_calloc(p->arena, n, sizeof(wasmicc_cx_expr *));
     for (k = 0u; k < n; ++k) {
         args[k] = sym->default_args != NULL && k < sym->default_arg_count ? sym->default_args[k] : NULL;
+        if (args[k] != NULL && decl->default_args[k] != NULL && p->in_outside == CXOUT_NONE) {
+            cx_error_always(p, decl->param_spans[k], "this parameter has a default value already", "remove this one");
+        }
         if (args[k] == NULL) args[k] = decl->default_args[k];
     }
     sym->default_args = args;

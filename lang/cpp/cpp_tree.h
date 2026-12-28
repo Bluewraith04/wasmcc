@@ -71,7 +71,7 @@ typedef struct wasmicc_cx_sym {
     wasmicc_cx_expr **default_args;
     size_t default_arg_count;
     void *fn_body; /* the frontend's record for a body parsed on first use */
-    int is_defined;       /* a function of a namespace whose body was seen */
+    int is_defined;       /* a function or variable of a namespace whose definition was seen */
     int is_declared;      /* the file's declaration list has it */
     int is_used;          /* code that is kept refers to it */
     int is_elided;        /* a temporary that is built directly in the object it initialises */

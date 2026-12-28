@@ -1289,6 +1289,11 @@ wasmicc_cx_expr *cx_record_constant(
         }
         return init;
     }
+    if (init == NULL && sym->is_constexpr && *out->cnt > start &&
+        !cx_eval_object(p->arena, sym, init, *out->stmts + start, *out->cnt - start) &&
+        (p->diags == NULL || p->diags->error_count == 0u)) {
+        cx_error_always(p, sp, "the value of a constexpr variable must be a constant", NULL);
+    }
     if (init == NULL || !sym->type->is_const) return init;
     if (!cx_eval_int(init, &sym->const_int_val)) {
         if (sym->is_constexpr) {

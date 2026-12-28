@@ -4471,4 +4471,134 @@ int main() {
 }
 `,
     }),
+    tut({
+        id: "t_repeated_names", title: "T332: declarations that may repeat or hide a name, and declarations after labels",
+        code: c`#include <cstdio>
+#include <string>
+typedef void None;
+typedef int Num;
+typedef int Num;
+using Num = int;
+struct Point { int x = 1; };
+typedef struct Point Point;
+struct size { int v; };
+int size(int n) { return n + 1; }
+extern int total;
+extern int total;
+int total = 4;
+extern int total;
+extern int table[];
+int table[3] = {5, 6, 7};
+extern const int limit;
+constexpr int limit = 9;
+int plain(void) { return 1; }
+int plain2(None) { return 2; }
+int added(int a, int b = 3);
+int added(int a, int b);
+int added(int a = 2, int b);
+int added(int a, int b) { return a * 10 + b; }
+enum Level : int;
+enum Level : int { low, high = 5 };
+int first(int n) { return n; }
+int second(int n) { return n * 2; }
+int (*pick[2])(int) = {first, second};
+int (*whole())[3] { return &table; }
+int (&named())[3] { return table; }
+int (*chosen(bool b))(int) { return b ? first : second; }
+void fill(int a[2]) { int other[2] = {8, 9}; a = other; std::printf("%d\n", a[1]); }
+struct Bits { unsigned b : 3; unsigned c : 5; };
+int read(const int &n) { return n; }
+unsigned copy(const unsigned &n) { return n; }
+struct Holder {
+    enum Kind { a, b };
+    typedef int T;
+    static constexpr int size = 2;
+    mutable const char *text = "m";
+    mutable int count = 0;
+    int f(T a, T b = 1) const;
+};
+int Holder::f(T a, T b) const { ++count; text = "n"; return a + b + size; }
+struct Loud {
+    int id;
+    explicit Loud(int n) : id(n) {}
+    ~Loud() { std::printf("~%d\n", id); }
+};
+int labels(int n) {
+    int sum = 0;
+again:
+    int step;
+    step = n;
+    sum += step;
+    if (--n > 0) goto again;
+    { goto end; }
+    {
+        int unused = 5;
+        sum += unused;
+    }
+end:
+    return sum;
+}
+int cases(int n) {
+    switch (n) {
+    case 1: {
+        int x = 10;
+        return x;
+    }
+    case 2:
+        int y;
+        y = 20;
+        return y;
+    case 3:
+        using Local = long;
+        return (int)sizeof(Local);
+    default:
+        std::string s = "four";
+        Loud l(n);
+        return (int)s.size();
+    }
+}
+int leave(int n) {
+    switch (n) {
+    case 0: return 1;
+    default:
+    }
+    return 2;
+}
+auto same(bool b) { if (b) return 1; return 2; }
+int main() {
+    std::printf("%d %d %d %d %d\n", total, table[2], limit, plain(), plain2());
+    std::printf("%d %d %d\n", added(), added(1), added(1, 1));
+    struct size s{size(1)};
+    Point p;
+    std::printf("%d %d %d %d\n", s.v, p.x, low, high);
+    std::printf("%d %d %d %d\n", pick[1](4), (*whole())[0], named()[1], chosen(false)(5));
+    int raw[2] = {1, 2};
+    fill(raw);
+    Bits bits{};
+    bits.b = 6;
+    bits.c = 9;
+    const unsigned &seen = bits.b;
+    bits.b = 1;
+    std::printf("%u %d %u %u\n", seen, read(bits.c), copy(bits.c), (unsigned)bits.b);
+    const Holder h;
+    std::printf("%d %s %d\n", h.f(1), h.text, h.count);
+    std::printf("%d\n", labels(4));
+    for (int i = 1; i <= 4; ++i) std::printf("%d\n", cases(i));
+    std::printf("%d %d\n", leave(0), leave(3));
+    int n = 1;
+    const int m = 2;
+    auto a = 1, *q = &n, &r = n;
+    const auto *c = &m, k = 3;
+    r += 4;
+    std::printf("%d %d %d %d %d\n", a, *q, *c, k, same(true) + same(false));
+    int size = 3;
+    { int size = 4; n += size; typedef long total; total t = size; n += (int)t; }
+    if (n > 0) int size = 7;
+    if (n > 100) Loud never(1); else Loud once(2);
+    for (int i = 0; i < 2; ++i) Loud each(10 + i);
+    auto add = [n = size](int x) { int y = n + x; { int x = 2; y += x; } return y; };
+    std::printf("%d %d\n", n, add(1));
+}
+`,
+    }),
 ];

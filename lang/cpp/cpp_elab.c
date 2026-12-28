@@ -191,14 +191,14 @@ static wasmicc_c_stmt **keep_right(elab_ctx *ec, wasmicc_c_expr **io_right, wasm
 }
 
 /* Says whether a place is a bit-field. */
-static int is_bits(const wasmicc_cx_expr *place)
+int cx_is_bits(const wasmicc_cx_expr *place)
 {
     const wasmicc_cx_type *rec;
     const wasmicc_c_field *f;
     if (place->kind != WASMICC_CXEXPR_MEMBER || place->as.member.field_name == NULL) return 0;
     rec = wasmicc_cx_type_strip_ref(place->as.member.base->type);
-    if (place->as.member.is_arrow) rec = rec->pointee;
-    f = is_record(rec) ? wasmicc_c_type_find_field(rec->c_type, place->as.member.field_name) : NULL;
+    if (place->as.member.is_arrow && rec != NULL) rec = rec->pointee;
+    f = rec != NULL && is_record(rec) ? wasmicc_c_type_find_field(rec->c_type, place->as.member.field_name) : NULL;
     return f != NULL && f->is_bitfield;
 }
 
@@ -215,8 +215,8 @@ static wasmicc_c_expr *elab_change(elab_ctx *ec, const wasmicc_cx_expr *e, int w
     size_t n = 0u;
     if (is_step) {
         if (!is_inc && !is_post && e->as.unary.op != WASMICC_CUNOP_PRE_DEC) return NULL;
-        if (!wasmicc_cx_type_is_int(target->type) || target->type->c_type->size >= 4u || is_bits(target)) return NULL;
-    } else if (!wants_value || !cx_is_assign(e->as.binary.op) || !is_bits(target)) {
+        if (!wasmicc_cx_type_is_int(target->type) || target->type->c_type->size >= 4u || cx_is_bits(target)) return NULL;
+    } else if (!wants_value || !cx_is_assign(e->as.binary.op) || !cx_is_bits(target)) {
         return NULL;
     }
     place = elab_expr(ec, target);
