@@ -6,7 +6,8 @@ export const REF_FILE_STREAMS = ["-D_LIBCPP_HAS_FILESYSTEM=1", fileURLToPath(new
 
 const c = String.raw;
 const AREA = "C++ numerical methods (N series)";
-const num = (o) => ({ lang: "cpp", area: AREA, stage: 13, status: "limitation", note: "needs the finished stream and number headers", ...o });
+const LATER = { status: "limitation", note: "needs the finished stream and number headers" };
+const num = (o) => ({ lang: "cpp", area: AREA, stage: 13, status: "supported", ...o });
 
 export const CPP_NUMERIC = [
     // ---------------------------------------------------------------- Roots of equations
@@ -152,7 +153,7 @@ int main() {
 `,
     }),
     num({
-        id: "n_all_roots", title: "N06: All roots of a polynomial at once, with std::complex",
+        ...LATER, id: "n_all_roots", title: "N06: All roots of a polynomial at once, with std::complex",
         code: c`#include <cmath>
 #include <complex>
 #include <iomanip>
@@ -276,7 +277,7 @@ int main() {
 `,
     }),
     num({
-        id: "n_jacobi", title: "N09: Jacobi iteration with std::valarray",
+        ...LATER, id: "n_jacobi", title: "N09: Jacobi iteration with std::valarray",
         code: c`#include <iomanip>
 #include <iostream>
 #include <valarray>
@@ -725,7 +726,7 @@ int main() {
 `,
     }),
     num({
-        id: "n_monte_carlo", title: "N22: Monte Carlo estimates with std::mt19937",
+        ...LATER, id: "n_monte_carlo", title: "N22: Monte Carlo estimates with std::mt19937",
         code: c`#include <cmath>
 #include <iomanip>
 #include <iostream>
@@ -859,7 +860,7 @@ int main() {
 `,
     }),
     num({
-        id: "n_fourier", title: "N26: Fast Fourier transform with std::complex, forward and back",
+        ...LATER, id: "n_fourier", title: "N26: Fast Fourier transform with std::complex, forward and back",
         code: c`#include <cmath>
 #include <complex>
 #include <iomanip>

@@ -2,38 +2,209 @@
 #define WASMICC_CPP_SSTREAM
 #include <istream>
 #include <ostream>
+#include <streambuf>
 #include <string>
+#include <utility>
+
 namespace std {
-class ostringstream : public ostream {
-    string data_;
+/* A stream buffer whose characters are in a string; the string is longer than the text, which ends at high_. */
+template <typename C, typename Traits, typename Alloc>
+class basic_stringbuf : public basic_streambuf<C, Traits> {
+    using base = basic_streambuf<C, Traits>;
 public:
-    ostringstream() : ostream(-1, &data_), data_() {}
-    string str() const { return data_; }
-    void str(const string &s) { data_ = s; }
-};
+    using char_type = C;
+    using traits_type = Traits;
+    using int_type = typename Traits::int_type;
+    using pos_type = typename Traits::pos_type;
+    using off_type = typename Traits::off_type;
+    using allocator_type = Alloc;
+private:
+    using text_type = basic_string<C, Traits, Alloc>;
+    text_type text_;
+    mutable C *high_ = nullptr;
+    ios_base::openmode mode_;
 
-class istringstream : public istream {
-    string data_;
-public:
-    istringstream() : istream(nullptr, 0), data_() {}
-    istringstream(const char *s) : istream(s, s ? ::strlen(s) : 0), data_() {}
-    istringstream(const string &s) : istream(nullptr, 0), data_() {
-        data_ = s;
-        src_ = data_.c_str();
-        len_ = data_.size();
-        pos_ = 0;
-        eof_ = (len_ == 0);
-        fail_ = false;
+    void raise_high() const { if (high_ < this->pptr()) high_ = this->pptr(); }
+
+    /* Where the areas are in the text, to set them again when the string moved. */
+    struct places { ptrdiff_t get_first = -1, get = -1, get_last = -1, put_first = -1, put = -1, put_last = -1, high = -1; };
+    places find_places() const {
+        const C *p = text_.data();
+        places at;
+        if (this->eback() != nullptr) {
+            at.get_first = this->eback() - p;
+            at.get = this->gptr() - p;
+            at.get_last = this->egptr() - p;
+        }
+        if (this->pbase() != nullptr) {
+            at.put_first = this->pbase() - p;
+            at.put = this->pptr() - p;
+            at.put_last = this->epptr() - p;
+        }
+        if (high_ != nullptr) at.high = high_ - p;
+        return at;
     }
-    string str() const { return data_; }
-};
+    void set_places(const places &at) {
+        C *p = &text_[0];
+        if (at.get_first == -1) this->setg(nullptr, nullptr, nullptr);
+        else this->setg(p + at.get_first, p + at.get, p + at.get_last);
+        if (at.put_first == -1) {
+            this->setp(nullptr, nullptr);
+        } else {
+            this->setp(p + at.put_first, p + at.put_last);
+            this->pbump(static_cast<int>(at.put - at.put_first));
+        }
+        high_ = at.high == -1 ? nullptr : p + at.high;
+    }
+    void set_areas() {
+        const size_t size = text_.size();
+        if ((mode_ & ios_base::out) != 0) text_.resize(text_.capacity());
+        C *p = &text_[0];
+        this->setg(nullptr, nullptr, nullptr);
+        this->setp(nullptr, nullptr);
+        high_ = p + size;
+        if ((mode_ & ios_base::in) != 0) this->setg(p, p, high_);
+        if ((mode_ & ios_base::out) == 0) return;
+        this->setp(p, p + text_.size());
+        if ((mode_ & (ios_base::app | ios_base::ate)) != 0) this->pbump(static_cast<int>(size));
+    }
 
-class stringstream : public ostream {
-    string data_;
 public:
-    stringstream(const string &s = "") : ostream(-1, &data_), data_(s) {}
-    string str() const { return data_; }
-    void str(const string &s) { data_ = s; }
+    basic_stringbuf() : basic_stringbuf(ios_base::in | ios_base::out) {}
+    explicit basic_stringbuf(ios_base::openmode mode) : mode_(mode) { set_areas(); }
+    explicit basic_stringbuf(const text_type &text, ios_base::openmode mode = ios_base::in | ios_base::out) : text_(text), mode_(mode) {
+        set_areas();
+    }
+    basic_stringbuf(basic_stringbuf &&other) : mode_(other.mode_) {
+        const places at = other.find_places();
+        text_ = std::move(other.text_);
+        set_places(at);
+        other.text_.clear();
+        other.set_areas();
+    }
+    basic_stringbuf &operator=(basic_stringbuf &&other) {
+        basic_stringbuf taken(std::move(other));
+        swap(taken);
+        return *this;
+    }
+    void swap(basic_stringbuf &other) {
+        const places mine = find_places(), theirs = other.find_places();
+        text_.swap(other.text_);
+        std::swap(mode_, other.mode_);
+        set_places(theirs);
+        other.set_places(mine);
+    }
+
+    text_type str() const {
+        if ((mode_ & ios_base::out) != 0) {
+            raise_high();
+            return text_type(this->pbase(), high_, text_.get_allocator());
+        }
+        if ((mode_ & ios_base::in) != 0) return text_type(this->eback(), this->egptr(), text_.get_allocator());
+        return text_type(text_.get_allocator());
+    }
+    void str(const text_type &text) {
+        text_ = text;
+        set_areas();
+    }
+
+protected:
+    int_type underflow() override {
+        raise_high();
+        if ((mode_ & ios_base::in) == 0) return Traits::eof();
+        if (this->egptr() < high_) this->setg(this->eback(), this->gptr(), high_);
+        return this->gptr() < this->egptr() ? Traits::to_int_type(*this->gptr()) : Traits::eof();
+    }
+    int_type pbackfail(int_type c = Traits::eof()) override {
+        raise_high();
+        if (this->eback() == this->gptr()) return Traits::eof();
+        if (Traits::eq_int_type(c, Traits::eof())) {
+            this->setg(this->eback(), this->gptr() - 1, high_);
+            return Traits::not_eof(c);
+        }
+        if ((mode_ & ios_base::out) == 0 && !Traits::eq(Traits::to_char_type(c), this->gptr()[-1])) return Traits::eof();
+        this->setg(this->eback(), this->gptr() - 1, high_);
+        *this->gptr() = Traits::to_char_type(c);
+        return c;
+    }
+    int_type overflow(int_type c = Traits::eof()) override {
+        if (Traits::eq_int_type(c, Traits::eof())) return Traits::not_eof(c);
+        if ((mode_ & ios_base::out) == 0) return Traits::eof();
+        raise_high();
+        if (this->pptr() == this->epptr()) {
+            places at = find_places();
+            text_.push_back(C());
+            text_.resize(text_.capacity());
+            at.put_last = static_cast<ptrdiff_t>(text_.size());
+            set_places(at);
+        }
+        this->sputc(Traits::to_char_type(c));
+        raise_high();
+        if ((mode_ & ios_base::in) != 0) this->setg(this->eback(), this->gptr(), high_);
+        return c;
+    }
+    pos_type seekoff(off_type off, ios_base::seekdir from, ios_base::openmode which = ios_base::in | ios_base::out) override {
+        const bool reads = (which & ios_base::in) != 0, writes = (which & ios_base::out) != 0;
+        const pos_type failed(off_type(-1));
+        raise_high();
+        if ((!reads && !writes) || (reads && writes && from == ios_base::cur)) return failed;
+        const ptrdiff_t size = high_ == nullptr ? 0 : high_ - text_.data();
+        off_type at = from == ios_base::beg ? 0 : from == ios_base::end ? size : reads ? this->gptr() - this->eback() : this->pptr() - this->pbase();
+        at += off;
+        if (at < 0 || at > size) return failed;
+        if (at != 0 && ((reads && this->gptr() == nullptr) || (writes && this->pptr() == nullptr))) return failed;
+        if (reads) this->setg(this->eback(), this->eback() + at, high_);
+        if (writes) {
+            this->setp(this->pbase(), this->epptr());
+            this->pbump(static_cast<int>(at));
+        }
+        return pos_type(at);
+    }
+    pos_type seekpos(pos_type at, ios_base::openmode which = ios_base::in | ios_base::out) override {
+        return seekoff(off_type(at), ios_base::beg, which);
+    }
 };
+template <typename C, typename Traits, typename Alloc>
+void swap(basic_stringbuf<C, Traits, Alloc> &a, basic_stringbuf<C, Traits, Alloc> &b) { a.swap(b); }
+
+#define __WASMICC_STRING_STREAM(name, stream, given, always)                                             \
+    template <typename C, typename Traits, typename Alloc>                                               \
+    class name : public stream<C, Traits> {                                                              \
+        using base = stream<C, Traits>;                                                                  \
+        basic_stringbuf<C, Traits, Alloc> buf_;                                                          \
+    public:                                                                                              \
+        using char_type = C;                                                                             \
+        using traits_type = Traits;                                                                      \
+        using int_type = typename Traits::int_type;                                                      \
+        using pos_type = typename Traits::pos_type;                                                      \
+        using off_type = typename Traits::off_type;                                                      \
+        using allocator_type = Alloc;                                                                    \
+                                                                                                         \
+        name() : base(&buf_), buf_(given) {}                                                             \
+        explicit name(ios_base::openmode mode) : base(&buf_), buf_(mode | always) {}                     \
+        explicit name(const basic_string<C, Traits, Alloc> &text, ios_base::openmode mode = given)       \
+            : base(&buf_), buf_(text, mode | always) {}                                                  \
+        name(name &&other) : base(std::move(other)), buf_(std::move(other.buf_)) { this->set_rdbuf(&buf_); } \
+        name &operator=(name &&other) {                                                                  \
+            base::operator=(std::move(other));                                                           \
+            buf_ = std::move(other.buf_);                                                                \
+            return *this;                                                                                \
+        }                                                                                                \
+        void swap(name &other) {                                                                         \
+            base::swap(other);                                                                           \
+            buf_.swap(other.buf_);                                                                       \
+        }                                                                                                \
+        basic_stringbuf<C, Traits, Alloc> *rdbuf() const {                                               \
+            return const_cast<basic_stringbuf<C, Traits, Alloc> *>(&buf_);                               \
+        }                                                                                                \
+        basic_string<C, Traits, Alloc> str() const { return buf_.str(); }                                \
+        void str(const basic_string<C, Traits, Alloc> &text) { buf_.str(text); }                         \
+    };                                                                                                   \
+    template <typename C, typename Traits, typename Alloc>                                               \
+    void swap(name<C, Traits, Alloc> &a, name<C, Traits, Alloc> &b) { a.swap(b); }
+__WASMICC_STRING_STREAM(basic_istringstream, basic_istream, ios_base::in, ios_base::in)
+__WASMICC_STRING_STREAM(basic_ostringstream, basic_ostream, ios_base::out, ios_base::out)
+__WASMICC_STRING_STREAM(basic_stringstream, basic_iostream, ios_base::in | ios_base::out, ios_base::goodbit)
+#undef __WASMICC_STRING_STREAM
 }
 #endif

@@ -207,7 +207,7 @@ int cx_inst_leave(cx_parser *p, const cx_inst_ctx *ctx)
 static int push_inst_frame(cx_parser *p, const char *desc, wasmicc_span sp)
 {
     if (p->inst_depth >= CX_INST_DEPTH_MAX) {
-        cx_error_always(p, sp, "template instantiation depth exceeded", NULL);
+        cx_error_too_deep(p, sp);
         return 0;
     }
     p->inst_stack[p->inst_depth].desc = desc;
@@ -405,6 +405,7 @@ cx_scope *cx_push_tmpl_scope(
         p->scope = td->def_scope;
     }
     cx_push_scope(p);
+    p->scope->is_tparams = 1;
     for (i = 0u; i < pcnt && i < acnt; ++i) {
         cx_bind_tparam(p, &params[i], &args[i], sp);
     }
@@ -1202,13 +1203,29 @@ void cx_use_fn(cx_parser *p, wasmicc_cx_sym *sym)
 
 static void use_stmt(cx_parser *p, const wasmicc_cx_stmt *s);
 
+/* Notes that kept code refers to sym, and parses its body if that is still to be done. */
+static void use_sym(cx_parser *p, wasmicc_cx_sym *sym)
+{
+    cx_complete_fn(p, sym);
+    if (sym == NULL || sym->is_used || (sym->kind != WASMICC_CXSYM_FUNC && sym->kind != WASMICC_CXSYM_GLOBAL)) return;
+    sym->is_used = 1;
+    if (p->used_sym_count == p->used_sym_cap) {
+        size_t nc = p->used_sym_cap == 0u ? 64u : p->used_sym_cap * 2u;
+        wasmicc_cx_sym **ns = (wasmicc_cx_sym **)wasmicc_arena_alloc(p->arena, nc * sizeof(wasmicc_cx_sym *));
+        if (p->used_sym_count > 0u) memcpy(ns, p->used_syms, p->used_sym_count * sizeof(wasmicc_cx_sym *));
+        p->used_syms = ns;
+        p->used_sym_cap = nc;
+    }
+    p->used_syms[p->used_sym_count++] = sym;
+}
+
 static void use_expr(cx_parser *p, const wasmicc_cx_expr *e)
 {
     size_t i;
     if (e == NULL) return;
     switch (e->kind) {
     case WASMICC_CXEXPR_IDENT:
-        cx_complete_fn(p, e->as.ident.sym);
+        use_sym(p, e->as.ident.sym);
         break;
     case WASMICC_CXEXPR_UNARY:
         use_expr(p, e->as.unary.operand);
@@ -1234,7 +1251,7 @@ static void use_expr(cx_parser *p, const wasmicc_cx_expr *e)
         use_expr(p, e->as.index_op.index);
         break;
     case WASMICC_CXEXPR_MEMBER:
-        cx_complete_fn(p, e->as.member.method_sym);
+        use_sym(p, e->as.member.method_sym);
         use_expr(p, e->as.member.base);
         break;
     case WASMICC_CXEXPR_VA_START:
@@ -1333,6 +1350,23 @@ static void use_stmt(cx_parser *p, const wasmicc_cx_stmt *s)
     }
 }
 
+/* Declares the functions and static members that this file uses and another file defines. */
+static void declare_used_syms(cx_parser *p)
+{
+    size_t i;
+    for (i = 0u; i < p->used_sym_count; ++i) {
+        wasmicc_cx_sym *sym = p->used_syms[i];
+        wasmicc_cx_decl *d;
+        if (sym->is_declared) continue;
+        d = (wasmicc_cx_decl *)wasmicc_arena_calloc(p->arena, 1u, sizeof(wasmicc_cx_decl));
+        d->kind = sym->kind == WASMICC_CXSYM_FUNC ? WASMICC_CXDECL_FUNC : WASMICC_CXDECL_GLOBAL_VAR;
+        d->sym = sym;
+        d->span = sym->span;
+        sym->is_extern = 1;
+        cx_append_tu_decl(p, p->cur_tu, d, p->cur_tu_cap);
+    }
+}
+
 /* Parses the body of every template function the program refers to, until no more are found. */
 void cx_complete_used_fns(cx_parser *p, const wasmicc_cx_tu *tu)
 {
@@ -1346,6 +1380,7 @@ void cx_complete_used_fns(cx_parser *p, const wasmicc_cx_tu *tu)
             use_stmt(p, p->init_stmts[si++]);
         }
     }
+    declare_used_syms(p);
 }
 
 wasmicc_cx_sym *cx_instantiate_var_template(

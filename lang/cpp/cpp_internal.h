@@ -185,6 +185,7 @@ typedef struct cx_ppack_binding {
 
 typedef struct cx_scope {
     cx_scope_kind kind;
+    int is_tparams; /* holds the arguments of a template */
     const wasmicc_cx_type *class_scope;
     wasmicc_cx_sym **syms;
     size_t sym_count;
@@ -274,6 +275,9 @@ typedef struct cx_parser {
     wasmicc_cx_stmt **init_stmts;
     size_t init_stmt_count;
     size_t init_stmt_cap;
+    wasmicc_cx_sym **used_syms;  /* functions and globals that kept code refers to */
+    size_t used_sym_count;
+    size_t used_sym_cap;
     int alloc_fns_declared;
     wasmicc_cx_sym *sym_atexit;
     cx_temp_item *full_temps;
@@ -289,6 +293,8 @@ typedef struct cx_parser {
     const wasmicc_cx_type *deduced_ret_type;
     cx_inst_frame inst_stack[CX_INST_DEPTH_MAX];
     size_t inst_depth;
+    size_t deduce_depth; /* deductions waiting for an inner one */
+    int is_too_deep;     /* that was reported */
     cx_soft_mode soft_mode;
     int soft_failed;
     int pack_elem_cursor;
@@ -566,11 +572,17 @@ wasmicc_cx_sym *cx_find_declared_fn(cx_parser *p, const char *mname);
 void cx_add_friend_name(cx_parser *p, wasmicc_cx_class_info *ci, const char *name);
 void cx_add_friend_tmpl(cx_parser *p, wasmicc_cx_class_info *ci, cx_template_def *td);
 const char *cx_class_short_name(const wasmicc_cx_type *rec);
+void cx_error_too_deep(cx_parser *p, wasmicc_span sp);
+int cx_range_names_tparam(const cx_parser *p, size_t start, size_t end);
 
 /* cpp_constexpr.c */
+const wasmicc_cx_const_data *cx_eval_data(
+    wasmicc_arena *arena, wasmicc_cx_sym *sym, const wasmicc_cx_expr *init,
+    wasmicc_cx_stmt *const *stmts, size_t stmt_count);
 int cx_eval_object(
     wasmicc_arena *arena, wasmicc_cx_sym *sym, const wasmicc_cx_expr *init,
     wasmicc_cx_stmt *const *stmts, size_t stmt_count);
+int cx_const_data_word(const wasmicc_cx_const_data *d, uint32_t at, uint32_t size, uint32_t *out);
 int cx_eval_int(const wasmicc_cx_expr *e, int64_t *out);
 int cx_eval_number(const wasmicc_cx_expr *e, int64_t *out_int, double *out_float);
 const wasmicc_c_field *cx_bitfield_of(const wasmicc_cx_expr *e);

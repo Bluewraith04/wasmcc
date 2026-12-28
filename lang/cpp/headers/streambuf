@@ -1,0 +1,100 @@
+#ifndef WASMICC_CPP_STREAMBUF
+#define WASMICC_CPP_STREAMBUF
+#include <ios>
+#include <utility>
+
+namespace std {
+/* Where characters come from and go to: two areas of memory, and virtual functions for when they run out. */
+template <typename C, typename Traits>
+class basic_streambuf {
+    C *get_first_ = nullptr, *get_ = nullptr, *get_last_ = nullptr;
+    C *put_first_ = nullptr, *put_ = nullptr, *put_last_ = nullptr;
+public:
+    using char_type = C;
+    using traits_type = Traits;
+    using int_type = typename Traits::int_type;
+    using pos_type = typename Traits::pos_type;
+    using off_type = typename Traits::off_type;
+
+    virtual ~basic_streambuf() {}
+
+    basic_streambuf *pubsetbuf(C *s, streamsize n) { return setbuf(s, n); }
+    pos_type pubseekoff(off_type off, ios_base::seekdir from, ios_base::openmode which = ios_base::in | ios_base::out) {
+        return seekoff(off, from, which);
+    }
+    pos_type pubseekpos(pos_type at, ios_base::openmode which = ios_base::in | ios_base::out) { return seekpos(at, which); }
+    int pubsync() { return sync(); }
+
+    streamsize in_avail() { return get_ < get_last_ ? get_last_ - get_ : showmanyc(); }
+    int_type snextc() { return Traits::eq_int_type(sbumpc(), Traits::eof()) ? Traits::eof() : sgetc(); }
+    int_type sbumpc() { return get_ == get_last_ ? uflow() : Traits::to_int_type(*get_++); }
+    int_type sgetc() { return get_ == get_last_ ? underflow() : Traits::to_int_type(*get_); }
+    streamsize sgetn(C *s, streamsize n) { return xsgetn(s, n); }
+    int_type sputbackc(C c) {
+        if (get_first_ == get_ || !Traits::eq(c, get_[-1])) return pbackfail(Traits::to_int_type(c));
+        return Traits::to_int_type(*--get_);
+    }
+    int_type sungetc() { return get_first_ == get_ ? pbackfail() : Traits::to_int_type(*--get_); }
+    int_type sputc(C c) {
+        if (put_ == put_last_) return overflow(Traits::to_int_type(c));
+        *put_++ = c;
+        return Traits::to_int_type(c);
+    }
+    streamsize sputn(const C *s, streamsize n) { return xsputn(s, n); }
+
+protected:
+    constexpr basic_streambuf() {}
+    basic_streambuf(const basic_streambuf &) = default;
+    basic_streambuf &operator=(const basic_streambuf &) = default;
+    void swap(basic_streambuf &other) {
+        std::swap(get_first_, other.get_first_);
+        std::swap(get_, other.get_);
+        std::swap(get_last_, other.get_last_);
+        std::swap(put_first_, other.put_first_);
+        std::swap(put_, other.put_);
+        std::swap(put_last_, other.put_last_);
+    }
+
+    C *eback() const { return get_first_; }
+    C *gptr() const { return get_; }
+    C *egptr() const { return get_last_; }
+    void gbump(int n) { get_ += n; }
+    void setg(C *first, C *next, C *last) { get_first_ = first; get_ = next; get_last_ = last; }
+    C *pbase() const { return put_first_; }
+    C *pptr() const { return put_; }
+    C *epptr() const { return put_last_; }
+    void pbump(int n) { put_ += n; }
+    void setp(C *first, C *last) { put_first_ = put_ = first; put_last_ = last; }
+
+    virtual basic_streambuf *setbuf(C *, streamsize) { return this; }
+    virtual pos_type seekoff(off_type, ios_base::seekdir, ios_base::openmode = ios_base::in | ios_base::out) {
+        return pos_type(off_type(-1));
+    }
+    virtual pos_type seekpos(pos_type, ios_base::openmode = ios_base::in | ios_base::out) { return pos_type(off_type(-1)); }
+    virtual int sync() { return 0; }
+
+    virtual streamsize showmanyc() { return 0; }
+    virtual streamsize xsgetn(C *s, streamsize n) {
+        for (streamsize done = 0; done < n; ++done) {
+            const int_type c = sbumpc();
+            if (Traits::eq_int_type(c, Traits::eof())) return done;
+            s[done] = Traits::to_char_type(c);
+        }
+        return n;
+    }
+    virtual int_type underflow() { return Traits::eof(); }
+    virtual int_type uflow() {
+        if (Traits::eq_int_type(underflow(), Traits::eof())) return Traits::eof();
+        return Traits::to_int_type(*get_++);
+    }
+    virtual int_type pbackfail(int_type = Traits::eof()) { return Traits::eof(); }
+    virtual streamsize xsputn(const C *s, streamsize n) {
+        for (streamsize done = 0; done < n; ++done) {
+            if (Traits::eq_int_type(sputc(s[done]), Traits::eof())) return done;
+        }
+        return n;
+    }
+    virtual int_type overflow(int_type = Traits::eof()) { return Traits::eof(); }
+};
+}
+#endif

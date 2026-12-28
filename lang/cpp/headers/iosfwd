@@ -1,0 +1,55 @@
+#ifndef WASMICC_CPP_IOSFWD
+#define WASMICC_CPP_IOSFWD
+#include <__wasmicc_char_traits>
+
+namespace std {
+template <typename T>
+class allocator;
+
+class ios_base;
+template <typename C, typename Traits = char_traits<C>>
+class basic_ios;
+template <typename C, typename Traits = char_traits<C>>
+class basic_streambuf;
+template <typename C, typename Traits = char_traits<C>>
+class basic_istream;
+template <typename C, typename Traits = char_traits<C>>
+class basic_ostream;
+template <typename C, typename Traits = char_traits<C>>
+class basic_iostream;
+template <typename C, typename Traits = char_traits<C>, typename Alloc = allocator<C>>
+class basic_stringbuf;
+template <typename C, typename Traits = char_traits<C>, typename Alloc = allocator<C>>
+class basic_istringstream;
+template <typename C, typename Traits = char_traits<C>, typename Alloc = allocator<C>>
+class basic_ostringstream;
+template <typename C, typename Traits = char_traits<C>, typename Alloc = allocator<C>>
+class basic_stringstream;
+template <typename C, typename Traits = char_traits<C>>
+class basic_filebuf;
+template <typename C, typename Traits = char_traits<C>>
+class basic_ifstream;
+template <typename C, typename Traits = char_traits<C>>
+class basic_ofstream;
+template <typename C, typename Traits = char_traits<C>>
+class basic_fstream;
+template <typename C, typename Traits = char_traits<C>>
+class istreambuf_iterator;
+template <typename C, typename Traits = char_traits<C>>
+class ostreambuf_iterator;
+
+using ios = basic_ios<char>;
+using streambuf = basic_streambuf<char>;
+using istream = basic_istream<char>;
+using ostream = basic_ostream<char>;
+using iostream = basic_iostream<char>;
+using stringbuf = basic_stringbuf<char>;
+using istringstream = basic_istringstream<char>;
+using ostringstream = basic_ostringstream<char>;
+using stringstream = basic_stringstream<char>;
+using filebuf = basic_filebuf<char>;
+using ifstream = basic_ifstream<char>;
+using ofstream = basic_ofstream<char>;
+using fstream = basic_fstream<char>;
+}
+#endif

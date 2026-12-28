@@ -1,25 +1,196 @@
 #ifndef WASMICC_CPP_FSTREAM
 #define WASMICC_CPP_FSTREAM
+#include <cstdio>
 #include <istream>
 #include <ostream>
+#include <streambuf>
 #include <string>
-namespace std {
-class ofstream : public ostream {
-    bool open_;
-public:
-    ofstream() : ostream(-1, nullptr), open_(false) {}
-    explicit ofstream(const char *) : ostream(-1, nullptr), open_(false) {}
-    bool is_open() const { return open_; }
-    void close() { open_ = false; }
-};
+#include <utility>
 
-class ifstream : public istream {
-    bool open_;
+namespace __wasmicc {
+/* The fopen mode for a set of open flags; null when they do not go together. */
+inline const char *file_mode(std::ios_base::openmode mode) {
+    using ios = std::ios_base;
+    const bool binary = (mode & ios::binary) != 0;
+    switch (mode & ~(ios::ate | ios::binary)) {
+    case ios::out:
+    case ios::out | ios::trunc: return binary ? "wb" : "w";
+    case ios::app:
+    case ios::out | ios::app: return binary ? "ab" : "a";
+    case ios::in: return binary ? "rb" : "r";
+    case ios::in | ios::out: return binary ? "r+b" : "r+";
+    case ios::in | ios::out | ios::trunc: return binary ? "w+b" : "w+";
+    case ios::in | ios::app:
+    case ios::in | ios::out | ios::app: return binary ? "a+b" : "a+";
+    default: return nullptr;
+    }
+}
+}
+
+namespace std {
+/* A stream buffer for a file; it keeps characters read ahead, while written ones go straight to the C file. */
+template <typename C, typename Traits>
+class basic_filebuf : public basic_streambuf<C, Traits> {
+    static constexpr size_t room = 512;
+    FILE *file_ = nullptr;
+    ios_base::openmode mode_ = 0;
+    bool is_writing_ = false;
+    C ahead_[room]; /* the first place is for the last character of the characters before */
+
+    /* Gives characters read ahead back to the file, so that the file is where the program is. */
+    bool stop_reading() {
+        const long rest = static_cast<long>(this->egptr() - this->gptr());
+        this->setg(nullptr, nullptr, nullptr);
+        return rest == 0 || fseek(file_, -rest * static_cast<long>(sizeof(C)), SEEK_CUR) == 0;
+    }
+    bool start_writing() {
+        if (file_ == nullptr || (mode_ & (ios_base::out | ios_base::app)) == 0) return false;
+        if (is_writing_) return true;
+        if (!stop_reading() || fseek(file_, 0, SEEK_CUR) != 0) return false;
+        is_writing_ = true;
+        return true;
+    }
+
 public:
-    ifstream() : istream(nullptr, 0), open_(false) {}
-    explicit ifstream(const char *) : istream(nullptr, 0), open_(false) {}
-    bool is_open() const { return open_; }
-    void close() { open_ = false; }
+    using char_type = C;
+    using traits_type = Traits;
+    using int_type = typename Traits::int_type;
+    using pos_type = typename Traits::pos_type;
+    using off_type = typename Traits::off_type;
+
+    basic_filebuf() {}
+    basic_filebuf(basic_filebuf &&other) { swap(other); }
+    basic_filebuf &operator=(basic_filebuf &&other) {
+        close();
+        swap(other);
+        return *this;
+    }
+    virtual ~basic_filebuf() { close(); }
+    void swap(basic_filebuf &other) {
+        const ptrdiff_t first = this->eback() - ahead_, next = this->gptr() - ahead_, last = this->egptr() - ahead_;
+        const ptrdiff_t first2 = other.eback() - other.ahead_, next2 = other.gptr() - other.ahead_, last2 = other.egptr() - other.ahead_;
+        const bool reads = this->eback() != nullptr, reads2 = other.eback() != nullptr;
+        for (size_t i = 0; i < room; ++i) std::swap(ahead_[i], other.ahead_[i]);
+        std::swap(file_, other.file_);
+        std::swap(mode_, other.mode_);
+        std::swap(is_writing_, other.is_writing_);
+        if (reads2) this->setg(ahead_ + first2, ahead_ + next2, ahead_ + last2);
+        else this->setg(nullptr, nullptr, nullptr);
+        if (reads) other.setg(other.ahead_ + first, other.ahead_ + next, other.ahead_ + last);
+        else other.setg(nullptr, nullptr, nullptr);
+    }
+
+    bool is_open() const { return file_ != nullptr; }
+    basic_filebuf *open(const char *name, ios_base::openmode mode) {
+        const char *how = __wasmicc::file_mode(mode);
+        if (file_ != nullptr || how == nullptr || (file_ = fopen(name, how)) == nullptr) return nullptr;
+        mode_ = mode;
+        is_writing_ = false;
+        if ((mode & ios_base::ate) == 0 || fseek(file_, 0, SEEK_END) == 0) return this;
+        close();
+        return nullptr;
+    }
+    basic_filebuf *open(const string &name, ios_base::openmode mode) { return open(name.c_str(), mode); }
+    basic_filebuf *close() {
+        if (file_ == nullptr) return nullptr;
+        const bool synced = sync() == 0, closed = fclose(file_) == 0;
+        file_ = nullptr;
+        is_writing_ = false;
+        this->setg(nullptr, nullptr, nullptr);
+        return synced && closed ? this : nullptr;
+    }
+
+protected:
+    int_type underflow() override {
+        if (file_ == nullptr || (mode_ & ios_base::in) == 0) return Traits::eof();
+        if (this->gptr() < this->egptr()) return Traits::to_int_type(*this->gptr());
+        if (is_writing_ && fseek(file_, 0, SEEK_CUR) != 0) return Traits::eof();
+        is_writing_ = false;
+        const bool has_last = this->eback() < this->gptr();
+        if (has_last) ahead_[0] = this->gptr()[-1];
+        const size_t n = fread(ahead_ + 1, sizeof(C), room - 1, file_);
+        this->setg(has_last ? ahead_ : ahead_ + 1, ahead_ + 1, ahead_ + 1 + n);
+        return n > 0 ? Traits::to_int_type(ahead_[1]) : Traits::eof();
+    }
+    int_type pbackfail(int_type c = Traits::eof()) override {
+        if (file_ == nullptr || this->eback() == this->gptr()) return Traits::eof();
+        if (Traits::eq_int_type(c, Traits::eof())) {
+            this->gbump(-1);
+            return Traits::not_eof(c);
+        }
+        if ((mode_ & ios_base::out) == 0 && !Traits::eq(Traits::to_char_type(c), this->gptr()[-1])) return Traits::eof();
+        this->gbump(-1);
+        *this->gptr() = Traits::to_char_type(c);
+        return c;
+    }
+    int_type overflow(int_type c = Traits::eof()) override {
+        if (!start_writing()) return Traits::eof();
+        if (Traits::eq_int_type(c, Traits::eof())) return Traits::not_eof(c);
+        const C ch = Traits::to_char_type(c);
+        return fwrite(&ch, sizeof(C), 1, file_) == 1 ? c : Traits::eof();
+    }
+    streamsize xsputn(const C *s, streamsize n) override {
+        return start_writing() ? static_cast<streamsize>(fwrite(s, sizeof(C), static_cast<size_t>(n), file_)) : 0;
+    }
+    int sync() override {
+        if (file_ == nullptr) return 0;
+        return (is_writing_ ? fflush(file_) == 0 : stop_reading()) ? 0 : -1;
+    }
+    pos_type seekoff(off_type off, ios_base::seekdir from, ios_base::openmode = ios_base::in | ios_base::out) override {
+        const pos_type failed(off_type(-1));
+        if (file_ == nullptr || sync() != 0) return failed;
+        const int whence = from == ios_base::beg ? SEEK_SET : from == ios_base::cur ? SEEK_CUR : SEEK_END;
+        if (fseek(file_, static_cast<long>(off) * static_cast<long>(sizeof(C)), whence) != 0) return failed;
+        return pos_type(static_cast<off_type>(ftell(file_)));
+    }
+    pos_type seekpos(pos_type at, ios_base::openmode which = ios_base::in | ios_base::out) override {
+        return seekoff(off_type(at), ios_base::beg, which);
+    }
 };
+template <typename C, typename Traits>
+void swap(basic_filebuf<C, Traits> &a, basic_filebuf<C, Traits> &b) { a.swap(b); }
+
+#define __WASMICC_FILE_STREAM(name, stream, given, always)                                               \
+    template <typename C, typename Traits>                                                               \
+    class name : public stream<C, Traits> {                                                              \
+        using base = stream<C, Traits>;                                                                  \
+        basic_filebuf<C, Traits> buf_;                                                                   \
+    public:                                                                                              \
+        using char_type = C;                                                                             \
+        using traits_type = Traits;                                                                      \
+        using int_type = typename Traits::int_type;                                                      \
+        using pos_type = typename Traits::pos_type;                                                      \
+        using off_type = typename Traits::off_type;                                                      \
+                                                                                                         \
+        name() : base(&buf_) {}                                                                          \
+        explicit name(const char *file, ios_base::openmode mode = given) : base(&buf_) { open(file, mode); } \
+        explicit name(const string &file, ios_base::openmode mode = given) : base(&buf_) { open(file, mode); } \
+        name(name &&other) : base(std::move(other)), buf_(std::move(other.buf_)) { this->set_rdbuf(&buf_); } \
+        name &operator=(name &&other) {                                                                  \
+            base::operator=(std::move(other));                                                           \
+            buf_ = std::move(other.buf_);                                                                \
+            return *this;                                                                                \
+        }                                                                                                \
+        void swap(name &other) {                                                                         \
+            base::swap(other);                                                                           \
+            buf_.swap(other.buf_);                                                                       \
+        }                                                                                                \
+        basic_filebuf<C, Traits> *rdbuf() const { return const_cast<basic_filebuf<C, Traits> *>(&buf_); } \
+        bool is_open() const { return buf_.is_open(); }                                                  \
+        void open(const char *file, ios_base::openmode mode = given) {                                   \
+            if (buf_.open(file, mode | always) != nullptr) this->clear();                                \
+            else this->setstate(ios_base::failbit);                                                      \
+        }                                                                                                \
+        void open(const string &file, ios_base::openmode mode = given) { open(file.c_str(), mode); }     \
+        void close() {                                                                                   \
+            if (buf_.close() == nullptr) this->setstate(ios_base::failbit);                              \
+        }                                                                                                \
+    };                                                                                                   \
+    template <typename C, typename Traits>                                                               \
+    void swap(name<C, Traits> &a, name<C, Traits> &b) { a.swap(b); }
+__WASMICC_FILE_STREAM(basic_ifstream, basic_istream, ios_base::in, ios_base::in)
+__WASMICC_FILE_STREAM(basic_ofstream, basic_ostream, ios_base::out, ios_base::out)
+__WASMICC_FILE_STREAM(basic_fstream, basic_iostream, ios_base::in | ios_base::out, ios_base::goodbit)
+#undef __WASMICC_FILE_STREAM
 }
 #endif

@@ -76,6 +76,18 @@ void cx_error_always(cx_parser *p, wasmicc_span sp, const char *msg, const char 
     }
 }
 
+/* Reports templates that need each other without end, also while an error would only rule a template out. */
+void cx_error_too_deep(cx_parser *p, wasmicc_span sp)
+{
+    const cx_soft_mode saved = p->soft_mode;
+    p->soft_failed = 1;
+    if (p->is_too_deep) return;
+    p->is_too_deep = 1;
+    p->soft_mode = CXSOFT_NONE;
+    cx_error_always(p, sp, "template instantiation depth exceeded", NULL);
+    p->soft_mode = saved;
+}
+
 static uint32_t cx_edit_dist(const char *a, const char *b)
 {
     size_t la = strlen(a), lb = strlen(b);

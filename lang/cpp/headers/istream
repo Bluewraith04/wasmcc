@@ -1,66 +1,618 @@
 #ifndef WASMICC_CPP_ISTREAM
 #define WASMICC_CPP_ISTREAM
 #include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <limits>
+#include <ostream>
 #include <string>
-namespace std {
-class istream {
-protected:
-    const char *src_;
-    size_t len_;
-    size_t pos_;
-    bool eof_;
-    bool fail_;
-    void skip_ws() {
-        while (pos_ < len_ && (src_[pos_] == ' ' || src_[pos_] == '\t' ||
-                               src_[pos_] == '\n' || src_[pos_] == '\r')) {
-            ++pos_;
-        }
-        if (pos_ >= len_) eof_ = true;
-    }
+#include <type_traits>
+#include <utility>
+
+/* ---------- Reading numbers ---------- */
+
+namespace __wasmicc {
+template <typename C>
+constexpr bool is_space(C c) { return c == C(' ') || (c >= C('\t') && c <= C('\r')); }
+
+/* The next characters of a stream, as ordinary characters; -1 at the end. */
+template <typename C, typename Traits>
+class number_source {
+    std::basic_streambuf<C, Traits> &from_;
+    bool ended_ = false; /* a buffer is not asked again after its end */
 public:
-    explicit istream(const char *s = nullptr, size_t n = 0)
-        : src_(s), len_(n), pos_(0), eof_(s == nullptr || n == 0), fail_(false) {}
-    bool eof() const { return eof_; }
-    bool fail() const { return fail_; }
-    explicit operator bool() const { return !fail_; }
-    istream &operator>>(string &out) {
-        out.clear();
-        skip_ws();
-        if (pos_ >= len_) { fail_ = true; return *this; }
-        while (pos_ < len_ && src_[pos_] != ' ' && src_[pos_] != '\t' &&
-               src_[pos_] != '\n' && src_[pos_] != '\r') {
-            out.push_back(src_[pos_++]);
-        }
-        if (pos_ >= len_) eof_ = true;
-        return *this;
+    explicit number_source(std::basic_streambuf<C, Traits> &from) : from_(from) {}
+    int peek() {
+        if (ended_) return -1;
+        const typename Traits::int_type c = from_.sgetc();
+        ended_ = Traits::eq_int_type(c, Traits::eof());
+        if (ended_) return -1;
+        const C ch = Traits::to_char_type(c);
+        return ch > C() && ch <= C(126) ? static_cast<int>(ch) : 0;
     }
-    istream &operator>>(int &out) {
-        skip_ws();
-        if (pos_ >= len_) { fail_ = true; return *this; }
-        bool neg = false;
-        if (src_[pos_] == '-') { neg = true; ++pos_; }
-        else if (src_[pos_] == '+') { ++pos_; }
-        if (pos_ >= len_ || src_[pos_] < '0' || src_[pos_] > '9') {
-            fail_ = true;
-            return *this;
-        }
-        int acc = 0;
-        while (pos_ < len_ && src_[pos_] >= '0' && src_[pos_] <= '9') {
-            acc = acc * 10 + static_cast<int>(src_[pos_++] - '0');
-        }
-        out = neg ? -acc : acc;
-        if (pos_ >= len_) eof_ = true;
-        return *this;
+    void skip() { from_.sbumpc(); }
+    bool take(char a, char b) {
+        const int c = peek();
+        if (c != a && c != b) return false;
+        skip();
+        return true;
     }
 };
 
-inline bool getline(istream &is, string &line) {
-    line.clear();
-    if (is.eof() || is.fail()) return false;
-    string tok;
-    if (!(is >> tok)) return false;
-    line = tok;
+struct parsed_integer {
+    unsigned long long value = 0;
+    bool negative = false, has_digits = false, too_large = false;
+};
+
+inline int digit_value(int c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    const int lower = c | 0x20;
+    return lower >= 'a' && lower <= 'f' ? lower - 'a' + 10 : 99;
+}
+
+/* Reads a sign, a prefix that the base allows, and digits; base 0 lets the prefix decide. */
+template <typename Source>
+parsed_integer parse_integer(Source &in, int base) {
+    parsed_integer r;
+    r.negative = in.peek() == '-';
+    in.take('+', '-');
+    if ((base == 0 || base == 16) && in.take('0', '0')) {
+        if (in.take('x', 'X')) {
+            base = 16;
+        } else {
+            r.has_digits = true;
+            if (base == 0) base = 8;
+        }
+    }
+    if (base == 0) base = 10;
+    for (int d; (d = digit_value(in.peek())) < base; in.skip()) {
+        const unsigned long long before = r.value;
+        r.value = before * static_cast<unsigned>(base) + static_cast<unsigned>(d);
+        if (before > (~0ull - static_cast<unsigned>(d)) / static_cast<unsigned>(base)) r.too_large = true;
+        r.has_digits = true;
+    }
+    return r;
+}
+
+/* Gives v the number, or the nearest one that T can hold; returns false when the text was no such number. */
+template <typename T>
+bool store_integer(const parsed_integer &r, T &v) {
+    using limits = std::numeric_limits<T>;
+    const unsigned long long most = static_cast<unsigned long long>(limits::max());
+    v = T();
+    if (!r.has_digits) return false;
+    if (std::is_signed<T>::value && r.negative) {
+        if (r.too_large || r.value > most + 1) { v = limits::min(); return false; }
+        v = static_cast<T>(0 - r.value);
+        return true;
+    }
+    if (r.too_large || r.value > most) { v = limits::max(); return false; }
+    v = static_cast<T>(r.negative ? 0 - r.value : r.value);
     return true;
 }
+
+inline int integer_base(std::ios_base::fmtflags flags) {
+    const std::ios_base::fmtflags field = flags & std::ios_base::basefield;
+    return field == std::ios_base::oct ? 8 : field == std::ios_base::hex ? 16 : field == 0 ? 0 : 10;
+}
+
+inline void text_to_float(const char *s, char **end, float &v) { v = std::strtof(s, end); }
+inline void text_to_float(const char *s, char **end, double &v) { v = std::strtod(s, end); }
+inline void text_to_float(const char *s, char **end, long double &v) { v = std::strtold(s, end); }
+
+/* Says whether v, read from s, was too large or too small for its type. */
+template <typename T>
+bool is_out_of_range(const char *s, T v) {
+    using limits = std::numeric_limits<T>;
+    const T size = v < T() ? -v : v;
+    if (size > limits::max()) return true;
+    if (size >= limits::min()) return false;
+    if (*s == '-' || *s == '+') ++s;
+    const bool is_hex = s[0] == '0' && (s[1] | 0x20) == 'x';
+    if (is_hex) s += 2;
+    while (*s == '0' || *s == '.') ++s;
+    const bool is_zero = digit_value(*s) >= (is_hex ? 16 : 10);
+    return !is_zero && (!is_hex || size == T());
+}
+
+/* Collects the characters that can be part of a floating-point number and converts them. */
+template <typename Source, typename T>
+bool parse_float(Source &in, T &v) {
+    std::string text;
+    bool in_units = true, started = false;
+    char exponent = 'E';
+    for (int c; (c = in.peek()) > 0; in.skip()) {
+        const char ch = static_cast<char>(c), upper = c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : ch;
+        if (ch == '.') {
+            if (!in_units) break;
+            in_units = false;
+        } else if (ch == '+' || ch == '-') {
+            const char last = text.empty() ? '\0' : text.back();
+            if (last != '\0' && last != exponent && (last | 0x20) != (exponent | 0x20)) break;
+        } else if (upper == 'X') {
+            exponent = 'P';
+        } else if (upper == exponent) {
+            exponent = static_cast<char>(exponent | 0x20);
+            in_units = false;
+        } else if (digit_value(c) == 99 && upper != 'P') {
+            break;
+        }
+        text.push_back(ch);
+        if (started) continue;
+        const std::size_t first = text[0] == '-' || text[0] == '+' ? 1 : 0;
+        if (text.size() == first) continue;
+        if (text[first] != '.' && (text[first] < '0' || text[first] > '9')) break;
+        started = true;
+    }
+    v = T();
+    if (text.empty()) return false;
+    char *end;
+    text_to_float(text.c_str(), &end, v);
+    if (end != text.c_str() + text.size()) { v = T(); return false; }
+    return !is_out_of_range(text.c_str(), v);
+}
+
+/* Reads "true" or "false". */
+template <typename Source>
+bool parse_bool_word(Source &in, bool &v) {
+    const int first = in.peek();
+    const char *word = first == 't' ? "true" : "false";
+    while (*word != '\0' && in.peek() == *word) { in.skip(); ++word; }
+    v = first == 't' && *word == '\0';
+    return *word == '\0';
+}
+}
+
+/* ---------- Input ---------- */
+
+namespace std {
+template <typename C, typename Traits>
+class basic_istream : public basic_ios<C, Traits> {
+    using ios_type = basic_ios<C, Traits>;
+    using source = __wasmicc::number_source<C, Traits>;
+    streamsize count_ = 0;
+
+    template <typename T>
+    basic_istream &integer(T &v, int base) {
+        sentry ready(*this);
+        if (!ready) return *this;
+        source from(*this->rdbuf());
+        ios_base::iostate state = ios_base::goodbit;
+        if (!__wasmicc::store_integer(__wasmicc::parse_integer(from, base), v)) state |= ios_base::failbit;
+        if (from.peek() == -1) state |= ios_base::eofbit;
+        this->setstate(state);
+        return *this;
+    }
+    template <typename T>
+    basic_istream &integer(T &v) { return integer(v, __wasmicc::integer_base(this->flags())); }
+    template <typename T>
+    basic_istream &floating(T &v) {
+        sentry ready(*this);
+        if (!ready) return *this;
+        source from(*this->rdbuf());
+        ios_base::iostate state = ios_base::goodbit;
+        if (!__wasmicc::parse_float(from, v)) state |= ios_base::failbit;
+        if (from.peek() == -1) state |= ios_base::eofbit;
+        this->setstate(state);
+        return *this;
+    }
+    /* Forgets the end of the input before going back in it. */
+    void leave_end() { this->clear(this->rdstate() & ~ios_base::eofbit); }
+
+public:
+    using char_type = C;
+    using traits_type = Traits;
+    using int_type = typename Traits::int_type;
+    using pos_type = typename Traits::pos_type;
+    using off_type = typename Traits::off_type;
+
+    /* Flushes the tied stream and skips white space before input. */
+    class sentry {
+        bool ok_;
+    public:
+        explicit sentry(basic_istream &in, bool keep_spaces = false) : ok_(false) {
+            if (!in.good()) {
+                in.setstate(ios_base::failbit);
+                return;
+            }
+            if (in.tie() != nullptr) in.tie()->flush();
+            if (!keep_spaces && (in.flags() & ios_base::skipws) != 0) {
+                int_type c = in.rdbuf()->sgetc();
+                while (!Traits::eq_int_type(c, Traits::eof()) && __wasmicc::is_space(Traits::to_char_type(c))) c = in.rdbuf()->snextc();
+                if (Traits::eq_int_type(c, Traits::eof())) in.setstate(ios_base::failbit | ios_base::eofbit);
+            }
+            ok_ = in.good();
+        }
+        sentry(const sentry &) = delete;
+        sentry &operator=(const sentry &) = delete;
+        explicit operator bool() const { return ok_; }
+    };
+
+    constexpr explicit basic_istream(basic_streambuf<C, Traits> *buf) : ios_type(buf) {}
+    virtual ~basic_istream() {}
+
+    basic_istream &operator>>(basic_istream &(*fn)(basic_istream &)) { return fn(*this); }
+    basic_istream &operator>>(basic_ios<C, Traits> &(*fn)(basic_ios<C, Traits> &)) { fn(*this); return *this; }
+    basic_istream &operator>>(ios_base &(*fn)(ios_base &)) { fn(*this); return *this; }
+
+    basic_istream &operator>>(bool &v) {
+        sentry ready(*this);
+        if (!ready) return *this;
+        source from(*this->rdbuf());
+        ios_base::iostate state = ios_base::goodbit;
+        if ((this->flags() & ios_base::boolalpha) != 0) {
+            if (!__wasmicc::parse_bool_word(from, v)) state = ios_base::failbit;
+            if (from.peek() == -1) state |= ios_base::eofbit;
+        } else {
+            long n;
+            if (!__wasmicc::store_integer(__wasmicc::parse_integer(from, __wasmicc::integer_base(this->flags())), n)) state = ios_base::failbit;
+            if (from.peek() == -1) state |= ios_base::eofbit;
+            if (n != 0 && n != 1) state = ios_base::failbit;
+            v = n != 0;
+        }
+        this->setstate(state);
+        return *this;
+    }
+    basic_istream &operator>>(short &v) { return integer(v); }
+    basic_istream &operator>>(unsigned short &v) { return integer(v); }
+    basic_istream &operator>>(int &v) { return integer(v); }
+    basic_istream &operator>>(unsigned int &v) { return integer(v); }
+    basic_istream &operator>>(long &v) { return integer(v); }
+    basic_istream &operator>>(unsigned long &v) { return integer(v); }
+    basic_istream &operator>>(long long &v) { return integer(v); }
+    basic_istream &operator>>(unsigned long long &v) { return integer(v); }
+    basic_istream &operator>>(float &v) { return floating(v); }
+    basic_istream &operator>>(double &v) { return floating(v); }
+    basic_istream &operator>>(long double &v) { return floating(v); }
+    basic_istream &operator>>(void *&v) {
+        uintptr_t n = reinterpret_cast<uintptr_t>(v);
+        integer(n, 16);
+        v = reinterpret_cast<void *>(n);
+        return *this;
+    }
+    basic_istream &operator>>(basic_streambuf<C, Traits> *to) {
+        ios_base::iostate state = ios_base::goodbit;
+        count_ = 0;
+        sentry ready(*this, true);
+        if (!ready) return *this;
+        if (to != nullptr) {
+            for (int_type c = this->rdbuf()->sgetc();; c = this->rdbuf()->snextc()) {
+                if (Traits::eq_int_type(c, Traits::eof())) { state |= ios_base::eofbit; break; }
+                if (Traits::eq_int_type(to->sputc(Traits::to_char_type(c)), Traits::eof())) break;
+                ++count_;
+            }
+        }
+        if (count_ == 0) state |= ios_base::failbit;
+        this->setstate(state);
+        return *this;
+    }
+
+    streamsize gcount() const { return count_; }
+    int_type get() {
+        count_ = 0;
+        int_type c = Traits::eof();
+        sentry ready(*this, true);
+        if (!ready) return c;
+        c = this->rdbuf()->sbumpc();
+        if (Traits::eq_int_type(c, Traits::eof())) this->setstate(ios_base::failbit | ios_base::eofbit);
+        else count_ = 1;
+        return c;
+    }
+    basic_istream &get(C &c) {
+        const int_type got = get();
+        if (!Traits::eq_int_type(got, Traits::eof())) c = Traits::to_char_type(got);
+        return *this;
+    }
+    basic_istream &get(C *s, streamsize n) { return get(s, n, this->widen('\n')); }
+    basic_istream &get(C *s, streamsize n, C mark) {
+        ios_base::iostate state = ios_base::goodbit;
+        count_ = 0;
+        sentry ready(*this, true);
+        if (ready) {
+            while (count_ < n - 1) {
+                const int_type c = this->rdbuf()->sgetc();
+                if (Traits::eq_int_type(c, Traits::eof())) { state |= ios_base::eofbit; break; }
+                if (Traits::eq(Traits::to_char_type(c), mark)) break;
+                *s++ = Traits::to_char_type(c);
+                ++count_;
+                this->rdbuf()->sbumpc();
+            }
+            if (count_ == 0) state |= ios_base::failbit;
+            this->setstate(state);
+        }
+        if (n > 0) *s = C();
+        return *this;
+    }
+    basic_istream &get(basic_streambuf<C, Traits> &to) { return get(to, this->widen('\n')); }
+    basic_istream &get(basic_streambuf<C, Traits> &to, C mark) {
+        ios_base::iostate state = ios_base::goodbit;
+        count_ = 0;
+        sentry ready(*this, true);
+        if (!ready) return *this;
+        for (int_type c = this->rdbuf()->sgetc();; c = this->rdbuf()->snextc()) {
+            if (Traits::eq_int_type(c, Traits::eof())) { state |= ios_base::eofbit; break; }
+            if (Traits::eq(Traits::to_char_type(c), mark)) break;
+            if (Traits::eq_int_type(to.sputc(Traits::to_char_type(c)), Traits::eof())) break;
+            ++count_;
+        }
+        if (count_ == 0) state |= ios_base::failbit;
+        this->setstate(state);
+        return *this;
+    }
+    basic_istream &getline(C *s, streamsize n) { return getline(s, n, this->widen('\n')); }
+    basic_istream &getline(C *s, streamsize n, C mark) {
+        ios_base::iostate state = ios_base::goodbit;
+        count_ = 0;
+        sentry ready(*this, true);
+        while (ready) {
+            const int_type c = this->rdbuf()->sgetc();
+            if (Traits::eq_int_type(c, Traits::eof())) { state |= ios_base::eofbit; break; }
+            const bool done = Traits::eq(Traits::to_char_type(c), mark);
+            if (!done && count_ >= n - 1) { state |= ios_base::failbit; break; }
+            this->rdbuf()->sbumpc();
+            ++count_;
+            if (done) break;
+            *s++ = Traits::to_char_type(c);
+        }
+        if (n > 0) *s = C();
+        if (count_ == 0) state |= ios_base::failbit;
+        this->setstate(state);
+        return *this;
+    }
+    basic_istream &ignore(streamsize n = 1, int_type mark = Traits::eof()) {
+        ios_base::iostate state = ios_base::goodbit;
+        const bool all = n == numeric_limits<streamsize>::max();
+        count_ = 0;
+        sentry ready(*this, true);
+        if (!ready) return *this;
+        while (all || count_ < n) {
+            const int_type c = this->rdbuf()->sbumpc();
+            if (Traits::eq_int_type(c, Traits::eof())) { state |= ios_base::eofbit; break; }
+            if (count_ < numeric_limits<streamsize>::max()) ++count_;
+            if (Traits::eq_int_type(c, mark)) break;
+        }
+        this->setstate(state);
+        return *this;
+    }
+    int_type peek() {
+        count_ = 0;
+        int_type c = Traits::eof();
+        sentry ready(*this, true);
+        if (!ready) return c;
+        c = this->rdbuf()->sgetc();
+        if (Traits::eq_int_type(c, Traits::eof())) this->setstate(ios_base::eofbit);
+        return c;
+    }
+    basic_istream &read(C *s, streamsize n) {
+        count_ = 0;
+        sentry ready(*this, true);
+        if (ready) count_ = this->rdbuf()->sgetn(s, n);
+        if (!ready) this->setstate(ios_base::failbit);
+        else if (count_ != n) this->setstate(ios_base::failbit | ios_base::eofbit);
+        return *this;
+    }
+    streamsize readsome(C *s, streamsize n) {
+        count_ = 0;
+        sentry ready(*this, true);
+        if (!ready) {
+            this->setstate(ios_base::failbit);
+            return 0;
+        }
+        const streamsize there = this->rdbuf()->in_avail();
+        if (there == -1) {
+            this->setstate(ios_base::eofbit);
+        } else if (there > 0) {
+            if (there < n) n = there;
+            count_ = this->rdbuf()->sgetn(s, n);
+            if (count_ != n) this->setstate(ios_base::failbit | ios_base::eofbit);
+        }
+        return count_;
+    }
+    basic_istream &putback(C c) {
+        count_ = 0;
+        leave_end();
+        sentry ready(*this, true);
+        if (!ready) this->setstate(ios_base::failbit);
+        else if (Traits::eq_int_type(this->rdbuf()->sputbackc(c), Traits::eof())) this->setstate(ios_base::badbit);
+        return *this;
+    }
+    basic_istream &unget() {
+        count_ = 0;
+        leave_end();
+        sentry ready(*this, true);
+        if (!ready) this->setstate(ios_base::failbit);
+        else if (Traits::eq_int_type(this->rdbuf()->sungetc(), Traits::eof())) this->setstate(ios_base::badbit);
+        return *this;
+    }
+    int sync() {
+        sentry ready(*this, true);
+        if (this->rdbuf() == nullptr) return -1;
+        if (!ready || this->rdbuf()->pubsync() != -1) return 0;
+        this->setstate(ios_base::badbit);
+        return -1;
+    }
+    pos_type tellg() {
+        sentry ready(*this, true);
+        return ready ? this->rdbuf()->pubseekoff(0, ios_base::cur, ios_base::in) : pos_type(off_type(-1));
+    }
+    basic_istream &seekg(pos_type at) {
+        leave_end();
+        sentry ready(*this, true);
+        if (ready && this->rdbuf()->pubseekpos(at, ios_base::in) == pos_type(off_type(-1))) this->setstate(ios_base::failbit);
+        return *this;
+    }
+    basic_istream &seekg(off_type off, ios_base::seekdir from) {
+        leave_end();
+        sentry ready(*this, true);
+        if (ready && this->rdbuf()->pubseekoff(off, from, ios_base::in) == pos_type(off_type(-1))) this->setstate(ios_base::failbit);
+        return *this;
+    }
+
+protected:
+    basic_istream(basic_istream &&other) : count_(other.count_) {
+        other.count_ = 0;
+        this->move(other);
+    }
+    basic_istream &operator=(basic_istream &&other) { swap(other); return *this; }
+    void swap(basic_istream &other) {
+        std::swap(count_, other.count_);
+        ios_type::swap(other);
+    }
+};
+
+/* ---------- Characters and text ---------- */
+
+template <typename C, typename Traits>
+basic_istream<C, Traits> &operator>>(basic_istream<C, Traits> &in, C &c) {
+    typename basic_istream<C, Traits>::sentry ready(in);
+    if (!ready) return in;
+    const typename Traits::int_type got = in.rdbuf()->sbumpc();
+    if (Traits::eq_int_type(got, Traits::eof())) in.setstate(ios_base::eofbit | ios_base::failbit);
+    else c = Traits::to_char_type(got);
+    return in;
+}
+template <typename Traits>
+basic_istream<char, Traits> &operator>>(basic_istream<char, Traits> &in, signed char &c) { return in >> reinterpret_cast<char &>(c); }
+template <typename Traits>
+basic_istream<char, Traits> &operator>>(basic_istream<char, Traits> &in, unsigned char &c) { return in >> reinterpret_cast<char &>(c); }
+
+}
+
+namespace __wasmicc {
+/* Reads a word of at most most characters and gives each one to add. */
+template <typename C, typename Traits, typename Add>
+void read_word(std::basic_istream<C, Traits> &in, std::size_t most, Add add) {
+    std::ios_base::iostate state = std::ios_base::goodbit;
+    std::size_t n = 0;
+    for (; n < most; ++n) {
+        const typename Traits::int_type c = in.rdbuf()->sgetc();
+        if (Traits::eq_int_type(c, Traits::eof())) { state |= std::ios_base::eofbit; break; }
+        if (is_space(Traits::to_char_type(c))) break;
+        add(Traits::to_char_type(c));
+        in.rdbuf()->sbumpc();
+    }
+    in.width(0);
+    if (n == 0) state |= std::ios_base::failbit;
+    in.setstate(state);
+}
+}
+
+namespace std {
+template <typename C, typename Traits>
+basic_istream<C, Traits> &operator>>(basic_istream<C, Traits> &in, C *s) {
+    typename basic_istream<C, Traits>::sentry ready(in);
+    if (!ready) return in;
+    const size_t most = in.width() > 0 ? static_cast<size_t>(in.width()) - 1 : static_cast<size_t>(-1);
+    __wasmicc::read_word(in, most, [&s](C c) { *s++ = c; });
+    *s = C();
+    return in;
+}
+template <typename Traits>
+basic_istream<char, Traits> &operator>>(basic_istream<char, Traits> &in, signed char *s) { return in >> reinterpret_cast<char *>(s); }
+template <typename Traits>
+basic_istream<char, Traits> &operator>>(basic_istream<char, Traits> &in, unsigned char *s) { return in >> reinterpret_cast<char *>(s); }
+
+template <typename C, typename Traits, typename Alloc>
+basic_istream<C, Traits> &operator>>(basic_istream<C, Traits> &in, basic_string<C, Traits, Alloc> &s) {
+    typename basic_istream<C, Traits>::sentry ready(in);
+    if (!ready) return in;
+    s.clear();
+    __wasmicc::read_word(in, in.width() > 0 ? static_cast<size_t>(in.width()) : s.max_size(), [&s](C c) { s.push_back(c); });
+    return in;
+}
+
+template <typename C, typename Traits, typename Alloc>
+basic_istream<C, Traits> &getline(basic_istream<C, Traits> &in, basic_string<C, Traits, Alloc> &s, C mark) {
+    typename basic_istream<C, Traits>::sentry ready(in, true);
+    if (!ready) return in;
+    s.clear();
+    for (;;) {
+        const typename Traits::int_type c = in.rdbuf()->sbumpc();
+        if (Traits::eq_int_type(c, Traits::eof())) {
+            in.setstate(s.empty() ? ios_base::eofbit | ios_base::failbit : ios_base::eofbit);
+            return in;
+        }
+        if (Traits::eq(Traits::to_char_type(c), mark)) return in;
+        s.push_back(Traits::to_char_type(c));
+    }
+}
+template <typename C, typename Traits, typename Alloc>
+basic_istream<C, Traits> &getline(basic_istream<C, Traits> &in, basic_string<C, Traits, Alloc> &s) {
+    return std::getline(in, s, in.widen('\n'));
+}
+template <typename C, typename Traits, typename Alloc>
+basic_istream<C, Traits> &getline(basic_istream<C, Traits> &&in, basic_string<C, Traits, Alloc> &s, C mark) {
+    return std::getline(in, s, mark);
+}
+template <typename C, typename Traits, typename Alloc>
+basic_istream<C, Traits> &getline(basic_istream<C, Traits> &&in, basic_string<C, Traits, Alloc> &s) {
+    return std::getline(in, s, in.widen('\n'));
+}
+
+template <typename C, typename Traits>
+basic_istream<C, Traits> &ws(basic_istream<C, Traits> &in) {
+    typename basic_istream<C, Traits>::sentry ready(in, true);
+    if (!ready) return in;
+    typename Traits::int_type c = in.rdbuf()->sgetc();
+    while (!Traits::eq_int_type(c, Traits::eof()) && __wasmicc::is_space(Traits::to_char_type(c))) c = in.rdbuf()->snextc();
+    if (Traits::eq_int_type(c, Traits::eof())) in.setstate(ios_base::eofbit);
+    return in;
+}
+
+/* Reads from a stream that is itself a temporary. */
+template <typename Stream, typename T,
+          typename = enable_if_t<!is_lvalue_reference<Stream>::value && is_base_of<ios_base, Stream>::value>,
+          typename = decltype(std::declval<Stream &>() >> std::declval<T>())>
+Stream &&operator>>(Stream &&in, T &&v) {
+    in >> std::forward<T>(v);
+    return std::move(in);
+}
+
+/* ---------- Both ways ---------- */
+
+/* An input stream that turns into an output stream where one is needed; wasmicc++ has no classes with two bases. */
+template <typename C, typename Traits>
+class basic_iostream : public basic_istream<C, Traits> {
+    using output = basic_ostream<C, Traits>;
+    /* an output stream adds no data to basic_ios, so the shared base can serve as one */
+    output &out() { return static_cast<output &>(static_cast<basic_ios<C, Traits> &>(*this)); }
+public:
+    using char_type = C;
+    using traits_type = Traits;
+    using int_type = typename Traits::int_type;
+    using pos_type = typename Traits::pos_type;
+    using off_type = typename Traits::off_type;
+
+    explicit basic_iostream(basic_streambuf<C, Traits> *buf) : basic_istream<C, Traits>(buf) {}
+    virtual ~basic_iostream() {}
+    operator basic_ostream<C, Traits> &() { return out(); }
+
+    output &operator<<(output &(*fn)(output &)) { return fn(out()); }
+    output &operator<<(basic_ios<C, Traits> &(*fn)(basic_ios<C, Traits> &)) { return out() << fn; }
+    output &operator<<(ios_base &(*fn)(ios_base &)) { return out() << fn; }
+    output &operator<<(bool v) { return out() << v; }
+    output &operator<<(short v) { return out() << v; }
+    output &operator<<(unsigned short v) { return out() << v; }
+    output &operator<<(int v) { return out() << v; }
+    output &operator<<(unsigned int v) { return out() << v; }
+    output &operator<<(long v) { return out() << v; }
+    output &operator<<(unsigned long v) { return out() << v; }
+    output &operator<<(long long v) { return out() << v; }
+    output &operator<<(unsigned long long v) { return out() << v; }
+    template <typename T>
+    auto operator<<(T &&v) -> decltype(std::declval<output &>() << std::forward<T>(v)) { return out() << std::forward<T>(v); }
+
+    output &put(C c) { return out().put(c); }
+    output &write(const C *s, streamsize n) { return out().write(s, n); }
+    output &flush() { return out().flush(); }
+    pos_type tellp() { return out().tellp(); }
+    output &seekp(pos_type at) { return out().seekp(at); }
+    output &seekp(off_type off, ios_base::seekdir from) { return out().seekp(off, from); }
+
+protected:
+    basic_iostream(basic_iostream &&other) : basic_istream<C, Traits>(std::move(other)) {}
+    basic_iostream &operator=(basic_iostream &&other) { swap(other); return *this; }
+    void swap(basic_iostream &other) { basic_istream<C, Traits>::swap(other); }
+};
 }
 #endif

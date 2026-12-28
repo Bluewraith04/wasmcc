@@ -285,6 +285,25 @@ static wasmicc_c_stmt *elab_init(elab_ctx *ec, const wasmicc_cx_expr *dest, cons
         ec->arena, WASMICC_CBIN_ASSIGN, elab_expr(ec, dest), elab_expr(ec, value), sp), sp);
 }
 
+/* Builds the address of a global or function plus a number of bytes, as static data can hold it. */
+static wasmicc_c_expr *data_address(elab_ctx *ec, const wasmicc_cx_expr *name, uint32_t addend)
+{
+    const wasmicc_c_type *ch = wasmicc_c_type_prim(WASMICC_CTYPE_CHAR);
+    wasmicc_c_expr *at = elab_expr(ec, name), *res = wasmicc_c_new_expr(ec->arena, WASMICC_CEXPR_UNARY, name->span);
+    if (addend != 0u) {
+        wasmicc_c_expr *byte = wasmicc_c_new_expr(ec->arena, WASMICC_CEXPR_INDEX, name->span);
+        byte->type = ch;
+        byte->as.index_op.base = at;
+        byte->as.index_op.index = wasmicc_c_build_int(
+            ec->arena, (int64_t)addend, wasmicc_c_type_prim(WASMICC_CTYPE_INT), name->span);
+        at = byte;
+    }
+    res->type = wasmicc_c_type_ptr(ec->arena, ch);
+    res->as.unary.op = WASMICC_CUNOP_ADDR;
+    res->as.unary.operand = at;
+    return res;
+}
+
 static void flatten_init_list(
     elab_ctx *ec,
     const wasmicc_cx_expr *e,
@@ -316,7 +335,7 @@ static void flatten_init_list(
                 dst->field = src->field;
                 dst->target_type = (src->target_type != NULL && src->target_type->c_type != NULL)
                     ? src->target_type->c_type : wasmicc_c_type_prim(WASMICC_CTYPE_INT);
-                dst->value = elab_expr(ec, src->value);
+                dst->value = src->is_address ? data_address(ec, src->value, src->addend) : elab_expr(ec, src->value);
             }
         }
     }

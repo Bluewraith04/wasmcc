@@ -415,17 +415,17 @@ C files. The language checks pass; some standard library checks do not.
 - global objects, C headers and `extern "C"`.
 
 **Working library parts:** `<utility>`, `<initializer_list>`, `<new>`, `<type_traits>`, `<limits>`, `<memory>`,
-`<string>`, `<string_view>`, `<vector>`, `<array>`, `<deque>`, `<list>`, `<forward_list>`, `<stack>`, `<queue>`, `<map>`, `<set>`, `<unordered_map>`, `<unordered_set>`, `<bitset>`, `<optional>`, `<variant>`, `<any>`, `<tuple>`, `<span>`, `<iterator>`, `<algorithm>`, `<numeric>`, `<functional>`, `<complex>`, all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest),
-and `std::cout`.
+`<string>`, `<string_view>`, `<vector>`, `<array>`, `<deque>`, `<list>`, `<forward_list>`, `<stack>`, `<queue>`, `<map>`, `<set>`, `<unordered_map>`, `<unordered_set>`, `<bitset>`, `<optional>`, `<variant>`, `<any>`, `<tuple>`, `<span>`, `<iterator>`, `<algorithm>`, `<numeric>`, `<functional>`, `<iostream>`, `<istream>`, `<ostream>`, `<ios>`, `<iosfwd>`, `<streambuf>`,
+and all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest).
 
 - `long double`, `wchar_t`, `char16_t` and `char32_t` are types of their own, as C++ requires.
   `long double` still has the size and precision of `double`, and `std::numeric_limits` reports that.
 - `<type_traits>` has every C++17 trait except the `is_nothrow_*` family.
 - `<memory>` leaves out `bad_weak_ptr` (exceptions), `get_deleter` and `dynamic_pointer_cast` (RTTI), the
-  atomic functions for `shared_ptr` (threads), and, for now, `<<` for smart pointers. Making a `shared_ptr`
+  atomic functions for `shared_ptr` (threads). Making a `shared_ptr`
   from an expired `weak_ptr` prints `shared_ptr: the weak_ptr has expired` and stops the program.
 - `<string>` and `<string_view>` have every C++17 member. A string keeps up to 10 characters inside the
-  object and grows as in libc++. Left out for now: `getline`, `<<` and `>>` for strings, and `std::pmr`.
+  object and grows as in libc++. `std::pmr` is left out.
   `at` or `substr` with a bad position, and `stoi` and its relatives on bad input, print a message such as
   `string at: index 6 out of range for size 5` and stop the program.
 - `<vector>`, including `vector<bool>`, and `<array>` have every C++17 member. `capacity()` grows as in libc++.
@@ -440,7 +440,7 @@ and `std::cout`.
 - `<unordered_map>` and `<unordered_set>`, with the `multi` versions, have every C++17 member. Buckets grow as in
   libc++, so elements come in the same order there. `at` with a missing key prints
   `unordered_map at: the key is not in the map` and stops the program.
-- `<bitset>` has every C++17 member except the stream operators `<<` and `>>`. A position past the end, a wrong
+- `<bitset>` has every C++17 member. A position past the end, a wrong
   character in the text or a value too large for `to_ulong` prints a message such as
   `bitset set: the position is not less than the size` and stops the program.
 - `<optional>` has every C++17 name except `bad_optional_access` (exceptions). `value` of an empty one prints
@@ -457,7 +457,13 @@ and `std::cout`.
   same elements.
 - `<functional>` leaves out `bad_function_call` (exceptions), and `target` and `target_type` (RTTI). Calling an empty `std::function` prints `function: it is empty, so it cannot be called`
   and stops the program.
-- `<iterator>` leaves out the stream iterators, such as `istream_iterator`, for now.
+- `<iostream>` has `cout`, `cin`, `cerr` and `clog`. All files of a program share them, and they are ready before
+  the first constructor of a global object runs. They write through `stdout`, `stdin` and `stderr`, so `printf` and
+  `cout` can be mixed. Numbers print digit for digit as with libc++.
+- The stream classes leave out `exceptions` and `ios_base::failure` (exceptions) and `imbue` and `getloc` (locales).
+  Check the state with `fail()` or `if (stream)` instead. `wcout` and the other wide standard streams do not exist.
+- An `iostream` is built on `istream` alone, because multiple inheritance is not supported. A `stringstream` or
+  `fstream` can be passed as an `istream &` or an `ostream &`, but its address is not an `ostream *`.
 - `<span>` is a C++20 header that `wasmicc++` also offers in C++17 mode.
 - `std::numeric_limits<float>::signaling_NaN()` gives a quiet NaN.
 - Classes have the same size and layout as with Clang, including empty bases and reused padding.
@@ -474,8 +480,9 @@ and `std::cout`.
 - `printf`, `scanf` and `strftime` come from the C library ([section 5](#5-c-library)).
 
 **Not working yet:**
-string streams, `<chrono>`, `<random>` and the other library headers. The headers are built into
-`wasmicc++`, but programs that use them fail to compile, crash or print wrong results.
+`<charconv>`, `<chrono>`, `<random>`, `<complex>`, `<ratio>` and `<valarray>`. They are built into `wasmicc++`, but
+programs that use them may fail to compile, crash or print wrong results. `<iomanip>`, `<sstream>` and
+`<fstream>` work, but some of their rarer names are missing, such as `put_money` and `get_time`.
 
 `node scripts/gen_cpp_limitations.mjs` writes a table of every C++ check, with the cause of each
 failure, to `build/dist/cpp_limitations.md`.
@@ -784,7 +791,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 61.9 KB (170,925 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 295.9 KB (1,161,509 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 312.4 KB (1,246,964 bytes raw) |
 | `libc` pack | 48.7 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |

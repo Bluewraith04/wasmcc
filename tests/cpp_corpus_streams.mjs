@@ -2,9 +2,9 @@
 import { REF_FILE_STREAMS } from "./cpp_corpus_numeric.mjs";
 
 const c = String.raw;
-const NOTE = "needs the finished stream and number headers";
-const tut = (o) => ({ lang: "cpp", area: "C++ tutorial corpus (T series)", stage: 13, status: "limitation", note: NOTE, ...o });
-const ex = (o) => ({ lang: "cpp", area: "C++ example corpus (E series)", stage: 13, status: "limitation", note: NOTE, ...o });
+const LATER = { status: "limitation", note: "needs the finished stream and number headers" };
+const tut = (o) => ({ lang: "cpp", area: "C++ tutorial corpus (T series)", stage: 13, status: "supported", ...o });
+const ex = (o) => ({ lang: "cpp", area: "C++ example corpus (E series)", stage: 13, status: "supported", ...o });
 
 export const CPP_STREAMS = [
     // ---------------------------------------------------------------- Standard streams
@@ -514,7 +514,7 @@ int main() {
     }),
     // ---------------------------------------------------------------- Numbers, time and checks
     tut({
-        id: "t_charconv", title: "T280: Numbers to text and back with <charconv>",
+        ...LATER, id: "t_charconv", title: "T280: Numbers to text and back with <charconv>",
         code: c`#include <charconv>
 #include <iostream>
 #include <string>
@@ -550,7 +550,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_chrono_durations", title: "T281: Durations, casts and time points",
+        ...LATER, id: "t_chrono_durations", title: "T281: Durations, casts and time points",
         code: c`#include <chrono>
 #include <iostream>
 #include <type_traits>
@@ -579,7 +579,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_chrono_clocks", title: "T282: Measuring time with the clocks",
+        ...LATER, id: "t_chrono_clocks", title: "T282: Measuring time with the clocks",
         code: c`#include <chrono>
 #include <iostream>
 int main() {
@@ -601,7 +601,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_random_engines", title: "T283: Random engines with fixed seeds",
+        ...LATER, id: "t_random_engines", title: "T283: Random engines with fixed seeds",
         code: c`#include <iostream>
 #include <random>
 #include <sstream>
@@ -643,7 +643,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_random_distributions", title: "T284: Distributions give the same values as libc++",
+        ...LATER, id: "t_random_distributions", title: "T284: Distributions give the same values as libc++",
         code: c`#include <iomanip>
 #include <iostream>
 #include <random>
@@ -678,7 +678,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_complex_numbers", title: "T285: Arithmetic, functions and printing of std::complex",
+        ...LATER, id: "t_complex_numbers", title: "T285: Arithmetic, functions and printing of std::complex",
         stdin: "(1.5,-2) 3 (4)",
         code: c`#include <complex>
 #include <iomanip>
@@ -702,7 +702,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_ratio_valarray", title: "T286: std::ratio and std::valarray",
+        ...LATER, id: "t_ratio_valarray", title: "T286: std::ratio and std::valarray",
         code: c`#include <iostream>
 #include <ratio>
 #include <valarray>
@@ -737,7 +737,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_cassert", title: "T287: assert, with and without NDEBUG",
+        ...LATER, id: "t_cassert", title: "T287: assert, with and without NDEBUG",
         code: c`#undef NDEBUG
 #include <cassert>
 #include <iostream>
@@ -1221,7 +1221,7 @@ int main() {
 `,
     }),
     ex({
-        id: "e_guess_number", title: "E58: Guessing game with a fixed seed",
+        ...LATER, id: "e_guess_number", title: "E58: Guessing game with a fixed seed",
         stdin: "50 25 75 60 1 2 3 101 0",
         code: c`#include <iostream>
 #include <random>
@@ -1411,6 +1411,690 @@ int main() {
     for (int n : { a, b, c, d })
         std::cout << std::setfill('0') << "0x" << std::hex << std::uppercase << std::setw(4) << n << " 0" << std::oct << n << ' ' << std::bitset<8>(n) << std::dec << '\n';
     return 0;
+}
+`,
+    }),
+
+    // ---------------------------------------------------------------- What the stream classes need
+    tut({
+        id: "t_inherited_names", title: "T288: Types, enumerators and templates of base classes by their plain names",
+        code: c`/* Types, enumerators and templates of base classes used by their plain names. */
+#include <cstdio>
+#include <type_traits>
+struct I { char c[100]; };
+template <typename T> struct Box { T v; int id() { return 100; } };
+enum { outside = 1, shadow = 2 };
+struct Base {
+    using I = int;
+    enum Color { red = 10, green, shadow = 20 };
+    enum class Mode { on = 5, off };
+    struct Inner { int x = 7; };
+    template <typename T> struct Box { T v; int id() { return 1; } };
+    template <typename T> using Pair = Box<Box<T>>;
+    static const int count = 3;
+};
+struct Middle : Base { using Extra = long long; };
+struct Derived : Middle {
+    I number = 4;
+    Extra wide = 1;
+    Inner inner;
+    Box<int> box{ 9 };
+    Color color = green;
+    I area(I scale) const { Inner i; I k = i.x; Box<char> b{ 'a' }; return number * scale + k + shadow + red + b.id() + count; }
+    Mode mode() { return Mode::off; }
+    I later();
+    struct Nested { I n; };
+};
+Derived::I Derived::later() { Inner i; Extra e = 2; return i.x + static_cast<I>(e); }
+
+template <typename T> struct Holder { using I = T; enum { shadow = 30 }; T held{}; };
+template <typename T> struct FromDependent : Holder<T> { /* plain names mean the outer ones here */
+    int size() { return sizeof(I) + shadow; }
+    typename Holder<T>::I own() { return this->held; }
+};
+template <typename T> struct FromPlain : Base { I a = 5; T b{}; int sum() { Inner i; return a + i.x + red + shadow; } };
+template <typename T> struct FromKnown : Holder<short> { int size() { return sizeof(I) + shadow; } };
+struct FromInstance : FromDependent<char> { int size2() { return sizeof(I) + shadow; } };
+template <typename... T> struct Many : Holder<T>... {};
+template <template <typename> class H> struct FromTemplate : H<int> { int size() { return sizeof(I); } };
+struct Closure : Base {
+    int run() { auto f = [this](I x) { I y = x; return y + red + number; }; return f(2); }
+    int number = 1;
+};
+int main() {
+    Derived d;
+    std::printf("%d %d %d %d\n", d.number, d.area(2), d.later(), static_cast<int>(d.mode()));
+    std::printf("%d %d %d\n", static_cast<int>(sizeof(Derived::Nested)), d.box.id(), d.color);
+    std::printf("%d %d %d\n", FromDependent<char>().size(), FromPlain<int>().sum(), FromKnown<int>().size());
+    std::printf("%d %d %d\n", FromInstance().size2(), static_cast<int>(sizeof(Many<int>::I)), FromTemplate<Holder>().size());
+    std::printf("%d %d\n", Closure().run(), static_cast<int>(std::is_same<Derived::I, int>::value));
+}
+`,
+    }),
+    tut({
+        id: "t_constant_statics", title: "T289: Objects with constant values are ready before start-up code",
+        code: c`/* Objects with constant values are ready before any start-up code runs, in every file and order. */
+#include <array>
+#include <cstdio>
+#include <memory>
+#include <optional>
+#include <string_view>
+#include <utility>
+
+struct Table {
+    int squares[8];
+    constexpr Table() : squares() { for (int i = 0; i < 8; ++i) squares[i] = i * i; }
+};
+struct Node {
+    int value;
+    const Node *next;
+    const int *inside;
+    constexpr Node(int v, const Node *n) : value(v), next(n), inside(&value) {}
+};
+struct Shape {
+    const char *name;
+    constexpr explicit Shape(const char *n) : name(n) {}
+    virtual ~Shape() { std::printf("~%s ", name); }
+    virtual int sides() const { return 0; }
+};
+struct Square : Shape {
+    double size = 1.5;
+    constexpr Square() : Shape("square") {}
+    int sides() const override { return 4; }
+};
+struct Bits { unsigned a : 3, b : 7; long long big; float f; bool yes; constexpr Bits() : a(5), b(100), big(-3), f(0.25f), yes(true) {} };
+static int twice(int v) { return 2 * v; }
+struct Hooks { int (*fn)(int); int Node::*member; constexpr Hooks() : fn(twice), member(&Node::value) {} };
+
+extern Table table;
+extern Node head;
+extern Square square;
+extern Bits bits;
+extern Hooks hooks;
+extern int counter;
+extern std::string_view word;
+extern int &alias;
+
+struct Early {
+    Early() {
+        std::printf("%d %d %d %d\n", table.squares[7], head.value, head.next->value, *head.inside);
+        const Shape &s = square;
+        std::printf("%s %d %g\n", s.name, s.sides(), square.size);
+        std::printf("%u %u %lld %g %d\n", (unsigned)bits.a, (unsigned)bits.b, bits.big, bits.f, bits.yes);
+        std::printf("%d %d %.*s %d\n", hooks.fn(21), head.*hooks.member, (int)word.size(), word.data(), alias);
+        table.squares[7] = 1;
+        ++counter;
+    }
+} early;
+
+Table table;
+static Node tail(2, nullptr);
+Node head(1, &tail);
+Square square;
+Bits bits;
+Hooks hooks;
+int counter = 5;
+std::string_view word("words", 4);
+int &alias = head.value;
+constexpr int three = 3;
+int later = twice(three) + counter;
+std::unique_ptr<int> empty;
+std::optional<int> none;
+std::array<Node, 2> nodes{ { Node(7, &head), Node(8, nullptr) } };
+
+static int once() {
+    static Table local;
+    static Node self(4, &self);
+    ++local.squares[0];
+    return local.squares[0] + self.next->value;
+}
+template <typename T> struct Holder { static Node node; static const T first; };
+template <typename T> Node Holder<T>::node(sizeof(T), &head);
+template <typename T> const T Holder<T>::first = T();
+
+int main() {
+    std::printf("%d %d %d\n", table.squares[7], counter, later);
+    std::printf("%d %d %d %d\n", once(), once(), empty == nullptr, none.has_value());
+    std::printf("%d %d %d\n", nodes[0].next->value, *nodes[1].inside, *nodes[0].inside);
+    std::printf("%d %d\n", Holder<char>::node.value + *Holder<short>::node.inside, Holder<int>::first);
+}
+`,
+    }),
+    tut({
+        id: "t_operator_ranking", title: "T290: Member and free operators on objects of derived classes",
+        code: c`/* Member and free operators compete for objects of derived classes; bases from packs. */
+#include <cstdio>
+struct Out { Out &operator<<(const void *) { std::printf("pointer "); return *this; } Out &operator<<(int) { std::printf("int "); return *this; }
+             bool operator==(int) const { return true; } void operator+(double) { std::printf("member+ "); } };
+struct Mid : Out {};
+struct Log : Mid {};
+Out &operator<<(Out &o, const char *) { std::printf("text "); return o; }
+Out &operator<<(Mid &o, char) { std::printf("mid char "); return o; }
+template <typename T> void operator+(T &, double) { std::printf("generic+ "); }
+void operator-(Mid &, int) { std::printf("mid- "); }
+struct Minus : Mid { };
+struct A { int a = 1; int call(int) { return 1; } };
+struct B { int call(char) { return 2; } };
+template <typename T> struct Holder { using I = T; T held{}; };
+template <typename... T> struct Derive : T... { };
+template <typename... T> struct Many : Holder<T>... { };
+template <typename... T> struct Spec : public Holder<Holder<T>>... { int n = sizeof...(T); };
+int main() {
+    Log log;
+    log << "t" << 1;
+    log << 'c';
+    log << &log;
+    log + 1.5;
+    Out plain;
+    plain + 1.5;
+    Minus m;
+    m - 1;
+    std::printf("%d\n", log == 3);
+    std::printf("%d %d %d %d\n", Derive<A>().a, Many<int>().held, Spec<char>().held.held, Spec<>().n);
+}
+`,
+    }),
+    tut({
+        id: "t_pointer_overloads", title: "T291: Overloads that take pointers, void pointers and bool",
+        code: c`#include <cstdio>
+#include <cstddef>
+struct B { int v; };
+struct D : B { };
+static void f(const void *) { std::puts("void"); }
+static void f(bool) { std::puts("bool"); }
+static void g(B *) { std::puts("base"); }
+static void g(const void *) { std::puts("void"); }
+static void g(bool) { std::puts("bool"); }
+static void h(void *) { std::puts("void*"); }
+static void h(const void *) { std::puts("const void*"); }
+struct S { S &operator<<(bool) { std::puts("bool"); return *this; } S &operator<<(const void *) { std::puts("void"); return *this; }
+           S &operator<<(S &(*)(S &)) { std::puts("fn"); return *this; } S &operator<<(int) { std::puts("int"); return *this; } };
+static S &m(S &s) { return s; }
+static int other(int x) { return x; }
+int main() {
+    int n = 0;
+    const int c = 0;
+    D d;
+    f(&n); f(&c); f(&d); f("text"); f(true);
+    g(&d); g(&n);
+    h(&n); h(&c);
+    S s;
+    s << &n << &c << "x" << m << other << &d << 1 << 'c' << true;
+}
+`,
+    }),
+    tut({
+        id: "t_stream_input_states", title: "T292: Input of every type with the state it leaves",
+        stdin: "1 2 30 rest of it",
+        code: c`/* Input: every type, the states and the unformatted functions, over a string. */
+#include <climits>
+#include <iomanip>
+#include <iostream>
+#include <limits>
+#include <sstream>
+#include <string>
+
+template <typename S>
+static void state(const char *what, S &s) {
+    std::cout << what << ": good " << s.good() << " eof " << s.eof() << " fail " << s.fail() << " bad " << s.bad() << '\n';
+}
+template <typename T>
+static void one(const char *text, std::ios_base &(*base)(std::ios_base &) = std::dec) {
+    std::istringstream in(text);
+    T v = T(7);
+    in >> base >> v;
+    std::cout << '"' << text << "\" " << +v << ' ' << in.rdstate();
+    in.clear();
+    std::string rest;
+    std::getline(in, rest);
+    std::cout << " rest \"" << rest << "\"\n";
+}
+struct Pair { int a, b; };
+std::istream &operator>>(std::istream &in, Pair &p) { char c; return in >> p.a >> c >> p.b; }
+
+int main() {
+    one<int>("42"); one<int>(" -17 x"); one<int>("99999999999"); one<int>("-99999999999"); one<int>("abc"); one<int>("+5"); one<int>("-"); one<int>("");
+    one<int>("0x1f"); one<int>("0x1f", std::hex); one<int>("ff g", std::hex); one<int>("0x", std::hex); one<int>("017", std::oct); one<int>("089", std::oct);
+    one<short>("40000"); one<short>("-32768"); one<short>("-32769"); one<unsigned short>("65536"); one<unsigned short>("-1"); one<unsigned>("-1"); one<unsigned>("4294967296");
+    one<long long>("9223372036854775807"); one<long long>("9223372036854775808"); one<long long>("-9223372036854775808"); one<unsigned long long>("18446744073709551615"); one<unsigned long long>("18446744073709551616");
+    one<double>("3.25"); one<double>("1e3x"); one<double>(".5"); one<double>("5."); one<double>("1e"); one<double>("e5"); one<double>("-2.5e-2 7"); one<double>("1.2.3"); one<double>("1e999"); one<double>("0x1p4"); one<double>("inf"); one<double>("+-1");
+    one<float>("1.1"); one<float>("1e40"); one<long double>("2.5");
+    one<bool>("1"); one<bool>("0"); one<bool>("2");
+    {
+        std::istringstream in("true false tru");
+        bool a = false, b = true, c = true;
+        in >> std::boolalpha >> a >> b >> c;
+        std::cout << a << b << c;
+        state(" words", in);
+    }
+    {
+        std::istringstream in("one two  three\nline two\n\nlast");
+        std::string s, t;
+        char c, word[4];
+        in >> s >> c >> std::setw(4) >> word;
+        std::cout << s << c << word << in.width() << '\n';
+        std::getline(in, t);
+        std::cout << '[' << t << "]\n";
+        while (std::getline(in, t)) std::cout << '[' << t << ']';
+        state(" lines", in);
+    }
+    {
+        std::istringstream in("abcdef\nghi;jkl");
+        char buf[8] = "zzzzzzz";
+        std::cout << char(in.get()) << in.gcount() << char(in.peek()) << in.gcount();
+        in.unget();
+        std::cout << char(in.get());
+        in.putback('a');
+        in.read(buf, 3);
+        std::cout << buf << in.gcount() << '\n';
+        in.getline(buf, 3);
+        std::cout << buf << ' ' << in.gcount();
+        state("", in);
+        in.clear();
+        in.ignore(100, '\n');
+        std::cout << in.gcount();
+        in.get(buf, 8, ';');
+        std::cout << buf << in.gcount() << char(in.get()) << in.tellg() << '\n';
+        in.seekg(2).get(buf, 4);
+        std::cout << buf << ' ' << in.tellg() << '\n';
+        in.seekg(-3, std::ios::end);
+        std::cout << in.readsome(buf, 8) << buf[0] << '\n';
+        in.read(buf, 8);
+        std::cout << in.gcount();
+        state("", in);
+        in.clear();
+        in.seekg(0);
+        in.ignore(std::numeric_limits<std::streamsize>::max());
+        std::cout << in.gcount();
+        state("", in);
+    }
+    {
+        std::istringstream in("3,4 5;6 7");
+        Pair p;
+        int sum = 0;
+        while (in >> p) sum += p.a * p.b;
+        std::cout << sum;
+        state("", in);
+    }
+    {
+        std::istringstream in("  \t x");
+        in >> std::ws;
+        std::cout << char(in.peek());
+        char c;
+        in >> std::noskipws >> c;
+        std::cout << c;
+        in >> c;
+        state("", in);
+        std::cout << std::istringstream("77").eof();
+        int v;
+        std::istringstream("78 79") >> v;
+        std::cout << v << '\n';
+    }
+    int n, total = 0;
+    while (std::cin >> n) total += n;
+    std::cout << total;
+    state(" cin", std::cin);
+    std::cin.clear();
+    std::string rest;
+    std::cin.ignore(3);
+    std::cin >> rest;
+    std::cout << rest << '\n';
+}
+`,
+    }),
+    tut({
+        id: "t_own_stream_buffers", title: "T293: Own stream buffers, tied streams, copied formats and moved streams",
+        code: c`/* Numbers at the edges of their types, own buffers and streams, tied streams, format copies. */
+#include <iomanip>
+#include <iostream>
+#include <sstream>
+#include <streambuf>
+#include <string>
+#include <utility>
+
+template <typename T>
+static void one(const char *text) {
+    std::istringstream in(text);
+    T v = T(7);
+    in >> v;
+    std::cout << '"' << text << "\" " << v << ' ' << in.rdstate() << '\n';
+}
+class Upper : public std::streambuf {
+    std::streambuf *to_;
+    int count_ = 0;
+protected:
+    int_type overflow(int_type c) override {
+        if (traits_type::eq_int_type(c, traits_type::eof())) return traits_type::not_eof(c);
+        ++count_;
+        return to_->sputc(static_cast<char>(c >= 'a' && c <= 'z' ? c - 32 : c));
+    }
+    int sync() override { return to_->pubsync(); }
+public:
+    explicit Upper(std::streambuf *to) : to_(to) {}
+    int count() const { return count_; }
+};
+class Letters : public std::streambuf {
+    char data_[5] = { 'a', 'b', ' ', '1', '2' };
+    int left_ = 2;
+protected:
+    int_type underflow() override {
+        if (left_-- == 0) return traits_type::eof();
+        setg(data_, data_, data_ + 5);
+        return traits_type::to_int_type(*gptr());
+    }
+};
+class Log : public std::ostream {
+    std::stringbuf text_;
+public:
+    Log() : std::ostream(nullptr) { rdbuf(&text_); }
+    std::string text() const { return text_.str(); }
+};
+class Small : public std::streambuf { char room_[4]; public: Small() { setp(room_, room_ + 4); } std::string text() const { return std::string(pbase(), pptr()); } };
+
+static int events = 0;
+static void on_event(std::ios_base::event e, std::ios_base &, int index) { events = events * 10 + index + e; }
+static std::ostream &money(std::ostream &out) { return out << '$'; }
+template <typename Out> static Out &shout(Out &out) { out << "generic!"; return out; }
+
+int main() {
+    one<float>("1e-50"); one<float>("1e-40"); one<float>("3.4028235e38"); one<float>("3.5e38"); one<float>("0"); one<float>("1.17549435e-38");
+    one<double>("1e-400"); one<double>("5e-324"); one<double>("1e-310"); one<double>("1.7976931348623157e308"); one<double>("1.8e308"); one<double>("-1e999"); one<double>("0e-999");
+    one<long double>("0.1");
+
+    Upper upper(std::cout.rdbuf());
+    std::ostream loud(&upper);
+    loud << "shouted " << 42 << std::hex << std::showbase << 255 << std::endl;
+    std::streambuf *old = std::cout.rdbuf(&upper);
+    std::cout << "through cout" << std::endl;
+    std::cout.rdbuf(old);
+    std::cout << "back " << upper.count() << '\n';
+
+    Letters letters;
+    std::istream in(&letters);
+    std::string s, t;
+    int n = 0;
+    in >> s >> n >> t;
+    std::cout << s << n << t << in.good() << in.eof() << '\n';
+    in >> n;
+    std::cout << n << in.good() << in.eof() << in.fail() << '\n';
+
+    Log log;
+    log << "kept " << 1 << money << 2.5;
+    shout(log) << std::setw(4) << 'x';
+    std::cout << log.text() << '\n';
+
+    Small small;
+    std::ostream cramped(&small);
+    cramped << "abcdef";
+    std::cout << small.text() << cramped.bad() << cramped.fail() << '\n';
+    cramped.clear();
+    cramped << 12;
+    std::cout << cramped.bad() << cramped.fail() << '\n';
+    std::ostream nowhere(nullptr);
+    nowhere << "lost" << 1;
+    std::cout << nowhere.bad() << nowhere.fail() << (nowhere ? "ok" : "not ok") << '\n';
+
+    std::ostringstream a, b;
+    const int slot = std::ios_base::xalloc();
+    a.iword(slot) = 77;
+    a.pword(slot) = &a;
+    a.register_callback(on_event, 4);
+    a << std::setprecision(3) << std::fixed << std::setfill('_');
+    b.copyfmt(a);
+    b << std::setw(8) << 3.14159;
+    std::cout << b.str() << b.iword(slot) << (b.pword(slot) == &a) << b.iword(slot + 9) << ' ' << events << '\n';
+    std::cout.copyfmt(std::ios(nullptr));
+
+    std::istringstream asks("1 2");
+    std::ostringstream shown;
+    asks.tie(&shown);
+    std::cout << (asks.tie() == &shown) << ' ' << (asks.tie(nullptr) == &shown) << (asks.tie() == nullptr) << '\n';
+
+    std::ostringstream moved = std::move(b);
+    moved << "+more";
+    std::cout << moved.str() << '|' << moved.precision() << '\n';
+    std::stringstream both("5 6");
+    int x, y;
+    both >> x >> y;
+    both.clear();
+    both << x + y << ' ' << "sum";
+    std::ostream &as_out = both;
+    as_out << '!';
+    std::istream &as_in = both;
+    std::string all;
+    std::getline(as_in, all);
+    std::cout << all << '\n';
+    std::cout << static_cast<std::ostringstream &&>(std::ostringstream() << "tmp" << 5).str() << '\n';
+    std::istringstream copy_from("copied text\nsecond");
+    std::cout << copy_from.rdbuf() << '\n';
+    std::istringstream part("first;second");
+    std::ostringstream sink;
+    part.get(*sink.rdbuf(), ';');
+    std::cout << sink.str() << part.gcount() << '\n';
+    part >> sink.rdbuf();
+    std::cout << sink.str() << part.eof() << '\n';
+    void *p = nullptr;
+    std::istringstream("0x1f40") >> p;
+    std::cout << p << '\n';
+    std::cout << std::ios_base::sync_with_stdio(false) << std::cin.tie(nullptr)->good() << (std::cin.tie() == nullptr) << '\n';
+}
+`,
+    }),
+    tut({
+        id: "t_stream_sequences", title: "T294: Stream iterators, bit sets and smart pointers with streams",
+        stdin: "1.5 2.5 3",
+        code: c`/* Stream iterators, bit sets and smart pointers with streams. */
+#include <algorithm>
+#include <bitset>
+#include <functional>
+#include <iomanip>
+#include <iostream>
+#include <iterator>
+#include <map>
+#include <memory>
+#include <numeric>
+#include <sstream>
+#include <string>
+#include <vector>
+
+struct Item { std::string name; int count; };
+std::istream &operator>>(std::istream &in, Item &i) { return in >> i.name >> i.count; }
+std::ostream &operator<<(std::ostream &out, const Item &i) { return out << i.name << '=' << i.count; }
+
+int main() {
+    std::istringstream numbers("3 1 4 1 5 x 9");
+    std::vector<int> v((std::istream_iterator<int>(numbers)), std::istream_iterator<int>());
+    std::cout << v.size() << numbers.fail() << numbers.eof() << ' ';
+    std::copy(v.begin(), v.end(), std::ostream_iterator<int>(std::cout, " "));
+    std::sort(v.begin(), v.end(), std::greater<int>());
+    std::copy(v.begin(), v.end(), std::ostream_iterator<int>(std::cout));
+    std::cout << '\n';
+
+    std::istringstream items("nails 30 bolts 12 nuts 7");
+    std::istream_iterator<Item> it(items), end;
+    std::cout << it->name << ' ' << (*it++).count << ' ' << *it << ' ' << (it == end) << '\n';
+    std::transform(it, end, std::ostream_iterator<int>(std::cout, ","), [](const Item &i) { return i.count * 2; });
+    std::cout << std::accumulate(std::istream_iterator<double>(std::cin), std::istream_iterator<double>(), 0.0) << '\n';
+
+    std::istringstream text("some text\nin lines");
+    std::string all((std::istreambuf_iterator<char>(text)), std::istreambuf_iterator<char>());
+    std::cout << all.size() << ' ' << std::count(all.begin(), all.end(), 'e') << '\n';
+    std::istringstream again(all);
+    std::istreambuf_iterator<char> c(again), done;
+    std::cout << *c << *c++ << *c << c.equal(done) << (c != done) << '\n';
+    std::ostringstream sink;
+    std::ostreambuf_iterator<char> to(sink);
+    for (; c != done; ++c) *to++ = *c == '\n' ? '/' : *c;
+    std::cout << sink.str() << to.failed() << (c == done) << '\n';
+    std::ostream nowhere(nullptr);
+    std::copy(all.begin(), all.end(), std::ostreambuf_iterator<char>(std::cout));
+    std::cout << std::ostreambuf_iterator<char>(nowhere).failed() << '\n';
+
+    std::bitset<8> bits(0x5a), other;
+    std::cout << bits << ' ' << std::setw(10) << bits << '|' << std::left << std::setw(10) << bits << '|' << std::right << '\n';
+    std::istringstream digits("1011 000000001 12 z");
+    for (int i = 0; i < 6; ++i) {
+        digits >> other;
+        std::cout << other << digits.fail() << digits.eof() << ' ';
+    }
+    std::cout << '\n';
+
+    int n = 5;
+    auto keep = [](int *) {};
+    std::unique_ptr<int, decltype(keep)> u(&n, keep);
+    std::shared_ptr<int> s(&n, keep), none;
+    std::ostringstream a, b, d;
+    a << u;
+    b << s;
+    d << static_cast<const void *>(&n);
+    std::cout << (a.str() == d.str()) << (b.str() == d.str()) << ' ' << none << ' ' << std::unique_ptr<int>() << '\n';
+    std::map<std::string, int> words;
+    std::istringstream line("the cat and the hat and the bat");
+    std::for_each(std::istream_iterator<std::string>(line), std::istream_iterator<std::string>(), [&](const std::string &w) { ++words[w]; });
+    for (const auto &[word, count] : words) std::cout << word << count << ' ';
+    std::cout << '\n';
+}
+`,
+    }),
+    tut({
+        id: "t_output_formats", title: "T295: Every format flag on every type",
+        code: c`/* Output: every type, format and the shared streams. */
+#include <cstdio>
+#include <iomanip>
+#include <iostream>
+#include <string>
+#include <string_view>
+
+struct Point { int x, y; };
+std::ostream &operator<<(std::ostream &out, const Point &p) { return out << '(' << p.x << ", " << p.y << ')'; }
+
+struct Early { Early() { std::cout << "early " << 1 << std::endl; } } early;
+
+int main() {
+    std::cout << 1 << ' ' << -2 << ' ' << 3u << ' ' << 4l << ' ' << 5ul << ' ' << -6ll << ' ' << 7ull << '\n';
+    std::printf("printf in order\n");
+    std::cout << short(-3) << ' ' << (unsigned short)65535 << ' ' << true << ' ' << 1.5f << ' ' << 2.25 << ' ' << 3.125L << '\n';
+    std::cout << std::hex << short(-3) << ' ' << -1 << ' ' << -1ll << ' ' << std::showbase << 255 << ' ' << 0 << ' ' << std::uppercase << 255 << '\n';
+    std::cout << std::oct << 8 << ' ' << 0 << ' ' << -1 << std::dec << std::noshowbase << std::nouppercase << '\n';
+    std::cout << std::showpos << 5 << ' ' << 5u << ' ' << 0 << ' ' << 2.5 << ' ' << true << std::noshowpos << '\n';
+    std::cout << std::boolalpha << true << ' ' << false << ' ' << std::setw(6) << true << '|' << std::noboolalpha << '\n';
+    std::cout << std::setw(6) << 42 << '|' << std::left << std::setw(6) << 42 << '|' << std::internal << std::setw(6) << -42 << '|' << std::right << '\n';
+    std::cout << std::setfill('*') << std::setw(8) << "abc" << std::setw(5) << 'x' << std::left << std::setw(6) << std::string("st") << std::setfill(' ') << std::right << '\n';
+    std::cout << std::internal << std::hex << std::showbase << std::setfill('0') << std::setw(8) << 255 << std::dec << std::noshowbase << std::setfill(' ') << std::right << '\n';
+    std::cout << 1e10 << ' ' << 123456789.0 << ' ' << 1e-5 << ' ' << 100000.0 << ' ' << 1000000.0 << '\n';
+    std::cout << std::fixed << std::setprecision(3) << 3.14159 << ' ' << 1e6 << ' ' << std::scientific << 12345.678 << ' ' << std::defaultfloat << 12345.678 << '\n';
+    std::cout << std::setprecision(0) << 2.5 << ' ' << std::fixed << 2.5 << ' ' << std::showpoint << 2.5 << std::noshowpoint << std::defaultfloat << std::setprecision(6) << '\n';
+    std::cout << std::hexfloat << 1.0 << ' ' << 0.1 << std::defaultfloat << ' ' << std::showpoint << 1.0 << std::noshowpoint << '\n';
+    std::cout << std::fixed << 1e60 << std::defaultfloat << ' ' << 1 / 0.0 * 1 << ' ' << -1 / 0.0 << '\n';
+    std::cout << (void *)0x1234 << ' ' << (const void *)nullptr << ' ' << nullptr << '\n';
+    std::cout << std::string_view("view of it", 4) << (signed char)'s' << (unsigned char)'u' << (const unsigned char *)"us" << '\n';
+    std::cout << Point{ 1, -2 } << std::endl;
+    std::cout.put('p').put('q').write("written", 5) << std::flush << std::ends << '\n';
+    std::cout << std::unitbuf << "u" << std::nounitbuf << '\n';
+    std::cout << std::cout.good() << std::cout.fail() << !std::cout << bool(std::cout) << (std::cin.tie() == &std::cout) << (std::cerr.tie() == &std::cout) << (std::clog.tie() == nullptr) << '\n';
+    std::cout << std::cout.precision() << std::cout.width() << std::cout.fill() << (std::cout.flags() == (std::ios::skipws | std::ios::dec | std::ios::right)) << '\n';
+    std::cerr << "to stderr\n";
+    std::clog << "to the log\n";
+    const char *none = "";
+    std::cout << none << "end" << std::endl;
+}
+`,
+    }),
+    tut({
+        id: "t_shared_streams", title: "T296: Several files share the standard streams",
+        stdin: "16 17 18",
+        files: {
+            "other.h": "#include <ostream>\nint read_next();\nbool other_out();\nbool other_failed();\n",
+            "other.cpp": c`#include "other.h"
+#include <iostream>
+static struct Banner { Banner() { std::cout << "ready" << std::hex << std::showbase << std::endl; } } banner;
+int read_next() { int n = 0; std::cin >> n; return n; }
+bool other_out() { std::cout << "[other] "; return std::cout.good(); }
+bool other_failed() { int n; return !(std::cin >> n); }
+`,
+        },
+        code: c`#include <iostream>
+#include "other.h"
+int main() {
+    std::cout << 255 << ' ';
+    int n = 0;
+    std::cin >> n;
+    std::cout << n << ' ' << read_next() << ' ';
+    std::cin >> n;
+    std::cout << std::dec << n << ' ' << other_out() << std::cin.eof() << other_failed() << '\n';
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_members_elsewhere", title: "T297: Classes whose members are defined in another file",
+        files: {
+            "m.h": c`#pragma once
+#include <cstdio>
+struct Base { Base(); explicit Base(int); virtual ~Base(); virtual int id() const; int b; };
+struct Part : Base {
+    Part(int, const char *);
+    Part(const Part &);
+    Part &operator=(const Part &);
+    ~Part() override;
+    int id() const override;
+    int plain(int) const;
+    static int made();
+    static int count;
+    operator int() const;
+    int operator[](int) const;
+    friend int peek(const Part &);
+private:
+    int v;
+    const char *name;
+};
+struct Whole { Part a, b; Whole(); };
+namespace deep { struct Inner { Inner(); ~Inner(); struct Nested { Nested(int); int n; }; }; }
+`,
+            "m2.cpp": c`#include "m.h"
+Base::Base() : b(0) { std::printf("Base() "); }
+Base::Base(int n) : b(n) { std::printf("Base(%d) ", n); }
+Base::~Base() { std::printf("~Base%d\n", b); }
+int Base::id() const { return -1; }
+int Part::count = 0;
+Part::Part(int n, const char *s) : Base(n), v(n), name(s) { ++count; std::printf("Part(%d,%s)\n", n, s); }
+Part::Part(const Part &o) : Base(o.b + 100), v(o.v + 100), name("copy") { ++count; std::printf("copy\n"); }
+Part &Part::operator=(const Part &o) { v = o.v; std::printf("assign\n"); return *this; }
+Part::~Part() { std::printf("~Part(%d,%s) ", v, name); }
+int Part::id() const { return v; }
+int Part::plain(int k) const { return v * k; }
+int Part::made() { return count; }
+Part::operator int() const { return v; }
+int Part::operator[](int k) const { return v + k; }
+int peek(const Part &p) { return p.v; }
+Whole::Whole() : a(10, "wa"), b(11, "wb") { std::puts("Whole"); }
+deep::Inner::Inner() { std::puts("Inner"); }
+deep::Inner::~Inner() { std::puts("~Inner"); }
+deep::Inner::Nested::Nested(int k) : n(k * 2) {}
+`,
+        },
+        code: c`#include "m.h"
+static Part global(1, "global");
+Part other(2, "other");
+struct Local : Part { Local() : Part(9, "local") {} int id() const override { return 90; } };
+static Part &once() { static Part p(3, "once"); return p; }
+int main() {
+    std::puts("main");
+    {
+        Part a(4, "a"), b(a);
+        b = other;
+        std::printf("%d %d %d %d %d\n", a.id(), b.plain(5), Part::made(), Part::count, peek(b));
+        std::printf("%d %d\n", a[2], a + 1);
+    }
+    Base *p = new Part(5, "heap");
+    std::printf("%d\n", p->id());
+    delete p;
+    { Local l; Base &r = l; std::printf("%d\n", r.id()); }
+    { Whole w; std::printf("%d\n", w.b.id()); }
+    { Base arr[2]; std::printf("%d\n", arr[1].id()); Base *many = new Base[2]; delete[] many; }
+    { deep::Inner i; deep::Inner::Nested n(6); std::printf("%d\n", n.n); }
+    std::printf("%d\n", once().id());
+    return Part(7, "temp").id();
 }
 `,
     }),

@@ -34,6 +34,7 @@ typedef struct call_cand {
     const wasmicc_cx_type *fty;
     size_t off;                  /* leading parameters that are not in the argument list */
     size_t skip;                 /* 1 when the first argument is the object of a member operator */
+    const wasmicc_cx_type *home; /* the class that declares or names the member operator */
     int viable;
     int this_sub;                /* how well the object fits the member function; lower is better */
     cx_ics *ics;                 /* one conversion for each argument */
@@ -73,6 +74,11 @@ static void add_tmpl_cands(
     wasmicc_cx_expr *const *args, size_t acnt, size_t skip, wasmicc_span sp)
 {
     cx_template_def *td;
+    if (p->deduce_depth >= CX_INST_DEPTH_MAX) {
+        cx_error_too_deep(p, sp);
+        return;
+    }
+    p->deduce_depth++;
     for (td = list; td != NULL; td = td->next_overload) {
         wasmicc_cx_targ_desc *ded = NULL;
         size_t ded_cnt = 0u;
@@ -81,6 +87,7 @@ static void add_tmpl_cands(
         sym = cx_declare_func_template(p, td, ded, ded_cnt, sp);
         if (sym != NULL) (void)add_cand(p, set, sym, cx_tmpl_canon(td), skip);
     }
+    p->deduce_depth--;
 }
 
 static const wasmicc_cx_type *cand_param(const call_cand *c, size_t k)
@@ -153,7 +160,10 @@ static void rate_cand(
     }
     if (given < req || (!c->fty->is_variadic && given > u_params)) return;
     c->ics = (cx_ics *)wasmicc_arena_calloc(p->arena, acnt + 1u, sizeof(cx_ics));
-    if (c->skip > 0u) c->ics[0].sub = c->this_sub > 1 ? 1 : 0;
+    if (c->skip > 0u) {
+        c->ics[0].sub = c->this_sub > 1 ? 1 : 0;
+        if (c->home != NULL && obj_ty != NULL && !wasmicc_cx_type_equal_unqual(c->home, obj_ty)) c->ics[0].rank = ICS_CONV;
+    }
     for (k = c->skip; k < acnt; ++k) {
         const wasmicc_cx_type *pt = cand_param(c, k);
         if (pt == NULL) {
@@ -180,7 +190,13 @@ static int cand_is_better(cx_parser *p, const call_cand *a, const call_cand *b, 
         if (a->this_sub < b->this_sub) better = 1;
     }
     for (k = 0u; k < acnt; ++k) {
-        int c = cmp_ics(p, &a->ics[k], cand_param(a, k), &b->ics[k], cand_param(b, k));
+        const wasmicc_cx_type *da = cand_param(a, k), *db = cand_param(b, k);
+        int c = 0;
+        if ((da == NULL) != (db == NULL) && k < a->skip + b->skip && a->ics[k].rank == ICS_CONV && b->ics[k].rank == ICS_CONV) {
+            const wasmicc_cx_type *oa = da != NULL ? da : a->home, *ob = db != NULL ? db : b->home;
+            if (oa != NULL && ob != NULL) c = cmp_bases(p, &a->ics[k], oa, &b->ics[k], ob);
+        }
+        if (c == 0) c = cmp_ics(p, &a->ics[k], da, &b->ics[k], db);
         if (c > 0) return 0;
         if (c < 0) better = 1;
     }
@@ -736,8 +752,10 @@ static void eval_std_ics(
                 cx_is_derived(p, st->pointee, dt->pointee)) {
                 out->rank = ICS_CONV; out->sub = 0; return;
             }
-            if (dt->pointee->kind == WASMICC_CX_VOID) {
-                out->rank = ICS_CONV; out->sub = 2; return;
+            if (dt->pointee->kind == WASMICC_CX_VOID && st->pointee->kind != WASMICC_CX_FUNC) {
+                out->rank = ICS_CONV;
+                out->sub = !holds_const(st->pointee) && holds_const(dt->pointee) ? 3 : 2;
+                return;
             }
         }
         return;
@@ -786,8 +804,8 @@ static void eval_std_ics(
         out->sub = (dt->kind == WASMICC_CX_BOOL) ? 1 : 0;
         return;
     }
-    if (st->kind == WASMICC_CX_PTR && dt->kind == WASMICC_CX_BOOL) {
-        out->rank = ICS_CONV; out->sub = 2; return;
+    if ((st->kind == WASMICC_CX_PTR || st->kind == WASMICC_CX_MEMPTR) && dt->kind == WASMICC_CX_BOOL) {
+        out->rank = ICS_CONV; out->sub = 4; return; /* worse than every other conversion of a pointer */
     }
 }
 
@@ -1195,6 +1213,9 @@ wasmicc_cx_expr *cx_try_overloaded_op(
         for (i = 0u; i < cnt; ++i) (void)add_cand(p, &set, syms[i], NULL, 1u);
         if (td != NULL) add_tmpl_cands(p, &set, td, NULL, 0u, args, acnt, 1u, sp);
         if (set.cnt > 0u) {
+            const wasmicc_cx_type *home = ut;
+            while (home != NULL && home->cls != NULL && cx_find_class_member(home, opname, -1) == NULL) home = home->cls->base_class;
+            for (i = 0u; i < set.cnt; ++i) set.v[i].home = home;
             obj_ty = args[0]->type;
             obj_lval = cx_is_lvalue_expr(args[0]);
             obj_ptr = obj_lval ? cx_make_addr_of(p, args[0], sp)

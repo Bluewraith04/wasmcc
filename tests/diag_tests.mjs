@@ -185,6 +185,38 @@ int main() {
 `;
 
 /** Checks that a program gives the wanted errors on exactly the lines marked "bad". */
+const ENDLESS_TEMPLATES_CPP = `struct S {};
+template <typename T> T &&make();
+template <typename A, typename B, typename = decltype(make<A &>() << make<B>())> /* bad */
+A &&operator<<(A &&a, const B &b);
+int main() {
+    S s;
+    s << 1; /* bad */
+    return 0;
+}
+`;
+
+const AMBIGUOUS_OPERATORS_CPP = `struct Out { Out &operator<<(const void *); Out &operator<<(int); };
+struct Mid : Out {};
+struct Log : Mid {};
+Out &operator<<(Mid &o, char);
+struct Twice { void operator+(long); void operator+(unsigned); };
+static int twice(int x) { return 2 * x; }
+struct Sink { Sink &operator<<(const void *); };
+int main() {
+    Log log;
+    log << 'c';
+    log << 5; /* bad */
+    Twice t;
+    t + 1L;
+    t + 1; /* bad */
+    Sink s;
+    s << &log;
+    s << twice; /* bad */
+    return 0;
+}
+`;
+
 function checkBadLines(id, code, message, { WASMICCPP, OUT_DIR, fail }) {
     const p = path.join(OUT_DIR, `diag_${id}.cpp`);
     fs.writeFileSync(p, code, "utf8");
@@ -202,6 +234,8 @@ export async function runDiagTests({ WASMICC, WASMICCPP, OUT_DIR, fail }) {
     checkBadLines("constant_args", CONSTANT_ARGS_CPP, "non-type template argument is not a constant expression", { WASMICCPP, OUT_DIR, fail });
     checkBadLines("narrow_values", NARROW_VALUES_CPP, "a value in braces must fit", { WASMICCPP, OUT_DIR, fail });
     checkBadLines("narrow_lists", NARROW_LISTS_CPP, "a value in braces must fit", { WASMICCPP, OUT_DIR, fail });
+    checkBadLines("endless_templates", ENDLESS_TEMPLATES_CPP, "template instantiation depth exceeded|this operator does not take operands", { WASMICCPP, OUT_DIR, fail });
+    checkBadLines("ambiguous_operators", AMBIGUOUS_OPERATORS_CPP, "call to overloaded function is ambiguous|this operator does not take operands|no matching function", { WASMICCPP, OUT_DIR, fail });
     // 1. Macro expansion backtrace: use site + definition site note (FR-DIAG-02)
     {
         const p = path.join(OUT_DIR, "diag_macro_bt.c");

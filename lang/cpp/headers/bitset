@@ -3,6 +3,7 @@
 #include <__wasmicc_fail>
 #include <__wasmicc_hash>
 #include <cstddef>
+#include <iosfwd>
 #include <string>
 #include <type_traits>
 
@@ -224,6 +225,31 @@ template <size_t N>
 inline bitset<N> operator|(const bitset<N> &a, const bitset<N> &b) noexcept { return bitset<N>(a) |= b; }
 template <size_t N>
 inline bitset<N> operator^(const bitset<N> &a, const bitset<N> &b) noexcept { return bitset<N>(a) ^= b; }
+
+template <typename C, typename Traits, size_t N>
+basic_ostream<C, Traits> &operator<<(basic_ostream<C, Traits> &out, const bitset<N> &b) {
+    return out << b.template to_string<C, Traits, allocator<C>>(out.widen('0'), out.widen('1'));
+}
+/* Reads up to N digits, and stops before the first character that is neither 0 nor 1. */
+template <typename C, typename Traits, size_t N>
+basic_istream<C, Traits> &operator>>(basic_istream<C, Traits> &in, bitset<N> &b) {
+    typename basic_istream<C, Traits>::sentry ready(in);
+    if (!ready) return in;
+    const C zero = in.widen('0'), one = in.widen('1');
+    basic_string<C, Traits> text;
+    bool ended = false;
+    while (text.size() < N) {
+        const typename Traits::int_type c = in.rdbuf()->sgetc();
+        ended = Traits::eq_int_type(c, Traits::eof());
+        if (ended || (!Traits::eq(Traits::to_char_type(c), zero) && !Traits::eq(Traits::to_char_type(c), one))) break;
+        text.push_back(Traits::to_char_type(c));
+        in.rdbuf()->sbumpc();
+    }
+    b = bitset<N>(text);
+    using state = basic_ios<C, Traits>;
+    in.setstate((ended ? state::eofbit : state::goodbit) | (N > 0 && text.empty() ? state::failbit : state::goodbit));
+    return in;
+}
 
 template <size_t N>
 struct hash<bitset<N>> : __wasmicc::hash_types<bitset<N>> {

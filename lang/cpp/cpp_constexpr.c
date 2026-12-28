@@ -1129,26 +1129,49 @@ static wasmicc_cx_const_data *ce_save(const ce_ctx *ctx, wasmicc_arena *arena, u
     return d;
 }
 
-/* Evaluates the initialiser of sym and keeps its value for constant expressions; returns 0 when it has none. */
-int cx_eval_object(
+/* Evaluates the initialiser of sym; returns NULL when its value is not constant. */
+const wasmicc_cx_const_data *cx_eval_data(
     wasmicc_arena *arena, wasmicc_cx_sym *sym, const wasmicc_cx_expr *init,
     wasmicc_cx_stmt *const *stmts, size_t stmt_count)
 {
     const wasmicc_c_type *ct = ce_type(sym->type);
-    const ce_block *b;
+    const wasmicc_cx_const_data *data = NULL;
+    ce_block *b;
     uint32_t addr;
     ce_ctx ctx;
     ce_init(&ctx);
     b = ce_new_block(&ctx, ct->size);
     if (b != NULL) {
         addr = b->base;
+        b->sym = sym;
         if (ce_bind(&ctx, sym, addr) && (init == NULL || ce_into(&ctx, init, addr, ct)) &&
             ce_run_list(&ctx, stmts, stmt_count)) {
-            sym->const_data = ce_save(&ctx, arena, addr);
+            data = ce_save(&ctx, arena, addr);
         }
     }
     ce_end(&ctx);
+    return data;
+}
+
+/* Evaluates the initialiser of sym and keeps its value for constant expressions; returns 0 when it has none. */
+int cx_eval_object(
+    wasmicc_arena *arena, wasmicc_cx_sym *sym, const wasmicc_cx_expr *init,
+    wasmicc_cx_stmt *const *stmts, size_t stmt_count)
+{
+    sym->const_data = cx_eval_data(arena, sym, init, stmts, stmt_count);
     return sym->const_data != NULL;
+}
+
+/* Reads up to four bytes of constant data; returns 0 when a pointer starts among them after the first. */
+int cx_const_data_word(const wasmicc_cx_const_data *d, uint32_t at, uint32_t size, uint32_t *out)
+{
+    uint32_t k;
+    *out = 0u;
+    for (k = 0u; k < size; ++k) {
+        if (d->state[at + k] == CE_POINTER) return 0;
+        *out |= (uint32_t)d->bytes[at + k] << (8u * k);
+    }
+    return 1;
 }
 
 /* Evaluates a constant number: returns 1 for an integer, 2 for a floating-point value and 0 when it is no constant. */

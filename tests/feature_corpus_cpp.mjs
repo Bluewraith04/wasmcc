@@ -1422,8 +1422,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "lib_iostream", stage: 13, area: LIB, title: "std::cout with manipulators", status: "limitation",
-        note: "does not compile yet (use of undeclared identifier)",
+        id: "lib_iostream", stage: 13, area: LIB, title: "std::cout with manipulators", status: "supported",
         code: c`#include <iostream>
 #include <iomanip>
 #include <string>
@@ -1447,8 +1446,7 @@ int main() { std::string s = "hello"; std::cout << s << " " << 42 << std::endl; 
 `,
     }),
     cpp({
-        id: "lib_sstream", stage: 13, area: LIB, title: "std::ostringstream, std::istringstream, std::getline", status: "limitation",
-        note: "compiles but prints wrong results",
+        id: "lib_sstream", stage: 13, area: LIB, title: "std::ostringstream, std::istringstream, std::getline", status: "supported",
         code: c`#include "tout.h"
 #include <sstream>
 #include <string>

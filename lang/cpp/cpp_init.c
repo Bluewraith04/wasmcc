@@ -688,6 +688,7 @@ static void add_item(
         items->cap = nc;
     }
     it = &items->v[items->cnt++];
+    memset(it, 0, sizeof(*it));
     it->offset = offset;
     it->field = fld;
     it->target_type = ty;
@@ -1299,6 +1300,61 @@ wasmicc_cx_expr *cx_record_constant(
     return cx_int_lit(p, sym->const_int_val, wasmicc_cx_type_unqual(p->arena, sym->type), sp);
 }
 
+/* Makes constant data into the list of values of an object of type ty; NULL when static data cannot hold it. */
+static wasmicc_cx_expr *data_list(cx_parser *p, const wasmicc_cx_type *ty, const wasmicc_cx_const_data *d, wasmicc_span sp)
+{
+    const wasmicc_cx_type *ptr = wasmicc_cx_type_ptr(p->arena, wasmicc_cx_type_prim(WASMICC_CX_VOID));
+    wasmicc_cx_expr *il = empty_list(p, ty, sp);
+    wasmicc_cx_init_item *items;
+    size_t cnt = 0u, r = 0u;
+    uint32_t at = 0u;
+    items = (wasmicc_cx_init_item *)wasmicc_arena_calloc(p->arena, (size_t)d->size / 2u + 4u, sizeof(*items));
+    while (at < d->size) {
+        wasmicc_cx_init_item *it = &items[cnt];
+        uint32_t size = at % 4u == 0u && d->size - at >= 4u ? 4u : 1u, word;
+        it->offset = at;
+        if (r < d->ref_count && d->refs[r].offset == at) {
+            const wasmicc_cx_const_ref *ref = &d->refs[r++];
+            it->target_type = ptr;
+            if (ref->sym != NULL) {
+                if (ref->sym->kind != WASMICC_CXSYM_FUNC && ref->sym->kind != WASMICC_CXSYM_GLOBAL) return NULL;
+                it->value = cx_ident_of(p, (wasmicc_cx_sym *)ref->sym, sp);
+                it->is_address = 1;
+                it->addend = ref->addend;
+            } else {
+                if (ref->addend != 0u) return NULL;
+                it->value = (wasmicc_cx_expr *)ref->lit;
+            }
+            ++cnt;
+            at += 4u;
+            continue;
+        }
+        if (!cx_const_data_word(d, at, size, &word)) return NULL;
+        at += size;
+        if (word == 0u) continue;
+        it->target_type = wasmicc_cx_type_prim(size == 4u ? WASMICC_CX_UINT : WASMICC_CX_UCHAR);
+        it->value = cx_int_lit(p, (int64_t)word, it->target_type, sp);
+        ++cnt;
+    }
+    il->as.init_list.items = items;
+    il->as.init_list.item_count = cnt;
+    return il;
+}
+
+/* Turns the code that initialises a static object into data when its value is constant. */
+static void settle_static(
+    cx_parser *p, wasmicc_cx_sym *sym, wasmicc_cx_expr **io_init, const cx_stmt_list *out, size_t mark, wasmicc_span sp)
+{
+    const wasmicc_cx_const_data *d = sym->const_data;
+    wasmicc_cx_expr *il;
+    if (*out->cnt == 0u || p->full_temp_count != mark) return;
+    if (d == NULL) d = cx_eval_data(p->arena, sym, *io_init, *out->stmts, *out->cnt);
+    il = d != NULL ? data_list(p, sym->type, d, sp) : NULL;
+    if (il == NULL) return;
+    *io_init = il;
+    *out->cnt = 0u;
+}
+
 /* Appends "if (!guard) { guard = 1; body }". */
 static void append_once(
     cx_parser *p, const cx_stmt_list *out, wasmicc_cx_sym *guard, wasmicc_cx_stmt **body, size_t cnt, wasmicc_span sp)
@@ -1336,6 +1392,7 @@ void cx_init_local_static(
     body.cap = &cap;
     init = cx_init_static(p, &body, sym, args, acnt, form, sp);
     init = cx_record_constant(p, sym, init, &body, 0u, sp);
+    settle_static(p, sym, &init, &body, mark, sp);
     if (cnt == 0u && !wasmicc_cx_type_has_dtor(sym->type)) {
         append(p, out, cx_var_decl(p, sym, init, sp));
         return;
@@ -1382,6 +1439,7 @@ void cx_define_global(
     out.cap = &cap;
     d->init = cx_init_static(p, &out, sym, args, acnt, form, sp);
     d->init = cx_record_constant(p, sym, d->init, &out, 0u, sp);
+    settle_static(p, sym, &d->init, &out, mark, sp);
     cx_register_exit_dtor(p, &out, sym, sp);
     cx_finish_temps(p, mark, &out, 0u, sp);
     if (blk->as.block.count == 0u) return;

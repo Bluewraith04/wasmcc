@@ -70,6 +70,8 @@ typedef struct wasmicc_cx_sym {
     wasmicc_cx_expr **default_args;
     size_t default_arg_count;
     void *fn_body; /* the frontend's record for a body parsed on first use */
+    int is_declared;      /* the file's declaration list has it */
+    int is_used;          /* code that is kept refers to it */
     int is_elided;        /* a temporary that is built directly in the object it initialises */
     int nrvo;             /* a local built in the caller's result: 1 = yes, -1 = cannot be */
     const struct wasmicc_cx_expr *home; /* elaboration: the object this one is built in */
@@ -114,6 +116,8 @@ typedef struct wasmicc_cx_init_item {
     const wasmicc_c_field *field;
     const wasmicc_cx_type *target_type;
     wasmicc_cx_expr *value;
+    int is_address;  /* the value is the address of value, which is a name, plus addend */
+    uint32_t addend;
 } wasmicc_cx_init_item;
 
 struct wasmicc_cx_expr {

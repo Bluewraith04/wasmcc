@@ -95,6 +95,7 @@ struct wasmicc_cx_class_info {
     size_t friend_tmpl_count;
     const wasmicc_cx_type *base_class;
     wasmicc_cx_access base_access;
+    int has_dependent_base; /* the base clause uses a template parameter, so plain names are not looked up there */
     uint32_t base_offset;
     int is_final;
     int is_abstract;

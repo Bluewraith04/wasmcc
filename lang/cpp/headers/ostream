@@ -2,195 +2,294 @@
 #define WASMICC_CPP_OSTREAM
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
+#include <cstdio>
+#include <ios>
+#include <streambuf>
 #include <string>
 #include <string_view>
+#include <type_traits>
+#include <utility>
 
-extern "C" {
-int wasmicc_write_fd(int fd, const void *buf, size_t len);
+namespace __wasmicc {
+/* Writes s with the fill characters that the width asks for before s[split]. */
+template <typename C, typename Traits, typename From>
+void write_padded(std::basic_ostream<C, Traits> &out, const From *s, std::size_t n, std::size_t split) {
+    std::basic_streambuf<C, Traits> &to = *out.rdbuf();
+    const std::size_t width = out.width() > 0 ? static_cast<std::size_t>(out.width()) : 0;
+    bool ok = true;
+    auto text = [&](const From *from, std::size_t count) {
+        if constexpr (std::is_same<C, From>::value) {
+            const std::streamsize size = static_cast<std::streamsize>(count);
+            if (count > 0) ok = ok && to.sputn(from, size) == size;
+        } else {
+            for (std::size_t i = 0; ok && i < count; ++i) ok = !Traits::eq_int_type(to.sputc(out.widen(from[i])), Traits::eof());
+        }
+    };
+    text(s, split);
+    for (std::size_t i = n; ok && i < width; ++i) ok = !Traits::eq_int_type(to.sputc(out.fill()), Traits::eof());
+    text(s + split, n - split);
+    out.width(0);
+    if (!ok) out.setstate(std::ios_base::badbit | std::ios_base::failbit);
+}
+
+template <typename C, typename Traits, typename From>
+std::basic_ostream<C, Traits> &write_text(std::basic_ostream<C, Traits> &out, const From *s, std::size_t n) {
+    typename std::basic_ostream<C, Traits>::sentry ready(out);
+    if (ready) write_padded(out, s, n, (out.flags() & std::ios_base::adjustfield) == std::ios_base::left ? n : 0);
+    return out;
+}
+
+/* Finds where the fill characters go in the text of a number. */
+inline std::size_t number_split(const char *s, std::size_t n, std::ios_base::fmtflags flags) {
+    const std::ios_base::fmtflags side = flags & std::ios_base::adjustfield;
+    if (side == std::ios_base::left) return n;
+    if (side != std::ios_base::internal) return 0;
+    if (s[0] == '-' || s[0] == '+') return 1;
+    return n >= 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X') ? 2 : 0;
+}
+
+/* Writes a whole number into the end of a buffer and returns where it starts. */
+inline char *integer_text(char *end, unsigned long long v, bool negative, bool is_signed, std::ios_base::fmtflags flags) {
+    using ios = std::ios_base;
+    const ios::fmtflags field = flags & ios::basefield;
+    const unsigned base = field == ios::oct ? 8 : field == ios::hex ? 16 : 10;
+    const bool upper = (flags & ios::uppercase) != 0, marked = (flags & ios::showbase) != 0 && v != 0;
+    const char *digits = upper ? "0123456789ABCDEF" : "0123456789abcdef";
+    if (v <= 0xffffffffu) {
+        unsigned small = static_cast<unsigned>(v);
+        do *--end = digits[small % base]; while ((small /= base) != 0);
+    } else {
+        do *--end = digits[v % base]; while ((v /= base) != 0);
+    }
+    if (marked && base == 16) *--end = upper ? 'X' : 'x';
+    if (marked && base != 10) *--end = '0';
+    if (negative) *--end = '-';
+    else if (is_signed && base == 10 && (flags & ios::showpos) != 0) *--end = '+';
+    return end;
+}
+
+template <typename C, typename Traits, typename T>
+std::basic_ostream<C, Traits> &write_integer(std::basic_ostream<C, Traits> &out, T v, std::ios_base::fmtflags flags) {
+    typename std::basic_ostream<C, Traits>::sentry ready(out);
+    if (!ready) return out;
+    const std::ios_base::fmtflags field = flags & std::ios_base::basefield;
+    const bool negative = v < T() && field != std::ios_base::oct && field != std::ios_base::hex;
+    const auto size = static_cast<std::make_unsigned_t<T>>(v);
+    char text[32], *end = text + sizeof text;
+    const char *s = integer_text(end, negative ? static_cast<std::make_unsigned_t<T>>(0 - size) : size, negative,
+                                 std::is_signed<T>::value, flags);
+    const std::size_t n = static_cast<std::size_t>(end - s);
+    write_padded(out, s, n, number_split(s, n, flags));
+    return out;
+}
+
+template <typename C, typename Traits, typename T>
+std::basic_ostream<C, Traits> &write_float(std::basic_ostream<C, Traits> &out, T v) {
+    using ios = std::ios_base;
+    typename std::basic_ostream<C, Traits>::sentry ready(out);
+    if (!ready) return out;
+    const ios::fmtflags flags = out.flags(), field = flags & ios::floatfield;
+    const bool upper = (flags & ios::uppercase) != 0, exact = field == (ios::fixed | ios::scientific);
+    char format[8], *f = format;
+    *f++ = '%';
+    if ((flags & ios::showpos) != 0) *f++ = '+';
+    if ((flags & ios::showpoint) != 0) *f++ = '#';
+    if (!exact) { *f++ = '.'; *f++ = '*'; }
+    if (sizeof(T) > sizeof(double)) *f++ = 'L';
+    *f++ = static_cast<char>((exact ? 'a' : field == ios::fixed ? 'f' : field == ios::scientific ? 'e' : 'g') - (upper ? 'a' - 'A' : 0));
+    *f = '\0';
+    char small[40], *s = small;
+    auto print = [&](std::size_t room) {
+        return exact ? std::snprintf(s, room, format, v) : std::snprintf(s, room, format, static_cast<int>(out.precision()), v);
+    };
+    const std::size_t n = static_cast<std::size_t>(print(sizeof small));
+    if (n >= sizeof small) {
+        s = new char[n + 1];
+        print(n + 1);
+    }
+    write_padded(out, s, n, number_split(s, n, flags));
+    if (s != small) delete[] s;
+    return out;
+}
 }
 
 namespace std {
-struct _setw_t { int w; };
-struct _setprec_t { int p; };
-
-class ostream {
-protected:
-    int fd_;
-    string *buf_;
-    int width_;
-    int prec_;
-    int base_;
-    bool boolalpha_;
-    void ensure_init() {
-        if (base_ == 0) {
-            base_ = 10;
-            prec_ = 6;
-            if (fd_ == 0 && buf_ == nullptr) fd_ = 1;
-        }
-    }
-    void emit_raw(const char *s, size_t n) {
-        ensure_init();
-        if (buf_ != nullptr) {
-            for (size_t i = 0; i < n; ++i) buf_->push_back(s[i]);
-        } else if (fd_ >= 0 && n > 0) {
-            wasmicc_write_fd(fd_, s, n);
-        }
-    }
-    void emit_padded(const char *s, size_t n) {
-        if (width_ > 0 && static_cast<size_t>(width_) > n) {
-            size_t pad = static_cast<size_t>(width_) - n;
-            for (size_t i = 0; i < pad; ++i) emit_raw(" ", 1);
-        }
-        width_ = 0;
-        emit_raw(s, n);
+template <typename C, typename Traits>
+class basic_ostream : public basic_ios<C, Traits> {
+    using ios_type = basic_ios<C, Traits>;
+    basic_ostream &integer(ios_base::fmtflags flags, long v) { return __wasmicc::write_integer(*this, v, flags); }
+    bool prints_bits() const {
+        const ios_base::fmtflags field = this->flags() & ios_base::basefield;
+        return field == ios_base::oct || field == ios_base::hex;
     }
 public:
-    explicit ostream(int fd = 1, string *buf = nullptr)
-        : fd_(fd), buf_(buf), width_(0), prec_(6), base_(10), boolalpha_(false) {}
-    void _set_width(int w) { width_ = w; }
-    void _set_precision(int p) { prec_ = p; }
-    void _set_base(int b) { base_ = b; }
-    void _set_boolalpha(bool b) { boolalpha_ = b; }
-    ostream &put(char c) { emit_raw(&c, 1); return *this; }
-    ostream &write(const char *s, size_t n) { emit_raw(s, n); return *this; }
-    ostream &flush() { return *this; }
-    ostream &operator<<(ostream &(*fn)(ostream &)) { return fn(*this); }
-    ostream &operator<<(_setw_t m) { width_ = m.w; return *this; }
-    ostream &operator<<(_setprec_t m) { prec_ = m.p; return *this; }
-    ostream &operator<<(char c) { emit_padded(&c, 1); return *this; }
-    ostream &operator<<(const char *s) {
-        if (!s) s = "(null)";
-        emit_padded(s, ::strlen(s));
-        return *this;
-    }
-    ostream &operator<<(const string &s) {
-        emit_padded(s.c_str(), s.size());
-        return *this;
-    }
-    ostream &operator<<(string_view sv) {
-        emit_padded(sv.data() ? sv.data() : "", sv.size());
-        return *this;
-    }
-    ostream &operator<<(bool v) {
-        if (boolalpha_) return *this << (v ? "true" : "false");
-        return *this << (v ? 1 : 0);
-    }
-    ostream &operator<<(long long v) {
-        ensure_init();
-        char tmp[64];
-        int n = 0;
-        bool neg = (v < 0LL && base_ == 10);
-        uint64_t u = neg ? static_cast<uint64_t>(0LL - v) : static_cast<uint64_t>(v);
-        if (u == 0ULL) tmp[n++] = '0';
-        uint64_t b = static_cast<uint64_t>(base_);
-        while (u > 0ULL) {
-            uint64_t d = u % b;
-            int di = static_cast<int>(d);
-            tmp[n++] = static_cast<char>(di < 10 ? ('0' + di) : ('a' + (di - 10)));
-            u /= b;
+    using char_type = C;
+    using traits_type = Traits;
+    using int_type = typename Traits::int_type;
+    using pos_type = typename Traits::pos_type;
+    using off_type = typename Traits::off_type;
+
+    /* Flushes the tied stream before output, and the stream itself after it when unitbuf is set. */
+    class sentry {
+        basic_ostream &out_;
+        bool ok_;
+    public:
+        explicit sentry(basic_ostream &out) : out_(out), ok_(false) {
+            if (!out.good()) return;
+            if (out.tie() != nullptr) out.tie()->flush();
+            ok_ = true;
         }
-        char out[66];
-        int pos = 0;
-        if (neg) out[pos++] = '-';
-        for (int i = n - 1; i >= 0; --i) out[pos++] = tmp[i];
-        emit_padded(&out[0], static_cast<size_t>(pos));
-        return *this;
-    }
-    ostream &operator<<(int v) {
-        ensure_init();
-        char tmp[32];
-        int n = 0;
-        bool neg = (v < 0 && base_ == 10);
-        uint32_t u = neg ? static_cast<uint32_t>(-v) : static_cast<uint32_t>(v);
-        if (u == 0u) tmp[n++] = '0';
-        uint32_t b = static_cast<uint32_t>(base_);
-        while (u > 0u) {
-            uint32_t d = u % b;
-            int di = static_cast<int>(d);
-            tmp[n++] = static_cast<char>(di < 10 ? ('0' + di) : ('a' + (di - 10)));
-            u /= b;
+        ~sentry() {
+            if (out_.rdbuf() == nullptr || !out_.good() || (out_.flags() & ios_base::unitbuf) == 0) return;
+            if (out_.rdbuf()->pubsync() == -1) out_.setstate(ios_base::badbit);
         }
-        char out[34];
-        int pos = 0;
-        if (neg) out[pos++] = '-';
-        for (int i = n - 1; i >= 0; --i) out[pos++] = tmp[i];
-        emit_padded(&out[0], static_cast<size_t>(pos));
-        return *this;
-    }
-    ostream &operator<<(long v) { return *this << static_cast<int>(v); }
-    ostream &operator<<(unsigned long long v) {
-        char tmp[64];
-        int n = 0;
-        if (v == 0ULL) tmp[n++] = '0';
-        uint64_t b = static_cast<uint64_t>(base_);
-        while (v > 0ULL) {
-            uint64_t d = v % b;
-            int di = static_cast<int>(d);
-            tmp[n++] = static_cast<char>(di < 10 ? ('0' + di) : ('a' + (di - 10)));
-            v /= b;
-        }
-        char out[64];
-        int pos = 0;
-        for (int i = n - 1; i >= 0; --i) out[pos++] = tmp[i];
-        emit_padded(&out[0], static_cast<size_t>(pos));
-        return *this;
-    }
-    ostream &operator<<(unsigned int v) {
-        char tmp[32];
-        int n = 0;
-        if (v == 0u) tmp[n++] = '0';
-        uint32_t b = static_cast<uint32_t>(base_);
-        while (v > 0u) {
-            uint32_t d = v % b;
-            int di = static_cast<int>(d);
-            tmp[n++] = static_cast<char>(di < 10 ? ('0' + di) : ('a' + (di - 10)));
-            v /= b;
-        }
-        char out[32];
-        int pos = 0;
-        for (int i = n - 1; i >= 0; --i) out[pos++] = tmp[i];
-        emit_padded(&out[0], static_cast<size_t>(pos));
-        return *this;
-    }
-    ostream &operator<<(unsigned long v) { return *this << static_cast<unsigned int>(v); }
-    ostream &operator<<(double v) {
-        char out[96];
-        int pos = 0;
-        if (v < 0.0) { out[pos++] = '-'; v = -v; }
-        long long ip = static_cast<long long>(v);
-        double frac = v - static_cast<double>(ip);
-        char itmp[32];
-        int in = 0;
-        if (ip == 0) itmp[in++] = '0';
-        while (ip > 0) {
-            itmp[in++] = static_cast<char>('0' + (ip % 10));
-            ip /= 10;
-        }
-        for (int i = in - 1; i >= 0; --i) out[pos++] = itmp[i];
-        if (prec_ > 0) {
-            out[pos++] = '.';
-            for (int i = 0; i < prec_ && i < 12; ++i) {
-                frac *= 10.0;
-                int d = static_cast<int>(frac);
-                if (d < 0) d = 0;
-                if (d > 9) d = 9;
-                out[pos++] = static_cast<char>('0' + d);
-                frac -= static_cast<double>(d);
+        sentry(const sentry &) = delete;
+        sentry &operator=(const sentry &) = delete;
+        explicit operator bool() const { return ok_; }
+    };
+
+    constexpr explicit basic_ostream(basic_streambuf<C, Traits> *buf) : ios_type(buf) {}
+    virtual ~basic_ostream() {}
+
+    basic_ostream &operator<<(basic_ostream &(*fn)(basic_ostream &)) { return fn(*this); }
+    basic_ostream &operator<<(basic_ios<C, Traits> &(*fn)(basic_ios<C, Traits> &)) { fn(*this); return *this; }
+    basic_ostream &operator<<(ios_base &(*fn)(ios_base &)) { fn(*this); return *this; }
+
+    basic_ostream &operator<<(bool v) {
+        if ((this->flags() & ios_base::boolalpha) == 0) return integer(this->flags() & ~ios_base::showpos, v);
+        sentry ready(*this);
+        if (ready) { /* a word is written without the width, as the number functions of the library do */
+            for (const char *s = v ? "true" : "false"; *s != '\0'; ++s) {
+                if (!Traits::eq_int_type(this->rdbuf()->sputc(this->widen(*s)), Traits::eof())) continue;
+                this->setstate(ios_base::badbit | ios_base::failbit);
+                break;
             }
         }
-        emit_padded(&out[0], static_cast<size_t>(pos));
         return *this;
     }
+    basic_ostream &operator<<(short v) { return integer(this->flags(), prints_bits() ? static_cast<unsigned short>(v) : v); }
+    basic_ostream &operator<<(unsigned short v) { return *this << static_cast<unsigned long>(v); }
+    basic_ostream &operator<<(int v) { return integer(this->flags(), v); }
+    basic_ostream &operator<<(unsigned int v) { return *this << static_cast<unsigned long>(v); }
+    basic_ostream &operator<<(long v) { return integer(this->flags(), v); }
+    basic_ostream &operator<<(unsigned long v) { return __wasmicc::write_integer(*this, v, this->flags()); }
+    basic_ostream &operator<<(long long v) { return __wasmicc::write_integer(*this, v, this->flags()); }
+    basic_ostream &operator<<(unsigned long long v) { return __wasmicc::write_integer(*this, v, this->flags()); }
+    basic_ostream &operator<<(float v) { return *this << static_cast<double>(v); }
+    basic_ostream &operator<<(double v) { return __wasmicc::write_float(*this, v); }
+    basic_ostream &operator<<(long double v) { return __wasmicc::write_float(*this, v); }
+    basic_ostream &operator<<(const void *p) {
+        const ios_base::fmtflags flags = this->flags() & ~(ios_base::basefield | ios_base::uppercase);
+        return __wasmicc::write_integer(*this, reinterpret_cast<uintptr_t>(p), flags | ios_base::hex | ios_base::showbase);
+    }
+    basic_ostream &operator<<(nullptr_t) { return *this << "nullptr"; }
+    basic_ostream &operator<<(basic_streambuf<C, Traits> *from) {
+        sentry ready(*this);
+        if (!ready) return *this;
+        if (from == nullptr) {
+            this->setstate(ios_base::badbit);
+            return *this;
+        }
+        size_t count = 0;
+        for (int_type c = from->sgetc(); !Traits::eq_int_type(c, Traits::eof()); c = from->snextc()) {
+            if (Traits::eq_int_type(this->rdbuf()->sputc(Traits::to_char_type(c)), Traits::eof())) break;
+            ++count;
+        }
+        if (count == 0) this->setstate(ios_base::failbit);
+        return *this;
+    }
+
+    basic_ostream &put(C c) {
+        sentry ready(*this);
+        if (ready && Traits::eq_int_type(this->rdbuf()->sputc(c), Traits::eof())) this->setstate(ios_base::badbit);
+        return *this;
+    }
+    basic_ostream &write(const C *s, streamsize n) {
+        sentry ready(*this);
+        if (ready && n > 0 && this->rdbuf()->sputn(s, n) != n) this->setstate(ios_base::badbit);
+        return *this;
+    }
+    basic_ostream &flush() {
+        if (this->rdbuf() == nullptr) return *this;
+        sentry ready(*this);
+        if (ready && this->rdbuf()->pubsync() == -1) this->setstate(ios_base::badbit);
+        return *this;
+    }
+    pos_type tellp() {
+        if (this->fail()) return pos_type(off_type(-1));
+        return this->rdbuf()->pubseekoff(0, ios_base::cur, ios_base::out);
+    }
+    basic_ostream &seekp(pos_type at) {
+        sentry ready(*this);
+        if (!this->fail() && this->rdbuf()->pubseekpos(at, ios_base::out) == pos_type(off_type(-1))) this->setstate(ios_base::failbit);
+        return *this;
+    }
+    basic_ostream &seekp(off_type off, ios_base::seekdir from) {
+        sentry ready(*this);
+        if (!this->fail() && this->rdbuf()->pubseekoff(off, from, ios_base::out) == pos_type(off_type(-1))) this->setstate(ios_base::failbit);
+        return *this;
+    }
+
+protected:
+    basic_ostream(basic_ostream &&other) { this->move(other); }
+    basic_ostream &operator=(basic_ostream &&other) { swap(other); return *this; }
+    void swap(basic_ostream &other) { ios_type::swap(other); }
 };
 
-inline ostream &endl(ostream &os) {
-    os.put('\n');
-    return os.flush();
+/* ---------- Characters and text ---------- */
+
+template <typename C, typename Traits>
+basic_ostream<C, Traits> &operator<<(basic_ostream<C, Traits> &out, C c) { return __wasmicc::write_text(out, &c, 1); }
+template <typename C, typename Traits>
+basic_ostream<C, Traits> &operator<<(basic_ostream<C, Traits> &out, char c) { return __wasmicc::write_text(out, &c, 1); }
+template <typename Traits>
+basic_ostream<char, Traits> &operator<<(basic_ostream<char, Traits> &out, char c) { return __wasmicc::write_text(out, &c, 1); }
+template <typename Traits>
+basic_ostream<char, Traits> &operator<<(basic_ostream<char, Traits> &out, signed char c) { return out << static_cast<char>(c); }
+template <typename Traits>
+basic_ostream<char, Traits> &operator<<(basic_ostream<char, Traits> &out, unsigned char c) { return out << static_cast<char>(c); }
+
+template <typename C, typename Traits>
+basic_ostream<C, Traits> &operator<<(basic_ostream<C, Traits> &out, const C *s) { return __wasmicc::write_text(out, s, Traits::length(s)); }
+template <typename C, typename Traits>
+basic_ostream<C, Traits> &operator<<(basic_ostream<C, Traits> &out, const char *s) {
+    return __wasmicc::write_text(out, s, char_traits<char>::length(s));
 }
-inline ostream &hex(ostream &os) { os._set_base(16); return os; }
-inline ostream &dec(ostream &os) { os._set_base(10); return os; }
-inline ostream &boolalpha(ostream &os) { os._set_boolalpha(true); return os; }
-inline ostream &noboolalpha(ostream &os) { os._set_boolalpha(false); return os; }
+template <typename Traits>
+basic_ostream<char, Traits> &operator<<(basic_ostream<char, Traits> &out, const char *s) {
+    return __wasmicc::write_text(out, s, Traits::length(s));
+}
+template <typename Traits>
+basic_ostream<char, Traits> &operator<<(basic_ostream<char, Traits> &out, const signed char *s) {
+    return out << reinterpret_cast<const char *>(s);
+}
+template <typename Traits>
+basic_ostream<char, Traits> &operator<<(basic_ostream<char, Traits> &out, const unsigned char *s) {
+    return out << reinterpret_cast<const char *>(s);
+}
+template <typename C, typename Traits, typename Alloc>
+basic_ostream<C, Traits> &operator<<(basic_ostream<C, Traits> &out, const basic_string<C, Traits, Alloc> &s) {
+    return __wasmicc::write_text(out, s.data(), s.size());
+}
+template <typename C, typename Traits>
+basic_ostream<C, Traits> &operator<<(basic_ostream<C, Traits> &out, basic_string_view<C, Traits> s) {
+    return __wasmicc::write_text(out, s.data(), s.size());
+}
+
+/* Writes to a stream that is itself a temporary. */
+template <typename Stream, typename T,
+          typename = enable_if_t<!is_lvalue_reference<Stream>::value && is_base_of<ios_base, Stream>::value>,
+          typename = decltype(std::declval<Stream &>() << std::declval<const T &>())>
+Stream &&operator<<(Stream &&out, const T &v) {
+    out << v;
+    return std::move(out);
+}
+
+template <typename C, typename Traits>
+basic_ostream<C, Traits> &endl(basic_ostream<C, Traits> &out) { out.put(out.widen('\n')); return out.flush(); }
+template <typename C, typename Traits>
+basic_ostream<C, Traits> &ends(basic_ostream<C, Traits> &out) { return out.put(C()); }
+template <typename C, typename Traits>
+basic_ostream<C, Traits> &flush(basic_ostream<C, Traits> &out) { return out.flush(); }
 }
 #endif

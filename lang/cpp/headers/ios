@@ -1,0 +1,251 @@
+#ifndef WASMICC_CPP_IOS
+#define WASMICC_CPP_IOS
+#include <cstddef>
+#include <iosfwd>
+#include <utility>
+
+/* ---------- What every stream has ---------- */
+
+namespace std {
+using streamsize = ptrdiff_t;
+
+class ios_base {
+public:
+    using fmtflags = unsigned int;
+    static constexpr fmtflags boolalpha = 0x1, dec = 0x2, fixed = 0x4, hex = 0x8, internal = 0x10, left = 0x20, oct = 0x40,
+                              right = 0x80, scientific = 0x100, showbase = 0x200, showpoint = 0x400, showpos = 0x800,
+                              skipws = 0x1000, unitbuf = 0x2000, uppercase = 0x4000;
+    static constexpr fmtflags adjustfield = left | right | internal, basefield = dec | oct | hex, floatfield = scientific | fixed;
+    using iostate = unsigned int;
+    static constexpr iostate goodbit = 0, badbit = 1, eofbit = 2, failbit = 4;
+    using openmode = unsigned int;
+    static constexpr openmode app = 1, ate = 2, binary = 4, in = 8, out = 16, trunc = 32;
+    enum seekdir { beg, cur, end };
+    enum event { erase_event, imbue_event, copyfmt_event };
+    using event_callback = void (*)(event, ios_base &, int);
+
+    class Init { /* the standard streams are ready before the program starts, so this has nothing to do */
+    public:
+        Init() {}
+        ~Init() {}
+    };
+
+private:
+    struct callback {
+        event_callback fn;
+        int index;
+        callback *next;
+    };
+    struct extras { /* what a program added to the stream; most streams have none */
+        long *words = nullptr;
+        void **pointers = nullptr;
+        int count = 0;
+        callback *callbacks = nullptr;
+    };
+    fmtflags flags_ = skipws | dec;
+    streamsize precision_ = 6;
+    streamsize width_ = 0;
+    extras *extras_ = nullptr;
+
+    static inline int next_index = 0;
+    static inline bool synced = true;
+
+    void make_room(int index) {
+        if (extras_ == nullptr) extras_ = new extras;
+        if (index < extras_->count) return;
+        long *words = new long[index + 1]();
+        void **pointers = new void *[index + 1]();
+        for (int i = 0; i < extras_->count; ++i) {
+            words[i] = extras_->words[i];
+            pointers[i] = extras_->pointers[i];
+        }
+        delete[] extras_->words;
+        delete[] extras_->pointers;
+        extras_->words = words;
+        extras_->pointers = pointers;
+        extras_->count = index + 1;
+    }
+    void report(event what) {
+        if (extras_ == nullptr) return;
+        for (callback *c = extras_->callbacks; c != nullptr; c = c->next) c->fn(what, *this, c->index);
+    }
+    void drop_extras() {
+        if (extras_ == nullptr) return;
+        while (extras_->callbacks != nullptr) {
+            callback *next = extras_->callbacks->next;
+            delete extras_->callbacks;
+            extras_->callbacks = next;
+        }
+        delete[] extras_->words;
+        delete[] extras_->pointers;
+        delete extras_;
+        extras_ = nullptr;
+    }
+
+protected:
+    iostate state_ = goodbit;
+
+    constexpr ios_base() {}
+    void copy_format(const ios_base &other) {
+        report(erase_event);
+        drop_extras();
+        flags_ = other.flags_;
+        precision_ = other.precision_;
+        width_ = other.width_;
+        if (other.extras_ == nullptr) return;
+        extras_ = new extras;
+        if (other.extras_->count > 0) make_room(other.extras_->count - 1);
+        for (int i = 0; i < extras_->count; ++i) {
+            extras_->words[i] = other.extras_->words[i];
+            extras_->pointers[i] = other.extras_->pointers[i];
+        }
+        callback **last = &extras_->callbacks;
+        for (callback *c = other.extras_->callbacks; c != nullptr; c = c->next) {
+            *last = new callback{ c->fn, c->index, nullptr };
+            last = &(*last)->next;
+        }
+    }
+    void report_format_copy() { report(copyfmt_event); }
+    void swap_base(ios_base &other) noexcept {
+        std::swap(flags_, other.flags_);
+        std::swap(precision_, other.precision_);
+        std::swap(width_, other.width_);
+        std::swap(extras_, other.extras_);
+        std::swap(state_, other.state_);
+    }
+
+public:
+    ios_base(const ios_base &) = delete;
+    ios_base &operator=(const ios_base &) = delete;
+    virtual ~ios_base() {
+        report(erase_event);
+        drop_extras();
+    }
+
+    constexpr fmtflags flags() const { return flags_; }
+    constexpr fmtflags flags(fmtflags f) { fmtflags old = flags_; flags_ = f; return old; }
+    constexpr fmtflags setf(fmtflags f) { fmtflags old = flags_; flags_ |= f; return old; }
+    constexpr fmtflags setf(fmtflags f, fmtflags mask) { fmtflags old = flags_; flags_ = (flags_ & ~mask) | (f & mask); return old; }
+    constexpr void unsetf(fmtflags mask) { flags_ &= ~mask; }
+    streamsize precision() const { return precision_; }
+    streamsize precision(streamsize n) { streamsize old = precision_; precision_ = n; return old; }
+    streamsize width() const { return width_; }
+    streamsize width(streamsize n) { streamsize old = width_; width_ = n; return old; }
+
+    static int xalloc() { return next_index++; }
+    long &iword(int index) { make_room(index); return extras_->words[index]; }
+    void *&pword(int index) { make_room(index); return extras_->pointers[index]; }
+    void register_callback(event_callback fn, int index) {
+        if (extras_ == nullptr) extras_ = new extras;
+        extras_->callbacks = new callback{ fn, index, extras_->callbacks };
+    }
+    static bool sync_with_stdio(bool sync = true) { bool old = synced; synced = sync; return old; }
+};
+
+template <typename C, typename Traits>
+class basic_ios : public ios_base {
+    basic_streambuf<C, Traits> *buf_ = nullptr;
+    basic_ostream<C, Traits> *tie_ = nullptr;
+    C fill_ = C(' ');
+public:
+    using char_type = C;
+    using traits_type = Traits;
+    using int_type = typename Traits::int_type;
+    using pos_type = typename Traits::pos_type;
+    using off_type = typename Traits::off_type;
+
+    constexpr explicit basic_ios(basic_streambuf<C, Traits> *buf) : buf_(buf) { state_ = buf != nullptr ? goodbit : badbit; }
+    virtual ~basic_ios() {}
+
+    explicit operator bool() const { return !fail(); }
+    bool operator!() const { return fail(); }
+    iostate rdstate() const { return state_; }
+    void clear(iostate state = goodbit) { state_ = buf_ != nullptr ? state : state | badbit; }
+    void setstate(iostate state) { clear(state_ | state); }
+    bool good() const { return state_ == goodbit; }
+    bool eof() const { return (state_ & eofbit) != 0; }
+    bool fail() const { return (state_ & (failbit | badbit)) != 0; }
+    bool bad() const { return (state_ & badbit) != 0; }
+
+    basic_ostream<C, Traits> *tie() const { return tie_; }
+    constexpr basic_ostream<C, Traits> *tie(basic_ostream<C, Traits> *to) { basic_ostream<C, Traits> *old = tie_; tie_ = to; return old; }
+    basic_streambuf<C, Traits> *rdbuf() const { return buf_; }
+    basic_streambuf<C, Traits> *rdbuf(basic_streambuf<C, Traits> *buf) {
+        basic_streambuf<C, Traits> *old = buf_;
+        buf_ = buf;
+        clear();
+        return old;
+    }
+    C fill() const { return fill_; }
+    C fill(C c) { C old = fill_; fill_ = c; return old; }
+    char narrow(C c, char other) const {
+        if constexpr (sizeof(C) == 1) return static_cast<char>(c);
+        else return c >= C() && c < C(128) ? static_cast<char>(c) : other;
+    }
+    C widen(char c) const { return static_cast<C>(c); }
+    basic_ios &copyfmt(const basic_ios &other) {
+        if (this == &other) return *this;
+        copy_format(other);
+        tie_ = other.tie_;
+        fill_ = other.fill_;
+        report_format_copy();
+        return *this;
+    }
+
+protected:
+    constexpr basic_ios() {}
+    void init(basic_streambuf<C, Traits> *buf) {
+        buf_ = buf;
+        tie_ = nullptr;
+        fill_ = C(' ');
+        state_ = buf != nullptr ? goodbit : badbit;
+        flags(skipws | dec);
+        precision(6);
+        width(0);
+    }
+    void move(basic_ios &other) {
+        swap_base(other);
+        tie_ = other.tie_;
+        other.tie_ = nullptr;
+        fill_ = other.fill_;
+        buf_ = nullptr;
+        state_ &= ~badbit;
+        if (other.buf_ == nullptr) state_ |= badbit;
+    }
+    void move(basic_ios &&other) { move(other); }
+    void swap(basic_ios &other) noexcept {
+        swap_base(other);
+        std::swap(tie_, other.tie_);
+        std::swap(fill_, other.fill_);
+    }
+    void set_rdbuf(basic_streambuf<C, Traits> *buf) { buf_ = buf; }
+};
+
+/* ---------- Formats as functions ---------- */
+
+inline ios_base &boolalpha(ios_base &s) { s.setf(ios_base::boolalpha); return s; }
+inline ios_base &noboolalpha(ios_base &s) { s.unsetf(ios_base::boolalpha); return s; }
+inline ios_base &showbase(ios_base &s) { s.setf(ios_base::showbase); return s; }
+inline ios_base &noshowbase(ios_base &s) { s.unsetf(ios_base::showbase); return s; }
+inline ios_base &showpoint(ios_base &s) { s.setf(ios_base::showpoint); return s; }
+inline ios_base &noshowpoint(ios_base &s) { s.unsetf(ios_base::showpoint); return s; }
+inline ios_base &showpos(ios_base &s) { s.setf(ios_base::showpos); return s; }
+inline ios_base &noshowpos(ios_base &s) { s.unsetf(ios_base::showpos); return s; }
+inline ios_base &skipws(ios_base &s) { s.setf(ios_base::skipws); return s; }
+inline ios_base &noskipws(ios_base &s) { s.unsetf(ios_base::skipws); return s; }
+inline ios_base &uppercase(ios_base &s) { s.setf(ios_base::uppercase); return s; }
+inline ios_base &nouppercase(ios_base &s) { s.unsetf(ios_base::uppercase); return s; }
+inline ios_base &unitbuf(ios_base &s) { s.setf(ios_base::unitbuf); return s; }
+inline ios_base &nounitbuf(ios_base &s) { s.unsetf(ios_base::unitbuf); return s; }
+inline ios_base &internal(ios_base &s) { s.setf(ios_base::internal, ios_base::adjustfield); return s; }
+inline ios_base &left(ios_base &s) { s.setf(ios_base::left, ios_base::adjustfield); return s; }
+inline ios_base &right(ios_base &s) { s.setf(ios_base::right, ios_base::adjustfield); return s; }
+inline ios_base &dec(ios_base &s) { s.setf(ios_base::dec, ios_base::basefield); return s; }
+inline ios_base &hex(ios_base &s) { s.setf(ios_base::hex, ios_base::basefield); return s; }
+inline ios_base &oct(ios_base &s) { s.setf(ios_base::oct, ios_base::basefield); return s; }
+inline ios_base &fixed(ios_base &s) { s.setf(ios_base::fixed, ios_base::floatfield); return s; }
+inline ios_base &scientific(ios_base &s) { s.setf(ios_base::scientific, ios_base::floatfield); return s; }
+inline ios_base &hexfloat(ios_base &s) { s.setf(ios_base::fixed | ios_base::scientific, ios_base::floatfield); return s; }
+inline ios_base &defaultfloat(ios_base &s) { s.unsetf(ios_base::floatfield); return s; }
+}
+#endif

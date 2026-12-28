@@ -1,18 +1,82 @@
 #ifndef WASMICC_CPP_IOSTREAM
 #define WASMICC_CPP_IOSTREAM
+#include <cstdio>
+#include <ios>
 #include <istream>
 #include <ostream>
+#include <streambuf>
+
+/* The standard streams keep no characters of their own, so they mix with printf and scanf in order. */
+namespace __wasmicc {
+class standard_output : public std::streambuf {
+    bool is_error_;
+    std::FILE *file() const { return is_error_ ? stderr : stdout; }
+protected:
+    int_type overflow(int_type c) override {
+        if (c == traits_type::eof()) return traits_type::not_eof(c);
+        return std::fputc(c, file()) == EOF ? traits_type::eof() : c;
+    }
+    std::streamsize xsputn(const char *s, std::streamsize n) override {
+        return static_cast<std::streamsize>(std::fwrite(s, 1, static_cast<std::size_t>(n), file()));
+    }
+    int sync() override { return std::fflush(file()) == 0 ? 0 : -1; }
+public:
+    constexpr explicit standard_output(bool is_error) : is_error_(is_error) {}
+};
+
+class standard_input : public std::streambuf {
+    int_type last_ = traits_type::eof(); /* the character that unget gives back */
+protected:
+    int_type underflow() override {
+        const int c = std::getc(stdin);
+        return c == EOF ? traits_type::eof() : std::ungetc(c, stdin);
+    }
+    int_type uflow() override {
+        const int c = std::getc(stdin);
+        last_ = c == EOF ? traits_type::eof() : c;
+        return last_;
+    }
+    int_type pbackfail(int_type c) override {
+        if (c == traits_type::eof()) c = last_;
+        last_ = traits_type::eof();
+        return c == traits_type::eof() || std::ungetc(c, stdin) == EOF ? traits_type::eof() : c;
+    }
+public:
+    constexpr standard_input() {}
+};
+
+class standard_ostream : public std::ostream {
+public:
+    constexpr standard_ostream(std::streambuf *to, std::ostream *tied, std::ios_base::fmtflags flags) : std::ostream(to) {
+        tie(tied);
+        setf(flags);
+    }
+};
+class standard_istream : public std::istream {
+public:
+    constexpr standard_istream(std::streambuf *from, std::ostream *tied) : std::istream(from) { tie(tied); }
+};
+
+/* Holds an object that is ready before the program starts and is never destroyed. */
+template <typename T>
+union kept {
+    T value;
+    template <typename... A>
+    constexpr explicit kept(A... args) : value(args...) {}
+    ~kept() {}
+};
+inline kept<standard_output> output_buffer(false), error_buffer(true);
+inline kept<standard_input> input_buffer;
+inline kept<standard_ostream> output_stream(&output_buffer.value, nullptr, 0u);
+inline kept<standard_ostream> error_stream(&error_buffer.value, &output_stream.value, std::ios_base::unitbuf);
+inline kept<standard_ostream> log_stream(&error_buffer.value, nullptr, 0u);
+inline kept<standard_istream> input_stream(&input_buffer.value, &output_stream.value);
+}
+
 namespace std {
-class _stdout_stream : public ostream {
-public:
-    _stdout_stream() : ostream(1, nullptr) {}
-};
-class _stderr_stream : public ostream {
-public:
-    _stderr_stream() : ostream(2, nullptr) {}
-};
-static _stdout_stream cout;
-static _stderr_stream cerr;
-static istream cin;
+inline ostream &cout = __wasmicc::output_stream.value;
+inline ostream &cerr = __wasmicc::error_stream.value;
+inline ostream &clog = __wasmicc::log_stream.value;
+inline istream &cin = __wasmicc::input_stream.value;
 }
 #endif

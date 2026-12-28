@@ -1551,6 +1551,29 @@ static int parse_class_using(cx_parser *p, wasmicc_cx_type *ty, wasmicc_cx_acces
     return takes_ctors;
 }
 
+/* The position of the "..." after the base class that starts here, or 0. */
+static size_t base_pack_end(const cx_parser *p)
+{
+    size_t k = p->pos;
+    int depth = 0;
+    for (; k < p->count && p->toks[k].kind != WASMICC_TOK_EOF; ++k) {
+        if (p->toks[k].kind != WASMICC_TOK_PUNCT) continue;
+        switch (p->toks[k].subkind) {
+        case WASMICC_CPPPUNCT_LT:
+        case WASMICC_CPPPUNCT_LPAREN: depth++; break;
+        case WASMICC_CPPPUNCT_GT:
+        case WASMICC_CPPPUNCT_RPAREN: depth--; break;
+        case WASMICC_CPPPUNCT_RSHIFT: depth -= 2; break;
+        case WASMICC_CPPPUNCT_ELLIPSIS: if (depth == 0) return k; break;
+        case WASMICC_CPPPUNCT_LBRACE:
+        case WASMICC_CPPPUNCT_COMMA:
+        case WASMICC_CPPPUNCT_SEMI: if (depth <= 0) return 0u; break;
+        default: break;
+        }
+    }
+    return 0u;
+}
+
 const wasmicc_cx_type *cx_parse_record_spec_into(
     cx_parser *p, int is_union, int is_class, wasmicc_cx_type *pre_rec)
 {
@@ -1563,7 +1586,7 @@ const wasmicc_cx_type *cx_parse_record_spec_into(
     int cls_final = 0, is_declaration = 0;
     uint32_t align = 0u;
     cx_place place;
-    size_t qual_end;
+    size_t qual_end, base_start;
 
     cx_save_place(p, &place);
 
@@ -1610,6 +1633,7 @@ const wasmicc_cx_type *cx_parse_record_spec_into(
         ty = wasmicc_cx_type_record(p->arena, tag, is_union);
         if (tag != NULL) cx_insert_tag(p, tag, ty, sp);
     }
+    base_start = p->pos;
     if (cx_at_punct(p, WASMICC_CPPPUNCT_COLON)) {
         cx_advance(p);
         if (cx_match_kw(p, WASMICC_CPPKW_VIRTUAL)) {
@@ -1646,7 +1670,21 @@ const wasmicc_cx_type *cx_parse_record_spec_into(
                     size_t qend = 0u;
                     int qgt = 0;
                     const wasmicc_cx_type *bt = NULL;
-                    size_t b_start = p->pos;
+                    size_t b_start = p->pos, b_end = base_pack_end(p), n = 0u, ei;
+                    if (b_end != 0u && cx_find_pack_len_in_range(p, b_start, b_end, &n)) {
+                        const int saved_cur = p->pack_elem_cursor;
+                        for (ei = 0u; ei < n; ++ei) {
+                            p->pos = b_start;
+                            p->pack_elem_cursor = (int)ei;
+                            bt = cx_parse_typename(p);
+                            if (bt != NULL && bt->unqual_self != NULL) bt = bt->unqual_self;
+                            (void)cx_require_class(p, bt, sp);
+                            if (base_cnt++ == 0) base_ty = bt;
+                        }
+                        p->pack_elem_cursor = saved_cur;
+                        p->pos = b_end + 1u;
+                        continue;
+                    }
                     if (cx_at_kw(p, WASMICC_CPPKW_DECLTYPE)) {
                         bt = cx_parse_typename(p);
                     } else if (cx_resolve_qualified_mut(p, p->pos, &qend, &qgt, &qsym, &qet, &qev, &qiev) &&
@@ -1655,21 +1693,7 @@ const wasmicc_cx_type *cx_parse_record_spec_into(
                         p->pos = qend;
                         p->pending_gt = qgt;
                     } else if (cx_peek(p)->kind == WASMICC_TOK_IDENT) {
-                        const cx_tpack_binding *btp = cx_lookup_tpack(p, cx_peek(p)->text);
                         cx_template_def *btd = cx_lookup_template(p, cx_peek(p)->text);
-                        if (btp != NULL && cx_peek_n(p, 1u)->kind == WASMICC_TOK_PUNCT &&
-                            cx_peek_n(p, 1u)->subkind == WASMICC_CPPPUNCT_ELLIPSIS) {
-                            cx_advance(p);
-                            cx_advance(p);
-                            if (btp->count > 1u) base_cnt = (int)btp->count;
-                            else if (btp->count == 1u) {
-                                bt = btp->elems[0].type;
-                                if (bt != NULL && bt->unqual_self != NULL) bt = bt->unqual_self;
-                                (void)cx_require_class(p, bt, sp);
-                                if (base_cnt == 0) { base_cnt = 1; base_ty = bt; }
-                            }
-                            continue;
-                        }
                         if (btd != NULL && (btd->kind == CXTMPL_CLASS || btd->kind == CXTMPL_ALIAS) &&
                             cx_peek_n(p, 1u)->kind == WASMICC_TOK_PUNCT &&
                             cx_peek_n(p, 1u)->subkind == WASMICC_CPPPUNCT_LT) {
@@ -1685,27 +1709,6 @@ const wasmicc_cx_type *cx_parse_record_spec_into(
                         }
                     } else {
                         cx_advance(p);
-                    }
-                    if (cx_match_punct(p, WASMICC_CPPPUNCT_ELLIPSIS) && p->pack_elem_cursor < 0) {
-                        size_t b_end = p->pos - 1u;
-                        size_t n = 0u, ei;
-                        int saved_cur = p->pack_elem_cursor;
-                        if (cx_find_pack_len_in_range(p, b_start, b_end, &n)) {
-                            for (ei = 0u; ei < n; ++ei) {
-                                const wasmicc_cx_type *ebt;
-                                p->pos = b_start;
-                                p->pack_elem_cursor = (int)ei;
-                                ebt = cx_parse_typename(p);
-                                if (ebt != NULL && ebt->unqual_self != NULL) ebt = ebt->unqual_self;
-                                if (base_cnt == 0) { base_cnt = 1; base_ty = ebt; }
-                                else base_cnt++;
-                            }
-                            p->pack_elem_cursor = saved_cur;
-                            p->pos = b_end + 1u;
-                            continue;
-                        }
-                        p->pack_elem_cursor = saved_cur;
-                        p->pos = b_end + 1u;
                     }
                     if (bt != NULL && bt->unqual_self != NULL) bt = bt->unqual_self;
                     (void)cx_require_class(p, bt, sp);
@@ -1732,6 +1735,7 @@ const wasmicc_cx_type *cx_parse_record_spec_into(
     if (base_ty != NULL) {
         ty->cls->base_class = base_ty;
         ty->cls->base_access = base_acc;
+        ty->cls->has_dependent_base = cx_range_names_tparam(p, base_start, p->pos);
     }
 
     if (cx_match_punct(p, WASMICC_CPPPUNCT_LBRACE)) {
@@ -7306,6 +7310,7 @@ void cx_append_tu_decl(cx_parser *p, wasmicc_cx_tu *tu, wasmicc_cx_decl *d, size
         if (tu->decl_count > 0u) memcpy(nd, tu->decls, tu->decl_count * sizeof(wasmicc_cx_decl *));
         tu->decls = nd; *cap = nc;
     }
+    if (d->sym != NULL) d->sym->is_declared = 1;
     tu->decls[tu->decl_count++] = d;
 }
 

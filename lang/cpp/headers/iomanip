@@ -1,16 +1,123 @@
 #ifndef WASMICC_CPP_IOMANIP
 #define WASMICC_CPP_IOMANIP
+#include <ios>
+#include <istream>
 #include <ostream>
-namespace std {
-inline _setw_t setw(int w) {
-    _setw_t r;
-    r.w = w;
-    return r;
+#include <string>
+#include <string_view>
+
+namespace __wasmicc {
+/* A change to the format of a stream, made when it is written to or read from. */
+struct flags_change {
+    std::ios_base::fmtflags flags, mask;
+    void operator()(std::ios_base &s) const { s.setf(flags, mask); }
+};
+struct precision_change {
+    int digits;
+    void operator()(std::ios_base &s) const { s.precision(digits); }
+};
+struct width_change {
+    int width;
+    void operator()(std::ios_base &s) const { s.width(width); }
+};
+template <typename C>
+struct fill_change { C fill; };
+
+template <typename Change>
+struct is_change : std::false_type {};
+template <>
+struct is_change<flags_change> : std::true_type {};
+template <>
+struct is_change<precision_change> : std::true_type {};
+template <>
+struct is_change<width_change> : std::true_type {};
+
+template <typename C, typename Traits, typename Change, std::enable_if_t<is_change<Change>::value, int> = 0>
+std::basic_ostream<C, Traits> &operator<<(std::basic_ostream<C, Traits> &out, const Change &change) { change(out); return out; }
+template <typename C, typename Traits, typename Change, std::enable_if_t<is_change<Change>::value, int> = 0>
+std::basic_istream<C, Traits> &operator>>(std::basic_istream<C, Traits> &in, const Change &change) { change(in); return in; }
+template <typename C, typename Traits>
+std::basic_ostream<C, Traits> &operator<<(std::basic_ostream<C, Traits> &out, const fill_change<C> &change) {
+    out.fill(change.fill);
+    return out;
 }
-inline _setprec_t setprecision(int p) {
-    _setprec_t r;
-    r.p = p;
-    return r;
+
+/* Text that is written in quotes, and read back without them. */
+template <typename C, typename View>
+struct quoted_text {
+    View text;
+    C mark, escape;
+};
+template <typename C, typename Traits, typename Alloc>
+struct quoted_target {
+    std::basic_string<C, Traits, Alloc> &text;
+    C mark, escape;
+};
+template <typename C, typename Traits, typename View>
+std::basic_ostream<C, Traits> &operator<<(std::basic_ostream<C, Traits> &out, const quoted_text<C, View> &q) {
+    std::basic_string<C, Traits> s(1, q.mark);
+    for (C c : q.text) {
+        if (c == q.mark || c == q.escape) s.push_back(q.escape);
+        s.push_back(c);
+    }
+    s.push_back(q.mark);
+    return out << s;
+}
+template <typename C, typename Traits, typename Alloc>
+std::basic_ostream<C, Traits> &operator<<(std::basic_ostream<C, Traits> &out, const quoted_target<C, Traits, Alloc> &q) {
+    return out << quoted_text<C, const std::basic_string<C, Traits, Alloc> &>{ q.text, q.mark, q.escape };
+}
+template <typename C, typename Traits, typename Alloc>
+std::basic_istream<C, Traits> &operator>>(std::basic_istream<C, Traits> &in, const quoted_target<C, Traits, Alloc> &q) {
+    C c;
+    in >> c;
+    if (in.fail()) return in;
+    if (c != q.mark) {
+        in.unget();
+        return in >> q.text;
+    }
+    const std::ios_base::fmtflags flags = in.flags();
+    in.unsetf(std::ios_base::skipws);
+    q.text.clear();
+    for (;;) {
+        in >> c;
+        if (in.fail()) break;
+        if (c == q.escape) {
+            in >> c;
+            if (in.fail()) break;
+        } else if (c == q.mark) {
+            break;
+        }
+        q.text.push_back(c);
+    }
+    in.flags(flags);
+    return in;
+}
+}
+
+namespace std {
+inline __wasmicc::flags_change setiosflags(ios_base::fmtflags flags) { return { flags, flags }; }
+inline __wasmicc::flags_change resetiosflags(ios_base::fmtflags flags) { return { 0, flags }; }
+inline __wasmicc::flags_change setbase(int base) {
+    return { base == 8 ? ios_base::oct : base == 10 ? ios_base::dec : base == 16 ? ios_base::hex : 0, ios_base::basefield };
+}
+inline __wasmicc::precision_change setprecision(int digits) { return { digits }; }
+inline __wasmicc::width_change setw(int width) { return { width }; }
+template <typename C>
+__wasmicc::fill_change<C> setfill(C c) { return { c }; }
+
+template <typename C>
+__wasmicc::quoted_text<C, basic_string_view<C>> quoted(const C *s, C mark = C('"'), C escape = C('\\')) { return { s, mark, escape }; }
+template <typename C, typename Traits, typename Alloc>
+__wasmicc::quoted_text<C, const basic_string<C, Traits, Alloc> &> quoted(
+    const basic_string<C, Traits, Alloc> &s, C mark = C('"'), C escape = C('\\')) { return { s, mark, escape }; }
+template <typename C, typename Traits, typename Alloc>
+__wasmicc::quoted_target<C, Traits, Alloc> quoted(basic_string<C, Traits, Alloc> &s, C mark = C('"'), C escape = C('\\')) {
+    return { s, mark, escape };
+}
+template <typename C, typename Traits>
+__wasmicc::quoted_text<C, basic_string_view<C, Traits>> quoted(basic_string_view<C, Traits> s, C mark = C('"'), C escape = C('\\')) {
+    return { s, mark, escape };
 }
 }
 #endif

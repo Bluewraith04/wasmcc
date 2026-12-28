@@ -200,11 +200,46 @@ const wasmicc_cx_type *cx_base_named(const wasmicc_cx_type *rec, const char *nam
     return NULL;
 }
 
-/* Gives a type name for the base class called name; the bases of a template class are not searched. */
+/* The base class in which plain names used in rec are looked up, or NULL. */
+static const wasmicc_cx_type *searched_base(const wasmicc_cx_type *rec)
+{
+    if (rec != NULL && rec->unqual_self != NULL) rec = rec->unqual_self;
+    return rec != NULL && rec->cls != NULL && !rec->cls->has_dependent_base ? rec->cls->base_class : NULL;
+}
+
+/* Says whether a token from start to end names a template argument. */
+int cx_range_names_tparam(const cx_parser *p, size_t start, size_t end)
+{
+    size_t k, i;
+    for (k = start; k < end; ++k) {
+        const char *name = p->toks[k].text;
+        const cx_scope *s = p->toks[k].kind == WASMICC_TOK_IDENT ? p->scope : NULL;
+        for (; s != NULL; s = s->parent) {
+            int found = cx_lookup_sym_in(s, name) != NULL;
+            for (i = 0u; !found && i < s->template_count; ++i) {
+                found = s->templates[i]->name != NULL && strcmp(s->templates[i]->name, name) == 0;
+            }
+            for (i = 0u; !found && i < s->tpack_count; ++i) found = strcmp(s->tpacks[i].name, name) == 0;
+            if (found && s->is_tparams) return 1;
+            if (found) break;
+        }
+    }
+    return 0;
+}
+
+/* Finds a type or enumerator called name in the base classes of rec, or a base class of that name. */
 static wasmicc_cx_sym *lookup_base_name(const cx_parser *p, const wasmicc_cx_type *rec, const char *name)
 {
-    const wasmicc_cx_type *b = name != NULL && rec != NULL && rec->tmpl_def == NULL ? cx_base_named(rec, name) : NULL;
+    const wasmicc_cx_type *b = name != NULL ? searched_base(rec) : NULL;
     wasmicc_cx_sym *sym;
+    for (; b != NULL; b = b->cls->base_class) {
+        if (b->unqual_self != NULL) b = b->unqual_self;
+        if (b->cls == NULL) break;
+        sym = cx_lookup_sym_in((const cx_scope *)b->cls->scope, name);
+        if (sym != NULL && (sym->kind == WASMICC_CXSYM_TYPEDEF || sym->kind == WASMICC_CXSYM_ENUM_CONST)) return sym;
+        if (sym != NULL || cx_find_class_member(b, name, -1) != NULL) return NULL;
+    }
+    b = name != NULL && searched_base(rec) != NULL ? cx_base_named(rec, name) : NULL;
     if (b == NULL) return NULL;
     sym = (wasmicc_cx_sym *)wasmicc_arena_calloc(p->arena, 1u, sizeof(wasmicc_cx_sym));
     sym->name = name;
@@ -577,6 +612,7 @@ wasmicc_cx_type *cx_lookup_tag(const cx_parser *p, const char *name)
                 return s->tags[i - 1u].type;
             }
         }
+        if (searched_base(s->class_scope) != NULL && lookup_base_name(p, s->class_scope, name) != NULL) return NULL;
     }
     return NULL;
 }
@@ -783,6 +819,10 @@ cx_template_def *cx_lookup_template(const cx_parser *p, const char *name)
     const cx_scope *s, *near;
     for (s = p->scope; s != NULL; s = s->parent) {
         cx_template_def *found = cx_lookup_template_in_scope_rec(s, name, 0);
+        if (found == NULL && searched_base(s->class_scope) != NULL) {
+            found = cx_find_class_member_template(searched_base(s->class_scope), name);
+            if (found != NULL && found->kind == CXTMPL_FUNC) found = NULL;
+        }
         if (found == NULL) continue;
         if (s != p->scope && p->cur_class != NULL && p->cur_class->cls != NULL && p->cur_class->cls->is_lambda &&
             cx_find_class_member(p->cur_class, name, WASMICC_CXMEM_FIELD) != NULL) {

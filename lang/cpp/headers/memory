@@ -4,6 +4,7 @@
 #include <__wasmicc_hash>
 #include <cstddef>
 #include <cstdint>
+#include <iosfwd>
 #include <iterator>
 #include <new>
 #include <type_traits>
@@ -1191,6 +1192,14 @@ template <typename T>
 inline bool operator>=(const shared_ptr<T> &a, nullptr_t) noexcept { return !(a < nullptr); }
 template <typename T>
 inline bool operator>=(nullptr_t, const shared_ptr<T> &a) noexcept { return !(nullptr < a); }
+
+/* ---------- Printing the address ---------- */
+
+template <typename C, typename Traits, typename T, typename D,
+          typename = decltype(std::declval<basic_ostream<C, Traits> &>() << std::declval<typename unique_ptr<T, D>::pointer>())>
+basic_ostream<C, Traits> &operator<<(basic_ostream<C, Traits> &out, const unique_ptr<T, D> &p) { return out << p.get(); }
+template <typename C, typename Traits, typename T>
+basic_ostream<C, Traits> &operator<<(basic_ostream<C, Traits> &out, const shared_ptr<T> &p) { return out << p.get(); }
 
 /* ---------- Ordering and hashing ---------- */
 
