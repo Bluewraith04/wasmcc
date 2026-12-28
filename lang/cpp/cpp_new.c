@@ -243,7 +243,7 @@ static usual_delete find_class_delete(cx_parser *p, const wasmicc_cx_type *elem,
         best_rank = rank;
     }
     if (best.sym == NULL) {
-        cx_error_always(p, sp, "the class has no operator delete that a delete expression can call", NULL);
+        cx_error_types(p, sp, "'%1' has no operator delete that 'delete' can call", NULL, set.rec, NULL);
     } else {
         best.rec = set.rec;
     }
@@ -261,7 +261,7 @@ static wasmicc_cx_expr *call_delete(
     args[n++] = cx_make_cast(p, void_ptr(p), ptr, sp);
     if (sym != NULL) {
         check_alloc_access(p, fn->rec, sym, sp);
-        if (sym->is_deleted) cx_error_always(p, sp, "call to deleted function", NULL);
+        if (sym->is_deleted) cx_error_with(p, sp, "'%1' is deleted", NULL, sym->name, NULL, NULL);
         cx_use_fn(p, sym);
         if (fn->sized) args[n++] = size;
         if (fn->align_ty != NULL) args[n++] = cx_make_cast(p, fn->align_ty, size_lit(p, align_of(elem), sp), sp);
@@ -628,7 +628,7 @@ wasmicc_cx_expr *cx_parse_new(cx_parser *p, int global, wasmicc_span sp)
     parse_new(p, &n);
     rec = class_of(n.elem);
     if (rec != NULL && rec->cls->is_abstract) {
-        cx_error_always(p, sp, "cannot allocate object of abstract class type", NULL);
+        cx_error_abstract(p, n.elem, sp);
     }
     if (n.is_array && n.count_expr == NULL) {
         if (n.form == CXINIT_DEFAULT) cx_error_at(p, sp, "a new array needs a size or an initializer", NULL);
@@ -638,7 +638,7 @@ wasmicc_cx_expr *cx_parse_new(cx_parser *p, int global, wasmicc_span sp)
         n.count_known = cx_eval_int(n.count_expr, &n.count);
         if (n.count_known && n.count < 0) cx_error_at(p, sp, "the size of a new array is negative", NULL);
         else if (n.count_known && n.count < (int64_t)listed_elements(p, &n)) {
-            cx_error_at(p, sp, "too many initializers for array", NULL);
+            cx_error_always(p, sp, "too many values for the size of this array", NULL);
         }
     }
     return build_new(p, &n);
@@ -714,7 +714,7 @@ static void delete_object(
     const wasmicc_cx_type *rec = class_of(elem);
     wasmicc_cx_sym *dtor = rec != NULL ? rec->cls->dtor_sym : NULL;
     usual_delete fn;
-    if (dtor != NULL && dtor->is_deleted) cx_error_always(p, sp, "call to deleted function", NULL);
+    if (dtor != NULL && dtor->is_deleted) cx_error_types(p, sp, "the destructor of '%1' is deleted", NULL, rec, NULL);
     if (dtor != NULL && dtor->is_virtual && dtor->vslot >= 0) {
         wasmicc_cx_expr **args = new_args(p, 1u);
         args[0] = cx_ident_of(p, ptr, sp);

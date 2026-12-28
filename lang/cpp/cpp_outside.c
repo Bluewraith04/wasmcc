@@ -145,7 +145,9 @@ int cx_enter_qualifier(cx_parser *p, size_t end, cx_namespace **out_ns, wasmicc_
     p->pending_gt = 0;
     *out_rec = (wasmicc_cx_type *)rec;
     if (!ok || (*out_ns == NULL && rec == NULL)) {
-        cx_error_at(p, sp, "no class or namespace of this name was declared", NULL);
+        cx_error_with(p, sp, "'%1' is not a class or namespace", NULL, cx_punct_at(p, end - 1u, WASMICC_CPPPUNCT_COLONCOLON) && end > 1u &&
+                      p->toks[end - 2u].kind == WASMICC_TOK_IDENT ? p->toks[end - 2u].text : "this", NULL, NULL);
+        p->panic = 1;
         *out_ns = NULL;
         *out_rec = NULL;
         return 0;
@@ -189,12 +191,15 @@ static void finish_member_fn(cx_parser *p, wasmicc_cx_type *rec, wasmicc_cx_memb
 {
     wasmicc_span sp = cx_peek(p)->span;
     if (m == NULL || m->sym == NULL || (m->is_defaulted && m->kind != WASMICC_CXMEM_METHOD)) {
-        cx_error_at(p, decl->span, "this definition matches no function declared in the class", NULL);
+        if (decl->name == NULL) cx_error_types(p, decl->span, "'%1' declares no such function", NULL, rec, NULL);
+        else cx_error_with(p, decl->span, "'%1' declares no function '%2' with these parameters", NULL, cx_type_text(p, rec), decl->name, NULL);
+        p->panic = 1;
         return;
     }
     if (m->body_end > m->body_start && p->in_outside == CXOUT_GENERIC) return; /* an explicit one came first */
     if (m->body_end > m->body_start && m->sym->fn_body == NULL) {
-        cx_error_at(p, decl->span, "this member function is already defined", NULL);
+        cx_error_with(p, decl->span, "'%1' already has a body", NULL, decl->name != NULL ? decl->name : "this function", NULL, NULL);
+        p->panic = 1;
         return;
     }
     m->param_names = decl->param_names;
@@ -292,12 +297,14 @@ static void define_static_member(cx_parser *p, cx_decl_specs *ds, cx_declarator 
     size_t after;
     int after_gt;
     if (m == NULL) {
-        cx_error_at(p, decl->span, "the class declares no static member of this name", NULL);
+        cx_error_with(p, decl->span, "'%1' declares no static member '%2'", NULL, cx_type_text(p, rec), decl->name, NULL);
+        p->panic = 1;
         return;
     }
     if (m->is_defined && p->in_outside == CXOUT_GENERIC) return;
     if (m->is_defined) {
-        cx_error_at(p, decl->span, "this static member is already defined", NULL);
+        cx_error_with(p, decl->span, "'%1' is already defined", NULL, decl->name, NULL, NULL);
+        p->panic = 1;
         return;
     }
     m->is_defined = 1;

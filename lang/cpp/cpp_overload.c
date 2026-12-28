@@ -241,7 +241,7 @@ const wasmicc_cx_type *cx_pick_guide(
     add_tmpl_cands(p, &set, guides, NULL, 0u, args, acnt, 0u, sp);
     for (i = 0u; i < set.cnt; ++i) rate_cand(p, &set.v[i], NULL, 0, args, acnt, 0);
     best = pick_cand(p, &set, acnt, &ambiguous);
-    if (ambiguous) cx_error_always(p, sp, "more than one deduction guide fits", NULL);
+    if (ambiguous) cx_error_always(p, sp, "more than one deduction guide fits these values", NULL);
     return best != NULL ? best->fty->ret : NULL;
 }
 
@@ -380,9 +380,9 @@ wasmicc_cx_member *cx_select_class_ctor_ex(
     if (rec == NULL || rec->cls == NULL) return NULL;
     best = pick_ctor(p, rec, *io_args, *io_acnt, allow_explicit, 0, &ambiguous, sp);
     if (best == NULL || best->ctor == NULL) return NULL;
-    if (ambiguous) cx_error_always(p, sp, "call to constructor is ambiguous", NULL);
+    if (ambiguous) cx_error_types(p, sp, "more than one constructor of '%1' fits these arguments equally well", NULL, rec, NULL);
     cx_check_member_access(p, rec, best->ctor, sp);
-    if (best->ctor->is_deleted) cx_error_always(p, sp, "call to deleted constructor", NULL);
+    if (best->ctor->is_deleted) cx_error_types(p, sp, "this constructor of '%1' is deleted", NULL, rec, NULL);
     cx_use_fn(p, best->sym);
     cx_add_default_args(p, best->ctor->type, best->sym, io_args, io_acnt);
     return best->ctor;
@@ -596,7 +596,7 @@ wasmicc_cx_expr *cx_bind_ref_arg(
             return cx_make_cast(p, wasmicc_cx_type_ptr(p->arena, pt), addr, sp);
         }
         if (cx_is_lvalue_expr(rhs)) {
-            cx_error_always(p, sp, "cannot bind rvalue reference to lvalue", NULL);
+            cx_error_types(p, sp, "'%1' needs a value that may be moved from, not a variable", "use std::move", ref_ty, NULL);
         }
     } else if (cx_is_lvalue_expr(rhs)) {
         wasmicc_cx_expr *addr = cx_make_addr_of(p, rhs, sp);
@@ -610,7 +610,7 @@ wasmicc_cx_expr *cx_bind_ref_arg(
         return addr;
     }
     if (ref_ty->kind == WASMICC_CX_LREF && !holds_const(pt)) {
-        cx_error_always(p, sp, "cannot bind non-const lvalue reference to temporary", NULL);
+        cx_error_types(p, sp, "'%1' needs a variable, not a value", NULL, ref_ty, NULL);
     }
     if (rhs->kind == WASMICC_CXEXPR_STMT_EXPR && rhs->as.stmt_expr.value != NULL &&
         cx_is_lvalue_expr(rhs->as.stmt_expr.value) && (ref_ty->kind == WASMICC_CX_RREF || pt->is_const)) {
@@ -1012,7 +1012,7 @@ wasmicc_cx_expr *cx_materialize_braced_arg(
     if (cx_type_is_record(dt) || dt->kind == WASMICC_CX_ARRAY) {
         return cx_make_object(p, dt, b->as.braced_init.elems, b->as.braced_init.elem_count, CXINIT_COPY_LIST, b->span);
     }
-    if (b->as.braced_init.elem_count > 1u) cx_error_at(p, b->span, "too many initializers", NULL);
+    if (b->as.braced_init.elem_count > 1u) cx_error_types(p, b->as.braced_init.elems[1]->span, "too many values for '%1'", NULL, dt, NULL);
     if (b->as.braced_init.elem_count >= 1u) {
         wasmicc_cx_expr *v = b->as.braced_init.elems[0];
         if (v->kind == WASMICC_CXEXPR_BRACED_INIT) return cx_materialize_braced_arg(p, v, target_ty);
@@ -1081,6 +1081,67 @@ wasmicc_cx_expr *cx_convert_arg(cx_parser *p, const wasmicc_cx_type *pt, wasmicc
     return convert_arg(p, pt, a, &ics);
 }
 
+/* Says why candidate c does not fit the call. */
+static void report_misfit(
+    cx_parser *p, const call_cand *c, const wasmicc_cx_type *obj_ty, wasmicc_cx_expr *const *args, size_t acnt, wasmicc_span sp)
+{
+    const wasmicc_cx_sym *s = c->sym;
+    const size_t given = acnt - c->skip, params = c->fty->param_count - c->off;
+    size_t req = 0u, k;
+    if (s->is_member_func && obj_ty != NULL && obj_ty->is_const && !s->is_const_method) {
+        cx_error_with(p, sp, "'%1' can change its object, but this object is const",
+                      "declare '%1' const if it changes nothing", s->name, NULL, NULL);
+        return;
+    }
+    for (k = 0u; k < params; ++k) {
+        if (s->default_args == NULL || k >= s->default_arg_count || s->default_args[k] == NULL) req = k + 1u;
+    }
+    if (given < req || (given > params && !c->fty->is_variadic)) {
+        const size_t want = given < req ? req : params;
+        cx_error_with(p, sp, req == params && !c->fty->is_variadic
+                          ? (want == 1u ? "'%1' needs %2 argument, not %3" : "'%1' needs %2 arguments, not %3")
+                          : given < req ? (want == 1u ? "'%1' needs at least %2 argument, not %3" : "'%1' needs at least %2 arguments, not %3")
+                                        : (want == 1u ? "'%1' takes at most %2 argument, not %3" : "'%1' takes at most %2 arguments, not %3"),
+                      NULL, s->name, cx_number_text(p, (uint32_t)want), cx_number_text(p, (uint32_t)given));
+        return;
+    }
+    for (k = c->skip; c->ics != NULL && k < acnt; ++k) {
+        const wasmicc_cx_type *pt = cand_param(c, k);
+        if (pt == NULL || c->ics[k].rank != ICS_BAD) continue;
+        if (pt->kind == WASMICC_CX_LREF && !holds_const(pt->pointee) && !cx_is_lvalue_expr(args[k])) {
+            cx_error_types(p, args[k]->span, "'%1' needs a variable, not a value", NULL, pt, NULL);
+        } else if (pt->kind == WASMICC_CX_RREF && cx_is_lvalue_expr(args[k]) &&
+                   wasmicc_cx_type_equal_unqual(pt->pointee, args[k]->type)) {
+            cx_error_types(p, args[k]->span, "'%1' needs a value that may be moved from, not a variable", "use std::move", pt, NULL);
+        } else if (args[k]->type != NULL && args[k]->kind != WASMICC_CXEXPR_BRACED_INIT && args[k]->kind != WASMICC_CXEXPR_OVERLOAD_SET) {
+            cx_error_convert(p, pt, args[k], args[k]->span);
+        }
+        break;
+    }
+    cx_error_with(p, sp, "'%1' does not take these arguments", NULL, s->name, NULL, NULL);
+}
+
+/* Reports a call that no function of set fits. */
+static void report_no_match(
+    cx_parser *p, const call_set *set, const wasmicc_cx_type *obj_ty, wasmicc_cx_expr *const *args, size_t acnt, wasmicc_span sp)
+{
+    size_t i, k;
+    if (p->soft_mode == CXSOFT_NONE) {
+        if (cx_is_broken_type(obj_ty)) return;
+        for (k = 0u; k < acnt; ++k) if (args[k]->type != NULL && cx_is_broken_type(args[k]->type)) return;
+        for (i = 0u; i < set->cnt; ++i) {
+            const wasmicc_cx_type *fty = set->v[i].fty;
+            for (k = 0u; fty != NULL && k < fty->param_count; ++k) if (cx_is_broken_type(fty->params[k])) return;
+        }
+    }
+    if (p->soft_mode == CXSOFT_NONE && set->cnt == 1u && set->v[0].sym != NULL && set->v[0].fty != NULL &&
+        set->v[0].fty->kind == WASMICC_CX_FUNC) {
+        report_misfit(p, &set->v[0], obj_ty, args, acnt, sp);
+    } else {
+        cx_error_always(p, sp, "no matching function for call", NULL);
+    }
+}
+
 /* Chooses among set and builds the call; returns NULL without an error when optional and none fits. */
 static wasmicc_cx_expr *resolve_set(
     cx_parser *p, call_set *set, wasmicc_cx_expr *bound_this, const wasmicc_cx_type *obj_ty, int obj_is_lval,
@@ -1101,17 +1162,22 @@ static wasmicc_cx_expr *resolve_set(
     if (best == NULL) {
         wasmicc_cx_expr *bad;
         if (optional) return NULL;
-        bad = cx_alloc_expr(p, WASMICC_CXEXPR_INT_LIT, sp);
-        bad->type = wasmicc_cx_type_prim(WASMICC_CX_INT);
-        cx_error_always(p, sp, "no matching function for call", NULL);
+        bad = cx_int_lit(p, 0, p->soft_mode == CXSOFT_NONE ? cx_unknown_type(p) : wasmicc_cx_type_prim(WASMICC_CX_INT), sp);
+        for (i = 0u; i < raw_acnt; ++i) if (p->soft_mode == CXSOFT_NONE && cx_type_is_dependent(raw_args[i]->type)) return bad;
+        report_no_match(p, set, obj_ty, raw_args, raw_acnt, sp);
         return bad;
     }
-    if (ambiguous) cx_error_always(p, sp, "call to overloaded function is ambiguous", NULL);
+    if (ambiguous) cx_error_with(p, sp, "more than one '%1' fits this call equally well", NULL, best->sym->name, NULL, NULL);
     chosen = best->sym;
     best_ics = best->ics + best->skip;
     raw_args += best->skip;
     raw_acnt -= best->skip;
-    if (chosen->is_deleted) cx_error_always(p, sp, "call to deleted function", NULL);
+    if (chosen->is_deleted) cx_error_with(p, sp, "'%1' is deleted for these arguments", NULL, chosen->name, NULL, NULL);
+    if (chosen->is_member_func && bound_this == NULL && p->in_unevaluated == 0 && best->skip == 0u && set->v[0].skip == 0u &&
+        obj_ty != NULL) {
+        cx_error_with(p, sp, "'%1' needs an object, because it is not static", NULL, chosen->name, NULL, NULL);
+        return cx_int_lit(p, 0, p->soft_mode == CXSOFT_NONE ? cx_unknown_type(p) : wasmicc_cx_type_prim(WASMICC_CX_INT), sp);
+    }
     cx_check_fn_access(p, obj_ty, chosen, best->td, sp);
     cx_use_fn(p, chosen);
 
@@ -1270,6 +1336,7 @@ wasmicc_cx_expr *cx_scalar_operand(
     cx_parser *p, wasmicc_cx_expr *e, const wasmicc_cx_type *other, wasmicc_span sp)
 {
     const wasmicc_cx_type *t = e->type, *found = NULL;
+    wasmicc_cx_sym *conv;
     size_t i;
     int several = 0;
     if (!cx_type_is_record(t)) return e;
@@ -1286,9 +1353,12 @@ wasmicc_cx_expr *cx_scalar_operand(
     }
     if (found == NULL) return e;
     if (several && (other == NULL || !wasmicc_cx_type_equal_unqual(found, other))) {
-        cx_error_always(p, sp, "more than one conversion fits this operand", NULL);
+        cx_error_types(p, sp, "more than one conversion of '%1' fits here", NULL, e->type, NULL);
     }
-    return cx_apply_conv_op(p, cx_find_conv_op_sym(e->type, found, 0), e, sp);
+    conv = cx_find_conv_op_sym(e->type, found, 0);
+    if (conv != NULL) return cx_apply_conv_op(p, conv, e, sp);
+    cx_error_types(p, e->span, "'operator %1' can change its object, but this object is const", NULL, found, NULL);
+    return e;
 }
 
 static int is_null_value(const wasmicc_cx_expr *e)
@@ -1349,7 +1419,7 @@ void cx_fit_operands(cx_parser *p, wasmicc_c_binop op, wasmicc_cx_expr **io_l, w
         cx_type_is_dependent((*io_r)->type) || operands_fit(p, op, *io_l, *io_r)) {
         return;
     }
-    cx_error_always(p, sp, "this operator does not take operands of these types", NULL);
+    cx_error_operands(p, sp, cx_binop_to_opname(op) != NULL ? cx_binop_to_opname(op) + 8 : ",", (*io_l)->type, (*io_r)->type);
 }
 
 /* The function pointer type that a lambda without captures converts to, else NULL. */
@@ -1378,7 +1448,8 @@ wasmicc_cx_expr *cx_fit_operand(cx_parser *p, wasmicc_c_unop op, wasmicc_cx_expr
     case WASMICC_CUNOP_POS:    ok = wasmicc_cx_type_is_arith(t) || t->kind == WASMICC_CX_PTR; break;
     default:                   ok = wasmicc_cx_type_is_arith(t); break;
     }
-    if (!ok) cx_error_always(p, sp, "this operator does not take an operand of this type", NULL);
+    if (!ok && op == WASMICC_CUNOP_DEREF) cx_error_types(p, sp, "'*' needs a pointer, not '%1'", NULL, t, NULL);
+    else if (!ok) cx_error_operands(p, sp, op == WASMICC_CUNOP_BITNOT ? "~" : op == WASMICC_CUNOP_POS ? "+" : "-", t, NULL);
     return e;
 }
 
@@ -1490,6 +1561,7 @@ wasmicc_cx_expr *cx_coerce_contextual_bool(cx_parser *p, wasmicc_cx_expr *e, was
         (e->type->kind == WASMICC_CX_STRUCT || e->type->kind == WASMICC_CX_UNION)) {
         wasmicc_cx_sym *cs = cx_find_conv_op_sym(e->type, wasmicc_cx_type_prim(WASMICC_CX_BOOL), 1);
         if (cs != NULL) return cx_apply_conv_op(p, cs, e, sp);
+        cx_error_types(p, e->span, "cannot convert '%1' to 'bool'", NULL, e->type, NULL);
     }
     return e;
 }

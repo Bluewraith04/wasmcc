@@ -942,7 +942,14 @@ void cx_check_member_access(
     cx_parser *p, const wasmicc_cx_type *rec, const wasmicc_cx_member *m, wasmicc_span sp)
 {
     if (rec == NULL || m == NULL || code_may_access(p, rec, m->access)) return;
-    cx_error_always(p, sp, "cannot access private or protected member", NULL);
+    if (m->kind == WASMICC_CXMEM_CTOR) {
+        cx_error_types(p, sp, m->access == WASMICC_CXACC_PRIVATE ? "this constructor of '%1' is private"
+                                                                 : "this constructor of '%1' is protected", NULL, rec, NULL);
+        return;
+    }
+    cx_error_with(p, sp, m->access == WASMICC_CXACC_PRIVATE ? "'%1' is private in '%2'"
+                         : m->access == WASMICC_CXACC_PROTECTED ? "'%1' is protected in '%2'" : "'%1' cannot be used outside '%2'",
+                  NULL, m->is_conversion ? "operator" : m->name, cx_type_text(p, rec), NULL);
 }
 
 /* Checks access to function fn of rec or a base class, or to the template td that it was made from. */

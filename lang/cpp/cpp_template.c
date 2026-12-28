@@ -218,6 +218,29 @@ static int push_inst_frame(cx_parser *p, const char *desc, wasmicc_span sp)
 
 /* ---------- Template parameters and arguments ---------- */
 
+/* Reports a parameter that begins with an unknown name; "T" alone then counts as a type. */
+static int report_untyped_tparam(cx_parser *p, cx_tparam *tp)
+{
+    const wasmicc_tok *t = cx_peek(p), *next = cx_peek_n(p, 1u);
+    size_t end;
+    if (t->kind != WASMICC_TOK_IDENT || p->soft_mode != CXSOFT_NONE || cx_lookup_sym(p, t->text) != NULL ||
+        cx_lookup_template(p, t->text) != NULL || cx_lookup_tag(p, t->text) != NULL || cx_lookup_ns_unqual(p, t->text) != NULL ||
+        cx_operator_name_at(p, p->pos, &end)) {
+        return 0;
+    }
+    if (next->kind == WASMICC_TOK_IDENT) {
+        cx_error_undeclared(p, t->text, t->span);
+        tp->kind = CXTP_NONTYPE;
+        tp->nontype_ty = wasmicc_cx_type_prim(WASMICC_CX_INT);
+        cx_advance(p);
+    } else {
+        cx_error_with(p, t->span, "the template parameter '%1' needs a kind", "write 'typename %1'", t->text, NULL, NULL);
+        tp->kind = CXTP_TYPE;
+    }
+    tp->name = cx_advance(p)->text;
+    return 1;
+}
+
 static void parse_nontype_tparam(cx_parser *p, cx_tparam *tp)
 {
     cx_soft_ctx soft;
@@ -276,9 +299,8 @@ static int at_type_tparam(const cx_parser *p)
     if (n1->kind != WASMICC_TOK_IDENT) {
         return !(n1->kind == WASMICC_TOK_PUNCT && n1->subkind == WASMICC_CPPPUNCT_COLONCOLON);
     }
-    return n2->kind == WASMICC_TOK_PUNCT &&
-           (n2->subkind == WASMICC_CPPPUNCT_COMMA || n2->subkind == WASMICC_CPPPUNCT_GT ||
-            n2->subkind == WASMICC_CPPPUNCT_ASSIGN || n2->subkind == WASMICC_CPPPUNCT_RSHIFT);
+    return n2->kind != WASMICC_TOK_PUNCT ||
+           (n2->subkind != WASMICC_CPPPUNCT_COLONCOLON && n2->subkind != WASMICC_CPPPUNCT_LT);
 }
 
 static void parse_tmpl_param_list(cx_parser *p, cx_tparam **out_params, size_t *out_cnt)
@@ -287,11 +309,12 @@ static void parse_tmpl_param_list(cx_parser *p, cx_tparam **out_params, size_t *
     size_t cnt = 0u, cap = 0u;
     *out_params = NULL;
     *out_cnt = 0u;
-    cx_expect_punct(p, WASMICC_CPPPUNCT_LT, "expected '<' in template parameter list", "insert '<'");
+    cx_expect_punct(p, WASMICC_CPPPUNCT_LT, "expected '<' before the template parameters", "insert '<'");
     if (cx_match_tmpl_gt(p)) return;
     cx_push_scope(p);
     while (!cx_at_eof(p) && !cx_at_tmpl_gt(p)) {
         cx_tparam tp;
+        const size_t start = p->pos;
         wasmicc_span psp = cx_peek(p)->span;
         memset(&tp, 0, sizeof(tp));
         if (cx_match_kw(p, WASMICC_CPPKW_TEMPLATE)) {
@@ -301,7 +324,7 @@ static void parse_tmpl_param_list(cx_parser *p, cx_tparam **out_params, size_t *
             tp.kind = CXTP_TYPE;
             if (cx_match_punct(p, WASMICC_CPPPUNCT_ELLIPSIS)) tp.is_pack = 1;
             if (cx_peek(p)->kind == WASMICC_TOK_IDENT) tp.name = cx_advance(p)->text;
-        } else {
+        } else if (!report_untyped_tparam(p, &tp)) {
             parse_nontype_tparam(p, &tp);
         }
         cx_bind_placeholder(p, &tp, cnt, psp);
@@ -323,10 +346,14 @@ static void parse_tmpl_param_list(cx_parser *p, cx_tparam **out_params, size_t *
             arr = na; cap = nc;
         }
         arr[cnt++] = tp;
-        if (!cx_match_punct(p, WASMICC_CPPPUNCT_COMMA)) break;
+        if (cx_match_punct(p, WASMICC_CPPPUNCT_COMMA)) continue;
+        if (cx_at_tmpl_gt(p) || p->soft_mode != CXSOFT_NONE || cx_later_tmpl_gt(p) == 0u) break;
+        cx_expect_punct(p, WASMICC_CPPPUNCT_COMMA, "expected ',' between the template parameters", "insert ','");
+        if (p->pos == start) break;
+        p->panic = 0;
     }
     cx_pop_scope(p);
-    cx_expect_tmpl_gt(p, "expected '>' closing template parameter list", "insert '>'");
+    cx_expect_tmpl_gt(p, "expected '>' after the template parameters", "insert '>'");
     *out_params = arr;
     *out_cnt = cnt;
 }
@@ -462,7 +489,7 @@ static void parse_nontype_targ(cx_parser *p, const cx_tparam *tp, size_t end, wa
                                        : wasmicc_cx_type_prim(WASMICC_CX_INT);
     }
     if (!cx_eval_int(ce, &val)) {
-        cx_error_always(p, ce->span, "non-type template argument is not a constant expression", NULL);
+        cx_error_constant(p, ce, ce->span, "a template argument must be a constant");
     }
     out->val = out->val_ty->kind == WASMICC_CX_BOOL ? (val != 0) : val;
 }
@@ -484,7 +511,7 @@ static void parse_targ(cx_parser *p, const cx_tparam *tp, size_t end, wasmicc_cx
         if (named->has_body == -1) out->tparam_idx = (int)(named->spec_start - 1u);
         p->pos = end;
     } else if (tp != NULL && tp->kind == CXTP_TMPL) {
-        cx_error_at(p, cx_peek(p)->span, "expected template name argument", NULL);
+        cx_error_at(p, cx_peek(p)->span, "expected the name of a template", NULL);
     } else if ((tp != NULL && tp->kind == CXTP_NONTYPE) || (tp == NULL && !cx_is_type_start(p))) {
         parse_nontype_targ(p, tp, end, out);
     } else {
@@ -540,7 +567,7 @@ int cx_parse_tmpl_default(
 /* Completes the arguments of a class, alias or variable template: packs, defaults and constraints. */
 static int finish_targ_list(
     cx_parser *p, const cx_template_def *td, wasmicc_cx_targ_desc *in, size_t cnt,
-    wasmicc_cx_targ_desc **out_args, size_t *out_cnt, wasmicc_span sp)
+    wasmicc_cx_targ_desc **out_args, size_t *out_cnt, wasmicc_span end_sp, wasmicc_span sp)
 {
     wasmicc_cx_targ_desc *args;
     size_t i;
@@ -568,7 +595,7 @@ static int finish_targ_list(
         } else if (i < cnt) {
             args[i] = in[i];
         } else if (!tp->has_default) {
-            cx_error_always(p, sp, "too few template arguments", NULL);
+            cx_error_with(p, end_sp, "too few template arguments for '%1'", NULL, td->name, NULL, NULL);
             return 0;
         } else if (!cx_parse_tmpl_default(p, td, i, args, &args[i], sp)) {
             return 0;
@@ -577,14 +604,14 @@ static int finish_targ_list(
         if (tp->kind == CXTP_NONTYPE && tp->ty_dependent && !tp->is_pack && !dep) {
             const wasmicc_cx_type *vt = NULL;
             if (!cx_resolve_nontype_type(p, td, i, args, i, &vt, sp)) {
-                cx_error_always(p, sp, "template arguments do not meet the template's constraint", NULL);
+                cx_error_with(p, sp, "these arguments do not meet the condition of template '%1'", NULL, td->name, NULL, NULL);
                 return 0;
             }
             args[i].val_ty = vt;
         }
     }
     if (!has_pack && cnt > td->param_count) {
-        cx_error_always(p, sp, "too many template arguments", NULL);
+        cx_error_with(p, end_sp, "too many template arguments for '%1'", NULL, td->name, NULL, NULL);
         return 0;
     }
     *out_args = args;
@@ -598,14 +625,16 @@ int cx_parse_tmpl_arg_list(
 {
     wasmicc_cx_targ_desc *args = NULL;
     size_t cnt = 0u, cap = 0u;
+    wasmicc_span end_sp = sp; /* the first argument too many, or where one is missing */
     if (td != NULL && td->has_body == -1) td = NULL;
-    cx_expect_punct(p, WASMICC_CPPPUNCT_LT, "expected '<' for template arguments", "insert '<'");
+    cx_expect_punct(p, WASMICC_CPPPUNCT_LT, "expected '<' before the template arguments", "insert '<'");
     while (!cx_at_tmpl_gt(p) && !cx_at_eof(p)) {
         const cx_tparam *tp = NULL;
         wasmicc_cx_targ_desc targ;
         size_t start = p->pos, n = 0u, i;
         int half = 0;
         size_t end = cx_skip_tmpl_arg(p, start, &half);
+        if (td != NULL && cnt == td->param_count) end_sp = cx_peek(p)->span;
         int expands = !half && end > start && p->toks[end - 1u].kind == WASMICC_TOK_PUNCT &&
                       p->toks[end - 1u].subkind == WASMICC_CPPPUNCT_ELLIPSIS;
         if (td != NULL && td->param_count > 0u) {
@@ -635,9 +664,10 @@ int cx_parse_tmpl_arg_list(
         }
         if (p->pending_gt || !cx_match_punct(p, WASMICC_CPPPUNCT_COMMA)) break;
     }
-    cx_expect_tmpl_gt(p, "expected '>' closing template argument list", "insert '>'");
+    if (td != NULL && cnt < td->param_count) end_sp = cx_peek(p)->span;
+    cx_expect_tmpl_gt(p, "expected '>' after the template arguments", "insert '>'");
     if (td != NULL && td->kind != CXTMPL_FUNC) {
-        return finish_targ_list(p, td, args, cnt, out_args, out_cnt, sp);
+        return finish_targ_list(p, td, args, cnt, out_args, out_cnt, end_sp, sp);
     }
     *out_args = args;
     *out_cnt = cnt;
@@ -822,8 +852,11 @@ int cx_require_class(cx_parser *p, const wasmicc_cx_type *ty, wasmicc_span sp)
     if (!cx_type_is_record(ty)) return 1;
     cx_complete_class(p, ty, sp);
     if (ty->is_complete || (ty->unqual_self != NULL && ty->unqual_self->is_complete)) return 1;
-    cx_error_always(p, sp, ty->cls != NULL && ty->cls->is_pending
-        ? "implicit instantiation of an undefined template" : "this class is declared but not defined here", NULL);
+    if (ty->cls != NULL && ty->cls->scope != NULL) {
+        cx_error_types(p, sp, "'%1' is still being defined here", "use a pointer or reference", ty, NULL);
+    } else {
+        cx_error_types(p, sp, "'%1' is declared but not defined here", NULL, ty, NULL);
+    }
     return 0;
 }
 
@@ -865,7 +898,7 @@ wasmicc_cx_type *cx_parse_and_instantiate_tmpl_type(
     td = cx_tmpl_canon(td);
     if (td == NULL || !cx_at_punct(p, WASMICC_CPPPUNCT_LT)) return NULL;
     dep = td->has_body == -1;
-    if (!cx_parse_tmpl_arg_list(p, td, &args, &acnt, sp)) return NULL;
+    if (!cx_parse_tmpl_arg_list(p, td, &args, &acnt, sp)) return p->soft_mode == CXSOFT_NONE ? (wasmicc_cx_type *)cx_unknown_type(p) : NULL;
     for (i = 0u; i < acnt && !dep; ++i) dep = cx_targ_is_dependent(&args[i]);
     if (td->kind == CXTMPL_ALIAS) {
         cx_inst_ctx ctx;
@@ -1005,7 +1038,7 @@ wasmicc_cx_sym *cx_declare_func_template(
     if (known != NULL) return known->func_sym;
 
     rec = (wasmicc_cx_type *)td->enclosing_class;
-    b = (cx_fn_body *)wasmicc_arena_calloc(p->arena, 1u, sizeof(cx_fn_body));
+    b = cx_new_fn_body(p);
     cx_inst_enter(p, &ctx, td->def_ns, rec, CXSOFT_SUBST);
     (void)cx_push_tmpl_scope(p, td, td->params, td->param_count, args, acnt, sp);
     cx_parse_tmpl_signature(p, td, &ds, &decl, &is_const_m, &rq);
@@ -1169,11 +1202,19 @@ static void define_waiting_var(cx_parser *p, const cx_fn_body *b)
     cx_define_global(p, b->sym, args, acnt, form, b->sym->span);
 }
 
+cx_fn_body *cx_new_fn_body(const cx_parser *p)
+{
+    cx_fn_body *b = (cx_fn_body *)wasmicc_arena_calloc(p->arena, 1u, sizeof(cx_fn_body));
+    b->chain = p->inst_chain + 1u;
+    return b;
+}
+
 /* Parses or writes what a function or static data member leaves until it is used, once. */
 void cx_complete_fn(cx_parser *p, wasmicc_cx_sym *sym)
 {
     cx_fn_body *b = sym != NULL ? (cx_fn_body *)sym->fn_body : NULL;
     cx_inst_ctx ctx;
+    const size_t saved_chain = p->inst_chain;
     if (b == NULL || b->done) return;
     if (!b->has_body && b->td != NULL) {
         find_late_definition(p, b);
@@ -1181,6 +1222,11 @@ void cx_complete_fn(cx_parser *p, wasmicc_cx_sym *sym)
     }
     if (!b->has_body) return;
     b->done = 1;
+    if (b->chain > CX_INST_CHAIN_MAX) {
+        cx_error_too_deep(p, b->span);
+        return;
+    }
+    p->inst_chain = b->chain;
     cx_inst_enter(p, &ctx, b->ns, b->rec, CXSOFT_NONE);
     if (push_inst_frame(p, b->desc, b->span)) {
         p->scope = b->scope;
@@ -1201,6 +1247,7 @@ void cx_complete_fn(cx_parser *p, wasmicc_cx_sym *sym)
         }
     }
     (void)cx_inst_leave(p, &ctx);
+    p->inst_chain = saved_chain;
 }
 
 /* Called when a call or address selects sym: finishes what the caller needs at once. */
@@ -1579,7 +1626,7 @@ static void parse_explicit_func_spec(cx_parser *p, cx_template_def *list, size_t
     }
     if (cx_match_punct(p, WASMICC_CPPPUNCT_ASSIGN)) sym->is_deleted = cx_at_kw(p, WASMICC_CPPKW_DELETE);
     if (cx_at_punct(p, WASMICC_CPPPUNCT_LBRACE)) {
-        b = (cx_fn_body *)wasmicc_arena_calloc(p->arena, 1u, sizeof(cx_fn_body));
+        b = cx_new_fn_body(p);
         b->sym = sym;
         b->scope = p->scope;
         b->ns = p->cur_ns;
@@ -1896,8 +1943,7 @@ static void parse_template_decl_in(
             enclosing_rec = outer_rec;
         }
         if (cx_peek(p)->kind != WASMICC_TOK_IDENT) {
-            cx_error_at(p, cx_peek(p)->span, "expected template tag name", NULL);
-            cx_sync_stmt(p);
+            cx_error_at(p, cx_peek(p)->span, "expected the name of the class", NULL);
             return;
         }
         tag = cx_advance(p)->text;
@@ -1924,7 +1970,7 @@ static void parse_template_decl_in(
             if (cx_at_punct(p, WASMICC_CPPPUNCT_LBRACE)) {
                 cx_skip_braced_range(p, &bs, &be);
                 spec.decl_end = be;
-                cx_expect_punct(p, WASMICC_CPPPUNCT_SEMI, "expected ';'", "insert ';'");
+                cx_expect_punct(p, WASMICC_CPPPUNCT_SEMI, "expected ';' after the class", "insert ';'");
             } else {
                 cx_expect_punct(p, WASMICC_CPPPUNCT_SEMI, "expected ';'", "insert ';'");
                 spec.decl_end = p->pos;
@@ -1937,7 +1983,7 @@ static void parse_template_decl_in(
         }
         if (cx_at_punct(p, WASMICC_CPPPUNCT_LBRACE)) {
             cx_skip_braced_range(p, &bs, &be);
-            cx_expect_punct(p, WASMICC_CPPPUNCT_SEMI, "expected ';'", "insert ';'");
+            cx_expect_punct(p, WASMICC_CPPPUNCT_SEMI, "expected ';' after the class", "insert ';'");
         } else {
             cx_expect_punct(p, WASMICC_CPPPUNCT_SEMI, "expected ';'", "insert ';'");
         }

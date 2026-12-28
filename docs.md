@@ -782,7 +782,8 @@ bindings crate over the four groups.
 
 - **Diagnostics** give file, line and column, show macro expansion steps, and suggest a fix where
   there is a likely one (for example a missing `;` on the right line). The compiler recovers and
-  reports up to 20 errors by default.
+  reports up to 20 errors by default. In C++ one mistake normally gives one error, which names your
+  types, such as `cannot convert 'int' to 'P'` or `expected ';' after the class`.
 - **`-g`** adds a `name` section and debug records, and makes the program trap with a source
   location on: null pointer use, out-of-bounds access to arrays of known size, stack overflow,
   and use of a stack variable after its function returned. Debug `malloc` traps on invalid and
@@ -812,7 +813,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 61.9 KB (170,925 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 326.1 KB (1,280,354 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 334.7 KB (1,301,581 bytes raw) |
 | `libc` pack | 48.7 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |

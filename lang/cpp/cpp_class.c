@@ -261,13 +261,15 @@ void cx_build_class_vtable(cx_parser *p, wasmicc_cx_type *rec, int has_vt, wasmi
         }
         if (found_slot >= 0) {
             wasmicc_cx_member *bm = vmembers[found_slot];
+            p->is_quiet = 0; /* each member can have an error of its own */
             if (m->kind == WASMICC_CXMEM_METHOD && !is_covariant_return_ok(p, m->type->ret, bm->type->ret)) {
-                cx_error_always(p, m->sym != NULL ? m->sym->span : sp,
-                             "virtual function overrides with an incompatible return type", NULL);
+                cx_error_with(p, m->sym != NULL ? m->sym->span : sp,
+                              "'%1' must return '%2', like the function that it overrides", NULL, m->name,
+                              cx_type_text(p, bm->type->ret), NULL);
             }
             if (bm->is_final) {
-                cx_error_always(p, m->sym != NULL ? m->sym->span : sp,
-                             "cannot override 'final' function", NULL);
+                cx_error_with(p, m->sym != NULL ? m->sym->span : sp,
+                              "'%1' is final in the base class, so it cannot be overridden", NULL, m->name, NULL, NULL);
             }
             m->is_virtual = 1;
             m->vslot = (int32_t)found_slot;
@@ -284,8 +286,10 @@ void cx_build_class_vtable(cx_parser *p, wasmicc_cx_type *rec, int has_vt, wasmi
             has_vt = 1;
         } else {
             if (m->is_override) {
-                cx_error_always(p, m->sym != NULL ? m->sym->span : sp,
-                             "function marked 'override' does not override any base class member", NULL);
+                const char *near = ci->base_class != NULL ? cx_find_similar_member(ci->base_class, m->name, 1) : NULL;
+                p->is_quiet = 0;
+                cx_error_with(p, m->sym != NULL ? m->sym->span : sp, "'%1' overrides nothing in the base class",
+                              near != NULL ? "did you mean '%2'?" : NULL, m->name, near, NULL);
             }
             if (m->is_virtual) {
                 if (sz + 2u > cap) {
@@ -691,7 +695,13 @@ static const wasmicc_cx_type *parse_init_class(cx_parser *p, const wasmicc_cx_ty
         if (ds.type != NULL && wasmicc_cx_type_equal_unqual(ds.type, rec)) return rec;
         if (ds.type != NULL && base != NULL && wasmicc_cx_type_equal_unqual(ds.type, base)) return base;
     }
-    cx_error_at(p, sp, "initializer names neither a member nor a base class", NULL);
+    if (t->kind == WASMICC_TOK_IDENT) {
+        const char *near = cx_find_similar_member(rec, t->text, 0);
+        if (!cx_is_broken_member(rec, t->text)) cx_error_with(p, sp, "'%1' has no member or base class named '%2'", near != NULL ? "did you mean '%3'?" : NULL,
+                      cx_type_text(p, rec), t->text, near);
+    } else {
+        cx_error_always(p, sp, "expected the name of a member or base class", NULL);
+    }
     return NULL;
 }
 
@@ -727,7 +737,7 @@ static cx_mem_init_entry *parse_mem_inits(
         } else if (cx_at_punct(p, WASMICC_CPPPUNCT_LPAREN)) {
             cx_skip_balanced_parens(p);
         } else {
-            cx_error_at(p, cx_peek(p)->span, "expected '(' or '{' in constructor initializer", NULL);
+            cx_error_always(p, cx_peek(p)->span, "expected '(' or '{' after this member", NULL);
             break;
         }
         if (cnt == cap) {
@@ -743,7 +753,7 @@ static cx_mem_init_entry *parse_mem_inits(
     p->pos = saved;
     *out_cnt = cnt;
     if (*out_delegating && cnt > 1u) {
-        cx_error_at(p, entries[1].span, "a delegating constructor cannot have other initializers", NULL);
+        cx_error_always(p, entries[1].span, "a constructor that calls another one cannot initialize members too", NULL);
     }
     return entries;
 }
@@ -1215,7 +1225,7 @@ wasmicc_cx_member *cx_inherited_ctor(
     for (b = (cx_fn_body *)ci->inherited_ctors; b != NULL; b = b->next_inherited) {
         if (b->inherited == from->sym) return b->member;
     }
-    b = (cx_fn_body *)wasmicc_arena_calloc(p->arena, 1u, sizeof(cx_fn_body));
+    b = cx_new_fn_body(p);
     m = (wasmicc_cx_member *)wasmicc_arena_calloc(p->arena, 1u, sizeof(wasmicc_cx_member));
     sym = (wasmicc_cx_sym *)wasmicc_arena_calloc(p->arena, 1u, sizeof(wasmicc_cx_sym));
     ptys = (const wasmicc_cx_type **)wasmicc_arena_alloc(p->arena, (fty->param_count + 1u) * sizeof(*ptys));
@@ -1379,7 +1389,7 @@ void cx_drop_hidden_members(wasmicc_cx_class_info *ci)
 static void defer_special_body(
     cx_parser *p, wasmicc_cx_type *rec, wasmicc_cx_sym *fn, int is_init, int is_move, wasmicc_span sp)
 {
-    cx_fn_body *b = (cx_fn_body *)wasmicc_arena_calloc(p->arena, 1u, sizeof(cx_fn_body));
+    cx_fn_body *b = cx_new_fn_body(p);
     b->sym = fn;
     b->rec = rec;
     b->scope = p->scope;

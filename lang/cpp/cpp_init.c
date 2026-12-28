@@ -451,8 +451,8 @@ void cx_check_narrowing(cx_parser *p, const wasmicc_cx_type *ty, wasmicc_cx_expr
         p->full_temp_count = mark;
     }
     if (narrows(p, ty, e)) {
-        cx_error_always(p, e->span, "a value in braces must fit its new type without a change",
-                        "convert it with static_cast");
+        cx_error_types(p, e->span, "a value in braces must fit in '%1' without a change", "use static_cast<%1>",
+                       wasmicc_cx_type_unqual(p->arena, ty), NULL);
     }
 }
 
@@ -606,7 +606,7 @@ static int takes_several(cx_parser *p, const wasmicc_cx_type *ty, wasmicc_cx_exp
 {
     if (!cx_is_aggregate_ty(ty) || a->kind == WASMICC_CXEXPR_BRACED_INIT || is_string_for(a, ty)) return 0;
     if (ty->kind == WASMICC_CX_ARRAY) return !is_same_array(ty, a->type);
-    return !cx_can_convert(p, a, ty);
+    return ty->field_count > 0u && !cx_can_convert(p, a, ty);
 }
 
 /* Initialises one part of an aggregate; values without inner braces may fill several parts. */
@@ -754,14 +754,14 @@ static void list_part(
         size_t next = 0u;
         list_values(p, items, ty, offset, a->as.braced_init.elems, a->as.braced_init.elem_count, &next);
         if (next < a->as.braced_init.elem_count) {
-            cx_error_at(p, a->as.braced_init.elems[next]->span, "too many initializers", NULL);
+            cx_error_types(p, a->as.braced_init.elems[next]->span, "too many values for '%1'", NULL, ty, NULL);
         }
         return;
     }
     if (a->kind == WASMICC_CXEXPR_BRACED_INIT && ty->kind == WASMICC_CX_ARRAY) a = a->as.braced_init.elems[0];
     if (is_string_for(a, ty)) {
         if (a->type->array_len - 1u > ty->array_len) {
-            cx_error_at(p, a->span, "string literal is too long for the array", NULL);
+            cx_error_types(p, a->span, "this string is too long for '%1'", NULL, ty, NULL);
         }
         add_item(p, items, offset, fld, ty, a);
         return;
@@ -805,7 +805,7 @@ static void list_values(
             list_part(p, items, ft, offset + fld->offset, fld, &di, 1u, &next);
             if (ty->kind == WASMICC_CX_UNION) return;
         } else if (wasmicc_cx_type_is_ref(ft)) {
-            cx_error_always(p, cx_peek(p)->span, "a reference member needs an initializer", NULL);
+            cx_error_with(p, cx_peek_n(p, -1)->span, "'%1' is a reference, so it needs a value here", NULL, fld->name, NULL, NULL);
         } else if (ty->kind != WASMICC_CX_UNION && cx_has_default_init(ft)) {
             list_values(p, items, ft, offset + fld->offset, NULL, 0u, &next);
         }
@@ -821,7 +821,7 @@ static wasmicc_cx_expr *plain_list(
     size_t next = 0u;
     if (ty->unqual_self != NULL && ty->kind != WASMICC_CX_ARRAY) ty = ty->unqual_self;
     list_values(p, &items, ty, 0u, args, acnt, &next);
-    if (next < acnt) cx_error_at(p, args[next]->span, "too many initializers", NULL);
+    if (next < acnt) cx_error_types(p, args[next]->span, "too many values for '%1'", NULL, ty, NULL);
     il->as.init_list.items = items.v;
     il->as.init_list.item_count = items.cnt;
     return il;
@@ -928,7 +928,7 @@ static void init_class(
     if (acnt > 0u && cx_is_aggregate_ty(uty) && !from_same && listed) {
         size_t next = 0u;
         init_from_values(p, out, obj, args, acnt, &next, sp);
-        if (next < acnt) cx_error_at(p, args[next]->span, "too many initializers", NULL);
+        if (next < acnt) cx_error_types(p, args[next]->span, "too many values for '%1'", NULL, uty, NULL);
         return;
     }
     cm = cx_select_class_ctor_ex(p, ty, &args, &acnt, allow_explicit, sp);
@@ -947,7 +947,10 @@ static void init_class(
                init_from_list_ctor(p, out, obj, args, 0u, allow_explicit, sp)) {
         return;
     } else if (acnt > 0u || ci->has_user_ctor || cx_lacks_default_ctor(uty)) {
-        cx_error_always(p, sp, "no matching constructor", NULL);
+        for (k = 0u; k < acnt; ++k) if (cx_type_is_dependent(args[k]->type)) return;
+        if (acnt == 0u) cx_error_types(p, sp, "'%1' has no constructor without arguments", NULL, uty, NULL);
+        else if (acnt == 1u && form == CXINIT_COPY && args[0]->type != NULL) cx_error_convert(p, uty, args[0], args[0]->span);
+        else cx_error_types(p, sp, "no constructor of '%1' takes these arguments", NULL, uty, NULL);
     }
 }
 
@@ -997,7 +1000,7 @@ void cx_init_object(
             value = cx_make_object(p, ty->pointee, args, acnt, form, sp);
         }
         else if (form == CXINIT_LIST || form == CXINIT_COPY_LIST) cx_check_narrowing(p, ty, value);
-        if (value == NULL) cx_error_at(p, sp, "a reference needs one initializer", NULL);
+        if (value == NULL) cx_error_always(p, sp, "a reference needs one value", NULL);
         else append_init(p, out, obj, cx_convert_arg(p, ty, value), sp);
         return;
     }
@@ -1025,7 +1028,7 @@ void cx_init_object(
             return;
         }
         init_from_values(p, out, obj, args, acnt, &next, sp);
-        if (next < acnt) cx_error_at(p, sp, "too many initializers for array", NULL);
+        if (next < acnt) cx_error_types(p, args[next]->span, "too many values for '%1'", NULL, ty, NULL);
         return;
     }
     if (is_class_type(ty)) {
@@ -1034,7 +1037,7 @@ void cx_init_object(
     }
     if (form == CXINIT_DEFAULT && acnt == 0u) return;
     if (acnt > 1u) {
-        cx_error_at(p, sp, "too many initializers", NULL);
+        cx_error_types(p, args[1]->span, "too many values for '%1'", NULL, ty, NULL);
     } else if (acnt == 0u) {
         const wasmicc_cx_type *ut = wasmicc_cx_type_unqual(p->arena, ty);
         wasmicc_cx_expr *z = cx_int_lit(p, 0, wasmicc_cx_type_prim(WASMICC_CX_INT), sp);
@@ -1089,7 +1092,7 @@ wasmicc_cx_expr *cx_make_object(
         return args[0];
     }
     if (ty->cls != NULL && ty->cls->is_abstract) {
-        cx_error_always(p, sp, "cannot instantiate abstract class", NULL);
+        cx_error_abstract(p, ty, sp);
     }
     out.stmts = &stmts;
     out.cnt = &cnt;
@@ -1208,7 +1211,7 @@ wasmicc_cx_expr *cx_list_value(cx_parser *p, const wasmicc_cx_expr *list, wasmic
     }
     ty = elem != NULL ? cx_init_list_of(p, elem, sp) : NULL;
     if (ty != NULL) return cx_build_initializer_list_expr(p, ty, elem, v, list->as.braced_init.elem_count, sp);
-    if (elem == NULL) cx_error_always(p, sp, "cannot deduce the type of this list", NULL);
+    if (elem == NULL) cx_error_always(p, sp, "the type of an empty list is not known", NULL);
     none = cx_int_lit(p, 0, wasmicc_cx_type_prim(WASMICC_CX_INT), sp);
     return none;
 }
@@ -1223,8 +1226,15 @@ static const wasmicc_cx_type *deduce_decl_type(
         int listed = *io_form == CXINIT_LIST || *io_form == CXINIT_COPY_LIST;
         const wasmicc_cx_type *ct = cx_deduce_ctad_class(p, ds->ctad_td, args, *io_acnt, listed, sp);
         if (ct == NULL) {
-            cx_error_always(p, sp, "cannot deduce the template arguments of this class", NULL);
-            return ty;
+            size_t k;
+            for (k = 0u; k < *io_acnt; ++k) if (cx_type_is_dependent(args[k]->type)) return cx_unknown_type(p);
+            if (*io_acnt == 0u) {
+                cx_error_with(p, ds->ctad_span, "'%1' needs template arguments", "write '%1<...>'", ds->ctad_td->name, NULL, NULL);
+            } else {
+                cx_error_with(p, ds->ctad_span, "the template arguments of '%1' do not follow from these values", "write '%1<...>'",
+                              ds->ctad_td->name, NULL, NULL);
+            }
+            return cx_unknown_type(p);
         }
         return ds->auto_const ? wasmicc_cx_type_qual(p->arena, ct, 1, 0) : ct;
     }
@@ -1240,8 +1250,8 @@ static const wasmicc_cx_type *deduce_decl_type(
         *io_form = CXINIT_COPY;
     }
     if (*io_acnt != 1u) {
-        cx_error_always(p, sp, "an auto variable needs one initializer", NULL);
-        return wasmicc_cx_type_prim(WASMICC_CX_INT);
+        cx_error_always(p, sp, "an auto variable needs one value", NULL);
+        return cx_unknown_type(p);
     }
     if (args[0]->kind == WASMICC_CXEXPR_OVERLOAD_SET) args[0] = cx_decay(p, args[0]);
     return cx_deduce_auto_type(p, ds, ty, args[0]);
@@ -1273,14 +1283,14 @@ wasmicc_cx_expr *cx_record_constant(
 {
     if (sym->is_constexpr && !wasmicc_cx_type_is_int(sym->type)) {
         if (!cx_eval_object(p->arena, sym, init, *out->stmts + start, *out->cnt - start)) {
-            cx_error_at(p, sp, "the value of a constexpr variable must be a constant expression", NULL);
+            cx_error_constant(p, init, sp, "the value of a constexpr variable must be a constant");
         }
         return init;
     }
     if (init == NULL || !sym->type->is_const) return init;
     if (!cx_eval_int(init, &sym->const_int_val)) {
         if (sym->is_constexpr) {
-            cx_error_at(p, sp, "the value of a constexpr variable must be a constant expression", NULL);
+            cx_error_constant(p, init, init->span, "the value of a constexpr variable must be a constant");
         }
         return init;
     }

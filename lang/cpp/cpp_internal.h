@@ -117,6 +117,7 @@ struct cx_template_def {
 };
 
 #define CX_INST_DEPTH_MAX 256u
+#define CX_INST_CHAIN_MAX 1024u /* like Clang's limit */
 
 typedef struct cx_inst_frame {
     const char *desc;
@@ -208,6 +209,9 @@ typedef struct cx_scope {
     const char **labels;
     size_t label_count;
     size_t label_cap;
+    int64_t *cases; /* the values that the switch of this scope has */
+    size_t case_count;
+    size_t case_cap;
     cx_tpack_binding *tpacks;
     size_t tpack_count;
     size_t tpack_cap;
@@ -247,6 +251,7 @@ typedef struct cx_soft_ctx {
     cx_soft_mode mode;
     int failed;
     int panic;
+    int is_quiet;
     size_t pos;
     int pending_gt;
     cx_scope *scope;
@@ -293,13 +298,16 @@ typedef struct cx_parser {
     const wasmicc_cx_type *deduced_ret_type;
     cx_inst_frame inst_stack[CX_INST_DEPTH_MAX];
     size_t inst_depth;
+    size_t inst_chain;   /* the chain of the body being read */
     size_t deduce_depth; /* deductions waiting for an inner one */
     int is_too_deep;     /* that was reported */
     cx_soft_mode soft_mode;
     int soft_failed;
     int pack_elem_cursor;
-    int panic;
-    int error_count;
+    int panic;    /* the parser lost its place: skip to the end of this statement */
+    int is_unbalanced; /* the braces of the file do not match */
+    size_t body_pos; /* where the body of the function being read starts */
+    int is_quiet; /* this statement has an error already; more would only follow from it */
     wasmicc_cx_sym **hidden_friends; /* functions known only from friend declarations */
     size_t hidden_friend_count;
     cx_outside_kind in_outside;
@@ -314,8 +322,10 @@ typedef struct cx_attrs {
 
 typedef struct cx_decl_specs {
     const wasmicc_cx_type *type;
-    cx_template_def *ctad_td;
+    cx_template_def *ctad_td; /* a class template named without its arguments */
+    wasmicc_span ctad_span;
     int has_no_type;     /* nothing in the specifiers names a type */
+    int lacks_semi;      /* a class or enum ends here, and the next line starts another declaration */
     int is_static;
     int is_extern;
     int is_inline;
@@ -385,6 +395,7 @@ typedef struct cx_fn_body {
     wasmicc_cx_sym *inherited; /* the base constructor that an inherited one passes its arguments to */
     struct cx_fn_body *next_inherited;
     size_t body_pos;
+    size_t chain; /* how many bodies, each used by the one before, led to this one */
     int done;
     const char *desc;
     wasmicc_span span;
@@ -433,8 +444,9 @@ int cx_match_punct(cx_parser *p, wasmicc_cpp_punct_id pu);
 int cx_at_tmpl_gt(const cx_parser *p);
 int cx_match_tmpl_gt(cx_parser *p);
 void cx_expect_punct(cx_parser *p, wasmicc_cpp_punct_id pu, const char *msg, const char *fix);
+size_t cx_later_tmpl_gt(const cx_parser *p);
 void cx_expect_tmpl_gt(cx_parser *p, const char *msg, const char *fix);
-void cx_sync_stmt(cx_parser *p);
+void cx_sync_stmt(cx_parser *p, size_t start);
 wasmicc_cx_expr *cx_alloc_expr(cx_parser *p, wasmicc_cx_expr_kind kind, wasmicc_span sp);
 wasmicc_cx_stmt *cx_alloc_stmt(cx_parser *p, wasmicc_cx_stmt_kind kind, wasmicc_span sp);
 void cx_skip_balanced_parens(cx_parser *p);
@@ -490,7 +502,25 @@ void cx_parse_top_decl(cx_parser *p, wasmicc_cx_tu *tu, size_t *tu_cap);
 /* cpp_diag.c */
 void cx_error_at(cx_parser *p, wasmicc_span sp, const char *msg, const char *fix);
 void cx_error_always(cx_parser *p, wasmicc_span sp, const char *msg, const char *fix);
+void cx_error_with(
+    cx_parser *p, wasmicc_span sp, const char *msg, const char *fix, const char *a, const char *b, const char *c);
+void cx_error_types(
+    cx_parser *p, wasmicc_span sp, const char *msg, const char *fix, const wasmicc_cx_type *a, const wasmicc_cx_type *b);
+void cx_error_undeclared(cx_parser *p, const char *name, wasmicc_span sp);
+int cx_is_broken_type(const wasmicc_cx_type *ty);
+void cx_error_operands(
+    cx_parser *p, wasmicc_span sp, const char *op, const wasmicc_cx_type *a, const wasmicc_cx_type *b);
+void cx_error_constant(cx_parser *p, const wasmicc_cx_expr *e, wasmicc_span sp, const char *msg);
+int cx_is_broken_member(const wasmicc_cx_type *rec, const char *name);
+void cx_error_no_member(cx_parser *p, const wasmicc_cx_type *rec, const char *name, wasmicc_span sp);
+void cx_error_abstract(cx_parser *p, const wasmicc_cx_type *ty, wasmicc_span sp);
+void cx_error_const(cx_parser *p, const wasmicc_cx_expr *e, wasmicc_span sp);
+void cx_error_convert(cx_parser *p, const wasmicc_cx_type *to, const wasmicc_cx_expr *e, wasmicc_span sp);
+const char *cx_number_text(const cx_parser *p, uint32_t n);
+const wasmicc_cx_type *cx_unknown_type(const cx_parser *p);
 const char *cx_find_similar_sym(const cx_parser *p, const char *name);
+const char *cx_find_similar_in_ns(const cx_namespace *ns, const char *name);
+const char *cx_find_similar_member(const wasmicc_cx_type *rec, const char *name, int only_virtual);
 const char *cx_join(const cx_parser *p, const char *a, const char *b, const char *c);
 const char *cx_type_text(const cx_parser *p, const wasmicc_cx_type *ty);
 void cx_soft_enter(cx_parser *p, cx_soft_ctx *ctx, cx_soft_mode mode);
@@ -677,6 +707,7 @@ wasmicc_cx_type *cx_instantiate_class_template(
 wasmicc_cx_sym *cx_declare_func_template(
     cx_parser *p, cx_template_def *td, const wasmicc_cx_targ_desc *args, size_t acnt, wasmicc_span sp);
 void cx_complete_fn(cx_parser *p, wasmicc_cx_sym *sym);
+cx_fn_body *cx_new_fn_body(const cx_parser *p);
 void cx_use_fn(cx_parser *p, wasmicc_cx_sym *sym);
 void cx_complete_used_fns(cx_parser *p, const wasmicc_cx_tu *tu);
 wasmicc_cx_type *cx_parse_and_instantiate_tmpl_type(

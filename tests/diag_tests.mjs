@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { CPP_MISTAKES } from "./cpp_mistakes.mjs";
 
 function countSubstr(str, sub) {
     let n = 0;
@@ -226,7 +227,7 @@ template <typename A, typename B, typename = decltype(make<A &>() << make<B>())>
 A &&operator<<(A &&a, const B &b);
 int main() {
     S s;
-    s << 1; /* bad */
+    s << 1; /* only the endless template is reported */
     return 0;
 }
 `;
@@ -312,18 +313,46 @@ function checkBadLines(id, code, message, { WASMICCPP, OUT_DIR, fail }) {
     }
 }
 
+/** Compiles a C++ program and gives its messages without the file name. */
+function cppMessages(id, code, { WASMICCPP, OUT_DIR }) {
+    const p = path.join(OUT_DIR, `diag_${id}.cpp`);
+    fs.writeFileSync(p, code, "utf8");
+    const res = spawnSync(WASMICCPP, [p, "-c", "--sysroot", "build/dist/sysroot", "-o", path.join(OUT_DIR, `diag_${id}.o`)], { encoding: "utf8" });
+    const lines = [...res.stderr.matchAll(/:(\d+:\d+: (?:error|warning|note): .*?)\r?$/gm)].map((m) => m[1]);
+    return { status: res.status, lines };
+}
+
+/** Each program has one mistake, which must give exactly one error: its place, its text and its fix. */
+function checkMistakes(env) {
+    CPP_MISTAKES.forEach(({ code, message, fix }, i) => {
+        const at = code.indexOf("@"), before = code.slice(0, at).split("\n");
+        const place = `${before.length}:${before[before.length - 1].length + 1}`;
+        const want = [`${place}: error: ${message}`, ...(fix ? [`${place}: note: fix: ${fix}`] : [])];
+        const { status, lines } = cppMessages(`mistake_${i}`, code.replace("@", ""), env);
+        if (status === 0 || lines.join("\n") !== want.join("\n")) {
+            env.fail(`diag_mistake_${i}: expected\n${want.join("\n")}\ngot\n${lines.join("\n")}`);
+        }
+    });
+}
+
 export async function runDiagTests({ WASMICC, WASMICCPP, OUT_DIR, fail }) {
-    checkBadLines("private_use", PRIVATE_USE_CPP, "cannot access private or protected member", { WASMICCPP, OUT_DIR, fail });
-    checkBadLines("friend_use", FRIEND_USE_CPP, "cannot access private or protected member", { WASMICCPP, OUT_DIR, fail });
-    checkBadLines("union_use", UNION_USE_CPP, "no matching constructor|call to deleted constructor", { WASMICCPP, OUT_DIR, fail });
-    checkBadLines("constant_args", CONSTANT_ARGS_CPP, "non-type template argument is not a constant expression", { WASMICCPP, OUT_DIR, fail });
+    checkMistakes({ WASMICCPP, OUT_DIR, fail });
+    {
+        const { lines } = cppMessages("cpp_macro", "#define ADD(x) ((x) + unknown_sym)\nint main() {\n    return ADD(1);\n}\n", { WASMICCPP, OUT_DIR });
+        const want = ["3:12: error: use of undeclared identifier 'unknown_sym'", "1:23: note: expanded from macro defined here"];
+        if (lines.join() !== want.join()) fail(`diag_cpp_macro: expected ${want.join()}, got ${lines.join()}`);
+    }
+    checkBadLines("private_use", PRIVATE_USE_CPP, "'[^']+' is private in '(?:Inner|Shelf)'", { WASMICCPP, OUT_DIR, fail });
+    checkBadLines("friend_use", FRIEND_USE_CPP, "'[^']+' is (?:private|protected) in 'Base'", { WASMICCPP, OUT_DIR, fail });
+    checkBadLines("union_use", UNION_USE_CPP, "'Bare' has no constructor without arguments|this constructor of 'Kept' is deleted", { WASMICCPP, OUT_DIR, fail });
+    checkBadLines("constant_args", CONSTANT_ARGS_CPP, "a template argument must be a constant", { WASMICCPP, OUT_DIR, fail });
     checkBadLines("narrow_values", NARROW_VALUES_CPP, "a value in braces must fit", { WASMICCPP, OUT_DIR, fail });
     checkBadLines("narrow_lists", NARROW_LISTS_CPP, "a value in braces must fit", { WASMICCPP, OUT_DIR, fail });
-    checkBadLines("endless_templates", ENDLESS_TEMPLATES_CPP, "template instantiation depth exceeded|this operator does not take operands", { WASMICCPP, OUT_DIR, fail });
-    checkBadLines("deleted_functions", DELETED_FUNCTIONS_CPP, "a function can only be deleted where|a deleted function cannot have|call to deleted function|use of a deleted function", { WASMICCPP, OUT_DIR, fail });
-    checkBadLines("lossy_durations", LOSSY_DURATIONS_CPP, "no matching constructor|no matching function|this operator does not take operands", { WASMICCPP, OUT_DIR, fail });
+    checkBadLines("endless_templates", ENDLESS_TEMPLATES_CPP, "template instantiation depth exceeded", { WASMICCPP, OUT_DIR, fail });
+    checkBadLines("deleted_functions", DELETED_FUNCTIONS_CPP, "a function can only be deleted where|a deleted function cannot have|'(?:gone|twice|half)' is deleted|use of a deleted function", { WASMICCPP, OUT_DIR, fail });
+    checkBadLines("lossy_durations", LOSSY_DURATIONS_CPP, "cannot convert '.*' to '(?:duration|time_point)<|no constructor of 'duration<.*' takes these arguments|no '\\+' for 'time_point<", { WASMICCPP, OUT_DIR, fail });
     checkBadLines("unknown_specs", UNKNOWN_SPECS_CPP, "no variable template of this name to specialize", { WASMICCPP, OUT_DIR, fail });
-    checkBadLines("ambiguous_operators", AMBIGUOUS_OPERATORS_CPP, "call to overloaded function is ambiguous|this operator does not take operands|no matching function", { WASMICCPP, OUT_DIR, fail });
+    checkBadLines("ambiguous_operators", AMBIGUOUS_OPERATORS_CPP, "more than one 'operator(?:<<|\\+)' fits this call|no matching function", { WASMICCPP, OUT_DIR, fail });
     // 1. Macro expansion backtrace: use site + definition site note (FR-DIAG-02)
     {
         const p = path.join(OUT_DIR, "diag_macro_bt.c");

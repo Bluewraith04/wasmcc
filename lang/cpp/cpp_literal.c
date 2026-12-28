@@ -88,8 +88,14 @@ static wasmicc_cx_expr *parse_int_lit(cx_parser *p, const wasmicc_tok *t, size_t
         int d;
         if (c == '\'') { i++; continue; }
         d = (base == 16) ? hex_val(c) : (c >= '0' && c <= '9' ? c - '0' : -1);
-        if (d >= base) cx_error_always(p, t->span, base == 2 ? "this digit does not belong in a binary number"
-                                                             : "this digit does not belong in an octal number", NULL);
+        if (d >= base) {
+            wasmicc_span sp = t->span;
+            sp.offset += (uint32_t)i;
+            sp.length = 1u;
+            cx_error_with(p, sp, base == 2 ? "'%1' does not belong in a binary number"
+                                           : "'%1' does not belong in an octal number", NULL,
+                          wasmicc_arena_strndup(p->arena, s + i, 1u), NULL, NULL);
+        }
         if (d < 0 || d >= base) break;
         if (val > (UINT64_MAX - (uint64_t)d) / (uint64_t)base) *too_large = 1;
         val = val * (uint64_t)base + (uint64_t)d;
@@ -383,8 +389,8 @@ static wasmicc_cx_expr *call_literal_operator(
     int cooked = number == NULL, raw = 0;
     cx_collect_lexical_cands(p, name, &syms, &cnt, &cap, &tmpls);
     if (cnt == 0u && tmpls == NULL) {
-        cx_error_always(p, sp, "no literal operator with this suffix", NULL);
-        return args[0];
+        cx_error_with(p, sp, "there is no '%1' for this literal", NULL, name, NULL, NULL);
+        return cx_int_lit(p, 0, p->soft_mode == CXSOFT_NONE ? cx_unknown_type(p) : args[0]->type, sp);
     }
     for (i = 0u; i < cnt && number != NULL; ++i) {
         if (takes_only(syms[i], args[0]->type->kind)) cooked = 1;

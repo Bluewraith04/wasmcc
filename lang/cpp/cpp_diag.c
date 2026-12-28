@@ -20,6 +20,7 @@ void cx_soft_enter(cx_parser *p, cx_soft_ctx *ctx, cx_soft_mode mode)
     ctx->mode = p->soft_mode;
     ctx->failed = p->soft_failed;
     ctx->panic = p->panic;
+    ctx->is_quiet = p->is_quiet;
     ctx->pos = p->pos;
     ctx->count = p->count;
     ctx->pending_gt = p->pending_gt;
@@ -28,6 +29,7 @@ void cx_soft_enter(cx_parser *p, cx_soft_ctx *ctx, cx_soft_mode mode)
     p->soft_mode = mode;
     p->soft_failed = 0;
     p->panic = 0;
+    p->is_quiet = 0;
 }
 
 /* Puts the state back; returns 1 when an error was recorded. */
@@ -37,6 +39,7 @@ int cx_soft_leave(cx_parser *p, const cx_soft_ctx *ctx)
     p->soft_mode = ctx->mode;
     p->soft_failed = ctx->failed;
     p->panic = ctx->panic;
+    p->is_quiet |= ctx->is_quiet;
     p->pos = ctx->pos;
     p->count = ctx->count;
     p->pending_gt = ctx->pending_gt;
@@ -45,35 +48,85 @@ int cx_soft_leave(cx_parser *p, const cx_soft_ctx *ctx)
     return failed;
 }
 
-void cx_error_at(cx_parser *p, wasmicc_span sp, const char *msg, const char *fix)
+/* Says whether msg names t in quotes. */
+static int is_named_in(const wasmicc_tok *t, const char *msg)
 {
-    if (p->soft_mode != CXSOFT_NONE) {
-        p->soft_failed = 1;
-        p->panic = 1;
-        return;
+    const char *at = strchr(msg, '\'');
+    return at != NULL && t->text_len > 0u && strncmp(at + 1, t->text, t->text_len) == 0 && at[1u + t->text_len] == '\'';
+}
+
+/* Adds a note about the macro that the token at sp came from: the one that msg names, else the last one read. */
+static void emit_macro_note(const cx_parser *p, wasmicc_span sp, const char *msg)
+{
+    const wasmicc_tok *found = NULL;
+    size_t k = p->pos < p->total ? p->pos + 1u : p->total, left;
+    for (left = 64u; k > 0u && left > 0u; --k, --left) {
+        const wasmicc_tok *t = &p->toks[k - 1u];
+        if ((t->flags & WASMICC_TOK_FROM_MACRO) == 0u || t->span.file_id != sp.file_id || t->span.offset != sp.offset) continue;
+        if (found == NULL || k == p->pos) found = t;
+        if (!is_named_in(t, msg)) continue;
+        found = t;
+        break;
     }
-    if (p->panic) return;
-    if (p->error_count >= 32) return;
-    p->error_count++;
-    p->panic = 1;
-    if (p->diags != NULL) {
-        wasmicc_diag_add(p->diags, WASMICC_DIAG_ERROR, sp, msg, fix);
-        emit_inst_notes(p);
+    if (found != NULL) {
+        wasmicc_diag_add(p->diags, WASMICC_DIAG_NOTE, found->macro_def_span, "expanded from macro defined here", NULL);
     }
 }
 
+/* Says whether an error at sp would only repeat or follow from an earlier one. */
+static int is_known_error(const cx_parser *p, wasmicc_span sp)
+{
+    size_t i;
+    if (p->diags->error_count == 0u) return 0;
+    if (p->is_unbalanced) return 1; /* what comes later is read with the wrong meaning */
+    if (p->inst_depth > 0u && sp.file_id != p->toks[p->total - 1u].span.file_id) return 1; /* inside a library */
+    for (i = 0u; i < p->diags->count; ++i) {
+        const wasmicc_diag *d = &p->diags->items[i];
+        if (d->severity == WASMICC_DIAG_ERROR && d->span.file_id == sp.file_id && d->span.offset == sp.offset) return 1;
+    }
+    return 0;
+}
+
+/* Adds a note about the first brace without a partner, unless msg is about a brace. */
+static void emit_brace_note(const cx_parser *p, const char *msg)
+{
+    size_t k, depth = 0u;
+    const wasmicc_tok *last = NULL;
+    if (strstr(msg, "'}'") != NULL || strstr(msg, "'{'") != NULL) return;
+    for (k = 0u; k < p->total; ++k) {
+        if (cx_punct_at(p, k, WASMICC_CPPPUNCT_LBRACE)) {
+            if (depth++ == 0u) last = &p->toks[k];
+        } else if (cx_punct_at(p, k, WASMICC_CPPPUNCT_RBRACE) && depth-- == 0u) {
+            wasmicc_diag_add(p->diags, WASMICC_DIAG_NOTE, p->toks[k].span, "this '}' has no matching '{'", NULL);
+            return;
+        }
+    }
+    if (last != NULL) wasmicc_diag_add(p->diags, WASMICC_DIAG_NOTE, last->span, "this '{' has no matching '}'", NULL);
+}
+
+/* Reports an error and goes on parsing; only the first error of a statement is shown. */
 void cx_error_always(cx_parser *p, wasmicc_span sp, const char *msg, const char *fix)
 {
     if (p->soft_mode != CXSOFT_NONE) {
         p->soft_failed = 1;
         return;
     }
-    if (p->error_count >= 32) return;
-    p->error_count++;
-    if (p->diags != NULL) {
-        wasmicc_diag_add(p->diags, WASMICC_DIAG_ERROR, sp, msg, fix);
-        emit_inst_notes(p);
+    if (p->is_quiet) return;
+    p->is_quiet = 1;
+    if (p->diags == NULL || is_known_error(p, sp) ||
+        !wasmicc_diag_add(p->diags, WASMICC_DIAG_ERROR, sp, msg, fix)) {
+        return;
     }
+    emit_macro_note(p, sp, msg);
+    if (p->is_unbalanced) emit_brace_note(p, msg);
+    emit_inst_notes(p);
+}
+
+/* Reports an error after which the rest of the statement cannot be read. */
+void cx_error_at(cx_parser *p, wasmicc_span sp, const char *msg, const char *fix)
+{
+    if (!p->panic) cx_error_always(p, sp, msg, fix);
+    p->panic = 1;
 }
 
 /* Reports templates that need each other without end, also while an error would only rule a template out. */
@@ -174,12 +227,7 @@ static const char *type_around(const cx_parser *p, const wasmicc_cx_type *ty, co
         return type_around(p, ty->pointee, text);
     }
     if (ty->kind == WASMICC_CX_ARRAY) {
-        char digits[11];
-        uint32_t n = ty->array_len;
-        size_t at = sizeof(digits) - 1u;
-        digits[at] = '\0';
-        do digits[--at] = (char)('0' + n % 10u); while ((n /= 10u) != 0u);
-        return type_around(p, ty->elem, cx_join(p, inner, cx_join(p, "[", digits + at, "]"), ""));
+        return type_around(p, ty->elem, cx_join(p, inner, cx_join(p, "[", cx_number_text(p, ty->array_len), "]"), ""));
     }
     if (ty->kind == WASMICC_CX_FUNC) {
         text = "(";
@@ -193,6 +241,259 @@ static const char *type_around(const cx_parser *p, const wasmicc_cx_type *ty, co
 
 /* The text of a type for messages and names. */
 const char *cx_type_text(const cx_parser *p, const wasmicc_cx_type *ty) { return type_around(p, ty, ""); }
+
+/* ---------- Errors that name things ---------- */
+
+/* Puts names in the places of %1, %2 and %3. */
+static const char *fill_in(const cx_parser *p, const char *text, const char *const *names)
+{
+    const char *out = "", *at;
+    if (text == NULL) return NULL;
+    while ((at = strchr(text, '%')) != NULL && at[1] >= '1' && at[1] <= '3') {
+        const char *name = names[at[1] - '1'];
+        out = cx_join(p, out, wasmicc_arena_strndup(p->arena, text, (size_t)(at - text)), name != NULL ? name : "?");
+        text = at + 2;
+    }
+    return cx_join(p, out, text, "");
+}
+
+/* Reports an error whose text and fix name a, b and c as %1, %2 and %3. */
+void cx_error_with(
+    cx_parser *p, wasmicc_span sp, const char *msg, const char *fix, const char *a, const char *b, const char *c)
+{
+    const char *names[3];
+    if (p->soft_mode != CXSOFT_NONE || p->is_quiet) { /* the text would not be shown */
+        cx_error_always(p, sp, msg, fix);
+        return;
+    }
+    names[0] = a;
+    names[1] = b;
+    names[2] = c;
+    cx_error_always(p, sp, fill_in(p, msg, names), fill_in(p, fix, names));
+}
+
+/* Says whether an earlier error left ty unknown or without some of its members. */
+int cx_is_broken_type(const wasmicc_cx_type *ty)
+{
+    while (ty != NULL && (wasmicc_cx_type_is_ref(ty) || ty->kind == WASMICC_CX_PTR)) ty = ty->pointee;
+    while (ty != NULL && ty->kind == WASMICC_CX_ARRAY) ty = ty->elem;
+    if (ty == NULL) return 0;
+    if (ty->kind == WASMICC_CX_TPARAM) return 1;
+    for (; ty != NULL && ty->cls != NULL; ty = ty->cls->base_class) if (ty->cls->is_broken) return 1;
+    return 0;
+}
+
+/* Reports operands of types a and b that op does not take; b is NULL when there is one. */
+void cx_error_operands(
+    cx_parser *p, wasmicc_span sp, const char *op, const wasmicc_cx_type *a, const wasmicc_cx_type *b)
+{
+    if (p->soft_mode != CXSOFT_NONE || p->is_quiet) {
+        cx_error_always(p, sp, "", NULL);
+        return;
+    }
+    if (cx_is_broken_type(a) || cx_is_broken_type(b)) return;
+    cx_error_with(p, sp, b != NULL ? "no '%1' for '%2' and '%3'" : "no '%1' for '%2'", NULL, op, cx_type_text(p, a),
+                  b != NULL ? cx_type_text(p, b) : NULL);
+}
+
+/* Says whether the value of e comes from more than names and operators. */
+static int has_call(const wasmicc_cx_expr *e)
+{
+    switch (e->kind) {
+    case WASMICC_CXEXPR_INT_LIT:
+    case WASMICC_CXEXPR_FLOAT_LIT:
+    case WASMICC_CXEXPR_IDENT:
+        return 0;
+    case WASMICC_CXEXPR_UNARY:
+        return has_call(e->as.unary.operand);
+    case WASMICC_CXEXPR_BINARY:
+        return has_call(e->as.binary.lhs) || has_call(e->as.binary.rhs);
+    default:
+        return 1;
+    }
+}
+
+/* Reports that e is not constant, unless that may follow from an error in what it calls. */
+void cx_error_constant(cx_parser *p, const wasmicc_cx_expr *e, wasmicc_span sp, const char *msg)
+{
+    if (e != NULL && (cx_type_is_dependent(e->type) || (p->diags != NULL && p->diags->error_count > 0u && has_call(e)))) return;
+    cx_error_always(p, sp, msg, NULL);
+}
+
+/* Reports an error whose text and fix name the types a and b as %1 and %2. */
+void cx_error_types(
+    cx_parser *p, wasmicc_span sp, const char *msg, const char *fix, const wasmicc_cx_type *a, const wasmicc_cx_type *b)
+{
+    const int is_shown = p->soft_mode == CXSOFT_NONE && !p->is_quiet;
+    if (is_shown && (cx_is_broken_type(a) || (b != NULL && cx_is_broken_type(b)))) return;
+    cx_error_with(p, sp, msg, fix, is_shown ? cx_type_text(p, a) : NULL,
+                  is_shown && b != NULL ? cx_type_text(p, b) : NULL, NULL);
+}
+
+/* The type of something that an error left unknown; checks leave it alone. */
+const wasmicc_cx_type *cx_unknown_type(const cx_parser *p) { return wasmicc_cx_type_tparam(p->arena, -1, "(unknown type)"); }
+
+const char *cx_number_text(const cx_parser *p, uint32_t n)
+{
+    char digits[11];
+    size_t at = sizeof(digits) - 1u;
+    digits[at] = '\0';
+    do digits[--at] = (char)('0' + n % 10u); while ((n /= 10u) != 0u);
+    return cx_join(p, digits + at, "", "");
+}
+
+/* The scoped enum that has an enumerator of this name and can be seen from here. */
+static const wasmicc_cx_type *enum_with(const cx_parser *p, const char *name)
+{
+    const cx_scope *s;
+    size_t i;
+    uint32_t k;
+    for (s = p->scope; s != NULL; s = s->parent) {
+        for (i = 0u; i < s->tag_count; ++i) {
+            const wasmicc_cx_type *t = s->tags[i].type;
+            if (t == NULL || t->kind != WASMICC_CX_ENUM || !t->is_scoped_enum) continue;
+            for (k = 0u; k < t->enum_count; ++k) {
+                if (strcmp(t->enum_names[k], name) == 0) return t;
+            }
+        }
+    }
+    return NULL;
+}
+
+/* Reports a name that nothing declares, with a likely fix when there is one. */
+void cx_error_undeclared(cx_parser *p, const char *name, wasmicc_span sp)
+{
+    const wasmicc_cx_type *en;
+    const char *near = NULL, *fix = NULL;
+    if (p->soft_mode == CXSOFT_NONE && !p->is_quiet) {
+        en = enum_with(p, name);
+        near = en != NULL ? en->tag : cx_find_similar_sym(p, name);
+        if (near != NULL) fix = en != NULL ? "write '%2::%1'" : "did you mean '%2'?";
+    }
+    cx_error_with(p, sp, "use of undeclared identifier '%1'", fix, name, near, NULL);
+}
+
+/* The name in ns that is most like name, or NULL. */
+const char *cx_find_similar_in_ns(const cx_namespace *ns, const char *name)
+{
+    const cx_scope *s = ns->scope;
+    const char *best = NULL;
+    uint32_t best_d = strlen(name) <= 4u ? 2u : 3u, d;
+    size_t i, n = strlen(name) < 2u ? 0u : s->sym_count + s->tag_count + s->template_count;
+    for (i = 0u; i < n; ++i) {
+        const char *cand = i < s->sym_count ? s->syms[i]->name
+            : i < s->sym_count + s->tag_count ? s->tags[i - s->sym_count].name
+            : s->templates[i - s->sym_count - s->tag_count]->name;
+        if (cand == NULL || cand[0] == '_') continue;
+        d = cx_edit_dist(name, cand);
+        if (d == 0u || d >= best_d) continue;
+        best_d = d;
+        best = cand;
+    }
+    return best;
+}
+
+/* The member of rec or a base class whose name is most like name, or NULL. */
+const char *cx_find_similar_member(const wasmicc_cx_type *rec, const char *name, int only_virtual)
+{
+    const char *best = NULL;
+    uint32_t best_d = 3u, d;
+    size_t n = strlen(name), i;
+    if (n < 2u) return NULL;
+    for (; rec != NULL; rec = rec->cls->base_class) {
+        if (rec->unqual_self != NULL) rec = rec->unqual_self;
+        if (rec->cls == NULL) break;
+        for (i = 0u; i < rec->cls->member_count; ++i) {
+            const wasmicc_cx_member *m = &rec->cls->members[i];
+            if (m->name == NULL || m->name[0] == '_' || m->kind == WASMICC_CXMEM_CTOR || m->kind == WASMICC_CXMEM_DTOR ||
+                strncmp(m->name, "operator", 8u) == 0 || (only_virtual && !m->is_virtual)) {
+                continue;
+            }
+            d = cx_edit_dist(name, m->name);
+            if (d > 0u && d < best_d && d <= (n <= 4u ? 1u : 2u)) {
+                best_d = d;
+                best = m->name;
+            }
+        }
+    }
+    return best;
+}
+
+/* Says whether the declaration of this member of rec has an error, so that rec seems to lack it. */
+int cx_is_broken_member(const wasmicc_cx_type *rec, const char *name)
+{
+    const wasmicc_cx_sym *sym =
+        rec != NULL && rec->cls != NULL && rec->cls->scope != NULL ? cx_lookup_sym_in(rec->cls->scope, name) : NULL;
+    return sym != NULL && cx_type_is_dependent(sym->type);
+}
+
+/* Reports a member name that type rec does not have. */
+void cx_error_no_member(cx_parser *p, const wasmicc_cx_type *rec, const char *name, wasmicc_span sp)
+{
+    const char *near;
+    if (cx_type_is_dependent(rec) || cx_is_broken_type(rec) || cx_is_broken_member(rec, name)) return;
+    if (rec != NULL && rec->kind == WASMICC_CX_ENUM) {
+        cx_error_with(p, sp, "'%1' has no enumerator named '%2'", NULL, rec->tag, name, NULL);
+        return;
+    }
+    if (!cx_type_is_record(rec)) {
+        cx_error_types(p, sp, "'%1' is not a class, so it has no members", NULL, rec, NULL);
+        return;
+    }
+    near = cx_find_similar_member(rec, name, 0);
+    cx_error_with(p, sp, "'%1' has no member named '%2'", near != NULL ? "did you mean '%3'?" : NULL,
+                  cx_type_text(p, wasmicc_cx_type_unqual(p->arena, rec)), name, near);
+}
+
+/* Reports an object of a class that lacks the body of a virtual function. */
+void cx_error_abstract(cx_parser *p, const wasmicc_cx_type *ty, wasmicc_span sp)
+{
+    const wasmicc_cx_class_info *ci = ty->cls;
+    size_t k;
+    for (k = 0u; k < ci->vtable_size && ci->vtable_entries[k] != NULL; ++k) {}
+    cx_error_with(p, sp, "'%1' is abstract, because it does not define '%2'", "define '%2' in a derived class and use that",
+                  plain_type_name(ty), k < ci->vtable_size && ci->vtable_members[k] != NULL ? ci->vtable_members[k]->name : NULL, NULL);
+}
+
+/* Reports a change to e, which is const. */
+void cx_error_const(cx_parser *p, const wasmicc_cx_expr *e, wasmicc_span sp)
+{
+    const wasmicc_cx_expr *base;
+    if (e->kind == WASMICC_CXEXPR_UNARY && e->as.unary.op == WASMICC_CUNOP_DEREF &&
+        e->as.unary.operand->kind == WASMICC_CXEXPR_IDENT && wasmicc_cx_type_is_ref(e->as.unary.operand->type)) {
+        e = e->as.unary.operand;
+    }
+    if (e->kind == WASMICC_CXEXPR_IDENT && e->as.ident.sym != NULL) {
+        cx_error_with(p, e->span, "'%1' is const, so it cannot be changed", NULL, e->as.ident.sym->name, NULL, NULL);
+        return;
+    }
+    if (e->kind != WASMICC_CXEXPR_MEMBER || e->as.member.field_name == NULL) {
+        cx_error_always(p, sp, "this value is const, so it cannot be changed", NULL);
+        return;
+    }
+    base = e->as.member.base;
+    cx_error_with(p, e->span,
+                  base->kind == WASMICC_CXEXPR_IDENT && base->as.ident.sym == p->cur_this_sym && p->cur_this_sym != NULL &&
+                          e->as.member.decl_type != NULL && !e->as.member.decl_type->is_const
+                      ? "'%1' cannot be changed in a const member function" : "'%1' is const, so it cannot be changed",
+                  NULL, e->as.member.field_name, NULL, NULL);
+}
+
+/* Reports value e, which does not convert to type to. */
+void cx_error_convert(cx_parser *p, const wasmicc_cx_type *to, const wasmicc_cx_expr *e, wasmicc_span sp)
+{
+    const wasmicc_cx_type *from = e->type;
+    const char *fix = NULL;
+    if (from == NULL || to == NULL || cx_type_is_dependent(from) || cx_type_is_dependent(to)) return;
+    if (from->kind == WASMICC_CX_ARRAY || from->kind == WASMICC_CX_FUNC) from = wasmicc_cx_type_decay(p->arena, from);
+    if (to->kind == WASMICC_CX_PTR) {
+        if (from->kind == WASMICC_CX_PTR && from->pointee->kind == WASMICC_CX_VOID) fix = "use static_cast<%2>";
+        else if (cx_is_lvalue_expr(e) && wasmicc_cx_type_equal_unqual(from, to->pointee)) fix = "use '&' to take the address";
+    } else if (from->kind == WASMICC_CX_PTR && wasmicc_cx_type_equal_unqual(from->pointee, to)) {
+        fix = "use '*' to read the value";
+    }
+    cx_error_types(p, sp, "cannot convert '%1' to '%2'", fix, wasmicc_cx_type_unqual(p->arena, from), wasmicc_cx_type_unqual(p->arena, to));
+}
 
 const char *cx_find_similar_sym(const cx_parser *p, const char *name)
 {
