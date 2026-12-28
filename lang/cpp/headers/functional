@@ -7,6 +7,7 @@
 #include <cstring>
 #include <iterator>
 #include <new>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -343,6 +344,141 @@ template <typename R, typename... A>
 bool operator!=(nullptr_t, const function<R(A...)> &f) noexcept { return static_cast<bool>(f); }
 template <typename R, typename... A>
 void swap(function<R(A...)> &a, function<R(A...)> &b) noexcept { a.swap(b); }
+}
+
+/* ---------- bind ---------- */
+
+namespace __wasmicc {
+template <int N>
+struct placeholder {};
+template <typename T>
+struct placeholder_number : std::integral_constant<int, 0> {};
+template <int N>
+struct placeholder_number<placeholder<N>> : std::integral_constant<int, N> {};
+
+/* A function with the arguments bound to it; R is its result type, or as_called for that of the function. */
+struct as_called {};
+template <typename R, typename F, typename... B>
+class bound;
+template <typename T>
+struct is_bound : std::false_type {};
+template <typename R, typename F, typename... B>
+struct is_bound<bound<R, F, B...>> : std::true_type {};
+}
+
+namespace std {
+template <typename T>
+struct is_placeholder : __wasmicc::placeholder_number<remove_cv_t<T>> {};
+template <typename T>
+inline constexpr int is_placeholder_v = is_placeholder<T>::value;
+template <typename T>
+struct is_bind_expression : __wasmicc::is_bound<remove_cv_t<T>> {};
+template <typename T>
+inline constexpr bool is_bind_expression_v = is_bind_expression<T>::value;
+
+namespace placeholders {
+inline constexpr __wasmicc::placeholder<1> _1{};
+inline constexpr __wasmicc::placeholder<2> _2{};
+inline constexpr __wasmicc::placeholder<3> _3{};
+inline constexpr __wasmicc::placeholder<4> _4{};
+inline constexpr __wasmicc::placeholder<5> _5{};
+inline constexpr __wasmicc::placeholder<6> _6{};
+inline constexpr __wasmicc::placeholder<7> _7{};
+inline constexpr __wasmicc::placeholder<8> _8{};
+inline constexpr __wasmicc::placeholder<9> _9{};
+inline constexpr __wasmicc::placeholder<10> _10{};
+}
+}
+
+namespace __wasmicc {
+enum class bound_kind { value, reference, call, place };
+template <typename T>
+inline constexpr bound_kind bound_kind_of = is_ref_wrapper<T>::value                ? bound_kind::reference
+                                            : std::is_bind_expression<T>::value      ? bound_kind::call
+                                            : std::is_placeholder<T>::value != 0     ? bound_kind::place
+                                                                                     : bound_kind::value;
+
+/* The type that the function gets for the bound argument B when the call gives the arguments A. */
+template <bound_kind Kind, typename B, typename Given, typename = void>
+struct bound_argument {};
+template <typename B, typename... A>
+struct bound_argument<bound_kind::value, B, std::tuple<A...>> { using type = B &; };
+template <typename B, typename... A>
+struct bound_argument<bound_kind::reference, B, std::tuple<A...>> { using type = typename B::type &; };
+template <typename B, typename... A>
+struct bound_argument<bound_kind::call, B, std::tuple<A...>, std::void_t<std::invoke_result_t<B &, A...>>> {
+    using type = std::invoke_result_t<B &, A...>;
+};
+template <typename B, typename... A>
+struct bound_argument<bound_kind::place, B, std::tuple<A...>,
+                      std::enable_if_t<(std::is_placeholder<std::remove_cv_t<B>>::value <= sizeof...(A))>> {
+    using type = std::tuple_element_t<std::is_placeholder<std::remove_cv_t<B>>::value - 1, std::tuple<A...>>;
+};
+template <typename B, typename Given>
+using bound_argument_t = typename bound_argument<bound_kind_of<std::remove_cv_t<B>>, B, Given>::type;
+
+template <typename B, typename... A>
+bound_argument_t<B, std::tuple<A...>> pass_bound(B &b, std::tuple<A...> &given) {
+    constexpr bound_kind kind = bound_kind_of<std::remove_cv_t<B>>;
+    if constexpr (kind == bound_kind::reference) {
+        return b.get();
+    } else if constexpr (kind == bound_kind::call) {
+        return std::apply(b, std::move(given));
+    } else if constexpr (kind == bound_kind::place) {
+        return std::get<std::is_placeholder<std::remove_cv_t<B>>::value - 1>(std::move(given));
+    } else {
+        return b;
+    }
+}
+
+template <typename R, typename F, typename Bound, typename Given, std::size_t... I>
+R call_bound(F &fn, Bound &args, Given &&given, std::index_sequence<I...>) {
+    if constexpr (std::is_void<R>::value) __wasmicc::invoke(fn, __wasmicc::pass_bound(std::get<I>(args), given)...);
+    else return __wasmicc::invoke(fn, __wasmicc::pass_bound(std::get<I>(args), given)...);
+}
+
+/* The result of a call; there is none if the function cannot be called or R cannot take its result. */
+template <typename R, typename Called>
+struct bound_result : std::enable_if<std::is_void<R>::value || std::is_convertible<Called, R>::value, R> {};
+template <typename Called>
+struct bound_result<as_called, Called> { using type = Called; };
+
+template <typename R>
+struct bound_result_type { using result_type = R; };
+template <>
+struct bound_result_type<as_called> {};
+
+template <typename R, typename F, typename... B>
+class bound : public bound_result_type<R> {
+    F fn_;
+    std::tuple<B...> args_;
+
+    template <typename Fn, typename Given, typename... Bound>
+    using result = typename bound_result<R, std::invoke_result_t<Fn &, bound_argument_t<Bound, Given>...>>::type;
+public:
+    template <typename G, typename... C>
+    explicit bound(int, G &&g, C &&...args) : fn_(std::forward<G>(g)), args_(std::forward<C>(args)...) {}
+
+    template <typename... A, typename Result = result<F, std::tuple<A &&...>, B...>>
+    Result operator()(A &&...args) {
+        return __wasmicc::call_bound<Result>(fn_, args_, std::tuple<A &&...>(std::forward<A>(args)...), std::index_sequence_for<B...>());
+    }
+    template <typename... A, typename Result = result<const F, std::tuple<A &&...>, const B...>>
+    Result operator()(A &&...args) const {
+        return __wasmicc::call_bound<Result>(fn_, args_, std::tuple<A &&...>(std::forward<A>(args)...), std::index_sequence_for<B...>());
+    }
+};
+}
+
+namespace std {
+template <typename F, typename... B>
+__wasmicc::bound<__wasmicc::as_called, decay_t<F>, decay_t<B>...> bind(F &&f, B &&...args) {
+    return __wasmicc::bound<__wasmicc::as_called, decay_t<F>, decay_t<B>...>(0, std::forward<F>(f), std::forward<B>(args)...);
+}
+template <typename R, typename F, typename... B>
+__wasmicc::bound<R, decay_t<F>, decay_t<B>...> bind(F &&f, B &&...args) {
+    return __wasmicc::bound<R, decay_t<F>, decay_t<B>...>(0, std::forward<F>(f), std::forward<B>(args)...);
+}
 }
 
 /* ---------- Searchers ---------- */

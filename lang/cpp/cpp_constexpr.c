@@ -1173,6 +1173,12 @@ const wasmicc_c_field *cx_bitfield_of(const wasmicc_cx_expr *e)
     return e->kind == WASMICC_CXEXPR_MEMBER ? ce_bitfield_of(e) : NULL;
 }
 
+/* Says whether sym is a constant whose value is kept as an object, such as one of enum type. */
+static int is_kept_scalar(const wasmicc_cx_sym *sym)
+{
+    return !sym->has_const_int && sym->const_data != NULL && wasmicc_cx_type_is_scalar(sym->type);
+}
+
 /* Evaluates an integer constant expression. */
 int cx_eval_int(const wasmicc_cx_expr *e, int64_t *out)
 {
@@ -1184,7 +1190,7 @@ int cx_eval_int(const wasmicc_cx_expr *e, int64_t *out)
         *out = e->as.int_lit.val;
         return 1;
     }
-    if (e->kind == WASMICC_CXEXPR_IDENT && e->as.ident.sym != NULL) {
+    if (e->kind == WASMICC_CXEXPR_IDENT && e->as.ident.sym != NULL && !is_kept_scalar(e->as.ident.sym)) {
         const wasmicc_cx_sym *sym = e->as.ident.sym;
         if (sym->kind != WASMICC_CXSYM_ENUM_CONST && !sym->has_const_int) return 0;
         *out = sym->kind == WASMICC_CXSYM_ENUM_CONST ? sym->enum_val : sym->const_int_val;

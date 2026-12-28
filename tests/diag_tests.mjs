@@ -67,6 +67,21 @@ int main() {
 }
 `;
 
+const CONSTANT_ARGS_CPP = `enum class K { a, b };
+template <K V> struct S {};
+template <int N> struct I {};
+int main() {
+    K changing = K::a;
+    constexpr double real = 1.0;
+    const K fixed = K::b;
+    S<fixed> fine;
+    S<changing> one;             /* bad */
+    I<real> two;                 /* bad */
+    int size = 3;
+    I<size> three;               /* bad */
+}
+`;
+
 const NARROW_VALUES_CPP = `#include <cstddef>
 #include <initializer_list>
 #include <vector>
@@ -184,6 +199,7 @@ function checkBadLines(id, code, message, { WASMICCPP, OUT_DIR, fail }) {
 export async function runDiagTests({ WASMICC, WASMICCPP, OUT_DIR, fail }) {
     checkBadLines("private_use", PRIVATE_USE_CPP, "cannot access private or protected member", { WASMICCPP, OUT_DIR, fail });
     checkBadLines("union_use", UNION_USE_CPP, "no matching constructor|call to deleted constructor", { WASMICCPP, OUT_DIR, fail });
+    checkBadLines("constant_args", CONSTANT_ARGS_CPP, "non-type template argument is not a constant expression", { WASMICCPP, OUT_DIR, fail });
     checkBadLines("narrow_values", NARROW_VALUES_CPP, "a value in braces must fit", { WASMICCPP, OUT_DIR, fail });
     checkBadLines("narrow_lists", NARROW_LISTS_CPP, "a value in braces must fit", { WASMICCPP, OUT_DIR, fail });
     // 1. Macro expansion backtrace: use site + definition site note (FR-DIAG-02)

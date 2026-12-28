@@ -455,8 +455,7 @@ and `std::cout`.
 - `<algorithm>` and `<numeric>` have every C++17 function except the forms that take an execution policy. `sort`, `nth_element`
   and the heap functions leave equal elements in the same order as libc++, and `shuffle` and `sample` pick the
   same elements.
-- `<functional>` leaves out `bind` and its placeholders for now, `bad_function_call` (exceptions), and `target` and
-  `target_type` (RTTI). Calling an empty `std::function` prints `function: it is empty, so it cannot be called`
+- `<functional>` leaves out `bad_function_call` (exceptions), and `target` and `target_type` (RTTI). Calling an empty `std::function` prints `function: it is empty, so it cannot be called`
   and stops the program.
 - `<iterator>` leaves out the stream iterators, such as `istream_iterator`, for now.
 - `<span>` is a C++20 header that `wasmicc++` also offers in C++17 mode.
@@ -785,7 +784,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 61.9 KB (170,925 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 294.7 KB (1,155,330 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 295.9 KB (1,161,509 bytes raw) |
 | `libc` pack | 48.7 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |

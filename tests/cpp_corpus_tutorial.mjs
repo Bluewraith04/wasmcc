@@ -8823,8 +8823,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_bind_basics", stage: 12, title: "T198: std::bind and placeholders",
-        note: "std::bind is not provided yet",
+        id: "t_bind_basics", stage: 12, status: "supported", title: "T198: std::bind and placeholders",
         code: c`#include <algorithm>
 #include <cstdio>
 #include <functional>
@@ -15388,6 +15387,315 @@ int main() {
         for (Robot &r : robots) if (r.name == m.to && !r.take(m.body)) ++refused;
     }
     std::printf("%d,%d %d %s / %s %d\n", robots[0].x, robots[0].y, (int)robots[1].said.size(), robots[1].said[0].c_str(), robots[1].said[1].c_str(), refused);
+}
+`,
+    }),
+    tut({
+        id: "t_bind_arguments", stage: 12, status: "supported", title: "T260: how std::bind keeps and passes its arguments",
+        code: c`/* How std::bind keeps and passes its arguments, shown by a type that reports its copies. */
+#include <cstdio>
+#include <functional>
+#include <memory>
+#include <string>
+#include <utility>
+
+struct Loud {
+    int id;
+    explicit Loud(int i) : id(i) { std::printf("+%d ", id); }
+    Loud(const Loud &o) : id(o.id) { std::printf("c%d ", id); }
+    Loud(Loud &&o) : id(o.id) { o.id = -o.id; std::printf("m%d ", id); }
+    ~Loud() { std::printf("~%d ", id); }
+};
+struct Which {
+    int operator()(Loud &l) { std::printf("&%d ", l.id); return 1; }
+    int operator()(const Loud &l) const { std::printf("const &%d ", l.id); return 2; }
+    int operator()(Loud &&l) { std::printf("&&%d ", l.id); return 3; }
+};
+struct Calls {
+    int n = 0;
+    int operator()() { return ++n; }
+    int operator()() const { return -n; }
+};
+static int by_value(Loud l, int k) { return l.id * k; }
+static void bump(int &a, int &b, int by) { a += by; b += by; }
+static std::string join(const std::string &a, const std::string &b, char c) { return a + c + b; }
+static int count(std::unique_ptr<int> p, int more) { return *p + more; }
+
+int main() {
+    using namespace std::placeholders;
+    {
+        Loud a(1);
+        auto copy = std::bind(Which(), a);
+        std::printf("= %d\n", copy());
+        auto moved = std::bind(Which(), std::move(a));
+        std::printf("= %d\n", moved());
+        const auto fixed = moved;
+        std::printf("= %d\n", fixed());
+        auto pass = std::bind(Which(), _1);
+        Loud b(2);
+        std::printf("= %d\n", pass(b));
+        std::printf("= %d\n", pass(std::move(b)));
+        std::printf("= %d\n", pass(Loud(3)));
+        const Loud c(4);
+        std::printf("= %d\n", pass(c));
+        auto linked = std::bind(Which(), std::ref(b));
+        auto seen = std::bind(Which(), std::cref(b));
+        std::printf("= %d %d\n", linked(), seen());
+        std::printf("= %d\n", std::bind(by_value, _1, _2)(b, 10));
+        std::printf("= %d\n", std::bind(by_value, b, 5)());
+    }
+    std::printf("| end\n");
+
+    Calls start;
+    auto own = std::bind(start);
+    auto shared = std::bind(std::ref(start));
+    own();
+    own();
+    shared();
+    const auto still = own;
+    std::printf("%d %d %d %d\n", own(), shared(), start.n, still());
+
+    int x = 0, y = 0;
+    auto both = std::bind(bump, std::ref(x), y, _1);
+    both(3);
+    both(4);
+    auto same = std::bind(bump, _1, _1, 5);
+    same(y);
+    std::printf("%d %d\n", x, y);
+
+    auto swapped = std::bind(join, _2, _1, '-');
+    std::printf("%s %s\n", swapped("a", "b").c_str(), swapped(std::string("left"), "right").c_str());
+    auto extra = std::bind(join, _3, _1, '+');
+    std::printf("%s\n", extra("one", 2, "three", 4.0).c_str());
+    auto take = std::bind(count, _1, 2);
+    std::printf("%d\n", take(std::make_unique<int>(40)));
+    auto ten = std::bind([](auto... v) { return (v + ...); }, _10, _9, _8, _7, _6, _5, _4, _3, _2, _1);
+    std::printf("%d\n", ten(1, 2, 3, 4, 5, 6, 7, 8, 9, 10));
+}
+`,
+    }),
+    tut({
+        id: "t_bind_types", stage: 12, status: "supported", title: "T261: types, traits and nesting of std::bind",
+        code: c`/* Types, traits and nesting of std::bind. */
+#include <cstdio>
+#include <functional>
+#include <string>
+#include <type_traits>
+#include <utility>
+
+using namespace std::placeholders;
+
+static int sub(int a, int b) { return a - b; }
+static double half(double d) { return d / 2; }
+static int &pick(int *v, int i) { return v[i]; }
+struct Point {
+    int x, y;
+    int sum() const { return x + y; }
+    int add(int n) { return x += n; }
+    int only() && { return 9; }
+};
+struct Mutable { int operator()(int a) { return a; } };
+struct Fixed { long operator()(int a) const { return a * 3L; } };
+struct Mine {};
+template <> struct std::is_placeholder<Mine> : std::integral_constant<int, 2> {};
+
+template <typename F, typename... A> constexpr bool can = std::is_invocable<F, A...>::value;
+template <typename T, typename U> constexpr bool same = std::is_same<T, U>::value;
+
+static_assert(std::is_placeholder<decltype(_1)>::value == 1 && std::is_placeholder<decltype(_10)>::value == 10, "");
+static_assert(std::is_placeholder_v<std::decay_t<decltype(_3)>> == 3 && std::is_placeholder_v<int> == 0, "");
+using Sub = decltype(std::bind(sub, _1, 1));
+static_assert(std::is_bind_expression<Sub>::value && std::is_bind_expression_v<const Sub> && !std::is_bind_expression_v<int>, "");
+static_assert(!std::is_bind_expression_v<decltype(std::mem_fn(&Point::sum))>, "");
+static_assert(can<Sub, int> && can<const Sub &, int> && can<Sub &, int, double> && !can<Sub> && !can<Sub, std::string>, "");
+static_assert(same<std::invoke_result_t<Sub, int>, int>, "");
+static_assert(same<std::invoke_result_t<decltype(std::bind(pick, _1, 0)), int *>, int &>, "");
+static_assert(can<decltype(std::bind(Mutable(), 1)) &> && !can<const decltype(std::bind(Mutable(), 1)) &>, "");
+static_assert(!can<decltype(std::bind(sub, std::bind(half, _2), 1)), int> && can<decltype(std::bind(sub, std::bind(half, _2), 1)), int, int>, "");
+static_assert(same<decltype(std::bind<long>(sub, 1, 2)()), long> && same<decltype(std::bind<void>(sub, 1, 2)()), void>, "");
+static_assert(same<decltype(std::bind<double>(sub, 1, 2))::result_type, double>, "");
+static_assert(!can<decltype(std::bind<std::string>(half, _1)), double>, "");
+static_assert(std::is_copy_constructible<Sub>::value && std::is_move_constructible<Sub>::value && !std::is_default_constructible<Mutable &>::value, "");
+
+int main() {
+    std::printf("%d %d\n", std::bind(sub, _1, _2)(5, 3), std::bind(&sub, _2, _1)(5, 3));
+    Point p{3, 4};
+    std::printf("%d %d %d\n", std::bind(&Point::sum, _1)(p), std::bind(&Point::sum, _1)(&p), std::bind(&Point::sum, p)());
+    auto grow = std::bind(&Point::add, &p, _1);
+    grow(10);
+    auto grow_copy = std::bind(&Point::add, p, 5);
+    std::printf("%d %d %d\n", grow_copy(), grow_copy(), p.x);
+    auto grow_ref = std::bind(&Point::add, std::ref(p), 5);
+    grow_ref();
+    std::printf("%d\n", p.x);
+    std::bind(&Point::y, _1)(p) = 50;
+    auto field = std::bind(&Point::y, &p);
+    field() += 1;
+    std::printf("%d %d\n", p.y, std::bind(&Point::only, _1)(Point{0, 0}));
+
+    int v[] = {1, 2, 3};
+    auto at = std::bind(pick, v, _1);
+    at(1) = 20;
+    std::printf("%d\n", v[1]);
+
+    auto inner = std::bind(sub, _2, _1);
+    auto outer = std::bind(sub, inner, std::bind(sub, _1, 1));
+    std::printf("%d\n", outer(3, 10));
+    auto deep = std::bind(sub, std::bind(sub, std::bind(sub, _1, 1), 1), std::bind(half, _2));
+    std::printf("%d\n", deep(10, 8.0));
+    std::function<int(int)> kept = std::bind(sub, _1, 1);
+    auto not_nested = std::bind(sub, std::bind(kept, _1), 1);
+    std::printf("%d %d\n", kept(5), not_nested(5));
+
+    std::printf("%d\n", std::bind(sub, Mine(), 1)(100, 8));
+    std::printf("%ld %g\n", std::bind(Fixed(), _1)(5), std::bind<double>(sub, 7, _1)(2));
+    std::bind<void>(&Point::add, &p, 1)();
+    std::printf("%d\n", p.x);
+    const auto fixed = std::bind(Fixed(), 2);
+    std::printf("%ld\n", fixed());
+    auto from = std::bind(sub, _1, 1), to = std::bind(sub, _1, 1);
+    auto moved = std::move(from);
+    std::printf("%d %d\n", to(1), moved(2));
+}
+`,
+    }),
+    tut({
+        id: "t_bind_programs", stage: 12, status: "supported", title: "T262: programs that use std::bind",
+        code: c`/* Programs that use std::bind: buttons, a list of tasks and searches with bound conditions. */
+#include <algorithm>
+#include <cstdio>
+#include <functional>
+#include <iterator>
+#include <map>
+#include <memory>
+#include <numeric>
+#include <string>
+#include <vector>
+
+using namespace std::placeholders;
+
+class Button {
+    std::vector<std::function<void(const std::string &, int)>> actions_;
+    std::string name_;
+public:
+    explicit Button(std::string name) : name_(std::move(name)) {}
+    template <typename F> void on_click(F f) { actions_.push_back(f); }
+    void click(int times) const { for (const auto &a : actions_) a(name_, times); }
+};
+struct Log {
+    std::vector<std::string> lines;
+    void note(const std::string &prefix, const std::string &who, int n) { lines.push_back(prefix + who + "*" + std::to_string(n)); }
+    void total(int n) { sum += n; }
+    int sum = 0;
+};
+
+struct Account {
+    std::string owner;
+    int money;
+    bool richer(int than) const { return money > than; }
+    void pay(int n) { money -= n; }
+};
+
+static int clamp(int low, int high, int v) { return v < low ? low : v > high ? high : v; }
+static bool between(int low, int high, int v) { return low <= v && v < high; }
+
+int main() {
+    Log log;
+    Button ok("ok"), cancel("cancel");
+    ok.on_click(std::bind(&Log::note, &log, "first ", _1, _2));
+    ok.on_click(std::bind(&Log::total, &log, _2));
+    cancel.on_click(std::bind(&Log::note, std::ref(log), "second ", _1, _2));
+    cancel.on_click(std::bind(&Log::total, &log, std::bind(std::multiplies<int>(), _2, 100)));
+    ok.click(1);
+    cancel.click(2);
+    ok.click(3);
+    for (const std::string &l : log.lines) std::printf("%s; ", l.c_str());
+    std::printf("%d\n", log.sum);
+
+    std::vector<int> v(12);
+    std::iota(v.begin(), v.end(), -3);
+    std::vector<int> out;
+    std::transform(v.begin(), v.end(), std::back_inserter(out), std::bind(clamp, 0, 5, _1));
+    for (int i : out) std::printf("%d ", i);
+    std::printf("| %d", (int)std::count_if(v.begin(), v.end(), std::bind(between, 2, 6, _1)));
+    std::printf(" %d", (int)std::count_if(v.begin(), v.end(), std::bind(std::logical_and<bool>(),
+        std::bind(std::greater<int>(), _1, 0), std::bind(std::less<int>(), _1, 5))));
+    v.erase(std::remove_if(v.begin(), v.end(), std::not_fn(std::bind(between, 0, 3, _1))), v.end());
+    std::printf(" %d\n", (int)v.size());
+
+    std::vector<Account> all{{"ann", 50}, {"bob", 500}, {"cy", 120}};
+    std::printf("%s ", std::find_if(all.begin(), all.end(), std::bind(&Account::richer, _1, 100))->owner.c_str());
+    std::for_each(all.begin(), all.end(), std::bind(&Account::pay, _1, 20));
+    std::sort(all.begin(), all.end(), std::bind(std::less<int>(), std::bind(&Account::money, _1), std::bind(&Account::money, _2)));
+    for (const Account &a : all) std::printf("%s %d ", a.owner.c_str(), a.money);
+    std::printf("\n");
+
+    std::map<std::string, std::function<double(double, double)>> ops;
+    ops["add"] = std::bind(std::plus<>(), _1, _2);
+    ops["from"] = std::bind(std::minus<>(), _2, _1);
+    ops["double"] = std::bind(std::multiplies<>(), _1, 2);
+    for (const auto &[name, op] : ops) std::printf("%s %g ", name.c_str(), op(3, 10));
+    std::printf("\n");
+
+    auto owner = std::make_shared<Account>(Account{"dee", 5});
+    std::function<void()> later = std::bind(&Account::pay, owner, 2);
+    std::printf("%ld ", owner.use_count());
+    later();
+    later = nullptr;
+    std::printf("%ld %d\n", owner.use_count(), owner->money);
+}
+`,
+    }),
+    tut({
+        id: "t_enum_constants", stage: 12, status: "supported", title: "T263: enum constants as template arguments and case labels",
+        code: c`/* Constants of enum type as template arguments, case labels and conditions. */
+#include <cstdio>
+#include <type_traits>
+
+enum class Shape : unsigned char { dot, line, box };
+enum Size { small = 3, large = 7 };
+
+template <typename T> inline constexpr Shape shape_of = sizeof(T) == 1 ? Shape::dot : sizeof(T) == 4 ? Shape::line : Shape::box;
+template <typename T> inline constexpr Size size_of = sizeof(T) > 4 ? large : small;
+constexpr Shape best = Shape::box;
+const Size usual = large;
+constexpr Shape turn(Shape s) { return s == Shape::dot ? Shape::line : Shape::dot; }
+constexpr Shape turned = turn(best);
+
+template <Shape S> struct Draw { static const char *name() { return "dot"; } };
+template <> struct Draw<Shape::line> { static const char *name() { return "line"; } };
+template <> struct Draw<Shape::box> { static const char *name() { return "box"; } };
+template <typename T> using draw_for = Draw<shape_of<std::remove_cv_t<T>>>;
+template <Shape S, typename T, typename = void> struct Pick {};
+template <typename T> struct Pick<Shape::line, T> { using type = T *; };
+template <typename T> struct Pick<Shape::box, T, std::enable_if_t<(sizeof(T) > 4)>> { using type = T &; };
+template <typename T> using pick_t = typename Pick<shape_of<T>, T>::type;
+template <Size N> struct Room { int v[N]; };
+struct Holder {
+    static constexpr Shape kind = Shape::line;
+    static constexpr Size room = small;
+};
+
+static_assert(std::is_same<pick_t<int>, int *>::value && std::is_same<pick_t<double>, double &>::value, "");
+static_assert(std::is_same<Draw<turned>, Draw<Shape::dot>>::value && !std::is_same<Draw<best>, Draw<turned>>::value, "");
+static_assert(sizeof(Room<usual>) == 28 && sizeof(Room<Holder::room>) == 12 && sizeof(Room<size_of<double>>) == 28, "");
+
+static int code(Shape s) {
+    switch (s) {
+    case turned: return 1;
+    case Holder::kind: return 2;
+    case best: return 3;
+    }
+    return 0;
+}
+
+int main() {
+    std::printf("%s %s %s\n", draw_for<const char>::name(), draw_for<int>::name(), draw_for<double>::name());
+    std::printf("%s %s\n", Draw<best>::name(), Draw<Holder::kind>::name());
+    std::printf("%d %d %d\n", code(Shape::dot), code(Shape::line), code(Shape::box));
+    int numbers[size_of<char>] = {1, 2, 3};
+    std::printf("%d %d\n", (int)(sizeof(numbers) / sizeof(int)), numbers[2]);
+    if constexpr (shape_of<int> == Shape::line) std::printf("line\n");
 }
 `,
     }),

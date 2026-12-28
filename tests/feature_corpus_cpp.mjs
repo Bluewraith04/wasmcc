@@ -1300,8 +1300,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "lib_bind", stage: 12, area: LIB, title: "std::bind and placeholders", status: "limitation",
-        note: "does not compile yet (use of undeclared identifier)",
+        id: "lib_bind", stage: 12, area: LIB, title: "std::bind and placeholders", status: "supported",
         code: c`#include "tout.h"
 #include <functional>
 static int sub(int a, int b) { return a - b; }
