@@ -26,6 +26,8 @@ import { CPP_NEGATIVE } from "./cpp_corpus_negative.mjs";
 import { CPP_TUTORIAL } from "./cpp_corpus_tutorial.mjs";
 import { CPP_EXAMPLES } from "./cpp_corpus_examples.mjs";
 import { CPP_DSA } from "./cpp_corpus_dsa.mjs";
+import { CPP_NUMERIC } from "./cpp_corpus_numeric.mjs";
+import { CPP_STREAMS } from "./cpp_corpus_streams.mjs";
 import { CLI_FEATURES } from "./feature_corpus_cli.mjs";
 import { WASMICC, WASMICCPP } from "../scripts/paths.mjs";
 
@@ -257,12 +259,13 @@ export async function runFeatureTests({ fail, filter = null, cppStage = null } =
         const { buildPacks } = await import("../scripts/build_packs.mjs");
         buildPacks();
     }
-    for (const tc of [...CPP_FEATURES, ...CPP_NEGATIVE, ...CPP_TUTORIAL, ...CPP_EXAMPLES, ...CPP_DSA]) {
+    const cppChecks = [...CPP_FEATURES, ...CPP_NEGATIVE, ...CPP_TUTORIAL, ...CPP_EXAMPLES, ...CPP_DSA, ...CPP_NUMERIC, ...CPP_STREAMS];
+    for (const tc of cppChecks) {
         if (!Number.isInteger(tc.stage)) fail(`C++ check '${tc.id}' has no stage, so --cpp-stage would skip it`);
     }
     const match = (tc) => !filter || tc.id.includes(filter) || tc.area.includes(filter);
     const stageOk = (tc) => cppStage === null || (tc.lang === "cpp" && tc.stage === cppStage);
-    const programs = [...C_FEATURES, ...CPP_FEATURES, ...CPP_NEGATIVE, ...CPP_TUTORIAL, ...CPP_EXAMPLES, ...CPP_DSA]
+    const programs = [...C_FEATURES, ...cppChecks]
         .map((tc) => ({ lang: "c", ...tc }))
         .filter((tc) => match(tc) && stageOk(tc));
     const cli = cppStage === null ? CLI_FEATURES.filter(match) : [];

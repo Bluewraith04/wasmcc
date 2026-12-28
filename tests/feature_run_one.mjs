@@ -25,9 +25,12 @@ async function runOurs() {
     }
 }
 
-/** Runs a wasm32-wasi module with stdout captured to a file. */
+/** Runs a wasm32-wasi module with stdout captured to a file and an empty directory for its files. */
 async function runWasi() {
     const outFile = path.join(dir, "ref_stdout.txt");
+    const filesDir = path.join(dir, "ref_files");
+    fs.rmSync(filesDir, { recursive: true, force: true });
+    fs.mkdirSync(filesDir);
     const outFd = fs.openSync(outFile, "w");
     const errFd = fs.openSync(path.join(dir, "ref_stderr.txt"), "w");
     const inFd = hasStdin ? fs.openSync(stdinPath, "r") : null;
@@ -38,6 +41,7 @@ async function runWasi() {
             version: "preview1",
             args: ["main"],
             env: {},
+            preopens: { "/": filesDir },
             ...(inFd !== null ? { stdin: inFd } : {}),
             stdout: outFd,
             stderr: errFd,

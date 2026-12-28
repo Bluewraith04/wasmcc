@@ -11,8 +11,10 @@ const { CPP_NEGATIVE } = await import(pathToFileURL(path.join(ROOT, "tests", "cp
 const { CPP_TUTORIAL } = await import(pathToFileURL(path.join(ROOT, "tests", "cpp_corpus_tutorial.mjs")).href);
 const { CPP_EXAMPLES } = await import(pathToFileURL(path.join(ROOT, "tests", "cpp_corpus_examples.mjs")).href);
 const { CPP_DSA } = await import(pathToFileURL(path.join(ROOT, "tests", "cpp_corpus_dsa.mjs")).href);
+const { CPP_NUMERIC } = await import(pathToFileURL(path.join(ROOT, "tests", "cpp_corpus_numeric.mjs")).href);
+const { CPP_STREAMS } = await import(pathToFileURL(path.join(ROOT, "tests", "cpp_corpus_streams.mjs")).href);
 
-const ALL_CPP = [...CPP_FEATURES, ...CPP_TUTORIAL, ...CPP_EXAMPLES, ...CPP_DSA, ...CPP_NEGATIVE];
+const ALL_CPP = [...CPP_FEATURES, ...CPP_TUTORIAL, ...CPP_EXAMPLES, ...CPP_DSA, ...CPP_NUMERIC, ...CPP_STREAMS, ...CPP_NEGATIVE];
 const headers = fs.readdirSync(HEADERS_DIR).sort();
 const cell = (s) => String(s || "").replace(/\|/g, "\\|").replace(/\n/g, " ");
 const count = (st) => ALL_CPP.filter((t) => t.status === st).length;
