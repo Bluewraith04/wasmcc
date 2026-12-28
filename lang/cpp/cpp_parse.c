@@ -2417,7 +2417,10 @@ static const wasmicc_cx_type *parse_enum_spec(cx_parser *p)
         int64_t next_val = 0;
         const char **enames = NULL;
         int64_t *evals = NULL;
-        size_t ecnt = 0u, ecap = 0u;
+        wasmicc_cx_sym **esyms = NULL;
+        size_t ecnt = 0u, ecap = 0u, i;
+        /* Inside the braces, the names of an enum with a fixed type are plain numbers of that type. */
+        const wasmicc_cx_type *inner = ty->is_fixed_enum ? underlying : ty;
         if (is_scoped) cx_push_scope(p);
         while (!cx_at_eof(p) && !cx_at_punct(p, WASMICC_CPPPUNCT_RBRACE)) {
             const wasmicc_tok *et;
@@ -2433,7 +2436,7 @@ static const wasmicc_cx_type *parse_enum_spec(cx_parser *p)
                     cx_error_always(p, ve->span, "enumerator value is not an integer constant", NULL);
                 }
             }
-            esym = cx_insert_sym(p, et->text, ty, WASMICC_CXSYM_ENUM_CONST, et->span);
+            esym = cx_insert_sym(p, et->text, inner, WASMICC_CXSYM_ENUM_CONST, et->span);
             if (esym != NULL) {
                 esym->enum_val = next_val;
                 esym->has_const_int = 1;
@@ -2443,18 +2446,22 @@ static const wasmicc_cx_type *parse_enum_spec(cx_parser *p)
                 size_t nc = ecap == 0u ? 8u : ecap * 2u;
                 const char **nn = (const char **)wasmicc_arena_alloc(p->arena, nc * sizeof(const char *));
                 int64_t *nv = (int64_t *)wasmicc_arena_alloc(p->arena, nc * sizeof(int64_t));
+                wasmicc_cx_sym **ns = (wasmicc_cx_sym **)wasmicc_arena_alloc(p->arena, nc * sizeof(wasmicc_cx_sym *));
                 if (ecnt > 0u) {
                     memcpy(nn, enames, ecnt * sizeof(const char *));
                     memcpy(nv, evals, ecnt * sizeof(int64_t));
+                    memcpy(ns, esyms, ecnt * sizeof(wasmicc_cx_sym *));
                 }
-                enames = nn; evals = nv; ecap = nc;
+                enames = nn; evals = nv; esyms = ns; ecap = nc;
             }
             enames[ecnt] = et->text;
             evals[ecnt] = next_val;
+            esyms[ecnt] = esym;
             ecnt++;
             next_val++;
             if (!cx_match_punct(p, WASMICC_CPPPUNCT_COMMA)) break;
         }
+        for (i = 0u; i < ecnt; ++i) if (esyms[i] != NULL) esyms[i]->type = ty;
         if (is_scoped) cx_pop_scope(p);
         ty->enum_names = enames;
         ty->enum_vals = evals;
@@ -7342,9 +7349,16 @@ static int parse_ns_member(
             : wasmicc_cx_mangle_func(p->arena, ns_parts, ns_cnt, decl->name, decl->type);
         wasmicc_cx_sym *sym = cx_find_declared_fn(p, mname);
         wasmicc_cx_decl *d;
+        int is_deleted;
         if (sym == NULL && decl->qual_ns != NULL) {
             cx_error_at(p, decl->span, "this definition matches no function declared in the namespace", NULL);
             return 1;
+        }
+        is_deleted = cx_at_punct(p, WASMICC_CPPPUNCT_ASSIGN) && cx_peek_n(p, 1u)->subkind == WASMICC_CPPKW_DELETE;
+        if (sym != NULL && is_deleted) {
+            cx_error_always(p, decl->span, "a function can only be deleted where it is first declared", NULL);
+        } else if (sym != NULL && sym->is_deleted && cx_at_punct(p, WASMICC_CPPPUNCT_LBRACE)) {
+            cx_error_always(p, decl->span, "a deleted function cannot have a body", NULL);
         }
         if (sym == NULL) {
             sym = cx_insert_sym(p, decl->name, decl->type, WASMICC_CXSYM_FUNC, decl->span);
@@ -7374,6 +7388,12 @@ static int parse_ns_member(
             for (k = 0u; k < decl->param_count; ++k) {
                 if (decl->default_args[k] != NULL) sym->default_args[k] = decl->default_args[k];
             }
+        }
+        if (is_deleted) {
+            cx_advance(p);
+            cx_advance(p);
+            if (sym != NULL) sym->is_deleted = 1;
+            return 0;
         }
         d = (wasmicc_cx_decl *)wasmicc_arena_calloc(p->arena, 1u, sizeof(wasmicc_cx_decl));
         d->kind = WASMICC_CXDECL_FUNC;

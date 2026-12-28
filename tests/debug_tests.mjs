@@ -256,6 +256,19 @@ int main() {
 }
 `;
 
+const CHARCONV_ERRORS_CPP = `#include <charconv>
+#include <cstdio>
+int main() {
+    int which = 0, v = 0;
+    std::scanf("%d", &which);
+    char text[40];
+    const auto r = std::to_chars(text, text + 40, 35, which == 1 ? 1 : which == 2 ? 37 : 36);
+    std::from_chars(text, r.ptr, v, which == 3 ? 0 : 36);
+    std::printf("%d", v);
+    return 0;
+}
+`;
+
 const OPTIONAL_ERRORS_CPP = `#include <cstdio>
 #include <optional>
 #include <utility>
@@ -347,6 +360,7 @@ export async function runDebugTests({ WASMICC, WASMICCPP, OUT_DIR, FEATURES, fai
     await checkMapAt("map", { WASMICCPP, OUT_DIR, fail });
     await checkMapAt("unordered_map", { WASMICCPP, OUT_DIR, fail });
     await checkBitsetErrors({ WASMICCPP, OUT_DIR, fail });
+    await checkTraps("charconv", CHARCONV_ERRORS_CPP, "35", [...Array(2).fill("to_chars: the base must be from 2 to 36"), "from_chars: the base must be from 2 to 36"], { WASMICCPP, OUT_DIR, fail });
     await checkTraps("optional", OPTIONAL_ERRORS_CPP, "15", Array(4).fill("optional value: the optional is empty"), { WASMICCPP, OUT_DIR, fail });
     await checkTraps("any", ANY_ERRORS_CPP, "11", [...Array(3).fill("any_cast: the any holds another type"), "any_cast: the any is empty"], { WASMICCPP, OUT_DIR, fail });
     await checkTraps("variant", VARIANT_ERRORS_CPP, "10", Array(4).fill("variant get: the variant holds another alternative"), { WASMICCPP, OUT_DIR, fail });

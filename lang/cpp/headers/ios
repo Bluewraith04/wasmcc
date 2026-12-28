@@ -2,7 +2,31 @@
 #define WASMICC_CPP_IOS
 #include <cstddef>
 #include <iosfwd>
+#include <system_error>
 #include <utility>
+
+/* ---------- The error category of streams ---------- */
+
+namespace std {
+enum class io_errc { stream = 1 };
+template <> struct is_error_code_enum<io_errc> : true_type {};
+}
+
+namespace __wasmicc {
+struct stream_errors : generic_errors {
+    const char *name() const noexcept override { return "iostream"; }
+    std::string message(int value) const override { return value == 1 ? "unspecified iostream_category error" : generic_errors::message(value); }
+};
+}
+
+namespace std {
+inline const error_category &iostream_category() noexcept {
+    static const __wasmicc::stream_errors it{};
+    return it;
+}
+inline error_code make_error_code(io_errc e) noexcept { return error_code(static_cast<int>(e), iostream_category()); }
+inline error_condition make_error_condition(io_errc e) noexcept { return error_condition(static_cast<int>(e), iostream_category()); }
+}
 
 /* ---------- What every stream has ---------- */
 

@@ -1225,6 +1225,7 @@ static void use_expr(cx_parser *p, const wasmicc_cx_expr *e)
     if (e == NULL) return;
     switch (e->kind) {
     case WASMICC_CXEXPR_IDENT:
+        if (e->as.ident.sym != NULL && e->as.ident.sym->is_deleted) cx_error_always(p, e->span, "use of a deleted function", NULL);
         use_sym(p, e->as.ident.sym);
         break;
     case WASMICC_CXEXPR_UNARY:
@@ -1243,7 +1244,9 @@ static void use_expr(cx_parser *p, const wasmicc_cx_expr *e)
         use_expr(p, e->as.cast.expr);
         break;
     case WASMICC_CXEXPR_CALL:
-        use_expr(p, e->as.call.callee);
+        if (e->as.call.callee->kind != WASMICC_CXEXPR_IDENT || !e->as.call.callee->as.ident.sym->is_deleted) {
+            use_expr(p, e->as.call.callee); /* a call of a deleted function is already reported */
+        }
         for (i = 0u; i < e->as.call.arg_count; ++i) use_expr(p, e->as.call.args[i]);
         break;
     case WASMICC_CXEXPR_INDEX:

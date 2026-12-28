@@ -1379,8 +1379,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "lib_charconv", stage: 13, area: LIB, title: "std::to_chars and std::from_chars (integers)", status: "limitation",
-        note: "needs a header that is not provided",
+        id: "lib_charconv", stage: 13, area: LIB, title: "std::to_chars and std::from_chars (integers)", status: "supported",
         code: c`#include "tout.h"
 #include <charconv>
 #include <system_error>

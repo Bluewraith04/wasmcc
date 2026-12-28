@@ -415,7 +415,7 @@ C files. The language checks pass; some standard library checks do not.
 - global objects, C headers and `extern "C"`.
 
 **Working library parts:** `<utility>`, `<initializer_list>`, `<new>`, `<type_traits>`, `<limits>`, `<memory>`,
-`<string>`, `<string_view>`, `<vector>`, `<array>`, `<deque>`, `<list>`, `<forward_list>`, `<stack>`, `<queue>`, `<map>`, `<set>`, `<unordered_map>`, `<unordered_set>`, `<bitset>`, `<optional>`, `<variant>`, `<any>`, `<tuple>`, `<span>`, `<iterator>`, `<algorithm>`, `<numeric>`, `<functional>`, `<iostream>`, `<istream>`, `<ostream>`, `<ios>`, `<iosfwd>`, `<streambuf>`, `<iomanip>`, `<sstream>`, `<fstream>`,
+`<string>`, `<string_view>`, `<vector>`, `<array>`, `<deque>`, `<list>`, `<forward_list>`, `<stack>`, `<queue>`, `<map>`, `<set>`, `<unordered_map>`, `<unordered_set>`, `<bitset>`, `<optional>`, `<variant>`, `<any>`, `<tuple>`, `<span>`, `<iterator>`, `<algorithm>`, `<numeric>`, `<functional>`, `<iostream>`, `<istream>`, `<ostream>`, `<ios>`, `<iosfwd>`, `<streambuf>`, `<iomanip>`, `<sstream>`, `<fstream>`, `<charconv>`, `<system_error>`,
 and all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest).
 
 - `long double`, `wchar_t`, `char16_t` and `char32_t` are types of their own, as C++ requires.
@@ -467,6 +467,12 @@ and all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest).
 - `<iomanip>` has every C++17 name. `put_money`, `get_money`, `put_time` and `get_time` follow the C locale, so
   amounts are whole numbers without a currency sign, and month and day names are English.
 - `<fstream>` reads and writes the files that `fopen` does. A wide file stream stores each `wchar_t` as 4 bytes.
+- `<charconv>` has every C++17 name, for all integer types, `float` and `double`. The shortest form reads back as the
+  same number, and all forms match libc++. A number out of range sets the value to 0 or infinity as in libc++, for
+  floating-point types only. A base outside 2 to 36 prints `to_chars: the base must be from 2 to 36` and stops the program.
+  With `chars_format::fixed`, libc++ misreads some long digit strings that an exponent follows; `wasmicc++` does not.
+- `<system_error>` has every C++17 name except the class `system_error` (exceptions). The numbers of `std::errc` are
+  those of Linux.
 - `<span>` is a C++20 header that `wasmicc++` also offers in C++17 mode.
 - `std::numeric_limits<float>::signaling_NaN()` gives a quiet NaN.
 - Classes have the same size and layout as with Clang, including empty bases and reused padding.
@@ -483,7 +489,7 @@ and all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest).
 - `printf`, `scanf` and `strftime` come from the C library ([section 5](#5-c-library)).
 
 **Not working yet:**
-`<charconv>`, `<chrono>`, `<random>`, `<complex>`, `<ratio>` and `<valarray>`. They are built into `wasmicc++`, but
+`<chrono>`, `<random>`, `<complex>`, `<ratio>` and `<valarray>`. They are built into `wasmicc++`, but
 programs that use them may fail to compile, crash or print wrong results.
 
 `node scripts/gen_cpp_limitations.mjs` writes a table of every C++ check, with the cause of each
@@ -793,7 +799,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 61.9 KB (170,925 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 315.0 KB (1,257,574 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 324.8 KB (1,297,534 bytes raw) |
 | `libc` pack | 48.7 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |

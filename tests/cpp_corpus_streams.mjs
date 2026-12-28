@@ -514,7 +514,7 @@ int main() {
     }),
     // ---------------------------------------------------------------- Numbers, time and checks
     tut({
-        ...LATER, id: "t_charconv", title: "T280: Numbers to text and back with <charconv>",
+        id: "t_charconv", title: "T280: Numbers to text and back with <charconv>",
         code: c`#include <charconv>
 #include <iostream>
 #include <string>
@@ -2487,6 +2487,467 @@ int main() {
     std::ofstream("e.txt").close();
     std::ifstream e("e.txt");
     std::cout << e.peek() << e.eof() << e.fail() << '\n';
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_charconv_integers", title: "T302: to_chars and from_chars for every integer type and base",
+        code: c`#include <charconv>
+#include <iostream>
+#include <limits>
+#include <string>
+#include <string_view>
+template <typename T> static void show(T value, int base = 10) {
+    char buffer[70];
+    const std::to_chars_result all = std::to_chars(buffer, buffer + sizeof buffer, value, base);
+    const std::string text(buffer, all.ptr);
+    const int size = static_cast<int>(text.size());
+    const auto exact = std::to_chars(buffer, buffer + size, value, base);
+    const auto small = std::to_chars(buffer, buffer + size - 1, value, base);
+    T back = 0;
+    const std::from_chars_result r = std::from_chars(text.data(), text.data() + size, back, base);
+    std::cout << text << ' ' << size << (exact.ec == std::errc()) << (exact.ptr == buffer + size) << (small.ec == std::errc::value_too_large)
+              << (small.ptr == buffer + size - 1) << (r.ec == std::errc()) << (r.ptr == text.data() + size) << (back == value) << '\n';
+}
+template <typename T> static void limits() {
+    for (int base : {2, 8, 10, 16, 36}) {
+        show(std::numeric_limits<T>::min(), base);
+        show(std::numeric_limits<T>::max(), base);
+    }
+}
+template <typename T> static void read(std::string_view s, int base = 10) {
+    T v = 55;
+    const auto r = std::from_chars(s.data(), s.data() + s.size(), v, base);
+    std::cout << '[' << s << "] base " << base << ": " << +v << ' ' << r.ptr - s.data() << ' ' << (r.ec == std::errc() ? "ok" : r.ec == std::errc::invalid_argument ? "invalid" : r.ec == std::errc::result_out_of_range ? "range" : "?") << '\n';
+}
+int main() {
+    limits<signed char>();
+    limits<unsigned char>();
+    limits<short>();
+    limits<unsigned short>();
+    limits<int>();
+    limits<unsigned>();
+    limits<long>();
+    limits<unsigned long>();
+    limits<long long>();
+    limits<unsigned long long>();
+    for (int base = 2; base <= 36; ++base) show(-123456789LL * base, base);
+    show('A');
+    show(0, 7);
+    read<int>("");
+    read<int>("-");
+    read<int>("--1");
+    read<int>(" 1");
+    read<int>("0x1f", 16);
+    read<int>("1F", 16);
+    read<int>("00000000000000000000000012");
+    read<int>("-000");
+    read<int>("2147483647");
+    read<int>("2147483648");
+    read<int>("-2147483648");
+    read<int>("-2147483649rest");
+    read<int>("99999999999999999999999999z");
+    read<unsigned>("-1");
+    read<unsigned>("4294967295");
+    read<unsigned>("4294967296");
+    read<signed char>("127");
+    read<signed char>("128");
+    read<signed char>("-128");
+    read<unsigned char>("256");
+    read<unsigned char>("255.5");
+    read<short>("8000", 16);
+    read<short>("-8000", 16);
+    read<unsigned long long>("18446744073709551615");
+    read<unsigned long long>("18446744073709551616");
+    read<long long>("-9223372036854775808");
+    read<long long>("-9223372036854775809");
+    read<int>("129", 2);
+    read<int>("789", 8);
+    read<int>("Zz9", 36);
+    char none[1];
+    const auto r = std::to_chars(none, none, -5);
+    std::cout << (r.ec == std::errc::value_too_large) << (r.ptr == none) << '\n';
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_charconv_write_floats", title: "T303: Floating-point numbers written in every form",
+        code: c`#include <charconv>
+#include <iostream>
+#include <limits>
+#include <string>
+template <typename... A> static std::string text(A... a) {
+    char buffer[1600];
+    const auto r = std::to_chars(buffer, buffer + sizeof buffer, a...);
+    return r.ec == std::errc() ? std::string(buffer, r.ptr) : "too large";
+}
+template <typename T> static void forms(T v) {
+    std::cout << text(v) << ' ' << text(v, std::chars_format::scientific) << ' ' << text(v, std::chars_format::fixed) << ' '
+              << text(v, std::chars_format::general) << ' ' << text(v, std::chars_format::hex) << '\n';
+}
+template <typename T> static void precise(T v) {
+    for (int p : {-1, 0, 1, 2, 3, 6, 15, 20}) {
+        std::cout << p << ": " << text(v, std::chars_format::scientific, p) << ' ' << text(v, std::chars_format::fixed, p) << ' '
+                  << text(v, std::chars_format::general, p) << ' ' << text(v, std::chars_format::hex, p) << '\n';
+    }
+}
+/* How many characters a number needs: one fewer must fail and leave ptr at the end. */
+template <typename... A> static void room(A... a) {
+    char buffer[400];
+    const int size = static_cast<int>(text(a...).size());
+    int fits = 0;
+    for (int n = 0; n < size; ++n) {
+        const auto r = std::to_chars(buffer, buffer + n, a...);
+        if (r.ec != std::errc::value_too_large || r.ptr != buffer + n) ++fits;
+    }
+    const auto r = std::to_chars(buffer, buffer + size, a...);
+    std::cout << size << ' ' << fits << ' ' << (r.ec == std::errc() && r.ptr == buffer + size) << '\n';
+}
+int main() {
+    for (double v : {0.0, -0.0, 1.0, -1.5, 0.1, 0.001, 0.0001, 0.00012345, 1e4, 1e5, 12345.0, 123400000.0, 1234000000.0, 1e15, 1e22, 1e23, 9007199254740991.0,
+                     9007199254740993.0, 12345678901234567.0, 1.7976931348623157e308, 2.2250738585072014e-308, 5e-324, 1e-323, 1.0 / 3, 2.0 / 3, 9.5367431640625e-07,
+                     999999.5, 1e6, 100000.0, 4503599627370496.5, 299792458.0, 6.02214076e23, 6.62607015e-34})
+        forms(v);
+    for (float v : {0.0f, 0.1f, 1.0f / 3, 16777216.0f, 3.4028235e38f, 1.17549435e-38f, 1e-45f, 1e10f, 3e10f, 0.3f, 8388608.0f, 1.5f, 123456792.0f}) forms(v);
+    forms(2.5L);
+    forms(std::numeric_limits<double>::infinity());
+    forms(-std::numeric_limits<float>::infinity());
+    forms(std::numeric_limits<double>::quiet_NaN());
+    precise(0.0);
+    precise(-2.5);
+    precise(0.5);
+    precise(9.995);
+    precise(1234.5678);
+    precise(0.000099996);
+    precise(1e21);
+    precise(1.99999988f);
+    precise(5e-324);
+    precise(std::numeric_limits<double>::max());
+    precise(std::numeric_limits<double>::infinity());
+    std::cout << text(5e-324, std::chars_format::fixed, 1080) << '\n';
+    std::cout << text(5e-324, std::chars_format::scientific, 1080) << '\n';
+    std::cout << text(5e-324, std::chars_format::general, 2000000) << '\n';
+    std::cout << text(1.0, std::chars_format::fixed, 2000000000) << ' ' << text(1.0, std::chars_format::hex, 2000000000) << '\n';
+    room(-1234.5);
+    room(1e300);
+    room(1e100, std::chars_format::fixed);
+    room(3.25, std::chars_format::hex);
+    room(3.25, std::chars_format::hex, 5);
+    room(3.14159, std::chars_format::fixed, 3);
+    room(3.14159, std::chars_format::scientific, 3);
+    room(3.14159e30, std::chars_format::general, 3);
+    room(-std::numeric_limits<double>::infinity());
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_charconv_read_floats", title: "T304: Floating-point numbers read from good and bad text",
+        code: c`#include <charconv>
+#include <cmath>
+#include <iostream>
+#include <string>
+#include <string_view>
+template <typename T> static void read(std::string_view s, std::chars_format format) {
+    T v = 55;
+    const auto r = std::from_chars(s.data(), s.data() + s.size(), v, format);
+    char buffer[40];
+    const auto w = std::to_chars(buffer, buffer + sizeof buffer, v);
+    std::cout << ' ' << (std::isnan(v) ? "nan" : std::string(buffer, w.ptr)) << '/' << r.ptr - s.data() << '/'
+              << (r.ec == std::errc() ? "ok" : r.ec == std::errc::invalid_argument ? "invalid" : r.ec == std::errc::result_out_of_range ? "range" : "?");
+}
+static void all(std::string_view s) {
+    std::cout << (s.size() > 60 ? s.substr(0, 60) : s) << ':';
+    for (auto format : {std::chars_format::general, std::chars_format::fixed, std::chars_format::scientific, std::chars_format::hex}) {
+        read<double>(s, format);
+        read<float>(s, format);
+    }
+    std::cout << '\n';
+}
+int main() {
+    for (const char *s : {"", "-", "+1", " 1", ".", "-.", "1", "1.", ".5", "-.5e1", "1.5", "1.5.5", "1e5", "1E+5", "1e-5", "1e", "1e+", "1e-", "1e+-5", "1ee5",
+                          "1e 5", "0", "-0", "-0.0", "0e999999999999", "1e999", "-1e999", "1e-999", "1e99999999999999999999", "1e-99999999999999999999", "inf", "-INF",
+                          "infinity", "Infinit", "INFINITYx", "in", "nan", "-NaN", "nan()", "nan(ab_1)", "nan(ab", "nan(a-b)", "na", "0x10", "1.8p1", "ff.8p-2", "FFp+4", "1p", "1p+",
+                          "1.fffffffffffff8p0", "1.fffffffffffff7p0", "1.ffffffp0", "1.fffffefp127", "1p-1074", "1p-1075", "1.8p-1075", "1.0000000000001p-1075", "1p-149", "1p-150", "1.1p-150",
+                          "1p1024", "1p128", "0.0000000000000000000000001p100", "123456789abcdef0123456789.8", "1.7976931348623157e308", "1.7976931348623159e308", "3.4028235e38",
+                          "3.40282356e38", "4.9e-324", "2.4703282292062327e-324", "2.4703282292062328e-324", "1.4e-45", "7.0064923216240853e-46",
+                          "7.0064923216240854e-46", "7.0064923216240862e-46", "9007199254740993", "9007199254740992.9999999999999999999", "9007199254740993.00000000000000000000001",
+                          "16777217", "16777217.0000000000000000000000000000000000001", "16777216.9999999999999999999999999999999", "16777219", "1.00000017881393432617187499",
+                          "1.00000017881393432617187500", "1.00000017881393432617187501", "123abc", "0.1e1f", "00000.000001e+0000006"})
+        all(s);
+    for (const char *s : {"3.4028235677973366e38", "3.4028235677973367e38"}) { /* just below and at the middle between the largest float and the next power of two */
+        read<float>(s, std::chars_format::general);
+        read<float>(s, std::chars_format::scientific);
+    }
+    std::cout << "\n";
+    all(std::string(1000, '0') + "1e-3");
+    all("0." + std::string(1000, '0') + "1e1001");
+    all("1" + std::string(1000, '0') + "e-1000");
+    all("16777217." + std::string(1500, '0') + "1");
+    all("16777217." + std::string(1500, '0') + "0");
+    all(std::string(400, '9'));
+    double d = 1;
+    float f = 2;
+    std::from_chars("1e999", "1e999" + 5, d);
+    std::from_chars("1e-60", "1e-60" + 5, f);
+    std::cout << d << ' ' << f << '\n';
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_charconv_random", title: "T305: Random numbers to text and back",
+        code: c`#include <charconv>
+#include <cstdint>
+#include <cstring>
+#include <iostream>
+#include <string>
+static std::uint64_t state = 88172645463325252ULL;
+static std::uint64_t next() {
+    state ^= state << 13;
+    state ^= state >> 7;
+    return state ^= state << 17;
+}
+static std::uint64_t sum = 14695981039346656037ULL;
+static void add(const char *first, const char *last) {
+    for (; first != last; ++first) sum = (sum ^ static_cast<unsigned char>(*first)) * 1099511628211ULL;
+}
+/* Writes a number in every form, reads the short form back, and adds all the text to the sum. */
+template <typename T, typename Bits> static int once(Bits bits) {
+    T v, back = 0;
+    std::memcpy(&v, &bits, sizeof v);
+    if (v != v) return 0;
+    char text[1200];
+    char *const end = text + sizeof text;
+    auto r = std::to_chars(text, end, v);
+    add(text, r.ptr);
+    const auto got = std::from_chars(text, r.ptr, back);
+    const bool same = got.ec == std::errc() && got.ptr == r.ptr && std::memcmp(&back, &v, sizeof v) == 0;
+    for (auto form : {std::chars_format::scientific, std::chars_format::fixed, std::chars_format::general, std::chars_format::hex}) {
+        r = std::to_chars(text, end, v, form);
+        add(text, r.ptr);
+        r = std::to_chars(text, end, v, form, static_cast<int>(bits % 23));
+        add(text, r.ptr);
+    }
+    return same ? 0 : 1;
+}
+int main() {
+    int bad = 0;
+    for (int i = 0; i < 400; ++i) {
+        bad += once<double>(next());
+        bad += once<float>(static_cast<std::uint32_t>(next()));
+        bad += once<double>((next() & 0x800fffffffffffffULL) | (1023 + next() % 60) << 52);
+    }
+    for (int e = 0; e < 2047; e += 7) bad += once<double>(static_cast<std::uint64_t>(e) << 52);
+    for (std::uint32_t e = 0; e < 255; ++e) bad += once<float>(e << 23);
+    std::cout << bad << ' ' << sum << '\n';
+    /* Random digits, read as float and as double. */
+    for (int i = 0; i < 1500; ++i) {
+        std::string text = std::to_string(next());
+        if (i % 3 == 0) text += std::to_string(next());
+        text.insert(next() % text.size(), ".");
+        text += 'e' + std::to_string(static_cast<int>(next() % (i % 2 ? 90 : 640)) - (i % 2 ? 60 : 330));
+        double d = 0;
+        float f = 0;
+        auto r = std::from_chars(text.data(), text.data() + text.size(), d);
+        sum = sum * 31 + static_cast<unsigned>(r.ec == std::errc());
+        r = std::from_chars(text.data(), text.data() + text.size(), f);
+        sum = sum * 31 + static_cast<unsigned>(r.ec == std::errc());
+        add(reinterpret_cast<const char *>(&d), reinterpret_cast<const char *>(&d + 1));
+        add(reinterpret_cast<const char *>(&f), reinterpret_cast<const char *>(&f + 1));
+    }
+    std::cout << sum << '\n';
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_error_codes", title: "T306: Error codes, conditions and categories of your own",
+        code: c`#include <cerrno>
+#include <iostream>
+#include <string>
+#include <system_error>
+#include <unordered_set>
+enum class Net { ok, slow, lost };
+enum class Kind { retry = 1, stop };
+namespace std {
+template <> struct is_error_code_enum<Net> : true_type {};
+template <> struct is_error_condition_enum<Kind> : true_type {};
+}
+class NetErrors : public std::error_category {
+public:
+    const char *name() const noexcept override { return "net"; }
+    std::string message(int e) const override { return e == 1 ? "too slow" : e == 2 ? "connection lost" : "fine"; }
+};
+static const std::error_category &net_errors() {
+    static const NetErrors it;
+    return it;
+}
+class Kinds : public std::error_category {
+public:
+    const char *name() const noexcept override { return "kind"; }
+    std::string message(int e) const override { return e == 1 ? "try again" : "give up"; }
+    bool equivalent(const std::error_code &code, int kind) const noexcept override {
+        const bool again = code == std::error_code(static_cast<int>(Net::slow), net_errors()) || code == std::errc::timed_out;
+        return kind == static_cast<int>(Kind::retry) ? again : !again;
+    }
+};
+static const std::error_category &kinds() {
+    static const Kinds it;
+    return it;
+}
+std::error_code make_error_code(Net e) { return {static_cast<int>(e), net_errors()}; }
+std::error_condition make_error_condition(Kind k) { return {static_cast<int>(k), kinds()}; }
+static std::error_code connect(int host) { return host == 0 ? Net::ok : host == 1 ? Net::slow : Net::lost; }
+static void show(const std::error_code &e) { std::cout << e << ' ' << e.message() << ' ' << static_cast<bool>(e) << '\n'; }
+int main() {
+    for (int host = 0; host < 3; ++host) {
+        const std::error_code e = connect(host);
+        show(e);
+        std::cout << (e == Kind::retry) << (e == Kind::stop) << (e != Net::slow) << (e == Net::lost) << (Kind::retry == e) << '\n';
+    }
+    std::error_code e;
+    std::cout << (e.category() == std::system_category()) << e.value() << !e << e.message() << '\n';
+    e = std::make_error_code(std::errc::no_such_file_or_directory);
+    std::cout << e.category().name() << ' ' << e.message() << ' ' << (e.value() == ENOENT) << (e == std::errc::no_such_file_or_directory) << (e == std::errc::io_error) << '\n';
+    const std::error_code raw(ENOENT, std::system_category());
+    std::cout << raw.category().name() << ' ' << (raw == std::errc::no_such_file_or_directory) << (raw == e) << (raw != e)
+              << (raw.default_error_condition() == std::errc::no_such_file_or_directory) << raw.default_error_condition().category().name() << '\n';
+    e.assign(2, net_errors());
+    show(e);
+    e.clear();
+    std::cout << e.value() << e.category().name() << '\n';
+    std::error_condition c = std::errc::permission_denied;
+    std::cout << c.message() << ' ' << c.category().name() << ' ' << static_cast<bool>(c) << (c == std::errc::permission_denied) << (c != std::error_condition()) << '\n';
+    c = Kind::stop;
+    std::cout << c.message() << ' ' << c.value() << '\n';
+    c.clear();
+    std::cout << c.category().name() << c.value() << '\n';
+    for (std::errc x : {std::errc::argument_out_of_domain, std::errc::result_out_of_range, std::errc::invalid_argument, std::errc::file_exists, std::errc::timed_out, std::errc::not_enough_memory,
+                        std::errc::value_too_large, std::errc::broken_pipe, std::errc::wrong_protocol_type, std::errc::illegal_byte_sequence, std::errc::too_many_symbolic_link_levels,
+                        std::errc::address_family_not_supported, std::errc::owner_dead, std::errc::not_supported, std::errc::operation_would_block, std::errc::resource_deadlock_would_occur})
+        std::cout << std::make_error_condition(x).message() << '\n';
+    std::unordered_set<std::error_code> seen;
+    seen.insert(Net::slow);
+    seen.insert(Net::lost);
+    seen.insert(Net::slow);
+    std::cout << seen.size() << seen.count(Net::lost) << seen.count(Net::ok) << (std::hash<std::error_condition>()(std::error_condition(7, kinds())) == 7) << '\n';
+    std::cout << (std::error_code(1, net_errors()) < std::error_code(2, net_errors())) << (std::error_condition(2, kinds()) < std::error_condition(1, kinds())) << '\n';
+    std::cout << std::is_error_code_enum_v<Net> << std::is_error_code_enum_v<std::errc> << std::is_error_condition_enum_v<std::errc> << std::is_error_code_enum_v<std::io_errc> << '\n';
+    const std::error_code stream = std::io_errc::stream;
+    std::cout << stream << ' ' << stream.message() << ' ' << (stream == std::io_errc::stream) << ' ' << std::make_error_condition(std::io_errc::stream).category().name() << '\n';
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_charconv_readings", title: "T307: Reading measurements without exceptions",
+        code: c`#include <charconv>
+#include <iostream>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <vector>
+struct Reading { int id; double value; };
+/* Takes one number off the front of the line. */
+template <typename T> static std::errc take(std::string_view &line, T &value) {
+    const auto [end, error] = std::from_chars(line.data(), line.data() + line.size(), value);
+    if (error == std::errc()) line.remove_prefix(static_cast<std::size_t>(end - line.data()));
+    return error;
+}
+static std::optional<Reading> parse(std::string_view line, std::string &why) {
+    Reading r{};
+    if (const std::errc e = take(line, r.id); e != std::errc()) {
+        why = "id: " + std::make_error_code(e).message();
+        return std::nullopt;
+    }
+    if (line.empty() || line.front() != ',') {
+        why = "no comma";
+        return std::nullopt;
+    }
+    line.remove_prefix(1);
+    if (const std::errc e = take(line, r.value); e != std::errc()) {
+        why = "value: " + std::make_error_code(e).message();
+        return std::nullopt;
+    }
+    if (!line.empty()) {
+        why = "extra text '" + std::string(line) + "'";
+        return std::nullopt;
+    }
+    return r;
+}
+static void append(std::string &out, double value) {
+    char buffer[32];
+    const auto r = std::to_chars(buffer, buffer + sizeof buffer, value, std::chars_format::fixed, 2);
+    out.append(buffer, r.ptr);
+}
+int main() {
+    std::vector<Reading> good;
+    for (std::string_view line : {"1,20.5", "2,-3.25e1", "3,.5", "x,1", "4;5", "5,abc", "99999999999,1", "6,1e999", "7,1.5kg", "8,-0"}) {
+        std::string why;
+        if (const auto r = parse(line, why)) good.push_back(*r);
+        else std::cout << line << " -> " << why << '\n';
+    }
+    std::string report;
+    double total = 0;
+    for (const Reading &r : good) {
+        report += '#';
+        report += std::to_string(r.id);
+        report += ' ';
+        append(report, r.value);
+        report += '\n';
+        total += r.value;
+    }
+    append(report, total / static_cast<double>(good.size()));
+    std::cout << report << '\n';
+    constexpr auto both = std::chars_format::fixed | std::chars_format::scientific;
+    std::cout << (both == std::chars_format::general) << ((both & std::chars_format::hex) == std::chars_format()) << ((both ^ std::chars_format::fixed) == std::chars_format::scientific) << '\n';
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_enum_lists", title: "T308: Enumerators made from earlier ones",
+        code: c`#include <cstdio>
+#include <type_traits>
+enum class Mode : unsigned char { read = 1, write = 2, both = read | write, all = both + 4, last = ~read & 0xff, wide = sizeof(read) };
+enum Old { first = 3, second = first * 2, third = second + first };
+enum Fixed : long long { big = 1LL << 40, bigger = big * 2, size = sizeof(big) };
+template <int N> struct Box {
+    enum class In { a = N, b = a * 2, c };
+    enum { x = N + 1, y = x * x };
+    static constexpr In get() { return In::c; }
+};
+constexpr Mode operator|(Mode a, Mode b) { return Mode(int(a) + int(b) + 100); }
+int main() {
+    enum class Local { p = 7, q = p % 4 };
+    static_assert(std::is_same_v<decltype(Mode::read), Mode>);
+    static_assert(std::is_same_v<decltype(big), Fixed>);
+    std::printf("%d %d %d %d\n", int(Mode::both), int(Mode::all), int(Mode::last), int(Mode::wide));
+    std::printf("%d %d %lld %d\n", second, third, (long long)bigger, int(size));
+    std::printf("%d %d %d %d\n", int(Box<5>::In::b), int(Box<5>::get()), Box<3>::y, int(Local::q));
+    std::printf("%d\n", int(Mode::read | Mode::write));
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_deleted_functions", title: "T309: Deleted overloads of ordinary functions",
+        code: c`#include <cstdio>
+struct R { int v; };
+R make(bool, int = 10) = delete;
+R make(char *, bool, int = 10) = delete;
+R make(char *, int v, int more = 10) { return {v + more}; }
+namespace n {
+R get(bool) = delete;
+R get(int v) { return {v}; }
+}
+int main() {
+    char c = 'x';
+    std::printf("%d %d\n", make(&c, 3).v, n::get(4).v);
     return 0;
 }
 `,

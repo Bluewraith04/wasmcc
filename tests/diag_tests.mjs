@@ -196,6 +196,27 @@ int main() {
 }
 `;
 
+const DELETED_FUNCTIONS_CPP = `void gone(int) = delete;
+void gone(long);
+void later(int);
+void later(int) = delete; /* bad */
+void never() = delete;
+void never() {} /* bad */
+template <typename T> void twice(T) = delete;
+template <typename T> void half(T) {}
+template <> void half(int) = delete;
+int main() {
+    gone(1); /* bad */
+    gone(1L);
+    twice(1); /* bad */
+    half(2.0);
+    half(2); /* bad */
+    void (*p)(int) = gone; /* bad */
+    (void)p;
+    return 0;
+}
+`;
+
 const AMBIGUOUS_OPERATORS_CPP = `struct Out { Out &operator<<(const void *); Out &operator<<(int); };
 struct Mid : Out {};
 struct Log : Mid {};
@@ -235,6 +256,7 @@ export async function runDiagTests({ WASMICC, WASMICCPP, OUT_DIR, fail }) {
     checkBadLines("narrow_values", NARROW_VALUES_CPP, "a value in braces must fit", { WASMICCPP, OUT_DIR, fail });
     checkBadLines("narrow_lists", NARROW_LISTS_CPP, "a value in braces must fit", { WASMICCPP, OUT_DIR, fail });
     checkBadLines("endless_templates", ENDLESS_TEMPLATES_CPP, "template instantiation depth exceeded|this operator does not take operands", { WASMICCPP, OUT_DIR, fail });
+    checkBadLines("deleted_functions", DELETED_FUNCTIONS_CPP, "a function can only be deleted where|a deleted function cannot have|call to deleted function|use of a deleted function", { WASMICCPP, OUT_DIR, fail });
     checkBadLines("ambiguous_operators", AMBIGUOUS_OPERATORS_CPP, "call to overloaded function is ambiguous|this operator does not take operands|no matching function", { WASMICCPP, OUT_DIR, fail });
     // 1. Macro expansion backtrace: use site + definition site note (FR-DIAG-02)
     {

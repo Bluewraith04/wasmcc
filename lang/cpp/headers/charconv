@@ -1,93 +1,695 @@
 #ifndef WASMICC_CPP_CHARCONV
 #define WASMICC_CPP_CHARCONV
+#include <__wasmicc_errc>
+#include <__wasmicc_fail>
+#include <cmath>
 #include <cstddef>
-#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <limits>
+#include <type_traits>
+
 namespace std {
-enum class errc { ok = 0, invalid_argument = 22, value_too_large = 75 };
+enum class chars_format { scientific = 1, fixed = 2, hex = 4, general = fixed | scientific };
+constexpr chars_format operator~(chars_format a) { return chars_format(~int(a)); }
+constexpr chars_format operator&(chars_format a, chars_format b) { return chars_format(int(a) & int(b)); }
+constexpr chars_format operator|(chars_format a, chars_format b) { return chars_format(int(a) | int(b)); }
+constexpr chars_format operator^(chars_format a, chars_format b) { return chars_format(int(a) ^ int(b)); }
+constexpr chars_format &operator&=(chars_format &a, chars_format b) { return a = a & b; }
+constexpr chars_format &operator|=(chars_format &a, chars_format b) { return a = a | b; }
+constexpr chars_format &operator^=(chars_format &a, chars_format b) { return a = a ^ b; }
 
-struct to_chars_result {
-    char *ptr;
-    errc ec;
+struct to_chars_result { char *ptr; errc ec; };
+struct from_chars_result { const char *ptr; errc ec; };
+}
+
+/* ---------- Integers ---------- */
+
+namespace __wasmicc {
+/* The unsigned type to calculate in: 32 bits when that is enough. */
+template <typename T>
+using wide_unsigned = std::conditional_t<sizeof(T) <= 4, unsigned, unsigned long long>;
+
+template <typename T, typename R>
+using if_integer = std::enable_if_t<std::is_integral<T>::value && !std::is_same<T, bool>::value, R>;
+
+inline void check_base(const char *function, int base) {
+    if (base < 2 || base > 36) fail(function, "the base must be from 2 to 36");
+}
+
+template <typename U>
+std::to_chars_result write_digits(char *first, char *last, U value, unsigned base) {
+    int size = 1;
+    for (U rest = value; rest >= base; rest /= base) ++size;
+    if (last - first < size) return {last, std::errc::value_too_large};
+    char *const end = first + size;
+    char *p = end;
+    do *--p = "0123456789abcdefghijklmnopqrstuvwxyz"[value % base];
+    while ((value /= base) != 0);
+    return {end, std::errc()};
+}
+
+/* The value of a digit in bases up to 36, or 99. */
+inline unsigned letter_value(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'z') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'Z') return c - 'A' + 10;
+    return 99;
+}
+}
+
+namespace std {
+to_chars_result to_chars(char *, char *, bool, int = 10) = delete;
+
+template <typename T>
+__wasmicc::if_integer<T, to_chars_result> to_chars(char *first, char *last, T value, int base = 10) {
+    __wasmicc::check_base("to_chars", base);
+    using U = __wasmicc::wide_unsigned<T>;
+    U size = static_cast<U>(value);
+    if constexpr (is_signed<T>::value) {
+        if (value < 0) {
+            if (first == last) return {last, errc::value_too_large};
+            *first++ = '-';
+            size = U(0) - size;
+        }
+    }
+    return __wasmicc::write_digits(first, last, size, static_cast<unsigned>(base));
+}
+
+template <typename T>
+__wasmicc::if_integer<T, from_chars_result> from_chars(const char *first, const char *last, T &value, int base = 10) {
+    __wasmicc::check_base("from_chars", base);
+    using U = __wasmicc::wide_unsigned<T>;
+    const char *p = first;
+    bool negative = false;
+    if constexpr (is_signed<T>::value) {
+        if (p != last && *p == '-') {
+            negative = true;
+            ++p;
+        }
+    }
+    const U most = static_cast<U>(numeric_limits<T>::max()) + (negative ? 1u : 0u);
+    const char *const digits = p;
+    U total = 0;
+    bool fits = true;
+    for (; p != last; ++p) {
+        const unsigned d = __wasmicc::letter_value(*p);
+        if (d >= static_cast<unsigned>(base)) break;
+        if (total > (most - d) / base) fits = false;
+        else total = total * base + d;
+    }
+    if (p == digits) return {first, errc::invalid_argument};
+    if (!fits) return {p, errc::result_out_of_range};
+    value = static_cast<T>(negative ? U(0) - total : total);
+    return {p, errc()};
+}
+}
+
+/* ---------- The decimal digits of a floating-point number ---------- */
+
+namespace __wasmicc {
+/* A whole number of up to 1280 bits. */
+struct big_number {
+    unsigned word[40];
+    int size = 0;
+
+    void set(unsigned long long v) {
+        for (size = 0; v != 0; v >>= 32) word[size++] = static_cast<unsigned>(v);
+    }
+    void multiply(unsigned by) {
+        unsigned long long carry = 0;
+        for (int i = 0; i < size; ++i) {
+            carry += static_cast<unsigned long long>(word[i]) * by;
+            word[i] = static_cast<unsigned>(carry);
+            carry >>= 32;
+        }
+        if (carry != 0) word[size++] = static_cast<unsigned>(carry);
+    }
+    void shift(int bits) {
+        multiply(1u << bits % 32);
+        const int words = bits / 32;
+        if (words == 0 || size == 0) return;
+        for (int i = size - 1; i >= 0; --i) word[i + words] = word[i];
+        for (int i = 0; i < words; ++i) word[i] = 0;
+        size += words;
+    }
+    void power10(int n) {
+        for (; n >= 9; n -= 9) multiply(1000000000);
+        for (; n > 0; --n) multiply(10);
+    }
+    void add(const big_number &other) {
+        unsigned long long carry = 0;
+        for (int i = 0; i < size || i < other.size || carry != 0; ++i) {
+            if (i < size) carry += word[i];
+            if (i < other.size) carry += other.word[i];
+            word[i] = static_cast<unsigned>(carry);
+            if (i >= size) size = i + 1;
+            carry >>= 32;
+        }
+    }
+    /* other must not be larger. */
+    void subtract(const big_number &other) {
+        long long carry = 0;
+        for (int i = 0; i < size; ++i) {
+            carry += static_cast<long long>(word[i]) - (i < other.size ? other.word[i] : 0u);
+            word[i] = static_cast<unsigned>(carry);
+            carry >>= 32;
+        }
+        while (size > 0 && word[size - 1] == 0) --size;
+    }
+    int compare(const big_number &other) const {
+        if (size != other.size) return size < other.size ? -1 : 1;
+        for (int i = size - 1; i >= 0; --i)
+            if (word[i] != other.word[i]) return word[i] < other.word[i] ? -1 : 1;
+        return 0;
+    }
 };
 
-struct from_chars_result {
-    const char *ptr;
-    errc ec;
+/* A positive number as mantissa * 2^exponent. */
+struct binary_parts {
+    unsigned long long mantissa;
+    int exponent;
+    bool closer_below; /* the next smaller number is only half as far away as the next larger one */
 };
 
-inline to_chars_result _make_to_res(char *ptr, errc ec) {
-    to_chars_result r;
-    r.ptr = ptr;
-    r.ec = ec;
-    return r;
-}
+template <typename T>
+struct float_layout {
+    using bits = std::conditional_t<sizeof(T) == 4, unsigned, unsigned long long>;
+    static constexpr int stored = sizeof(T) == 4 ? 23 : 52;   /* mantissa bits */
+    static constexpr int lowest = sizeof(T) == 4 ? -149 : -1074; /* exponent of the smallest number */
+    static constexpr bits implied = bits(1) << stored;
+    static constexpr bits sign = bits(1) << (sizeof(T) * 8 - 1);
+    static constexpr bits infinity = sign - implied;
 
-inline from_chars_result _make_from_res(const char *ptr, errc ec) {
-    from_chars_result r;
-    r.ptr = ptr;
-    r.ec = ec;
-    return r;
-}
-
-inline errc to_chars_ec(char *first, char *last, int value, char **out_ptr, int base = 10) {
-    if (base < 2 || base > 36) { if (out_ptr) *out_ptr = last; return errc::invalid_argument; }
-    if (first >= last) { if (out_ptr) *out_ptr = last; return errc::value_too_large; }
-    bool neg = value < 0;
-    uint32_t u = neg ? static_cast<uint32_t>(-value) : static_cast<uint32_t>(value);
-    char tmp[64];
-    int n = 0;
-    if (u == 0u) tmp[n++] = '0';
-    while (u > 0u) {
-        uint32_t d = u % static_cast<uint32_t>(base);
-        int di = static_cast<int>(d);
-        tmp[n++] = static_cast<char>(di < 10 ? ('0' + di) : ('a' + (di - 10)));
-        u /= static_cast<uint32_t>(base);
+    static bits of(T v) {
+        bits b;
+        std::memcpy(&b, &v, sizeof b);
+        return b;
     }
-    int need = n + (neg ? 1 : 0);
-    if (last - first < need) { if (out_ptr) *out_ptr = last; return errc::value_too_large; }
-    char *p = first;
-    if (neg) { *p = '-'; p = p + 1; }
-    for (int i = n - 1; i >= 0; --i) { *p = tmp[i]; p = p + 1; }
-    if (out_ptr) *out_ptr = p;
-    return errc::ok;
-}
-
-inline errc from_chars_ec(const char *first, const char *last, int *value, const char **out_ptr, int base = 10) {
-    if (base < 2 || base > 36) { if (out_ptr) *out_ptr = first; return errc::invalid_argument; }
-    const char *p = first;
-    bool neg = false;
-    if (p < last && *p == '-') { neg = true; ++p; }
-    int acc = 0;
-    bool has_digit = false;
-    while (p < last) {
-        char c = *p;
-        int d = -1;
-        if (c >= '0' && c <= '9') d = c - '0';
-        else if (c >= 'a' && c <= 'z') d = 10 + (c - 'a');
-        else if (c >= 'A' && c <= 'Z') d = 10 + (c - 'A');
-        if (d < 0 || d >= base) break;
-        acc = acc * base + d;
-        has_digit = true;
-        ++p;
+    static T value(bits b) {
+        T v;
+        std::memcpy(&v, &b, sizeof v);
+        return v;
     }
-    if (!has_digit) { if (out_ptr) *out_ptr = first; return errc::invalid_argument; }
-    if (value) *value = neg ? -acc : acc;
-    if (out_ptr) *out_ptr = p;
-    return errc::ok;
+    static binary_parts split(T v) {
+        const bits b = of(v), mantissa = b & (implied - 1);
+        const int e = static_cast<int>(b >> stored);
+        if (e == 0) return {mantissa, lowest, false};
+        return {mantissa | implied, lowest + e - 1, mantissa == 0 && e > 1};
+    }
+};
+
+/* The digits d.ddd * 10^exponent, without zeros at the end. Zero has no digits. */
+struct decimal {
+    char digit[800];
+    int count = 0;
+    int exponent = 0;
+
+    /* Rounds the last digit up. */
+    void round_up() {
+        while (count > 0 && digit[count - 1] == '9') --count;
+        if (count > 0) ++digit[count - 1];
+        else {
+            digit[count++] = '1';
+            ++exponent;
+        }
+    }
+    void trim() {
+        while (count > 0 && digit[count - 1] == '0') --count;
+    }
+    char at(int i) const { return i >= 0 && i < count ? digit[i] : '0'; }
+};
+
+/* Holds rest / unit, the part of a number that has no digits yet. */
+struct digit_maker {
+    big_number rest, unit, above, below; /* above and below: half the way to the next numbers */
+    bool even;                           /* a number half the way to the next one reads back as this one */
+    int exponent;
+
+    /* near is whether to look for the shortest digits that read back as the same number. */
+    digit_maker(const binary_parts &v, bool near) : even(!near || v.mantissa % 2 == 0) {
+        int top = v.exponent;
+        for (unsigned long long m = v.mantissa; m > 1; m >>= 1) ++top;
+        exponent = top * 1233 >> 12; /* log10(2) */
+        rest.set(v.mantissa);
+        unit.set(1);
+        above.set(near ? 1 : 0);
+        below = above;
+        const int up = v.exponent > 0 ? v.exponent : 0;
+        rest.shift(up + (v.closer_below ? 2 : 1));
+        unit.shift(up - v.exponent + (v.closer_below ? 2 : 1));
+        above.shift(up + (v.closer_below ? 1 : 0));
+        below.shift(up);
+        if (exponent > 0) unit.power10(exponent);
+        for (int e = exponent; e < 0; ++e) grow();
+        for (; !reaches(); --exponent) grow();
+        for (;; ++exponent) {
+            const big_number old = unit;
+            unit.multiply(10);
+            if (!reaches()) {
+                unit = old;
+                break;
+            }
+        }
+    }
+    void grow() {
+        rest.multiply(10);
+        above.multiply(10);
+        below.multiply(10);
+    }
+    /* Whether the number, or one that reads back as it, is at least unit. */
+    bool reaches() const {
+        big_number sum = rest;
+        sum.add(above);
+        const int c = sum.compare(unit);
+        return c > 0 || (c == 0 && even);
+    }
+    int next() {
+        int d = 0;
+        for (; rest.compare(unit) >= 0; ++d) rest.subtract(unit);
+        return d;
+    }
+    /* Compares what is left with half a unit. */
+    int compare_half() const {
+        big_number twice = rest;
+        twice.multiply(2);
+        return twice.compare(unit);
+    }
+};
+
+/* The fewest digits that read back as the same number, and of those the nearest. */
+inline void shortest_digits(decimal &out, const binary_parts &v) {
+    if (v.mantissa == 0) return;
+    digit_maker make(v, true);
+    out.exponent = make.exponent;
+    for (;;) {
+        const int d = make.next();
+        out.digit[out.count++] = static_cast<char>('0' + d);
+        const int c = make.rest.compare(make.below);
+        const bool low = c < 0 || (c == 0 && make.even), high = make.reaches();
+        if (low || high) {
+            const int half = make.compare_half();
+            if (high && (!low || half > 0 || (half == 0 && d % 2 != 0))) out.round_up();
+            break;
+        }
+        make.grow();
+    }
+    out.trim();
 }
 
-inline to_chars_result to_chars(char *first, char *last, int value, int base = 10) {
-    char *p = last;
-    errc ec = to_chars_ec(first, last, value, &p, base);
-    return _make_to_res(p, ec);
+/* The digits rounded to a number of places after the first digit, or after the point. Ties go to the even digit. */
+inline void rounded_digits(decimal &out, const binary_parts &v, int places, bool after_point) {
+    if (v.mantissa == 0) return;
+    digit_maker make(v, false);
+    out.exponent = make.exponent;
+    if (places > 1100) places = 1100; /* no number has more */
+    const int keep = after_point ? make.exponent + 1 + places : places + 1;
+    if (keep < 0) {
+        out.exponent = 0;
+        return;
+    }
+    if (keep == 0) make.unit.multiply(10);
+    while (out.count < keep && make.rest.size != 0) {
+        if (out.count > 0) make.rest.multiply(10);
+        out.digit[out.count++] = static_cast<char>('0' + make.next());
+    }
+    const int half = make.compare_half();
+    if (half > 0 || (half == 0 && out.count > 0 && (out.digit[out.count - 1] - '0') % 2 != 0)) out.round_up();
+    out.trim();
+    if (out.count == 0) out.exponent = 0;
 }
 
-inline from_chars_result from_chars(const char *first, const char *last, int &value, int base = 10) {
+/* ---------- Writing floating-point numbers ---------- */
+
+struct char_writer {
+    char *p;
+    char *last;
+    bool fits = true;
+
+    void put(char c) {
+        if (p == last) fits = false;
+        else *p++ = c;
+    }
+    void fill(char c, int n) {
+        if (last - p < n) fits = false;
+        else for (; n > 0; --n) *p++ = c;
+    }
+    void text(const char *s) {
+        for (; *s != '\0'; ++s) put(*s);
+    }
+    void exponent(char mark, int e, int width) {
+        put(mark);
+        put(e < 0 ? '-' : '+');
+        if (e < 0) e = -e;
+        if (width == 2 && e < 10) put('0');
+        const std::to_chars_result r = write_digits(p, last, static_cast<unsigned>(e), 10);
+        p = r.ptr;
+        if (r.ec != std::errc()) fits = false;
+    }
+    std::to_chars_result result() const {
+        if (!fits) return {last, std::errc::value_too_large};
+        return {p, std::errc()};
+    }
+};
+
+/* Writes digits with n places after the point. */
+inline void put_places(char_writer &out, const decimal &d, int from, int n) {
+    if (n <= 0) return;
+    out.put('.');
+    const int known = n < d.count - from ? n : d.count - from > 0 ? d.count - from : 0;
+    for (int i = 0; i < known && out.fits; ++i) out.put(d.at(from + i));
+    out.fill('0', n - known);
+}
+inline void put_fixed(char_writer &out, const decimal &d, int places) {
+    if (d.exponent < 0) out.put('0');
+    for (int i = 0; i <= d.exponent; ++i) out.put(d.at(i));
+    if (d.exponent >= -1) put_places(out, d, d.exponent + 1, places);
+    else if (places > 0) {
+        const int zeros = -d.exponent - 1 < places ? -d.exponent - 1 : places;
+        out.put('.');
+        out.fill('0', zeros);
+        for (int i = 0; i < d.count && i < places - zeros && out.fits; ++i) out.put(d.digit[i]);
+        if (places - zeros > d.count) out.fill('0', places - zeros - d.count);
+    }
+}
+inline void put_scientific(char_writer &out, const decimal &d, int places) {
+    out.put(d.at(0));
+    put_places(out, d, 1, places);
+    out.exponent('e', d.exponent, 2);
+}
+
+/* Writes the shortest text of a form; the empty format picks the shorter form. */
+inline void put_shortest(char_writer &out, const binary_parts &v, std::chars_format form) {
+    decimal d;
+    shortest_digits(d, v);
+    const int e = d.exponent, zeros = e + 1 - d.count;
+    bool fixed = form == std::chars_format::fixed || d.count == 0;
+    if (form == std::chars_format::general) fixed = e >= -4 && e < 6;
+    else if (form == std::chars_format()) fixed = fixed || (d.count == 1 ? zeros >= -3 && zeros <= 4 : zeros >= -d.count - 3 && zeros <= 5);
+    if (form == std::chars_format::scientific) fixed = false;
+    if (!fixed) return put_scientific(out, d, d.count - 1);
+    if (zeros > 0 && d.count > 0) { /* a large whole number: its own digits, not zeros */
+        d.count = 0;
+        rounded_digits(d, v, 0, true);
+    }
+    put_fixed(out, d, d.count - 1 - d.exponent);
+}
+
+inline void put_general(char_writer &out, const binary_parts &v, int precision) {
+    if (precision < 0) precision = 6;
+    if (precision == 0) precision = 1;
+    decimal d;
+    rounded_digits(d, v, precision - 1, false);
+    if (d.exponent < precision && d.exponent >= -4) put_fixed(out, d, d.count - 1 - d.exponent);
+    else put_scientific(out, d, d.count - 1);
+}
+
+/* precision -1 writes the digits that are needed, -2 all of them. */
+template <typename T>
+void put_hex(char_writer &out, const binary_parts &v, int precision) {
+    constexpr int all = (float_layout<T>::stored + 3) / 4;
+    unsigned long long m = v.mantissa << (all * 4 - float_layout<T>::stored);
+    int places = precision;
+    if (precision == -2) places = all;
+    if (precision == -1)
+        for (places = all; places > 0 && (m >> (all - places) * 4) % 16 == 0;) --places;
+    if (places < all) {
+        const int drop = (all - places) * 4;
+        const unsigned long long rest = m & ((1ull << drop) - 1), half = 1ull << (drop - 1);
+        m >>= drop;
+        if (rest > half || (rest == half && m % 2 != 0)) ++m;
+        m <<= drop;
+    }
+    out.put(static_cast<char>('0' + (m >> all * 4)));
+    if (places > 0) {
+        out.put('.');
+        for (int i = 0; i < places && i < all; ++i) out.put("0123456789abcdef"[(m >> (all - 1 - i) * 4) % 16]);
+        if (places > all) out.fill('0', places - all);
+    }
+    out.exponent('p', v.mantissa == 0 ? 0 : v.exponent + float_layout<T>::stored, 1);
+}
+
+/* Writes the sign, and all of an infinity or NaN. Returns whether digits must follow. */
+template <typename T>
+bool put_start(char_writer &out, T &v) {
+    using layout = float_layout<T>;
+    auto b = layout::of(v);
+    const bool negative = (b & layout::sign) != 0;
+    if (negative) {
+        out.put('-');
+        b &= ~layout::sign;
+        v = layout::value(b);
+    }
+    if (b < layout::infinity) return true;
+    const auto quiet = layout::implied >> 1;
+    if (b == layout::infinity) out.text("inf");
+    else if (negative && b == layout::infinity + quiet) out.text("nan(ind)");
+    else out.text((b & quiet) != 0 ? "nan" : "nan(snan)");
+    return false;
+}
+
+template <typename T>
+std::to_chars_result write_float(char *first, char *last, T value, std::chars_format form) {
+    char_writer out{first, last};
+    if (put_start(out, value)) {
+        const binary_parts v = float_layout<T>::split(value);
+        if (form == std::chars_format::hex) put_hex<T>(out, v, -1);
+        else put_shortest(out, v, form);
+    }
+    return out.result();
+}
+
+template <typename T>
+std::to_chars_result write_float(char *first, char *last, T value, std::chars_format form, int precision) {
+    char_writer out{first, last};
+    if (put_start(out, value)) {
+        const binary_parts v = float_layout<T>::split(value);
+        if (form == std::chars_format::hex) put_hex<T>(out, v, precision < 0 ? -2 : precision);
+        else if (form == std::chars_format::general) put_general(out, v, precision);
+        else {
+            const bool fixed = form == std::chars_format::fixed;
+            if (precision < 0) precision = 6;
+            decimal d;
+            rounded_digits(d, v, precision, fixed);
+            if (fixed) put_fixed(out, d, precision);
+            else put_scientific(out, d, precision);
+        }
+    }
+    return out.result();
+}
+
+/* ---------- Reading floating-point numbers ---------- */
+
+/* Skips a word in small or capital letters. */
+inline bool skip_word(const char *&p, const char *last, const char *word) {
+    const char *q = p;
+    for (; *word != '\0'; ++word, ++q)
+        if (q == last || (*q | 32) != *word) return false;
+    p = q;
+    return true;
+}
+
+/* Reads "inf", "infinity", "nan" and "nan(letters)". */
+template <typename T>
+bool read_name(const char *&p, const char *last, T &value) {
+    if (skip_word(p, last, "inf")) {
+        skip_word(p, last, "inity");
+        value = std::numeric_limits<T>::infinity();
+        return true;
+    }
+    if (!skip_word(p, last, "nan")) return false;
+    value = std::numeric_limits<T>::quiet_NaN();
+    if (p != last && *p == '(') {
+        const char *q = p + 1;
+        while (q != last && (*q == '_' || letter_value(*q) < 36)) ++q;
+        if (q != last && *q == ')') p = q + 1;
+    }
+    return true;
+}
+
+/* Reads an exponent such as "e-5"; without digits nothing is read. */
+inline bool read_exponent(const char *&p, const char *last, char mark, long long &value) {
+    const char *q = p;
+    if (q == last || (*q | 32) != mark) return false;
+    ++q;
+    const bool negative = q != last && *q == '-';
+    if (q != last && (*q == '-' || *q == '+')) ++q;
+    if (q == last || *q < '0' || *q > '9') return false;
+    long long e = 0;
+    for (; q != last && *q >= '0' && *q <= '9'; ++q)
+        if (e < 1000000000000) e = e * 10 + (*q - '0');
+    value = negative ? -e : e;
+    p = q;
+    return true;
+}
+
+inline int clamp_exponent(long long e) { return e > 99999 ? 99999 : e < -99999 ? -99999 : static_cast<int>(e); }
+
+/* The digits of a number in a text, as 0.ddd * 10^point. */
+struct text_digits {
+    char digit[832];
+    int count = 0;
+    long long point = 0;
+
+    /* Reads digits with at most one point; false if there are none. */
+    bool read(const char *&p, const char *last) {
+        bool any = false, after = false, more = false;
+        for (; p != last; ++p) {
+            if (*p == '.' && !after) {
+                after = true;
+                continue;
+            }
+            if (*p < '0' || *p > '9') break;
+            any = true;
+            if (count == 0 && *p == '0') {
+                if (after) --point;
+                continue;
+            }
+            if (count < 800) digit[count++] = *p;
+            else if (*p != '0') more = true;
+            if (!after) ++point;
+        }
+        if (more) digit[count++] = '1'; /* only that something follows can matter */
+        return any;
+    }
+    double value() {
+        char *p = digit + count;
+        *p++ = 'e';
+        const int e = clamp_exponent(point - count);
+        if (e < 0) *p++ = '-';
+        *write_digits(p, digit + sizeof digit, static_cast<unsigned>(e < 0 ? -e : e), 10).ptr = '\0';
+        return std::strtod(digit, nullptr);
+    }
+    /* Compares the text with a number. */
+    int compare(double v) const {
+        decimal d;
+        rounded_digits(d, float_layout<double>::split(v), 1100, false);
+        if (point - 1 != d.exponent) return point - 1 < d.exponent ? -1 : 1;
+        for (int i = 0; i < count || i < d.count; ++i) {
+            const char c = i < count ? digit[i] : '0';
+            if (c != d.at(i)) return c < d.at(i) ? -1 : 1;
+        }
+        return 0;
+    }
+};
+
+inline void to_nearest(const text_digits &, double from, double &to) { to = from; }
+/* Rounding to double first can hide on which side of the middle of two floats the text is. */
+inline void to_nearest(const text_digits &text, double from, float &to) {
+    using layout = float_layout<float>;
+    to = static_cast<float>(from);
+    if (to == from) return;
+    const unsigned a = layout::of(to), b = to > from ? a - 1 : a + 1;
+    const double wide_a = a == layout::infinity ? 0x1p128 : static_cast<double>(to);
+    const double wide_b = b == layout::infinity ? 0x1p128 : static_cast<double>(layout::value(b));
+    if (wide_a + wide_b != 2 * from) return;
+    const int side = text.compare(from);
+    if (side != 0) to = layout::value((side > 0) == (a > b) ? a : b);
+}
+
+/* Rounds mantissa * 2^exponent, plus a little when more is set. */
+template <typename T>
+T from_binary(unsigned long long mantissa, long long exponent, bool more) {
+    if (mantissa == 0) return 0;
+    for (; (mantissa >> 63) == 0; --exponent) mantissa <<= 1;
+    long long lowest = exponent + 63 - float_layout<T>::stored;
+    if (lowest < float_layout<T>::lowest) lowest = float_layout<T>::lowest;
+    const long long drop = lowest - exponent;
+    if (drop > 64) return 0;
+    const unsigned long long half = 1ull << (drop - 1), rest = drop == 64 ? mantissa : mantissa & ((1ull << drop) - 1);
+    unsigned long long kept = drop == 64 ? 0 : mantissa >> drop;
+    if (rest > half || (rest == half && (more || kept % 2 != 0))) ++kept;
+    return static_cast<T>(std::ldexp(static_cast<double>(kept), clamp_exponent(lowest)));
+}
+
+template <typename T>
+bool read_hex(const char *&p, const char *last, T &value, bool &zero) {
+    unsigned long long mantissa = 0;
+    long long exponent = 0, extra = 0;
+    bool any = false, after = false, more = false;
+    for (; p != last; ++p) {
+        if (*p == '.' && !after) {
+            after = true;
+            continue;
+        }
+        const unsigned d = letter_value(*p);
+        if (d > 15) break;
+        any = true;
+        if ((mantissa >> 60) == 0) {
+            mantissa = mantissa * 16 + d;
+            if (after) exponent -= 4;
+        } else {
+            if (d != 0) more = true;
+            if (!after) exponent += 4;
+        }
+    }
+    if (!any) return false;
+    read_exponent(p, last, 'p', extra);
+    zero = mantissa == 0;
+    value = from_binary<T>(mantissa, exponent + extra, more);
+    return true;
+}
+
+template <typename T>
+bool read_decimal(const char *&p, const char *last, T &value, bool &zero, std::chars_format form) {
+    text_digits text;
+    if (!text.read(p, last)) return false;
+    long long exponent = 0;
+    if (form != std::chars_format::fixed && !read_exponent(p, last, 'e', exponent) && form == std::chars_format::scientific) return false;
+    text.point += exponent;
+    zero = text.count == 0;
+    if (zero) value = 0;
+    else to_nearest(text, text.value(), value);
+    return true;
+}
+
+/* As in libc++, a number out of range still sets value, to 0 or infinity. */
+template <typename T>
+std::from_chars_result read_float(const char *first, const char *last, T &value, std::chars_format form) {
     const char *p = first;
-    int tmp = 0;
-    errc ec = from_chars_ec(first, last, &tmp, &p, base);
-    if (ec == errc::ok) value = tmp;
-    return _make_from_res(p, ec);
+    const bool negative = p != last && *p == '-';
+    if (negative) ++p;
+    T v = 0;
+    bool in_range = true;
+    if (!read_name(p, last, v)) {
+        bool zero = false;
+        if (!(form == std::chars_format::hex ? read_hex(p, last, v, zero) : read_decimal(p, last, v, zero, form)))
+            return {first, std::errc::invalid_argument};
+        in_range = zero || (v != 0 && v <= std::numeric_limits<T>::max());
+    }
+    value = negative ? -v : v;
+    return {p, in_range ? std::errc() : std::errc::result_out_of_range};
+}
+}
+
+namespace std {
+inline to_chars_result to_chars(char *first, char *last, float v) { return __wasmicc::write_float(first, last, v, chars_format()); }
+inline to_chars_result to_chars(char *first, char *last, double v) { return __wasmicc::write_float(first, last, v, chars_format()); }
+inline to_chars_result to_chars(char *first, char *last, long double v) { return to_chars(first, last, static_cast<double>(v)); }
+inline to_chars_result to_chars(char *first, char *last, float v, chars_format form) { return __wasmicc::write_float(first, last, v, form); }
+inline to_chars_result to_chars(char *first, char *last, double v, chars_format form) { return __wasmicc::write_float(first, last, v, form); }
+inline to_chars_result to_chars(char *first, char *last, long double v, chars_format form) { return to_chars(first, last, static_cast<double>(v), form); }
+inline to_chars_result to_chars(char *first, char *last, float v, chars_format form, int precision) {
+    return __wasmicc::write_float(first, last, v, form, precision);
+}
+inline to_chars_result to_chars(char *first, char *last, double v, chars_format form, int precision) {
+    return __wasmicc::write_float(first, last, v, form, precision);
+}
+inline to_chars_result to_chars(char *first, char *last, long double v, chars_format form, int precision) {
+    return to_chars(first, last, static_cast<double>(v), form, precision);
+}
+
+inline from_chars_result from_chars(const char *first, const char *last, float &v, chars_format form = chars_format::general) {
+    return __wasmicc::read_float(first, last, v, form);
+}
+inline from_chars_result from_chars(const char *first, const char *last, double &v, chars_format form = chars_format::general) {
+    return __wasmicc::read_float(first, last, v, form);
+}
+inline from_chars_result from_chars(const char *first, const char *last, long double &v, chars_format form = chars_format::general) {
+    double d = static_cast<double>(v);
+    const from_chars_result r = from_chars(first, last, d, form);
+    if (r.ec != errc::invalid_argument) v = d;
+    return r;
 }
 }
 #endif
