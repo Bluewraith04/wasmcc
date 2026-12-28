@@ -1251,8 +1251,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "lib_any", stage: 12, area: LIB, title: "std::any", status: "limitation",
-        note: "does not compile yet (use of undeclared identifier)",
+        id: "lib_any", stage: 12, area: LIB, title: "std::any", status: "supported",
         code: c`#include "tout.h"
 #include <any>
 int main() {

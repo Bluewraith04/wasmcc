@@ -220,6 +220,24 @@ int main() {
 }
 `;
 
+const ANY_ERRORS_CPP = `#include <any>
+#include <cstdio>
+#include <utility>
+int main() {
+    int which = 0;
+    if (std::scanf("%d", &which) != 1) return 2;
+    std::any number(5), empty;
+    const std::any fixed(6);
+    int got = std::any_cast<int>(number) + std::any_cast<const int &>(fixed);
+    if (which == 1) got += std::any_cast<char>(number);
+    if (which == 2) got += (int)std::any_cast<const long &>(fixed);
+    if (which == 3) got += (int)std::any_cast<unsigned>(std::move(number));
+    if (which == 4) got += std::any_cast<int &>(empty);
+    std::printf("%d", got);
+    return 0;
+}
+`;
+
 const VARIANT_ERRORS_CPP = `#include <cstdio>
 #include <utility>
 #include <variant>
@@ -330,6 +348,7 @@ export async function runDebugTests({ WASMICC, WASMICCPP, OUT_DIR, FEATURES, fai
     await checkMapAt("unordered_map", { WASMICCPP, OUT_DIR, fail });
     await checkBitsetErrors({ WASMICCPP, OUT_DIR, fail });
     await checkTraps("optional", OPTIONAL_ERRORS_CPP, "15", Array(4).fill("optional value: the optional is empty"), { WASMICCPP, OUT_DIR, fail });
+    await checkTraps("any", ANY_ERRORS_CPP, "11", [...Array(3).fill("any_cast: the any holds another type"), "any_cast: the any is empty"], { WASMICCPP, OUT_DIR, fail });
     await checkTraps("variant", VARIANT_ERRORS_CPP, "10", Array(4).fill("variant get: the variant holds another alternative"), { WASMICCPP, OUT_DIR, fail });
     await checkDebugLowering({ WASMICC, OUT_DIR, FEATURES, fail });
     const ROOT = process.cwd();

@@ -8733,8 +8733,7 @@ int main() {
 `,
     }),
     tut({
-        id: "t_any_basics", stage: 12, title: "T196: std::any and std::any_cast",
-        note: "<any> is not complete yet",
+        id: "t_any_basics", stage: 12, status: "supported", title: "T196: std::any and std::any_cast",
         code: c`#include <any>
 #include <cstdio>
 #include <string>
@@ -15054,6 +15053,342 @@ static_assert(H<int>::list[1](1) == 5, "3");
 static_assert(H<int>::In2<1, 2>::list[1](1) == 3, "5");
 static_assert(H<int>::In<1, 2>::list[1](1) == 3, "4");
 int main() {}
+`,
+    }),
+    tut({
+        id: "t_any_members", stage: 12, status: "supported", title: "T257: every member of std::any with a type that reports its copies",
+        code: c`/* Every member of std::any with a type that reports its copies. */
+#include <any>
+#include <cstdio>
+#include <initializer_list>
+#include <string>
+#include <utility>
+#include <vector>
+
+struct Loud {
+    int id;
+    explicit Loud(int i) : id(i) { std::printf("+%d ", id); }
+    Loud(std::initializer_list<int> l, int more) : id(more) {
+        for (int i : l) id += i;
+        std::printf("+list%d ", id);
+    }
+    Loud(const Loud &o) : id(o.id) { std::printf("c%d ", id); }
+    Loud(Loud &&o) : id(o.id) { o.id = -o.id; std::printf("m%d ", id); }
+    ~Loud() { std::printf("~%d ", id); }
+};
+struct Counted {
+    static int alive;
+    std::string text;
+    Counted(const char *t) : text(t) { ++alive; }
+    Counted(const Counted &o) : text(o.text) { ++alive; }
+    ~Counted() { --alive; }
+};
+int Counted::alive = 0;
+
+static void show(const char *name, const std::any &a) {
+    std::printf("| %s: %d ", name, a.has_value());
+    if (const int *i = std::any_cast<int>(&a)) std::printf("int %d", *i);
+    else if (const Loud *l = std::any_cast<Loud>(&a)) std::printf("loud %d", l->id);
+    else if (const std::string *s = std::any_cast<std::string>(&a)) std::printf("text %s", s->c_str());
+    std::printf("\n");
+}
+
+int main() {
+    {
+        std::any a;
+        show("empty", a);
+        std::any b(5), c(std::string("words"));
+        show("int", b);
+        show("text", c);
+        Loud loud(1);
+        std::any d(loud);
+        show("copied", d);
+        std::any e(std::move(loud));
+        show("moved", e);
+        std::any f(std::in_place_type<Loud>, 7);
+        show("in place", f);
+        std::any g(std::in_place_type<Loud>, {1, 2, 3}, 4);
+        show("in place list", g);
+        std::any h(f);
+        show("copy", h);
+        std::any i(std::move(h));
+        show("move", i);
+        show("moved from", h);
+    }
+    std::printf("| end\n");
+    {
+        std::any a(std::in_place_type<Loud>, 10), b(std::in_place_type<Loud>, 20), c(3), none;
+        a = b;
+        show("copy assigned", a);
+        a = std::move(b);
+        show("move assigned", a);
+        show("source", b);
+        b = Loud(30);
+        show("value", b);
+        const Loud fixed(40);
+        b = fixed;
+        show("const value", b);
+        std::any &same = b;
+        b = same;
+        show("itself", b);
+        b = std::move(same);
+        show("moved to itself", b);
+        a.swap(c);
+        show("swap a", a);
+        show("swap c", c);
+        swap(a, none);
+        show("swap empty a", a);
+        show("swap empty none", none);
+        c.swap(c);
+        show("swap itself", c);
+        c = none;
+        show("other type", c);
+        c = std::any();
+        show("assigned empty", c);
+    }
+    std::printf("| end\n");
+    {
+        std::any a(1);
+        Loud &l = a.emplace<Loud>(50);
+        l.id += 5;
+        show("emplace", a);
+        std::printf("%d ", a.emplace<Loud>({1, 2}, 3).id);
+        show("emplace list", a);
+        a.emplace<std::string>(3, 'z') += "!";
+        show("emplace text", a);
+        a.reset();
+        show("reset", a);
+        a.reset();
+        a = std::make_any<Loud>(60);
+        show("make", a);
+        a = std::make_any<Loud>({4, 5}, 6);
+        show("make list", a);
+        Loud out = std::any_cast<Loud>(a);
+        std::printf("| %d\n", out.id);
+        Loud taken = std::any_cast<Loud>(std::move(a));
+        std::printf("| %d\n", taken.id);
+        show("after taking", a);
+        std::any_cast<Loud &>(a).id = 70;
+        const Loud &seen = std::any_cast<const Loud &>(a);
+        std::printf("| %d %d\n", seen.id, std::any_cast<Loud &>(a).id);
+        Loud &&last = std::any_cast<Loud &&>(std::move(a));
+        std::printf("| %d\n", last.id);
+        show("temporary", std::any(std::in_place_type<Loud>, 80));
+    }
+    std::printf("| end\n");
+    {
+        std::vector<std::any> many;
+        for (int i = 0; i < 20; ++i) {
+            if (i % 2 == 0) many.push_back(Counted("a text that is too long to be kept inside"));
+            else many.emplace_back(i);
+        }
+        std::vector<std::any> more = many;
+        std::printf("%d ", Counted::alive);
+        many.erase(many.begin(), many.begin() + 10);
+        std::printf("%d ", Counted::alive);
+        more = std::move(many);
+        std::printf("%d ", Counted::alive);
+    }
+    std::printf("%d\n", Counted::alive);
+}
+`,
+    }),
+    tut({
+        id: "t_any_types", stage: 12, status: "supported", title: "T258: types, constraints and casts of std::any",
+        code: c`/* Types, constraints and casts of std::any. */
+#include <any>
+#include <cstdio>
+#include <functional>
+#include <memory>
+#include <string>
+#include <type_traits>
+#include <utility>
+
+struct NoCopy { NoCopy() = default; NoCopy(NoCopy &&) = default; };
+struct Pair { int a, b; };
+struct Explicit { explicit Explicit(const std::any &) {} };
+struct Wide { double d[4]; };
+struct alignas(16) Aligned { char c; };
+template <typename T> struct Tag { int n; };
+enum class Color { red, green };
+
+using std::any;
+template <typename T, typename... A> constexpr bool makes = std::is_constructible<T, A...>::value;
+static_assert(makes<any> && makes<any, any> && makes<any, any &> && makes<any, const any &> && makes<any, const any>, "");
+static_assert(makes<any, int> && makes<any, std::string &> && !makes<any, NoCopy> && !makes<any, std::unique_ptr<int>>, "");
+static_assert(makes<any, std::in_place_type_t<Pair>> && !makes<any, std::in_place_type_t<int>, int, int>, "");
+static_assert(makes<any, std::in_place_type_t<std::string>, int, char> && !makes<any, std::in_place_type_t<NoCopy>>, "");
+static_assert(std::is_convertible<int, any>::value && std::is_convertible<const char *, any>::value, "");
+static_assert(!std::is_convertible<std::in_place_type_t<int>, any>::value, "");
+static_assert(std::is_assignable<any &, int>::value && !std::is_assignable<any &, NoCopy>::value && !std::is_assignable<const any &, int>::value, "");
+static_assert(std::is_copy_constructible<any>::value && std::is_move_constructible<any>::value && std::is_swappable<any>::value, "");
+static_assert(!std::is_trivially_destructible<any>::value && std::is_class<any>::value && !std::is_polymorphic<any>::value, "");
+static_assert(std::is_same<decltype(std::any_cast<int>(std::declval<any &>())), int>::value, "");
+static_assert(std::is_same<decltype(std::any_cast<int &>(std::declval<any &>())), int &>::value, "");
+static_assert(std::is_same<decltype(std::any_cast<const int &>(std::declval<const any &>())), const int &>::value, "");
+static_assert(std::is_same<decltype(std::any_cast<int &&>(std::declval<any>())), int &&>::value, "");
+static_assert(std::is_same<decltype(std::any_cast<int>(std::declval<any *>())), int *>::value, "");
+static_assert(std::is_same<decltype(std::any_cast<int>(std::declval<const any *>())), const int *>::value, "");
+static_assert(std::is_same<decltype(std::any_cast<const int>(std::declval<any *>())), const int *>::value, "");
+static_assert(std::is_same<decltype(std::declval<any &>().emplace<const char (&)[3]>("ab")), const char *&>::value, "");
+static_assert(std::is_same<decltype(std::declval<any &>() = 5), any &>::value, "");
+static_assert(std::is_same<decltype(std::declval<const any &>().has_value()), bool>::value, "");
+
+static int twice(int n) { return n * 2; }
+any global;
+any ready(12);
+
+template <typename T> void keep(const char *name, T value) {
+    any a(value), b(a), c;
+    c = std::move(a);
+    std::printf("%s %d%d%d ", name, a.has_value(), b.has_value(), c.has_value());
+    std::printf("%d%d%d\n", std::any_cast<T>(&b) != nullptr, std::any_cast<const T>(&c) != nullptr, std::any_cast<any>(&b) == nullptr);
+}
+
+int main() {
+    std::printf("%d %d\n", global.has_value(), std::any_cast<int>(ready));
+    keep("char", 'x');
+    keep("long long", 5LL);
+    keep("double", 2.5);
+    keep("pointer", &global);
+    keep("wide", Wide{{1, 2, 3, 4}});
+    keep("aligned", Aligned{'a'});
+    keep("enum", Color::green);
+    keep("string", std::string("s"));
+    keep("shared", std::make_shared<int>(3));
+    keep("function", std::function<int(int)>(twice));
+
+    any a = "text";
+    std::printf("%s %d %d\n", std::any_cast<const char *>(a), std::any_cast<char *>(&a) == nullptr, std::any_cast<std::string>(&a) == nullptr);
+    a = twice;
+    std::printf("%d %d\n", std::any_cast<int (*)(int)>(a)(21), std::any_cast<int(int)>(&a) == nullptr);
+    int numbers[3] = {1, 2, 3};
+    a = numbers;
+    std::printf("%d\n", std::any_cast<int *>(a)[2]);
+    a = [n = 4](int x) { return n * x; };
+    std::printf("%d\n", a.has_value());
+    a = 7;
+    std::printf("%d%d%d%d%d\n", std::any_cast<unsigned>(&a) == nullptr, std::any_cast<long>(&a) == nullptr, std::any_cast<const int>(&a) != nullptr,
+                std::any_cast<volatile int>(&a) != nullptr, std::any_cast<NoCopy>(&a) == nullptr);
+    std::printf("%g %ld\n", (double)std::any_cast<int>(a), (long)std::any_cast<const int>(a));
+    a = Tag<int>{1};
+    std::printf("%d%d\n", std::any_cast<Tag<int>>(&a) != nullptr, std::any_cast<Tag<long>>(&a) != nullptr);
+    any *none = nullptr;
+    const any *none2 = nullptr;
+    std::printf("%d%d\n", std::any_cast<int>(none) == nullptr, std::any_cast<int>(none2) == nullptr);
+
+    any inner(5), copied(inner), nested(std::in_place_type<any>, inner);
+    std::printf("%d %d %d\n", std::any_cast<int>(copied), std::any_cast<any>(&nested) != nullptr, std::any_cast<int>(std::any_cast<any &>(nested)));
+    any big = Wide{{1, 2, 3, 4}}, al = Aligned{'q'};
+    std::printf("%g %c %d %d\n", std::any_cast<Wide &>(big).d[3], std::any_cast<Aligned>(al).c,
+                (int)(reinterpret_cast<std::size_t>(std::any_cast<Aligned>(&al)) % 16), (int)(reinterpret_cast<std::size_t>(std::any_cast<Wide>(&big)) % 8));
+    Explicit ex(a);
+    (void)ex;
+}
+`,
+    }),
+    tut({
+        id: "t_any_programs", stage: 12, status: "supported", title: "T259: programs that use std::any",
+        code: c`/* Programs that use std::any: settings, a table of handlers and a message queue. */
+#include <any>
+#include <cstdio>
+#include <functional>
+#include <map>
+#include <queue>
+#include <string>
+#include <utility>
+#include <vector>
+
+/* ---------- Settings of any type, with a default ---------- */
+
+class Settings {
+    std::map<std::string, std::any> values_;
+public:
+    template <typename T> Settings &set(const std::string &name, T &&value) {
+        values_[name] = std::forward<T>(value);
+        return *this;
+    }
+    template <typename T> T get(const std::string &name, T other) const {
+        auto it = values_.find(name);
+        if (it == values_.end()) return other;
+        const T *found = std::any_cast<T>(&it->second);
+        return found != nullptr ? *found : other;
+    }
+    std::size_t size() const { return values_.size(); }
+};
+
+/* ---------- One handler for each type ---------- */
+
+class Printer {
+    std::vector<std::function<bool(const std::any &, std::string &)>> handlers_;
+public:
+    template <typename T, typename F> void add(F f) {
+        handlers_.push_back([f](const std::any &a, std::string &out) {
+            const T *v = std::any_cast<T>(&a);
+            if (v != nullptr) out += f(*v);
+            return v != nullptr;
+        });
+    }
+    std::string text(const std::any &a) const {
+        std::string out;
+        if (!a.has_value()) return "nothing";
+        for (const auto &h : handlers_) if (h(a, out)) return out;
+        return "?";
+    }
+};
+
+/* ---------- Messages with different contents ---------- */
+
+struct Move { int dx, dy; };
+struct Say { std::string words; };
+struct Message { std::string to; std::any body; };
+
+struct Robot {
+    std::string name;
+    int x = 0, y = 0;
+    std::vector<std::string> said;
+    bool take(const std::any &body) {
+        if (auto *m = std::any_cast<Move>(&body)) { x += m->dx; y += m->dy; return true; }
+        if (auto *s = std::any_cast<Say>(&body)) { said.push_back(s->words); return true; }
+        return false;
+    }
+};
+
+int main() {
+    Settings s;
+    s.set("width", 80).set("title", std::string("main window")).set("scale", 1.5).set("tags", std::vector<int>{1, 2, 3});
+    std::printf("%d %s %g %d\n", s.get("width", 0), s.get<std::string>("title", "none").c_str(), s.get("scale", 1.0),
+                (int)s.get("tags", std::vector<int>()).size());
+    s.set("width", 100L);
+    std::printf("%d %ld %s %d\n", s.get("width", -1), s.get("width", -1L), s.get<std::string>("missing", "default").c_str(), (int)s.size());
+
+    Printer p;
+    p.add<int>([](int i) { return std::to_string(i); });
+    p.add<std::string>([](const std::string &t) { return "\"" + t + "\""; });
+    p.add<std::vector<std::any>>([&p](const std::vector<std::any> &l) {
+        std::string out = "[";
+        for (std::size_t i = 0; i < l.size(); ++i) out += (i != 0 ? ", " : "") + p.text(l[i]);
+        return out + "]";
+    });
+    std::vector<std::any> inner{std::string("deep"), std::any()};
+    std::vector<std::any> list{1, std::string("two"), 3.0, inner};
+    std::printf("%s\n", p.text(list).c_str());
+
+    Robot robots[] = {{"ann"}, {"bob"}};
+    std::queue<Message> queue;
+    queue.push({"ann", Move{2, 3}});
+    queue.push({"bob", Say{"a sentence that does not fit into a short string"}});
+    queue.push({"ann", Move{-1, 4}});
+    queue.push({"ann", 42});
+    queue.push({"bob", Say{"bye"}});
+    int refused = 0;
+    while (!queue.empty()) {
+        Message m = std::move(queue.front());
+        queue.pop();
+        for (Robot &r : robots) if (r.name == m.to && !r.take(m.body)) ++refused;
+    }
+    std::printf("%d,%d %d %s / %s %d\n", robots[0].x, robots[0].y, (int)robots[1].said.size(), robots[1].said[0].c_str(), robots[1].said[1].c_str(), refused);
+}
 `,
     }),
 ];

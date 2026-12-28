@@ -415,7 +415,7 @@ C files. The language checks pass; some standard library checks do not.
 - global objects, C headers and `extern "C"`.
 
 **Working library parts:** `<utility>`, `<initializer_list>`, `<new>`, `<type_traits>`, `<limits>`, `<memory>`,
-`<string>`, `<string_view>`, `<vector>`, `<array>`, `<deque>`, `<list>`, `<forward_list>`, `<stack>`, `<queue>`, `<map>`, `<set>`, `<unordered_map>`, `<unordered_set>`, `<bitset>`, `<optional>`, `<variant>`, `<tuple>`, `<span>`, `<iterator>`, `<algorithm>`, `<numeric>`, `<functional>`, `<complex>`, all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest),
+`<string>`, `<string_view>`, `<vector>`, `<array>`, `<deque>`, `<list>`, `<forward_list>`, `<stack>`, `<queue>`, `<map>`, `<set>`, `<unordered_map>`, `<unordered_set>`, `<bitset>`, `<optional>`, `<variant>`, `<any>`, `<tuple>`, `<span>`, `<iterator>`, `<algorithm>`, `<numeric>`, `<functional>`, `<complex>`, all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest),
 and `std::cout`.
 
 - `long double`, `wchar_t`, `char16_t` and `char32_t` are types of their own, as C++ requires.
@@ -448,6 +448,9 @@ and `std::cout`.
 - `<variant>` has every C++17 name except `bad_variant_access` (exceptions). `get` of another alternative prints
   `variant get: the variant holds another alternative` and stops the program. Assigning a value of another
   alternative builds it in place; libc++ may first make a temporary and move it.
+- `<any>` has every C++17 name except `type()` (RTTI) and `bad_any_cast` (exceptions). `any_cast` to another type
+  prints `any_cast: the any holds another type` and stops the program. Moving an `any` never moves the value inside it;
+  libc++ does that for small types whose move is `noexcept`.
 - `<tuple>` has every C++17 name.
 - `<algorithm>` and `<numeric>` have every C++17 function except the forms that take an execution policy. `sort`, `nth_element`
   and the heap functions leave equal elements in the same order as libc++, and `shuffle` and `sample` pick the
@@ -471,7 +474,7 @@ and `std::cout`.
   output (`wprintf`, `wscanf`, `fgetws` and the rest), and the less common `wcs*` functions.
 - `printf`, `scanf` and `strftime` come from the C library ([section 5](#5-c-library)).
 
-**Not working yet:** `<any>`,
+**Not working yet:**
 string streams, `<chrono>`, `<random>` and the other library headers. The headers are built into
 `wasmicc++`, but programs that use them fail to compile, crash or print wrong results.
 
@@ -782,7 +785,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 61.9 KB (170,925 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 293.5 KB (1,149,650 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 294.7 KB (1,155,330 bytes raw) |
 | `libc` pack | 48.7 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |
