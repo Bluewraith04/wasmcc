@@ -8,6 +8,18 @@ const OUT_C = path.join(ROOT, "lang", "cpp", "cpp_headers.c");
 
 const files = fs.readdirSync(HEADERS_DIR).sort();
 
+const PIECES = /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\b\d[\w.']*|\/\*[^]*?\*\/|\/\/[^\n]*/g;
+
+/** Removes comments, indentation and padding, about 125 KB of the compiler; line numbers stay the same. */
+const shorten = (fname, text) => text
+    .replace(PIECES, (piece) => {
+        if (!piece.startsWith("/")) return piece;
+        if (/\\(\n|$)/.test(piece)) throw new Error(`${fname}: a comment may not contain a continued line`);
+        return " " + piece.replace(/[^\n]/g, "");
+    })
+    .replace(/^[ \t]+|[ \t]+$/gm, "")
+    .replace(/[ \t]+\\$/gm, " \\");
+
 const hSrc = `#ifndef WASMICC_CPP_HEADERS_H
 #define WASMICC_CPP_HEADERS_H
 
@@ -36,7 +48,8 @@ for (let i = 0; i < files.length; i++) {
     const text = fs.readFileSync(path.join(HEADERS_DIR, fname), "utf8").replace(/\r\n/g, "\n");
     if (/[^ ]\\\n/.test(text)) throw new Error(`${fname}: a continued line needs a space before its backslash`);
     if (/R"/.test(text)) throw new Error(`${fname}: raw strings are not supported here, as indentation is removed`);
-    const data = text.replace(/^[ \t]+/gm, ""); // indentation takes about 75 KB of the compiler
+    const data = shorten(fname, text);
+    if (data.split("\n").length !== text.split("\n").length) throw new Error(`${fname}: its line numbers changed`);
     const sym = `cpp_hdr_${i}`;
     const bytes = Buffer.from(data, "utf8");
     const hexLines = [];

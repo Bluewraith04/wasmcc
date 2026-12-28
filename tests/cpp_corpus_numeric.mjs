@@ -6,7 +6,6 @@ export const REF_FILE_STREAMS = ["-D_LIBCPP_HAS_FILESYSTEM=1", fileURLToPath(new
 
 const c = String.raw;
 const AREA = "C++ numerical methods (N series)";
-const LATER = { status: "limitation", note: "needs the finished stream and number headers" };
 const num = (o) => ({ lang: "cpp", area: AREA, stage: 13, status: "supported", ...o });
 
 export const CPP_NUMERIC = [
@@ -153,7 +152,7 @@ int main() {
 `,
     }),
     num({
-        ...LATER, id: "n_all_roots", title: "N06: All roots of a polynomial at once, with std::complex",
+        id: "n_all_roots", title: "N06: All roots of a polynomial at once, with std::complex",
         code: c`#include <cmath>
 #include <complex>
 #include <iomanip>
@@ -277,7 +276,7 @@ int main() {
 `,
     }),
     num({
-        ...LATER, id: "n_jacobi", title: "N09: Jacobi iteration with std::valarray",
+        id: "n_jacobi", title: "N09: Jacobi iteration with std::valarray",
         code: c`#include <iomanip>
 #include <iostream>
 #include <valarray>
@@ -860,7 +859,7 @@ int main() {
 `,
     }),
     num({
-        ...LATER, id: "n_fourier", title: "N26: Fast Fourier transform with std::complex, forward and back",
+        id: "n_fourier", title: "N26: Fast Fourier transform with std::complex, forward and back",
         code: c`#include <cmath>
 #include <complex>
 #include <iomanip>

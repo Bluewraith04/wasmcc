@@ -1394,8 +1394,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "lib_valarray", stage: 13, area: LIB, title: "std::valarray", status: "limitation",
-        note: "does not compile yet (no member with that name)",
+        id: "lib_valarray", stage: 13, area: LIB, title: "std::valarray", status: "supported",
         code: c`#include "tout.h"
 #include <valarray>
 int main() {

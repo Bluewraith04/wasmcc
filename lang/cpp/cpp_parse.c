@@ -3572,7 +3572,7 @@ static wasmicc_cx_expr *name_expr(cx_parser *p, const char *name, wasmicc_span s
                     wasmicc_cx_expr *base_obj;
                     wasmicc_cx_expr *me = cx_alloc_expr(p, WASMICC_CXEXPR_MEMBER, sp);
                     int same_cls;
-                    cx_check_member_access_combined(p, owner, cm, comb_acc, sp);
+                    cx_check_member_access_combined(p, p->cur_class, owner, cm, comb_acc, sp);
                     th->as.ident.sym = p->cur_this_sym;
                     th->type = p->cur_this_sym->type;
                     base_obj = cx_step_to_owner_expr(p, th, 1, p->cur_class, owner, sp);
@@ -3593,7 +3593,7 @@ static wasmicc_cx_expr *name_expr(cx_parser *p, const char *name, wasmicc_span s
                     return me;
                 }
                 if (cm->kind == WASMICC_CXMEM_STATIC_VAR && cm->sym != NULL) {
-                    cx_check_member_access_combined(p, owner, cm, comb_acc, sp);
+                    cx_check_member_access_combined(p, p->cur_class, owner, cm, comb_acc, sp);
                     sym = cm->sym;
                 } else if (((cm->kind == WASMICC_CXMEM_METHOD && cm->sym != NULL) ||
                             cm->kind == WASMICC_CXMEM_TEMPLATE) &&
@@ -3855,7 +3855,7 @@ static wasmicc_cx_expr *class_value(cx_parser *p, const wasmicc_cx_type *rec, si
     p->pos = end + 1u;
     p->pending_gt = 0;
     if (es != NULL) return cx_int_lit(p, es->enum_val, es->type, sp);
-    cx_check_member_access_combined(p, owner, cm, acc, sp);
+    cx_check_member_access_combined(p, rec, owner, cm, acc, sp);
     if (cm->kind == WASMICC_CXMEM_STATIC_VAR) return variable_expr(p, cm->sym, sp);
     return field_of_this(p, rec, owner, cm, sp);
 }
@@ -3952,7 +3952,7 @@ static void check_static_access(cx_parser *p, wasmicc_span sp)
     rec = cx_qualifier_class(p, end);
     if (!cx_type_is_record(rec) || rec->cls == NULL) return;
     cm = cx_find_member_in_hierarchy(rec, p->toks[end].text, WASMICC_CXMEM_STATIC_VAR, &owner, &acc);
-    if (cm != NULL) cx_check_member_access_combined(p, owner, cm, acc, sp);
+    if (cm != NULL) cx_check_member_access_combined(p, rec, owner, cm, acc, sp);
 }
 
 /* Turns each "auto" among the lambda parameters at lparen into the name of a template parameter. */
@@ -4488,7 +4488,7 @@ static wasmicc_cx_expr *parse_primary(cx_parser *p)
                             wasmicc_cx_access comb_acc = WASMICC_CXACC_PUBLIC;
                             const wasmicc_cx_member *cm = cx_find_member_in_hierarchy(tty, mname, -1, &owner, &comb_acc);
                             if (cm != NULL) {
-                                cx_check_member_access_combined(p, owner, cm, comb_acc, t->span);
+                                cx_check_member_access_combined(p, tty, owner, cm, comb_acc, t->span);
                                 if (cm->kind == WASMICC_CXMEM_TYPEDEF && cm->type != NULL) {
                                     tty = cm->type;
                                     continue;
@@ -5366,7 +5366,7 @@ static wasmicc_cx_expr *parse_postfix(cx_parser *p)
                         }
                         if (cm != NULL) {
                             if (cm->kind != WASMICC_CXMEM_METHOD) { /* of functions, the chosen one is checked */
-                                cx_check_member_access_combined(p, owner, cm, comb_acc, msp);
+                                cx_check_member_access_combined(p, lrec, owner, cm, comb_acc, msp);
                             }
                             if (cm->kind == WASMICC_CXMEM_STATIC_VAR && cm->sym != NULL) {
                                 wasmicc_cx_expr *si = cx_alloc_expr(p, WASMICC_CXEXPR_IDENT, msp);
@@ -5388,7 +5388,7 @@ static wasmicc_cx_expr *parse_postfix(cx_parser *p)
                                 cx_collect_hierarchy_methods(lrec, mname, &mc, &mcnt, &mcap, p->arena);
                                 if (cm->is_static && mcnt == 1u && mtd == NULL) {
                                     wasmicc_cx_expr *si = cx_alloc_expr(p, WASMICC_CXEXPR_IDENT, msp);
-                                    cx_check_member_access_combined(p, owner, cm, comb_acc, msp);
+                                    cx_check_member_access_combined(p, lrec, owner, cm, comb_acc, msp);
                                     cx_use_fn(p, cm->sym);
                                     si->as.ident.sym = cm->sym;
                                     si->type = cm->sym->type;
@@ -5561,7 +5561,7 @@ static wasmicc_cx_expr *parse_unary(cx_parser *p)
                 mname = cx_match_kw(p, WASMICC_CPPKW_OPERATOR) ? cx_parse_operator_name(p) : cx_advance(p)->text;
                 cm = cx_find_member_in_hierarchy(rec, mname, -1, &owner, &comb);
                 if (cm != NULL && !cm->is_static) {
-                    if (cm->kind != WASMICC_CXMEM_METHOD) cx_check_member_access_combined(p, owner, cm, comb, sp);
+                    if (cm->kind != WASMICC_CXMEM_METHOD) cx_check_member_access_combined(p, rec, owner, cm, comb, sp);
                     if (cm->kind == WASMICC_CXMEM_FIELD) {
                         uint32_t off = cx_compute_member_offset_in_class(rec, mname);
                         wasmicc_cx_expr *e = cx_alloc_expr(p, WASMICC_CXEXPR_INT_LIT, sp);

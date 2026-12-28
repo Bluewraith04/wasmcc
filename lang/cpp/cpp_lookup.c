@@ -899,11 +899,11 @@ wasmicc_cx_member *cx_find_member_in_hierarchy(
 }
 
 /* Says whether code of class user may use member m of rec. */
-static int class_may_access(const wasmicc_cx_type *user, const wasmicc_cx_type *rec, const wasmicc_cx_member *m)
+static int class_may_access(const wasmicc_cx_type *user, const wasmicc_cx_type *rec, wasmicc_cx_access access)
 {
     size_t i;
     if (rec->c_type != NULL && user->c_type == rec->c_type) return 1;
-    if (m->access == WASMICC_CXACC_PROTECTED && wasmicc_cx_is_derived_from(user, rec, NULL, NULL)) return 1;
+    if (access == WASMICC_CXACC_PROTECTED && wasmicc_cx_is_derived_from(user, rec, NULL, NULL)) return 1;
     if (rec->cls == NULL) return 0;
     for (i = 0u; i < rec->cls->friend_class_count; ++i) {
         const wasmicc_cx_type *fc = rec->cls->friend_classes[i];
@@ -921,20 +921,27 @@ static int class_may_access(const wasmicc_cx_type *user, const wasmicc_cx_type *
     return 0;
 }
 
-/* Reports a member of rec that the code being read may not use; nested classes and lambdas may use what theirs can. */
-void cx_check_member_access(
-    cx_parser *p, const wasmicc_cx_type *rec, const wasmicc_cx_member *m, wasmicc_span sp)
+/* Says whether the code being read may use a member of rec; nested classes and lambdas may use what theirs can. */
+static int code_may_access(const cx_parser *p, const wasmicc_cx_type *rec, wasmicc_cx_access access)
 {
     const cx_scope *s;
     size_t i;
-    if (rec == NULL || m == NULL || m->access == WASMICC_CXACC_PUBLIC) return;
-    if (p->cur_class != NULL && class_may_access(p->cur_class, rec, m)) return;
+    if (access == WASMICC_CXACC_PUBLIC) return 1;
+    if (p->cur_class != NULL && class_may_access(p->cur_class, rec, access)) return 1;
     for (s = p->scope; s != NULL; s = s->parent) {
-        if (s->class_scope != NULL && class_may_access(s->class_scope, rec, m)) return;
+        if (s->class_scope != NULL && class_may_access(s->class_scope, rec, access)) return 1;
     }
     for (i = 0u; p->cur_func_name != NULL && rec->cls != NULL && i < rec->cls->friend_func_count; ++i) {
-        if (rec->cls->friend_funcs[i] != NULL && strcmp(rec->cls->friend_funcs[i], p->cur_func_name) == 0) return;
+        if (rec->cls->friend_funcs[i] != NULL && strcmp(rec->cls->friend_funcs[i], p->cur_func_name) == 0) return 1;
     }
+    return 0;
+}
+
+/* Reports a member of rec that the code being read may not use. */
+void cx_check_member_access(
+    cx_parser *p, const wasmicc_cx_type *rec, const wasmicc_cx_member *m, wasmicc_span sp)
+{
+    if (rec == NULL || m == NULL || code_may_access(p, rec, m->access)) return;
     cx_error_always(p, sp, "cannot access private or protected member", NULL);
 }
 
@@ -942,8 +949,10 @@ void cx_check_member_access(
 void cx_check_fn_access(
     cx_parser *p, const wasmicc_cx_type *rec, const wasmicc_cx_sym *fn, const cx_template_def *td, wasmicc_span sp)
 {
+    const wasmicc_cx_type *named_in = rec;
+    wasmicc_cx_access inherited = WASMICC_CXACC_PUBLIC;
     size_t i;
-    for (; rec != NULL; rec = rec->cls->base_class) {
+    for (; rec != NULL; inherited = wasmicc_cx_combine_access(rec->cls->base_access, inherited), rec = rec->cls->base_class) {
         if (rec->unqual_self != NULL) rec = rec->unqual_self;
         if (rec->cls == NULL) return;
         for (i = 0u; i < rec->cls->member_count; ++i) {
@@ -952,17 +961,21 @@ void cx_check_fn_access(
                 : m->kind == WASMICC_CXMEM_TEMPLATE && m->tmpl_def != NULL &&
                   cx_tmpl_canon((cx_template_def *)m->tmpl_def) == td;
             if (!is_it) continue;
-            cx_check_member_access(p, m->owner_class != NULL ? m->owner_class : rec, m, sp);
+            cx_check_member_access_combined(p, named_in, m->owner_class != NULL ? m->owner_class : rec, m,
+                wasmicc_cx_combine_access(inherited, m->access), sp);
             return;
         }
     }
 }
 
+/* Checks access to member m of owner, found through its derived class named_in, where its access is comb_acc. */
 void cx_check_member_access_combined(
-    cx_parser *p, const wasmicc_cx_type *owner, const wasmicc_cx_member *m,
+    cx_parser *p, const wasmicc_cx_type *named_in, const wasmicc_cx_type *owner, const wasmicc_cx_member *m,
     wasmicc_cx_access comb_acc, wasmicc_span sp)
 {
     if (m == NULL) return;
+    if (named_in != NULL && named_in->unqual_self != NULL) named_in = named_in->unqual_self;
+    if (named_in != NULL && m->access != WASMICC_CXACC_PRIVATE && code_may_access(p, named_in, comb_acc)) return;
     if (p->cur_class != NULL) {
         if (owner != NULL && p->cur_class->c_type != NULL && owner->c_type == p->cur_class->c_type) return;
         if (m->access == WASMICC_CXACC_PROTECTED && owner != NULL &&

@@ -1,65 +1,372 @@
 #ifndef WASMICC_CPP_VALARRAY
 #define WASMICC_CPP_VALARRAY
+#include <cmath>
 #include <cstddef>
-#include <cstdlib>
-#include <cstring>
+#include <initializer_list>
+#include <utility>
+
+namespace std {
+template <typename T> class valarray;
+template <typename T> class slice_array;
+template <typename T> class gslice_array;
+template <typename T> class mask_array;
+template <typename T> class indirect_array;
+class gslice;
+
+class slice {
+    size_t start_ = 0, size_ = 0, stride_ = 0;
+public:
+    slice() = default;
+    slice(size_t start, size_t size, size_t stride) : start_(start), size_(size), stride_(stride) {}
+    size_t start() const { return start_; }
+    size_t size() const { return size_; }
+    size_t stride() const { return stride_; }
+};
+}
+
+namespace __wasmicc {
+/* The places that a slice picks. */
+struct slice_places {
+    std::slice s;
+    std::size_t size() const { return s.size(); }
+    std::size_t operator[](std::size_t i) const { return s.start() + i * s.stride(); }
+};
+}
+
 namespace std {
 template <typename T>
 class valarray {
-    T *data_;
-    size_t size_;
-public:
-    valarray() : data_(nullptr), size_(0) {}
-    valarray(size_t n) : data_(nullptr), size_(n) {
-        if (n > 0) {
-            data_ = static_cast<T *>(::malloc(n * sizeof(T)));
-            if (!data_) __builtin_trap();
-            ::memset(data_, 0, n * sizeof(T));
-        }
+    T *data_ = nullptr;
+    size_t size_ = 0;
+
+    void make(size_t n) {
+        data_ = n > 0 ? new T[n]() : nullptr;
+        size_ = n;
     }
-    valarray(const T &val, size_t n) : data_(nullptr), size_(n) {
-        if (n > 0) {
-            data_ = static_cast<T *>(::malloc(n * sizeof(T)));
-            if (!data_) __builtin_trap();
-            for (size_t i = 0; i < n; ++i) data_[i] = val;
-        }
+    template <typename Places> void copy_from(const T *data, const Places &at) {
+        make(at.size());
+        for (size_t i = 0; i < size_; ++i) data_[i] = data[at[i]];
     }
-    valarray(const valarray &o) : data_(nullptr), size_(o.size_) {
-        if (size_ > 0) {
-            data_ = static_cast<T *>(::malloc(size_ * sizeof(T)));
-            if (!data_) __builtin_trap();
-            for (size_t i = 0; i < size_; ++i) data_[i] = o.data_[i];
-        }
-    }
-    ~valarray() { if (data_) ::free(data_); }
-    valarray &operator=(const valarray &o) {
-        if (this != &o) {
-            if (data_) ::free(data_);
-            size_ = o.size_;
-            data_ = size_ > 0 ? static_cast<T *>(::malloc(size_ * sizeof(T))) : nullptr;
-            if (size_ > 0 && !data_) __builtin_trap();
-            for (size_t i = 0; i < size_; ++i) data_[i] = o.data_[i];
-        }
+    template <typename Part> valarray &assign_part(const Part &part) {
+        valarray v(part);
+        swap(v);
         return *this;
     }
-    size_t size() const { return size_; }
-    T &operator[](size_t i) { return data_[i]; }
+    static valarray<size_t> places(const valarray<bool> &mask) {
+        size_t n = 0;
+        for (size_t i = 0; i < mask.size(); ++i) n += mask[i];
+        valarray<size_t> at(n);
+        n = 0;
+        for (size_t i = 0; i < mask.size(); ++i) if (mask[i]) at[n++] = i;
+        return at;
+    }
+public:
+    using value_type = T;
+
+    valarray() {}
+    explicit valarray(size_t n) { make(n); }
+    valarray(const T &v, size_t n) {
+        make(n);
+        *this = v;
+    }
+    valarray(const T *from, size_t n) { copy_from(from, __wasmicc::slice_places{ slice(0, n, 1) }); }
+    valarray(const valarray &o) : valarray(o.data_, o.size_) {}
+    valarray(valarray &&o) noexcept { swap(o); }
+    valarray(initializer_list<T> list) : valarray(list.begin(), list.size()) {}
+    valarray(const slice_array<T> &part) { copy_from(part.data_, part.at_); }
+    valarray(const gslice_array<T> &part) { copy_from(part.data_, part.at_); }
+    valarray(const mask_array<T> &part) { copy_from(part.data_, part.at_); }
+    valarray(const indirect_array<T> &part) { copy_from(part.data_, part.at_); }
+    ~valarray() { delete[] data_; }
+
+    valarray &operator=(const valarray &o) {
+        if (this == &o) return *this;
+        if (size_ != o.size_) return *this = valarray(o);
+        for (size_t i = 0; i < size_; ++i) data_[i] = o.data_[i];
+        return *this;
+    }
+    valarray &operator=(valarray &&o) noexcept {
+        valarray v(std::move(o));
+        swap(v);
+        return *this;
+    }
+    valarray &operator=(initializer_list<T> list) { return *this = valarray(list); }
+    valarray &operator=(const T &v) {
+        for (size_t i = 0; i < size_; ++i) data_[i] = v;
+        return *this;
+    }
+    valarray &operator=(const slice_array<T> &part) { return assign_part(part); }
+    valarray &operator=(const gslice_array<T> &part) { return assign_part(part); }
+    valarray &operator=(const mask_array<T> &part) { return assign_part(part); }
+    valarray &operator=(const indirect_array<T> &part) { return assign_part(part); }
+
     const T &operator[](size_t i) const { return data_[i]; }
+    T &operator[](size_t i) { return data_[i]; }
+    valarray operator[](slice s) const { return const_cast<valarray &>(*this)[s]; }
+    slice_array<T> operator[](slice s) { return slice_array<T>(data_, __wasmicc::slice_places{ s }); }
+    valarray operator[](const gslice &s) const;
+    gslice_array<T> operator[](const gslice &s);
+    valarray operator[](const valarray<bool> &mask) const { return const_cast<valarray &>(*this)[mask]; }
+    mask_array<T> operator[](const valarray<bool> &mask) { return mask_array<T>(data_, places(mask)); }
+    valarray operator[](const valarray<size_t> &at) const { return const_cast<valarray &>(*this)[at]; }
+    indirect_array<T> operator[](const valarray<size_t> &at) { return indirect_array<T>(data_, at); }
+
+    valarray operator+() const { return *this; }
+    valarray operator-() const {
+        valarray v(*this);
+        for (size_t i = 0; i < size_; ++i) v.data_[i] = -data_[i];
+        return v;
+    }
+    valarray operator~() const {
+        valarray v(*this);
+        for (size_t i = 0; i < size_; ++i) v.data_[i] = ~data_[i];
+        return v;
+    }
+    valarray<bool> operator!() const {
+        valarray<bool> v(size_);
+        for (size_t i = 0; i < size_; ++i) v[i] = !data_[i];
+        return v;
+    }
+
+#define __WASMICC_ASSIGN(op) \
+    valarray &operator op(const T &v) { for (size_t i = 0; i < size_; ++i) data_[i] op v; return *this; } \
+    valarray &operator op(const valarray &v) { for (size_t i = 0; i < size_; ++i) data_[i] op v.data_[i]; return *this; }
+    __WASMICC_ASSIGN(+=)
+    __WASMICC_ASSIGN(-=)
+    __WASMICC_ASSIGN(*=)
+    __WASMICC_ASSIGN(/=)
+    __WASMICC_ASSIGN(%=)
+    __WASMICC_ASSIGN(^=)
+    __WASMICC_ASSIGN(&=)
+    __WASMICC_ASSIGN(|=)
+    __WASMICC_ASSIGN(<<=)
+    __WASMICC_ASSIGN(>>=)
+#undef __WASMICC_ASSIGN
+
+    void swap(valarray &o) noexcept {
+        std::swap(data_, o.data_);
+        std::swap(size_, o.size_);
+    }
+    size_t size() const { return size_; }
     T sum() const {
-        T s = 0;
-        for (size_t i = 0; i < size_; ++i) s = s + data_[i];
-        return s;
+        if (size_ == 0) return T();
+        T v = data_[0];
+        for (size_t i = 1; i < size_; ++i) v += data_[i];
+        return v;
     }
-    valarray operator+(const valarray &o) const {
-        valarray out(size_);
-        for (size_t i = 0; i < size_; ++i) out[i] = data_[i] + o.data_[i];
-        return out;
+    T min() const {
+        if (size_ == 0) return T();
+        size_t best = 0;
+        for (size_t i = 1; i < size_; ++i) if (data_[i] < data_[best]) best = i;
+        return data_[best];
     }
-    valarray operator*(const valarray &o) const {
-        valarray out(size_);
-        for (size_t i = 0; i < size_; ++i) out[i] = data_[i] * o.data_[i];
-        return out;
+    T max() const {
+        if (size_ == 0) return T();
+        size_t best = 0;
+        for (size_t i = 1; i < size_; ++i) if (data_[best] < data_[i]) best = i;
+        return data_[best];
     }
+    valarray shift(int by) const {
+        valarray v(size_);
+        const long long n = static_cast<long long>(size_);
+        for (long long i = 0; i < n; ++i) if (i + by >= 0 && i + by < n) v.data_[i] = data_[i + by];
+        return v;
+    }
+    valarray cshift(int by) const {
+        valarray v(size_);
+        const long long n = static_cast<long long>(size_);
+        for (long long i = 0; i < n; ++i) v.data_[i] = data_[((i + by) % n + n) % n];
+        return v;
+    }
+    valarray apply(T f(T)) const {
+        valarray v(size_);
+        for (size_t i = 0; i < size_; ++i) v.data_[i] = f(data_[i]);
+        return v;
+    }
+    valarray apply(T f(const T &)) const {
+        valarray v(size_);
+        for (size_t i = 0; i < size_; ++i) v.data_[i] = f(data_[i]);
+        return v;
+    }
+    void resize(size_t n, T v = T()) { *this = valarray(v, n); }
 };
+
+template <typename T, size_t N> valarray(const T (&)[N], size_t) -> valarray<T>;
+}
+
+namespace __wasmicc {
+/* Applies an assignment to the chosen elements of a valarray. */
+#define __WASMICC_ASSIGN_PART(op) \
+    void operator op(const std::valarray<T> &v) const { for (std::size_t i = 0; i < at_.size(); ++i) data_[at_[i]] op v[i]; }
+
+/* The chosen elements of a valarray, which can be changed together. */
+template <typename T, typename Places>
+class valarray_part {
+protected:
+    T *data_;
+    Places at_;
+    valarray_part(T *data, Places at) : data_(data), at_(std::move(at)) {}
+    valarray_part(const valarray_part &) = default;
+    const valarray_part &operator=(const valarray_part &o) const {
+        for (std::size_t i = 0; i < at_.size(); ++i) data_[at_[i]] = o.data_[o.at_[i]];
+        return *this;
+    }
+public:
+    using value_type = T;
+    void operator=(const T &v) const { for (std::size_t i = 0; i < at_.size(); ++i) data_[at_[i]] = v; }
+    __WASMICC_ASSIGN_PART(=)
+    __WASMICC_ASSIGN_PART(+=)
+    __WASMICC_ASSIGN_PART(-=)
+    __WASMICC_ASSIGN_PART(*=)
+    __WASMICC_ASSIGN_PART(/=)
+    __WASMICC_ASSIGN_PART(%=)
+    __WASMICC_ASSIGN_PART(^=)
+    __WASMICC_ASSIGN_PART(&=)
+    __WASMICC_ASSIGN_PART(|=)
+    __WASMICC_ASSIGN_PART(<<=)
+    __WASMICC_ASSIGN_PART(>>=)
+};
+#undef __WASMICC_ASSIGN_PART
+}
+
+namespace std {
+#define __WASMICC_PART(name, Places) \
+template <typename T> \
+class name : public __wasmicc::valarray_part<T, Places> { \
+    using Part = __wasmicc::valarray_part<T, Places>; \
+    friend class valarray<T>; \
+    name(T *data, Places at) : Part(data, std::move(at)) {} \
+public: \
+    name(const name &) = default; \
+    using Part::operator=; \
+    const name &operator=(const name &o) const { Part::operator=(o); return *this; } \
+};
+__WASMICC_PART(slice_array, __wasmicc::slice_places)
+__WASMICC_PART(gslice_array, valarray<size_t>)
+__WASMICC_PART(mask_array, valarray<size_t>)
+__WASMICC_PART(indirect_array, valarray<size_t>)
+#undef __WASMICC_PART
+
+
+/* Picks a block with several sizes and strides; the last one changes fastest. */
+class gslice {
+    size_t start_ = 0;
+    valarray<size_t> size_, stride_;
+    template <typename T> friend class valarray;
+    valarray<size_t> places() const {
+        size_t n = size_.size() != 0;
+        for (size_t i = 0; i < size_.size(); ++i) n *= size_[i];
+        valarray<size_t> at(start_, n);
+        for (size_t i = 0; i < n; ++i) {
+            size_t left = i;
+            for (size_t k = size_.size(); k-- > 0; left /= size_[k]) at[i] += left % size_[k] * stride_[k];
+        }
+        return at;
+    }
+public:
+    gslice() = default;
+    gslice(size_t start, const valarray<size_t> &size, const valarray<size_t> &stride) : start_(start), size_(size), stride_(stride) {}
+    size_t start() const { return start_; }
+    valarray<size_t> size() const { return size_; }
+    valarray<size_t> stride() const { return stride_; }
+};
+template <typename T> valarray<T> valarray<T>::operator[](const gslice &s) const { return const_cast<valarray &>(*this)[s]; }
+template <typename T> gslice_array<T> valarray<T>::operator[](const gslice &s) { return gslice_array<T>(data_, s.places()); }
+
+template <typename T> void swap(valarray<T> &x, valarray<T> &y) noexcept { x.swap(y); }
+template <typename T> T *begin(valarray<T> &v) { return v.size() == 0 ? nullptr : &v[0]; }
+template <typename T> const T *begin(const valarray<T> &v) { return v.size() == 0 ? nullptr : &v[0]; }
+template <typename T> T *end(valarray<T> &v) { return begin(v) + v.size(); }
+template <typename T> const T *end(const valarray<T> &v) { return begin(v) + v.size(); }
+
+/* A valarray that is about to end is changed in place, so chains such as a * b + c copy only once. */
+#define __WASMICC_BINARY(op) \
+template <typename T> valarray<T> operator op(valarray<T> x, const valarray<T> &y) { \
+    x op##= y; \
+    return x; \
+} \
+template <typename T> valarray<T> operator op(valarray<T> x, const typename valarray<T>::value_type &y) { \
+    x op##= y; \
+    return x; \
+} \
+template <typename T> valarray<T> operator op(const typename valarray<T>::value_type &x, valarray<T> y) { \
+    for (size_t i = 0; i < y.size(); ++i) y[i] = x op y[i]; \
+    return y; \
+}
+__WASMICC_BINARY(+)
+__WASMICC_BINARY(-)
+__WASMICC_BINARY(*)
+__WASMICC_BINARY(/)
+__WASMICC_BINARY(%)
+__WASMICC_BINARY(^)
+__WASMICC_BINARY(&)
+__WASMICC_BINARY(|)
+__WASMICC_BINARY(<<)
+__WASMICC_BINARY(>>)
+#undef __WASMICC_BINARY
+
+#define __WASMICC_COMPARE(op) \
+template <typename T> valarray<bool> operator op(const valarray<T> &x, const valarray<T> &y) { \
+    valarray<bool> v(x.size()); \
+    for (size_t i = 0; i < v.size(); ++i) v[i] = x[i] op y[i]; \
+    return v; \
+} \
+template <typename T> valarray<bool> operator op(const valarray<T> &x, const typename valarray<T>::value_type &y) { \
+    valarray<bool> v(x.size()); \
+    for (size_t i = 0; i < v.size(); ++i) v[i] = x[i] op y; \
+    return v; \
+} \
+template <typename T> valarray<bool> operator op(const typename valarray<T>::value_type &x, const valarray<T> &y) { \
+    valarray<bool> v(y.size()); \
+    for (size_t i = 0; i < v.size(); ++i) v[i] = x op y[i]; \
+    return v; \
+}
+__WASMICC_COMPARE(==)
+__WASMICC_COMPARE(!=)
+__WASMICC_COMPARE(<)
+__WASMICC_COMPARE(>)
+__WASMICC_COMPARE(<=)
+__WASMICC_COMPARE(>=)
+__WASMICC_COMPARE(&&)
+__WASMICC_COMPARE(||)
+#undef __WASMICC_COMPARE
+
+#define __WASMICC_EACH(fn) \
+template <typename T> valarray<T> fn(valarray<T> x) { \
+    for (size_t i = 0; i < x.size(); ++i) x[i] = fn(x[i]); \
+    return x; \
+}
+__WASMICC_EACH(abs)
+__WASMICC_EACH(acos)
+__WASMICC_EACH(asin)
+__WASMICC_EACH(atan)
+__WASMICC_EACH(cos)
+__WASMICC_EACH(cosh)
+__WASMICC_EACH(exp)
+__WASMICC_EACH(log)
+__WASMICC_EACH(log10)
+__WASMICC_EACH(sin)
+__WASMICC_EACH(sinh)
+__WASMICC_EACH(sqrt)
+__WASMICC_EACH(tan)
+__WASMICC_EACH(tanh)
+#undef __WASMICC_EACH
+
+#define __WASMICC_EACH_TWO(fn) \
+template <typename T> valarray<T> fn(valarray<T> x, const valarray<T> &y) { \
+    for (size_t i = 0; i < x.size(); ++i) x[i] = fn(x[i], y[i]); \
+    return x; \
+} \
+template <typename T> valarray<T> fn(valarray<T> x, const typename valarray<T>::value_type &y) { \
+    for (size_t i = 0; i < x.size(); ++i) x[i] = fn(x[i], y); \
+    return x; \
+} \
+template <typename T> valarray<T> fn(const typename valarray<T>::value_type &x, valarray<T> y) { \
+    for (size_t i = 0; i < y.size(); ++i) y[i] = fn(x, y[i]); \
+    return y; \
+}
+__WASMICC_EACH_TWO(atan2)
+__WASMICC_EACH_TWO(pow)
+#undef __WASMICC_EACH_TWO
 }
 #endif

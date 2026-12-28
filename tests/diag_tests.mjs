@@ -185,6 +185,41 @@ int main() {
 `;
 
 /** Checks that a program gives the wanted errors on exactly the lines marked "bad". */
+const FRIEND_USE_CPP = `class Base {
+    int hidden = 1;
+protected:
+    int kept = 2;
+    int twice() const { return kept * 2; }
+    static int shared;
+};
+int Base::shared = 3;
+class Open : public Base { friend class User; friend int read(const Open &); };
+class Closed : private Base { friend class User; };
+class Plain : public Base {};
+class User {
+public:
+    int good(Open &o, Closed &c) { return o.kept + o.twice() + Open::shared + c.kept + c.twice(); }
+    int bad(Open &o, Base &b, Plain &p) {
+        int n = 0;
+        n += o.hidden; /* bad */
+        n += b.kept; /* bad */
+        n += p.kept; /* bad */
+        n += p.twice(); /* bad */
+        n += Plain::shared; /* bad */
+        return n;
+    }
+};
+int read(const Open &o) { return o.kept; }
+int other(const Open &o) {
+    return o.kept; /* bad */
+}
+int main() {
+    Open o;
+    Closed c;
+    return User().good(o, c) + read(o);
+}
+`;
+
 const ENDLESS_TEMPLATES_CPP = `struct S {};
 template <typename T> T &&make();
 template <typename A, typename B, typename = decltype(make<A &>() << make<B>())> /* bad */
@@ -279,6 +314,7 @@ function checkBadLines(id, code, message, { WASMICCPP, OUT_DIR, fail }) {
 
 export async function runDiagTests({ WASMICC, WASMICCPP, OUT_DIR, fail }) {
     checkBadLines("private_use", PRIVATE_USE_CPP, "cannot access private or protected member", { WASMICCPP, OUT_DIR, fail });
+    checkBadLines("friend_use", FRIEND_USE_CPP, "cannot access private or protected member", { WASMICCPP, OUT_DIR, fail });
     checkBadLines("union_use", UNION_USE_CPP, "no matching constructor|call to deleted constructor", { WASMICCPP, OUT_DIR, fail });
     checkBadLines("constant_args", CONSTANT_ARGS_CPP, "non-type template argument is not a constant expression", { WASMICCPP, OUT_DIR, fail });
     checkBadLines("narrow_values", NARROW_VALUES_CPP, "a value in braces must fit", { WASMICCPP, OUT_DIR, fail });

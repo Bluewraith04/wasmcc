@@ -544,7 +544,7 @@ wasmicc_cx_member *cx_find_member_in_hierarchy(
 void cx_check_member_access(
     cx_parser *p, const wasmicc_cx_type *rec, const wasmicc_cx_member *m, wasmicc_span sp);
 void cx_check_member_access_combined(
-    cx_parser *p, const wasmicc_cx_type *owner, const wasmicc_cx_member *m,
+    cx_parser *p, const wasmicc_cx_type *named_in, const wasmicc_cx_type *owner, const wasmicc_cx_member *m,
     wasmicc_cx_access comb_acc, wasmicc_span sp);
 void cx_check_fn_access(
     cx_parser *p, const wasmicc_cx_type *rec, const wasmicc_cx_sym *fn, const cx_template_def *td, wasmicc_span sp);

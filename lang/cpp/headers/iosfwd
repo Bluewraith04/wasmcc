@@ -51,5 +51,19 @@ using filebuf = basic_filebuf<char>;
 using ifstream = basic_ifstream<char>;
 using ofstream = basic_ofstream<char>;
 using fstream = basic_fstream<char>;
+
+using wios = basic_ios<wchar_t>;
+using wstreambuf = basic_streambuf<wchar_t>;
+using wistream = basic_istream<wchar_t>;
+using wostream = basic_ostream<wchar_t>;
+using wiostream = basic_iostream<wchar_t>;
+using wstringbuf = basic_stringbuf<wchar_t>;
+using wistringstream = basic_istringstream<wchar_t>;
+using wostringstream = basic_ostringstream<wchar_t>;
+using wstringstream = basic_stringstream<wchar_t>;
+using wfilebuf = basic_filebuf<wchar_t>;
+using wifstream = basic_ifstream<wchar_t>;
+using wofstream = basic_ofstream<wchar_t>;
+using wfstream = basic_fstream<wchar_t>;
 }
 #endif

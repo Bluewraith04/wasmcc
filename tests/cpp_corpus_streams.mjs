@@ -678,7 +678,7 @@ int main() {
 `,
     }),
     tut({
-        ...LATER, id: "t_complex_numbers", title: "T285: Arithmetic, functions and printing of std::complex",
+        id: "t_complex_numbers", title: "T285: Arithmetic, functions and printing of std::complex",
         stdin: "(1.5,-2) 3 (4)",
         code: c`#include <complex>
 #include <iomanip>
@@ -702,7 +702,7 @@ int main() {
 `,
     }),
     tut({
-        ...LATER, id: "t_ratio_valarray", title: "T286: std::ratio and std::valarray",
+        id: "t_ratio_valarray", title: "T286: std::ratio and std::valarray",
         code: c`#include <iostream>
 #include <ratio>
 #include <valarray>
@@ -3727,6 +3727,403 @@ int main() {
     int rounds = 0;
     for (at->a = 0; at->a != 7; ++at->a) ++rounds;
     std::printf("%d\n", rounds);
+}
+`,
+    }),
+    tut({
+        id: "t_complex_types", title: "T321: std::complex of every number type: operators, literals, reading and printing",
+        code: c`#include <complex>
+#include <iomanip>
+#include <iostream>
+#include <sstream>
+#include <type_traits>
+#include <vector>
+using namespace std;
+using namespace std::complex_literals;
+
+template <typename T> static void arithmetic(const char *name) {
+    using C = complex<T>;
+    C a(3, -4), b(1, 2), none, whole = T(5);
+    const T k = 2;
+    cout << name << ": " << a + b << a - b << a * b << a / b << +a << -a << none << whole << '\n';
+    cout << a + k << a - k << a * k << a / k << k + a << k - a << k * a << (C(k) / b == k / b) << '\n';
+    C c = a;
+    c += b, c -= T(1), c *= b, c /= T(5);
+    cout << c;
+    c = T(7);
+    cout << c;
+    c *= c;
+    c.imag(-3);
+    c.real(c.real() + 1);
+    cout << c << ' ' << real(c) << ' ' << imag(c) << ' ' << (a == b) << (a != b) << (whole == T(5)) << (T(5) == whole) << (whole != k) << (k != whole) << '\n';
+    static_assert(is_same_v<typename C::value_type, T>);
+    static_assert(sizeof(C) == 2 * sizeof(T));
+}
+
+struct Counter {
+    int v = 0;
+    Counter(int n = 0) : v(n) {}
+    Counter &operator+=(const Counter &o) { v += o.v; return *this; }
+};
+
+int main() {
+    arithmetic<double>("double");
+    arithmetic<float>("float");
+    arithmetic<long double>("long double");
+    complex<float> f = { 1.5f, 2.5f };
+    complex<double> d = f;
+    complex<float> narrow(d);
+    d += f;
+    d = f;
+    d *= complex<long double>(2, 0);
+    cout << d << narrow << complex<double>(complex<long double>(1, 2)) << '\n';
+    cout << 2i + 1.5 << 1.5i * 2i << 3if << 2.5if << (3.0L + 4il == complex<long double>(3, 4)) << 1.25il << '\n';
+    static_assert(is_same_v<decltype(1i), complex<double>> && is_same_v<decltype(1if), complex<float>> && is_same_v<decltype(1.0il), complex<long double>>);
+    static_assert(is_same_v<decltype(conj(3)), complex<double>> && is_same_v<decltype(real(2.0f)), float> && is_same_v<decltype(norm(3)), double>);
+    static_assert(is_same_v<decltype(pow(complex<float>(), 2)), complex<double>> && is_same_v<decltype(pow(2.0f, complex<float>())), complex<float>>);
+    static_assert(is_convertible_v<complex<float>, complex<double>> && !is_convertible_v<complex<double>, complex<float>>);
+    constexpr complex<double> fixed_one(1, -1);
+    static_assert(fixed_one.real() == 1 && fixed_one.imag() == -1 && fixed_one == complex<double>(1, -1));
+    cout << real(4) << imag(4) << ' ' << arg(-1.0) << ' ' << arg(2) << ' ' << norm(3) << ' ' << conj(2.5) << proj(-1.5) << '\n';
+
+    complex<int> grid(2, 3), step(0, 1);
+    for (int i = 0; i < 4; ++i) cout << (grid *= step);
+    cout << grid + step << grid - 1 << grid / complex<int>(1, 1) << norm(grid) << '\n';
+    complex<Counter> counts(1, 2);
+    counts += complex<Counter>(3, 4);
+    cout << counts.real().v << counts.imag().v << '\n';
+
+    cout << fixed << setprecision(2) << setw(16) << d << '|' << left << setw(16) << setfill('*') << d << '|' << showpos << d << noshowpos << '\n';
+    double parts[2] = { 1, 2 };
+    reinterpret_cast<complex<double> &>(parts) *= 2.0;
+    cout << parts[0] << ' ' << parts[1] << ' ' << reinterpret_cast<double (&)[2]>(d)[1] << '\n';
+
+    for (const char *text : { "(1,2)", " ( 3 , 4 ) x", "5.5", "(6)", "(7,8", "(9;1)", "(,1)", "abc", "" }) {
+        istringstream in(text);
+        complex<double> v(-1, -1);
+        in >> v;
+        cout << v << (in.fail() ? " fail" : " ok") << (in.eof() ? " eof" : "") << "; ";
+    }
+    cout << '\n';
+    wostringstream wide;
+    wide << complex<double>(1, 2);
+    cout << wide.str().size() << '\n';
+}
+`,
+    }),
+    tut({
+        id: "t_complex_functions", title: "T322: Every function of std::complex, with infinities and NaN",
+        code: c`#include <cmath>
+#include <complex>
+#include <iomanip>
+#include <iostream>
+#include <limits>
+using C = std::complex<double>;
+
+static void part(double v) {
+    if (std::isnan(v)) std::cout << "nan";
+    else std::cout << (v == 0 && !std::signbit(v) ? 0.0 : v);
+}
+template <typename T> static void show(const std::complex<T> &z) {
+    std::cout << " (";
+    part(double(z.real()));
+    std::cout << ',';
+    part(double(z.imag()));
+    std::cout << ')';
+}
+/* Shows parts that are almost 0 as 0. */
+template <typename T> static void near(const std::complex<T> &z) {
+    const T re = z.real(), im = z.imag();
+    show(std::complex<T>(std::abs(re) < T(1e-7) ? T(0) : re, std::abs(im) < T(1e-7) ? T(0) : im));
+}
+template <typename T> static void all(const std::complex<T> &z) {
+    const bool far = std::isinf(z.real()) != std::isinf(z.imag()) && !std::isnan(z.real()) && !std::isnan(z.imag());
+    near(sqrt(z)), near(exp(z)), show(log(z)), show(log10(z)), show(proj(z)), show(conj(z));
+    std::cout << "\n ";
+    if (!far) near(sin(z)), near(cos(z));
+    near(tan(z)), near(asin(z)), near(acos(z)), near(atan(z));
+    std::cout << "\n ";
+    if (!far) near(sinh(z)), near(cosh(z));
+    near(tanh(z)), show(asinh(z)), show(acosh(z)), show(atanh(z));
+    std::cout << "\n  ";
+    part(double(abs(z)));
+    std::cout << ' ';
+    part(double(arg(z)));
+    std::cout << ' ';
+    part(double(norm(z)));
+    std::cout << '\n';
+}
+
+int main() {
+    const double inf = std::numeric_limits<double>::infinity(), nan = std::nan("");
+    std::cout << std::setprecision(10);
+    for (C z : { C(1.5, -2), C(-0.3, 0.7), C(-4, 0), C(-4, -0.0), C(0, 1), C(1, 0), C(-1, 0), C(20, 3) }) {
+        std::cout << z << ':';
+        all(z);
+    }
+    std::cout << std::setprecision(4);
+    for (std::complex<float> z : { std::complex<float>(1.5f, -2), std::complex<float>(-0.25f, 0.5f) }) {
+        std::cout << z << ':';
+        all(z);
+    }
+    std::cout << "special\n";
+    const double odd[] = { 0, -0.0, 1, -1, inf, -inf, nan };
+    for (double re : odd) for (double im : odd) {
+        part(re);
+        std::cout << ',';
+        part(im);
+        std::cout << ':';
+        all(C(re, im));
+    }
+    std::cout << "products and quotients\n";
+    for (double re : odd) for (double im : odd) {
+        const C z(re, im);
+        show(z * C(2, -1)), show(z * C(inf, 1)), show(z * C(nan, inf)), show(z / C(2, 0)), show(z / C(0, 0)), show(z / C(1, -inf)), show(C(1, 2) / z);
+        std::cout << '\n';
+    }
+    show(C(1e300, 1e300) / C(1e300, -1e300)), show(C(1e-300, 2e-300) / C(3e-300, 1e-300)), show(C(1e200, 1) * C(1e200, 1));
+    std::cout << "\npow";
+    show(pow(C(1, 2), C(0.5, -1))), show(pow(C(1, 2), 3)), show(pow(2.0, C(0, 1))), show(pow(C(0, 1), 2.0)), show(pow(C(-8, 0), 1.0 / 3));
+    std::cout << "\npolar";
+    show(std::polar(2.0)), show(std::polar(2.0, 1.0)), show(std::polar(-1.0, 1.0)), show(std::polar(inf, 0.0)), show(std::polar(inf, nan)), show(std::polar(1.0, inf)), show(std::polar(0.0, 5.0));
+    std::cout << '\n';
+}
+`,
+    }),
+    tut({
+        id: "t_valarray_all", title: "T323: Constructors, operators and members of std::valarray",
+        code: c`#include <algorithm>
+#include <iostream>
+#include <iterator>
+#include <numeric>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <valarray>
+using namespace std;
+
+template <typename T> static void show(const char *name, const valarray<T> &v) {
+    cout << name << " [" << v.size() << "]:";
+    for (const T &x : v) cout << ' ' << x;
+    cout << '\n';
+}
+static int twice(int x) { return 2 * x; }
+static int minus_one(const int &x) { return x - 1; }
+
+int main() {
+    const int raw[] = { 4, 8, 15, 16, 23, 42 };
+    valarray<int> none, zeros(3), filled(7, 2), from(raw, 6), list = { 1, 2, 3 }, copy = from, moved = std::move(copy);
+    show("none", none), show("zeros", zeros), show("filled", filled), show("from", from), show("list", list), show("moved", moved);
+    valarray guessed(raw, 4);
+    static_assert(is_same_v<decltype(guessed), valarray<int>> && is_same_v<valarray<int>::value_type, int>);
+    show("guessed", guessed);
+
+    const valarray<int> a = { 12, 7, -5, 9 }, b = { 3, 2, 4, 1 };
+    show("a + b", valarray<int>(a + b)), show("a - b", valarray<int>(a - b)), show("a * b", valarray<int>(a * b));
+    show("a / b", valarray<int>(a / b)), show("a % b", valarray<int>(a % b)), show("a ^ b", valarray<int>(a ^ b));
+    show("a & b", valarray<int>(a & b)), show("a | b", valarray<int>(a | b)), show("a << b", valarray<int>((a + 5) << b)), show("a >> b", valarray<int>(a >> b));
+    show("a + 1", valarray<int>(a + 1)), show("20 - a", valarray<int>(20 - a)), show("100 / b", valarray<int>(100 / b)), show("9 % b", valarray<int>(9 % b));
+    show("1 << b", valarray<int>(1 << b)), show("-a", valarray<int>(-a)), show("+a", valarray<int>(+a)), show("~a", valarray<int>(~a));
+    show("!(a > 8)", valarray<bool>(!(a > 8)));
+    show("a == b", valarray<bool>(a == b)), show("a != 7", valarray<bool>(a != 7)), show("a < b", valarray<bool>(a < b)), show("3 <= b", valarray<bool>(3 <= b));
+    show("a >= b", valarray<bool>(a >= b)), show("and", valarray<bool>(a > 0 && b > 1)), show("or", valarray<bool>(a < 0 || b == 1)), show("and one", valarray<bool>((a > 0) && true));
+
+    valarray<int> c = a;
+    c += b, c -= 1, c *= b, c /= 2, c %= 50, c ^= b, c |= 1, c &= 63, c <<= 2, c >>= b;
+    show("changed", c);
+    c += 1, c *= 2, c /= b, c -= b, c %= b, c ^= 5, c |= b, c &= b, c <<= b, c >>= 1;
+    show("changed again", c);
+    cout << a.sum() << ' ' << a.min() << ' ' << a.max() << ' ' << (a * b).sum() << ' ' << (a - b).max() << '\n';
+
+    show("shift 1", a.shift(1)), show("shift -2", a.shift(-2)), show("shift 9", a.shift(9)), show("shift 0", a.shift(0));
+    show("cshift 1", a.cshift(1)), show("cshift -1", a.cshift(-1)), show("cshift 6", a.cshift(6)), show("cshift -7", a.cshift(-7));
+    show("apply", a.apply(twice)), show("apply ref", a.apply(minus_one)), show("apply lambda", a.apply([](int x) { return x * x; }));
+
+    c = { 5, 1, 4 };
+    show("list again", c);
+    c = 9;
+    show("all 9", c);
+    c = a;
+    c = c;
+    show("a again", c);
+    c.resize(2);
+    show("resized", c);
+    c.resize(3, 6);
+    show("sixes", c);
+    c.swap(list);
+    swap(c, zeros);
+    show("swapped", c), show("list", list), show("zeros", zeros);
+    c = std::move(zeros);
+    show("taken", c);
+
+    valarray<int> s = { 5, 2, 9, 1 };
+    sort(begin(s), end(s));
+    cout << accumulate(begin(as_const(s)), end(as_const(s)), 0) << ' ' << *begin(s) << ' ' << s[3] << '\n';
+    s[0] = 100;
+    ++s[1];
+    show("sorted", s);
+    valarray<string> words = { "wasm", "icc" };
+    words += string("!");
+    show("words", valarray<string>(words + words)), show("long word", valarray<string>(words.sum(), 1));
+    valarray<valarray<int>> nested(valarray<int>{ 1, 2 }, 2);
+    nested[1] = nested[0] * 10;
+    show("row", nested[1]);
+}
+`,
+    }),
+    tut({
+        id: "t_valarray_parts", title: "T324: Slices, masks and chosen elements of a valarray, and its functions",
+        code: c`#include <cmath>
+#include <complex>
+#include <iomanip>
+#include <iostream>
+#include <valarray>
+using namespace std;
+
+template <typename T> static void show(const char *name, const valarray<T> &v) {
+    cout << name << ':';
+    for (const T &x : v) cout << ' ' << x;
+    cout << '\n';
+}
+static valarray<int> count(int n) {
+    valarray<int> v(n);
+    for (int i = 0; i < n; ++i) v[i] = i;
+    return v;
+}
+
+int main() {
+    const slice part(1, 3, 2), none;
+    cout << part.start() << part.size() << part.stride() << none.size() << '\n';
+    const valarray<int> fixed_v = count(24);
+    valarray<int> v = fixed_v;
+    show("const slice", valarray<int>(fixed_v[part])), show("slice", valarray<int>(v[slice(20, 3, -4)]));
+    const valarray<size_t> sizes = { 2, 3 }, strides = { 12, 4 };
+    const gslice block(1, sizes, strides), empty_block;
+    cout << block.start() << ' ' << block.size().sum() << ' ' << block.stride().max() << ' ' << empty_block.size().size() << '\n';
+    show("const gslice", valarray<int>(fixed_v[block])), show("gslice", valarray<int>(v[block]));
+    show("cube", valarray<int>(fixed_v[gslice(0, { 2, 2, 2 }, { 12, 4, 1 })]));
+    show("const mask", valarray<int>(fixed_v[fixed_v % 7 == 0])), show("mask", valarray<int>(v[v > 20]));
+    const valarray<size_t> at = { 9, 3, 3, 0 };
+    show("const picked", valarray<int>(fixed_v[at])), show("picked", valarray<int>(v[at]));
+
+    v[slice(0, 4, 1)] = 7;
+    v[slice(4, 4, 1)] = valarray<int>{ 40, 41, 42, 43 };
+    v[slice(8, 2, 1)] = v[slice(4, 2, 1)];
+    show("set", v);
+    v[slice(0, 4, 2)] += valarray<int>{ 1, 2, 3, 4 }, v[slice(0, 4, 2)] -= valarray<int>{ 1, 1, 1, 1 }, v[slice(0, 4, 2)] *= valarray<int>{ 2, 2, 2, 2 };
+    v[slice(0, 2, 1)] /= valarray<int>{ 2, 3 }, v[slice(0, 2, 1)] %= valarray<int>{ 5, 5 }, v[slice(0, 2, 1)] ^= valarray<int>{ 1, 1 };
+    v[slice(0, 2, 1)] |= valarray<int>{ 8, 8 }, v[slice(0, 2, 1)] &= valarray<int>{ 12, 15 }, v[slice(0, 2, 1)] <<= valarray<int>{ 1, 2 }, v[slice(0, 2, 1)] >>= valarray<int>{ 0, 1 };
+    show("slices", v);
+    v = fixed_v;
+    v[block] = 0, v[block] += valarray<int>{ 1, 2, 3, 4, 5, 6 }, v[block] *= valarray<int>{ 1, 1, 1, 2, 2, 2 };
+    v[v > 20] = -1, v[v == 0] += valarray<int>{ 50 }, v[v % 5 == 0] = valarray<int>(9, 24);
+    v[at] = 60, v[at] -= valarray<int>{ 1, 2, 3, 4 };
+    show("blocks", v);
+    valarray<int> u(v[slice(2, 5, 1)]);
+    show("from slice", u);
+    u = v[slice(1, 5, 4)], u[2] = -8;
+    show("slice into 5", u);
+    valarray<int> w(5);
+    w = fixed_v[fixed_v < 5];
+    show("from mask", w);
+    u[valarray<bool>{ true, false, true, false, false }] = valarray<int>(u[valarray<bool>{ false, false, false, true, true }]);
+    show("mask to mask", u);
+
+    const valarray<double> x = { 0.25, 0.5, 1 }, y = { 2, -1, 0.5 };
+    cout << setprecision(6);
+    show("abs", valarray<double>(abs(-y))), show("sqrt", valarray<double>(sqrt(x))), show("exp", valarray<double>(exp(x)));
+    show("log", valarray<double>(log(x))), show("log10", valarray<double>(log10(x * 10))), show("sin", valarray<double>(sin(x)));
+    show("cos", valarray<double>(cos(x))), show("tan", valarray<double>(tan(x))), show("asin", valarray<double>(asin(x)));
+    show("acos", valarray<double>(acos(x))), show("atan", valarray<double>(atan(x))), show("sinh", valarray<double>(sinh(x)));
+    show("cosh", valarray<double>(cosh(x))), show("tanh", valarray<double>(tanh(x)));
+    show("atan2", valarray<double>(atan2(x, y))), show("atan2 one", valarray<double>(atan2(x, 1.0))), show("one atan2", valarray<double>(atan2(1.0, y)));
+    show("pow", valarray<double>(pow(x, y))), show("pow one", valarray<double>(pow(x, 2.0))), show("one pow", valarray<double>(pow(2.0, y)));
+    show("mixed", valarray<double>((x * 2.0 + y) / (1.0 + x * x) - 0.5)), show("not zero", valarray<bool>(x != y && x > 0.25));
+    valarray<complex<double>> z = { { 1, 2 }, { 0, -1 } };
+    z *= complex<double>(0, 1);
+    show("complex", z), show("complex sum", valarray<complex<double>>(z.sum(), 1)), show("complex sqrt", valarray<complex<double>>(sqrt(z)));
+}
+`,
+    }),
+    tut({
+        id: "t_valarray_programs", title: "T325: A matrix, the game of life and the Mandelbrot set",
+        code: c`#include <complex>
+#include <cstddef>
+#include <iomanip>
+#include <iostream>
+#include <string>
+#include <valarray>
+
+/* A matrix whose rows and columns are slices of one valarray. */
+class Matrix {
+    std::size_t rows_, cols_;
+    std::valarray<double> cells_;
+public:
+    Matrix(std::size_t rows, std::size_t cols) : rows_(rows), cols_(cols), cells_(rows * cols) {}
+    Matrix(std::size_t rows, std::size_t cols, std::initializer_list<double> v) : rows_(rows), cols_(cols), cells_(v) {}
+    std::slice_array<double> row(std::size_t r) { return cells_[std::slice(r * cols_, cols_, 1)]; }
+    std::slice_array<double> col(std::size_t c) { return cells_[std::slice(c, rows_, cols_)]; }
+    std::valarray<double> row(std::size_t r) const { return cells_[std::slice(r * cols_, cols_, 1)]; }
+    std::valarray<double> col(std::size_t c) const { return cells_[std::slice(c, rows_, cols_)]; }
+    Matrix operator*(const Matrix &o) const {
+        Matrix res(rows_, o.cols_);
+        for (std::size_t r = 0; r < rows_; ++r)
+            for (std::size_t c = 0; c < o.cols_; ++c) res.cells_[r * o.cols_ + c] = (row(r) * o.col(c)).sum();
+        return res;
+    }
+    Matrix turned() const {
+        Matrix res(cols_, rows_);
+        for (std::size_t r = 0; r < rows_; ++r) res.col(r) = row(r);
+        return res;
+    }
+    void print() const {
+        for (std::size_t r = 0; r < rows_; ++r) {
+            for (double v : row(r)) std::cout << std::setw(7) << v;
+            std::cout << '\n';
+        }
+    }
+};
+
+/* Game of life on a ring-shaped board, one row at a time. */
+static std::valarray<int> next(const std::valarray<int> &board, int width) {
+    std::valarray<int> around(board.size());
+    for (int dy : { -width, 0, width })
+        for (int dx : { -1, 0, 1 })
+            if (dy != 0 || dx != 0) around += board.cshift(dy + dx);
+    std::valarray<int> res(board.size());
+    res[around == 3 || (around == 2 && board == 1)] = 1;
+    return res;
+}
+
+int main() {
+    const Matrix a(2, 3, { 1, 2, 3, 4, 5, 6 });
+    Matrix t = a.turned();
+    t.print();
+    (a * t).print();
+    t.row(0) *= std::valarray<double>{ 10, 100 };
+    t.print();
+
+    std::valarray<int> board(30);
+    const std::valarray<std::size_t> glider = { 1, 8, 12, 13, 14 };
+    board[glider] = 1;
+    for (int step = 0; step < 3; ++step) {
+        for (std::size_t i = 0; i < board.size(); ++i) std::cout << (board[i] ? '#' : '.') << (i % 6 == 5 ? "\n" : "");
+        std::cout << "alive " << board.sum() << '\n';
+        board = next(board, 6);
+    }
+
+    const std::string shades = " .:-=+*#%@";
+    for (double im = -1.2; im <= 1.2; im += 0.3) {
+        std::string line;
+        for (double re = -2.1; re <= 0.7; re += 0.07) {
+            const std::complex<double> c(re, im);
+            std::complex<double> z;
+            std::size_t n = 0;
+            while (n < 27 && std::norm(z) <= 4) z = z * z + c, ++n;
+            line += shades[n / 3];
+        }
+        std::cout << line << '|' << '\n';
+    }
 }
 `,
     }),

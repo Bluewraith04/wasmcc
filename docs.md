@@ -415,7 +415,7 @@ C files. The language checks pass; some standard library checks do not.
 - global objects, C headers and `extern "C"`.
 
 **Working library parts:** `<utility>`, `<initializer_list>`, `<new>`, `<type_traits>`, `<limits>`, `<memory>`,
-`<string>`, `<string_view>`, `<vector>`, `<array>`, `<deque>`, `<list>`, `<forward_list>`, `<stack>`, `<queue>`, `<map>`, `<set>`, `<unordered_map>`, `<unordered_set>`, `<bitset>`, `<optional>`, `<variant>`, `<any>`, `<tuple>`, `<span>`, `<iterator>`, `<algorithm>`, `<numeric>`, `<functional>`, `<iostream>`, `<istream>`, `<ostream>`, `<ios>`, `<iosfwd>`, `<streambuf>`, `<iomanip>`, `<sstream>`, `<fstream>`, `<charconv>`, `<system_error>`, `<ratio>`, `<chrono>`, `<random>`,
+`<string>`, `<string_view>`, `<vector>`, `<array>`, `<deque>`, `<list>`, `<forward_list>`, `<stack>`, `<queue>`, `<map>`, `<set>`, `<unordered_map>`, `<unordered_set>`, `<bitset>`, `<optional>`, `<variant>`, `<any>`, `<tuple>`, `<span>`, `<iterator>`, `<algorithm>`, `<numeric>`, `<functional>`, `<iostream>`, `<istream>`, `<ostream>`, `<ios>`, `<iosfwd>`, `<streambuf>`, `<iomanip>`, `<sstream>`, `<fstream>`, `<charconv>`, `<system_error>`, `<ratio>`, `<chrono>`, `<random>`, `<complex>`, `<valarray>`,
 and all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest).
 
 - `long double`, `wchar_t`, `char16_t` and `char32_t` are types of their own, as C++ requires.
@@ -480,6 +480,11 @@ and all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest).
 - `<random>` has every C++17 name. Engines and distributions give the same numbers as libc++ for the same seed.
   The last digit of a `float` result can differ where it goes through `log`, because `logf` rounds differently.
   `std::random_device` takes its numbers from the host (`sys_random`); `entropy()` returns 0.
+- `<complex>` has every C++17 name. Products and quotients with infinities follow Annex G of the C standard.
+  Results are as accurate as the functions of `math.h` ([section 5](#5-c-library)).
+- `<valarray>` has every C++17 name. Operators return a `valarray`, where libc++ returns an expression object that
+  points to its operands. Copying one masked part to another pairs up the elements that each mask chose; libc++
+  uses the places of the target for both.
 - The host headers (`wasm_sys.h`, `wasm_gfx.h` and the rest), `WASMICC_IMPORT` and `WASMICC_EXPORT` work in C++ as in C.
 - `<span>` is a C++20 header that `wasmicc++` also offers in C++17 mode.
 - `std::numeric_limits<float>::signaling_NaN()` gives a quiet NaN.
@@ -496,9 +501,7 @@ and all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest).
   output (`wprintf`, `wscanf`, `fgetws` and the rest), and the less common `wcs*` functions.
 - `printf`, `scanf` and `strftime` come from the C library ([section 5](#5-c-library)).
 
-**Not working yet:**
-`<complex>` and `<valarray>`. They are built into `wasmicc++`, but
-programs that use them may fail to compile, crash or print wrong results.
+**Not working yet:** including `<cassert>` again after defining or removing `NDEBUG` changes nothing.
 
 `node scripts/gen_cpp_limitations.mjs` writes a table of every C++ check, with the cause of each
 failure, to `build/dist/cpp_limitations.md`.
@@ -534,7 +537,9 @@ Missing on purpose: processes, signals, threads, sockets. `getenv` returns `NULL
   `sqrt`, `floor`, `ceil`, `trunc`, `fabs`, `fmod`, `remainder`, `remquo`, `rint`, `round`,
   `nextafter`, `ilogb`, `logb` and `scalbn` are exact. `exp`, `log`, `pow`, the trigonometric
   and hyperbolic functions, `erf` and the gamma functions are accurate to about 12 significant
-  digits, not to the last bit.
+  digits, not to the last bit. `sinh` of an infinity or of a number above 710, `log1p` and `lgamma` of
+  infinity, and `pow` of infinity with a fraction give NaN instead of an infinity, and `sin`, `tan`, `sinh`,
+  `expm1`, `log1p` and `erf` of -0 give +0.
 - **inttypes.h:** all `PRI*` and `SCN*` macros. **wchar.h:** the common `wcs*` and `wmem*`
   functions, `wcstol`, `wcstod`, `btowc`, `wctob`, `mbsinit`.
 - **time.h:** `time()` and `clock()` read the host's wall clock and monotonic clock.
@@ -807,7 +812,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 61.9 KB (170,925 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 335.5 KB (1,301,773 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 325.6 KB (1,278,911 bytes raw) |
 | `libc` pack | 48.7 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |

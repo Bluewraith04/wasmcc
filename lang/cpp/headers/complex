@@ -1,66 +1,392 @@
 #ifndef WASMICC_CPP_COMPLEX
 #define WASMICC_CPP_COMPLEX
 #include <cmath>
+#include <istream>
+#include <ostream>
+#include <sstream>
+#include <type_traits>
+
 namespace std {
+template <typename T> class complex;
+template <typename T> complex<T> operator*(const complex<T> &x, const complex<T> &y);
+template <typename T> complex<T> operator/(const complex<T> &x, const complex<T> &y);
+
+/* The members that every complex type has. */
+#define __WASMICC_COMPLEX(T) \
+    T re_; \
+    T im_; \
+public: \
+    using value_type = T; \
+    constexpr T real() const { return re_; } \
+    constexpr T imag() const { return im_; } \
+    void real(T v) { re_ = v; } \
+    void imag(T v) { im_ = v; } \
+    complex &operator=(const T &v) { re_ = v; im_ = value_type(); return *this; } \
+    complex &operator+=(const T &v) { re_ += v; return *this; } \
+    complex &operator-=(const T &v) { re_ -= v; return *this; } \
+    complex &operator*=(const T &v) { re_ *= v; im_ *= v; return *this; } \
+    complex &operator/=(const T &v) { re_ /= v; im_ /= v; return *this; } \
+    template <typename X> complex &operator=(const complex<X> &z) { re_ = z.real(); im_ = z.imag(); return *this; } \
+    template <typename X> complex &operator+=(const complex<X> &z) { re_ += z.real(); im_ += z.imag(); return *this; } \
+    template <typename X> complex &operator-=(const complex<X> &z) { re_ -= z.real(); im_ -= z.imag(); return *this; } \
+    template <typename X> complex &operator*=(const complex<X> &z) { return *this = *this * complex(z.real(), z.imag()); } \
+    template <typename X> complex &operator/=(const complex<X> &z) { return *this = *this / complex(z.real(), z.imag()); }
+
 template <typename T>
 class complex {
-    T re_;
-    T im_;
-public:
-    complex() : re_(), im_() {}
-    complex(T r, T i) : re_(r), im_(i) {}
-    T real() const { return re_; }
-    T imag() const { return im_; }
-    void real(T r) { re_ = r; }
-    void imag(T i) { im_ = i; }
+    __WASMICC_COMPLEX(T)
+    constexpr complex(const T &re = T(), const T &im = T()) : re_(re), im_(im) {}
+    template <typename X> constexpr complex(const complex<X> &z) : re_(z.real()), im_(z.imag()) {}
+};
+
+template <>
+class complex<float> {
+    __WASMICC_COMPLEX(float)
+    constexpr complex(float re = 0, float im = 0) : re_(re), im_(im) {}
+    explicit constexpr complex(const complex<double> &z);
+    explicit constexpr complex(const complex<long double> &z);
 };
 
 template <>
 class complex<double> {
-    double re_;
-    double im_;
-public:
-    complex() : re_(0.0), im_(0.0) {}
-    complex(double r, double i) : re_(r), im_(i) {}
-    double real() const { return re_; }
-    double imag() const { return im_; }
-    void real(double r) { re_ = r; }
-    void imag(double i) { im_ = i; }
-    complex<double> operator+(const complex<double> &o) const {
-        return complex<double>(re_ + o.real(), im_ + o.imag());
-    }
-    complex<double> operator-(const complex<double> &o) const {
-        return complex<double>(re_ - o.real(), im_ - o.imag());
-    }
-    complex<double> operator*(const complex<double> &o) const {
-        return complex<double>(re_ * o.real() - im_ * o.imag(),
-                               re_ * o.imag() + im_ * o.real());
-    }
-    complex<double> operator/(const complex<double> &o) const {
-        double d = o.real() * o.real() + o.imag() * o.imag();
-        return complex<double>((re_ * o.real() + im_ * o.imag()) / d,
-                               (im_ * o.real() - re_ * o.imag()) / d);
-    }
-    bool operator==(const complex<double> &o) const {
-        return re_ == o.real() && im_ == o.imag();
-    }
-    bool operator!=(const complex<double> &o) const { return !(*this == o); }
+    __WASMICC_COMPLEX(double)
+    constexpr complex(double re = 0, double im = 0) : re_(re), im_(im) {}
+    constexpr complex(const complex<float> &z);
+    explicit constexpr complex(const complex<long double> &z);
 };
 
-inline double abs(const complex<double> &z) {
-    double r = z.real();
-    double i = z.imag();
-    return ::sqrt(r * r + i * i);
+template <>
+class complex<long double> {
+    __WASMICC_COMPLEX(long double)
+    constexpr complex(long double re = 0, long double im = 0) : re_(re), im_(im) {}
+    constexpr complex(const complex<float> &z);
+    constexpr complex(const complex<double> &z);
+};
+
+#undef __WASMICC_COMPLEX
+
+constexpr complex<float>::complex(const complex<double> &z) : re_(float(z.real())), im_(float(z.imag())) {}
+constexpr complex<float>::complex(const complex<long double> &z) : re_(float(z.real())), im_(float(z.imag())) {}
+constexpr complex<double>::complex(const complex<float> &z) : re_(z.real()), im_(z.imag()) {}
+constexpr complex<double>::complex(const complex<long double> &z) : re_(double(z.real())), im_(double(z.imag())) {}
+constexpr complex<long double>::complex(const complex<float> &z) : re_(z.real()), im_(z.imag()) {}
+constexpr complex<long double>::complex(const complex<double> &z) : re_(z.real()), im_(z.imag()) {}
 }
 
-inline double norm(const complex<double> &z) {
-    double r = z.real();
-    double i = z.imag();
-    return r * r + i * i;
+namespace __wasmicc {
+/* The size-one stand-in for an infinite part, or a zero for a finite one. */
+template <typename T> T unit_of(T v) { return std::copysign(T(std::isinf(v)), v); }
+template <typename T> T without_nan(T v) { return std::isnan(v) ? std::copysign(T(0), v) : v; }
+
+/* Multiplies; when both parts come out as NaN, an infinite factor still gives an infinite product. */
+template <typename T> std::complex<T> multiply(T a, T b, T c, T d) {
+    const T ac = a * c, bd = b * d, ad = a * d, bc = b * c;
+    const T re = ac - bd, im = ad + bc;
+    if (!std::isnan(re) || !std::isnan(im)) return std::complex<T>(re, im);
+    bool again = false;
+    if (std::isinf(a) || std::isinf(b)) {
+        a = unit_of(a), b = unit_of(b), c = without_nan(c), d = without_nan(d);
+        again = true;
+    }
+    if (std::isinf(c) || std::isinf(d)) {
+        c = unit_of(c), d = unit_of(d), a = without_nan(a), b = without_nan(b);
+        again = true;
+    }
+    if (!again && (std::isinf(ac) || std::isinf(bd) || std::isinf(ad) || std::isinf(bc))) {
+        a = without_nan(a), b = without_nan(b), c = without_nan(c), d = without_nan(d);
+        again = true;
+    }
+    if (!again) return std::complex<T>(re, im);
+    return std::complex<T>(T(INFINITY) * (a * c - b * d), T(INFINITY) * (a * d + b * c));
 }
 
-inline complex<double> conj(const complex<double> &z) {
-    return complex<double>(z.real(), -z.imag());
+/* Divides with the divisor scaled to about 1, so that its square neither overflows nor vanishes. */
+template <typename T> std::complex<T> divide(T a, T b, T c, T d) {
+    const T log = std::logb(std::fmax(std::fabs(c), std::fabs(d)));
+    int scale = 0;
+    if (std::isfinite(log)) {
+        scale = -int(log);
+        c = std::scalbn(c, scale), d = std::scalbn(d, scale);
+    }
+    const T below = c * c + d * d;
+    const T re = std::scalbn((a * c + b * d) / below, scale), im = std::scalbn((b * c - a * d) / below, scale);
+    if (!std::isnan(re) || !std::isnan(im)) return std::complex<T>(re, im);
+    if (below == 0 && (!std::isnan(a) || !std::isnan(b))) {
+        const T huge = std::copysign(T(INFINITY), c);
+        return std::complex<T>(huge * a, huge * b);
+    }
+    if ((std::isinf(a) || std::isinf(b)) && std::isfinite(c) && std::isfinite(d)) {
+        a = unit_of(a), b = unit_of(b);
+        return std::complex<T>(T(INFINITY) * (a * c + b * d), T(INFINITY) * (b * c - a * d));
+    }
+    if (std::isinf(log) && log > 0 && std::isfinite(a) && std::isfinite(b)) {
+        c = unit_of(c), d = unit_of(d);
+        return std::complex<T>(T(0) * (a * c + b * d), T(0) * (b * c - a * d));
+    }
+    return std::complex<T>(re, im);
+}
+
+template <typename T> std::complex<T> square(const std::complex<T> &z) {
+    return std::complex<T>((z.real() - z.imag()) * (z.real() + z.imag()), T(2) * z.real() * z.imag());
+}
+
+/* The parts of z with the signs of the parts of from. */
+template <typename T> std::complex<T> with_signs(const std::complex<T> &z, const std::complex<T> &from) {
+    return std::complex<T>(std::copysign(z.real(), from.real()), std::copysign(z.imag(), from.imag()));
+}
+
+template <typename T> std::complex<T> times_i(const std::complex<T> &z) { return std::complex<T>(-z.imag(), z.real()); }
+template <typename T> std::complex<T> over_i(const std::complex<T> &z) { return std::complex<T>(z.imag(), -z.real()); }
+
+template <typename T> constexpr T half_turn = T(3.141592653589793);
+}
+
+namespace std {
+template <typename T> complex<T> operator+(const complex<T> &z) { return z; }
+template <typename T> complex<T> operator-(const complex<T> &z) { return complex<T>(-z.real(), -z.imag()); }
+
+template <typename T> complex<T> operator+(const complex<T> &x, const complex<T> &y) { complex<T> z(x); z += y; return z; }
+template <typename T> complex<T> operator+(const complex<T> &x, const T &y) { complex<T> z(x); z += y; return z; }
+template <typename T> complex<T> operator+(const T &x, const complex<T> &y) { complex<T> z(y); z += x; return z; }
+template <typename T> complex<T> operator-(const complex<T> &x, const complex<T> &y) { complex<T> z(x); z -= y; return z; }
+template <typename T> complex<T> operator-(const complex<T> &x, const T &y) { complex<T> z(x); z -= y; return z; }
+template <typename T> complex<T> operator-(const T &x, const complex<T> &y) { complex<T> z(-y); z += x; return z; }
+template <typename T> complex<T> operator*(const complex<T> &x, const T &y) { complex<T> z(x); z *= y; return z; }
+template <typename T> complex<T> operator*(const T &x, const complex<T> &y) { complex<T> z(y); z *= x; return z; }
+template <typename T> complex<T> operator/(const complex<T> &x, const T &y) { complex<T> z(x); z /= y; return z; }
+template <typename T> complex<T> operator/(const T &x, const complex<T> &y) { return complex<T>(x) / y; }
+
+template <typename T> complex<T> operator*(const complex<T> &x, const complex<T> &y) {
+    const T a = x.real(), b = x.imag(), c = y.real(), d = y.imag();
+    if constexpr (is_floating_point_v<T>) return __wasmicc::multiply(a, b, c, d);
+    else return complex<T>(a * c - b * d, a * d + b * c);
+}
+template <typename T> complex<T> operator/(const complex<T> &x, const complex<T> &y) {
+    const T a = x.real(), b = x.imag(), c = y.real(), d = y.imag();
+    if constexpr (is_floating_point_v<T>) {
+        return __wasmicc::divide(a, b, c, d);
+    } else {
+        const T below = c * c + d * d;
+        return complex<T>((a * c + b * d) / below, (b * c - a * d) / below);
+    }
+}
+
+template <typename T> constexpr bool operator==(const complex<T> &x, const complex<T> &y) { return x.real() == y.real() && x.imag() == y.imag(); }
+template <typename T> constexpr bool operator==(const complex<T> &x, const T &y) { return x.real() == y && x.imag() == T(); }
+template <typename T> constexpr bool operator==(const T &x, const complex<T> &y) { return y == x; }
+template <typename T> constexpr bool operator!=(const complex<T> &x, const complex<T> &y) { return !(x == y); }
+template <typename T> constexpr bool operator!=(const complex<T> &x, const T &y) { return !(x == y); }
+template <typename T> constexpr bool operator!=(const T &x, const complex<T> &y) { return !(y == x); }
+
+/* ---------- Parts; a plain number counts as a complex one, an integer as a double ---------- */
+
+template <typename T> constexpr T real(const complex<T> &z) { return z.real(); }
+template <typename T> constexpr T imag(const complex<T> &z) { return z.imag(); }
+template <typename T> T abs(const complex<T> &z) { return std::hypot(z.real(), z.imag()); }
+template <typename T> T arg(const complex<T> &z) { return std::atan2(z.imag(), z.real()); }
+template <typename T> T norm(const complex<T> &z) {
+    if constexpr (is_floating_point_v<T>) {
+        if (std::isinf(z.real())) return std::fabs(z.real());
+        if (std::isinf(z.imag())) return std::fabs(z.imag());
+    }
+    return z.real() * z.real() + z.imag() * z.imag();
+}
+template <typename T> complex<T> conj(const complex<T> &z) { return complex<T>(z.real(), -z.imag()); }
+template <typename T> complex<T> proj(const complex<T> &z) {
+    if (std::isinf(z.real()) || std::isinf(z.imag())) return complex<T>(T(INFINITY), std::copysign(T(0), z.imag()));
+    return z;
+}
+
+template <typename T, __math_two_t<T, T> = 0> constexpr __math_promote_t<T, T> real(T v) { return v; }
+template <typename T, __math_two_t<T, T> = 0> constexpr __math_promote_t<T, T> imag(T) { return 0; }
+template <typename T, __math_two_t<T, T> = 0> __math_promote_t<T, T> arg(T v) { return std::atan2(__math_promote_t<T, T>(0), __math_promote_t<T, T>(v)); }
+template <typename T, __math_two_t<T, T> = 0> __math_promote_t<T, T> norm(T v) { return __math_promote_t<T, T>(v) * v; }
+template <typename T, __math_two_t<T, T> = 0> complex<__math_promote_t<T, T>> conj(T v) { return complex<__math_promote_t<T, T>>(v); }
+template <typename T, __math_two_t<T, T> = 0> complex<__math_promote_t<T, T>> proj(T v) {
+    using R = __math_promote_t<T, T>;
+    return complex<R>(std::isinf(v) ? std::fabs(R(v)) : R(v));
+}
+
+template <typename T> complex<T> polar(const T &size, const T &angle = T()) {
+    if (std::isnan(size) || std::signbit(size)) return complex<T>(T(NAN), T(NAN));
+    if (std::isnan(angle)) return complex<T>(std::isinf(size) ? size : angle, angle);
+    if (std::isinf(angle)) return complex<T>(std::isinf(size) ? size : T(NAN), T(NAN));
+    const T x = size * std::cos(angle), y = size * std::sin(angle);
+    return complex<T>(std::isnan(x) ? T(0) : x, std::isnan(y) ? T(0) : y);
+}
+
+/* ---------- Functions, with the values of Annex G of the C standard for infinities and NaN ---------- */
+
+template <typename T> complex<T> log(const complex<T> &z) { return complex<T>(std::log(abs(z)), arg(z)); }
+template <typename T> complex<T> log10(const complex<T> &z) { return log(z) / std::log(T(10)); }
+
+template <typename T> complex<T> sqrt(const complex<T> &z) {
+    const T re = z.real(), im = z.imag();
+    if (std::isinf(im)) return complex<T>(T(INFINITY), im);
+    if (std::isinf(re)) {
+        if (re > 0) return complex<T>(re, std::isnan(im) ? im : std::copysign(T(0), im));
+        return complex<T>(std::isnan(im) ? im : T(0), std::copysign(re, im));
+    }
+    return polar(std::sqrt(abs(z)), arg(z) / T(2));
+}
+
+template <typename T> complex<T> exp(const complex<T> &z) {
+    T im = z.imag();
+    if (im == 0) return complex<T>(std::exp(z.real()), im);
+    if (std::isinf(z.real()) && !std::isfinite(im)) {
+        if (z.real() > 0) return complex<T>(z.real(), T(NAN));
+        im = 1;
+    }
+    const T size = std::exp(z.real());
+    return complex<T>(size * std::cos(im), size * std::sin(im));
+}
+
+template <typename T> complex<T> pow(const complex<T> &x, const complex<T> &y) { return exp(y * log(x)); }
+template <typename T, typename U, enable_if_t<is_floating_point_v<T> && is_floating_point_v<U>, int> = 0>
+complex<__math_promote_t<T, U>> pow(const complex<T> &x, const complex<U> &y) {
+    using C = complex<__math_promote_t<T, U>>;
+    return pow(C(x), C(y));
+}
+template <typename T, typename U, enable_if_t<is_floating_point_v<T> && is_arithmetic_v<U>, int> = 0>
+complex<__math_promote_t<T, U>> pow(const complex<T> &x, const U &y) {
+    using C = complex<__math_promote_t<T, U>>;
+    return pow(C(x), C(y));
+}
+template <typename T, typename U, enable_if_t<is_arithmetic_v<T> && is_floating_point_v<U>, int> = 0>
+complex<__math_promote_t<T, U>> pow(const T &x, const complex<U> &y) {
+    using C = complex<__math_promote_t<T, U>>;
+    return pow(C(x), C(y));
+}
+
+template <typename T> complex<T> asinh(const complex<T> &z) {
+    const T re = z.real(), im = z.imag(), pi = __wasmicc::half_turn<T>;
+    if (std::isinf(re)) {
+        if (std::isnan(im)) return z;
+        return complex<T>(re, std::copysign(std::isinf(im) ? pi * T(0.25) : T(0), im));
+    }
+    if (std::isnan(re)) {
+        if (std::isinf(im)) return complex<T>(im, re);
+        return im == 0 ? z : complex<T>(re, re);
+    }
+    if (std::isinf(im)) return complex<T>(std::copysign(im, re), std::copysign(pi / T(2), im));
+    return __wasmicc::with_signs(log(z + sqrt(__wasmicc::square(z) + T(1))), z);
+}
+
+template <typename T> complex<T> acosh(const complex<T> &z) {
+    const T re = z.real(), im = z.imag(), pi = __wasmicc::half_turn<T>;
+    if (std::isinf(re)) {
+        if (std::isnan(im)) return complex<T>(std::fabs(re), im);
+        const T angle = std::isinf(im) ? pi * T(re > 0 ? 0.25 : 0.75) : re < 0 ? pi : T(0);
+        return complex<T>(std::fabs(re), std::copysign(angle, im));
+    }
+    if (std::isnan(re)) return complex<T>(std::isinf(im) ? std::fabs(im) : re, re);
+    if (std::isinf(im)) return complex<T>(std::fabs(im), std::copysign(pi / T(2), im));
+    return __wasmicc::with_signs(log(z + sqrt(__wasmicc::square(z) - T(1))), complex<T>(0, im));
+}
+
+template <typename T> complex<T> atanh(const complex<T> &z) {
+    const T re = z.real(), im = z.imag(), right = __wasmicc::half_turn<T> / T(2);
+    if (std::isinf(im)) return complex<T>(std::copysign(T(0), re), std::copysign(right, im));
+    if (std::isnan(im)) return complex<T>(std::isinf(re) || re == 0 ? std::copysign(T(0), re) : im, im);
+    if (std::isnan(re)) return complex<T>(re, re);
+    if (std::isinf(re)) return complex<T>(std::copysign(T(0), re), std::copysign(right, im));
+    if (std::fabs(re) == T(1) && im == 0) return complex<T>(std::copysign(T(INFINITY), re), std::copysign(T(0), im));
+    return __wasmicc::with_signs(log((T(1) + z) / (T(1) - z)) / T(2), z);
+}
+
+template <typename T> complex<T> sinh(const complex<T> &z) {
+    const T re = z.real(), im = z.imag();
+    if ((std::isinf(re) || re == 0) && !std::isfinite(im)) return complex<T>(re, T(NAN));
+    if (im == 0 && !std::isfinite(re)) return z;
+    return complex<T>(std::sinh(re) * std::cos(im), std::cosh(re) * std::sin(im));
+}
+
+template <typename T> complex<T> cosh(const complex<T> &z) {
+    const T re = z.real(), im = z.imag();
+    if (std::isinf(re) && !std::isfinite(im)) return complex<T>(std::fabs(re), T(NAN));
+    if (re == 0 && !std::isfinite(im)) return complex<T>(T(NAN), re);
+    if (im == 0 && re == 0) return complex<T>(T(1), im);
+    if (im == 0 && !std::isfinite(re)) return complex<T>(std::fabs(re), im);
+    return complex<T>(std::cosh(re) * std::cos(im), std::sinh(re) * std::sin(im));
+}
+
+template <typename T> complex<T> tanh(const complex<T> &z) {
+    const T re = z.real(), im = z.imag();
+    if (std::isinf(re)) return complex<T>(std::copysign(T(1), re), std::isfinite(im) ? std::copysign(T(0), std::sin(T(2) * im)) : T(0));
+    if (std::isnan(re) && im == 0) return z;
+    const T below = std::cosh(T(2) * re) + std::cos(T(2) * im), above = std::sinh(T(2) * re);
+    if (std::isinf(above) && std::isinf(below)) return complex<T>(above > 0 ? T(1) : T(-1), im > 0 ? T(0) : T(-0.0));
+    return complex<T>(above / below, std::sin(T(2) * im) / below);
+}
+
+template <typename T> complex<T> acos(const complex<T> &z) {
+    const T re = z.real(), im = z.imag(), pi = __wasmicc::half_turn<T>;
+    if (std::isinf(re)) {
+        if (std::isnan(im)) return complex<T>(im, re);
+        if (std::isinf(im)) return complex<T>(T(re < 0 ? 0.75 : 0.25) * pi, -im);
+        return complex<T>(re < 0 ? pi : T(0), std::signbit(im) ? std::fabs(re) : -std::fabs(re));
+    }
+    if (std::isnan(re)) return complex<T>(re, std::isinf(im) ? -im : re);
+    if (std::isinf(im) || (re == 0 && (im == 0 || std::isnan(im)))) return complex<T>(pi / T(2), -im);
+    const complex<T> w = log(z + sqrt(__wasmicc::square(z) - T(1)));
+    return complex<T>(std::fabs(w.imag()), std::signbit(im) ? std::fabs(w.real()) : -std::fabs(w.real()));
+}
+
+template <typename T> complex<T> asin(const complex<T> &z) { return __wasmicc::over_i(asinh(__wasmicc::times_i(z))); }
+template <typename T> complex<T> atan(const complex<T> &z) { return __wasmicc::over_i(atanh(__wasmicc::times_i(z))); }
+template <typename T> complex<T> sin(const complex<T> &z) { return __wasmicc::over_i(sinh(__wasmicc::times_i(z))); }
+template <typename T> complex<T> cos(const complex<T> &z) { return cosh(__wasmicc::times_i(z)); }
+template <typename T> complex<T> tan(const complex<T> &z) { return __wasmicc::over_i(tanh(__wasmicc::times_i(z))); }
+
+/* ---------- Reading and writing: x, (x) or (x,y) ---------- */
+
+template <typename T, typename Char, typename Traits>
+basic_istream<Char, Traits> &operator>>(basic_istream<Char, Traits> &in, complex<T> &z) {
+    T re{}, im{};
+    if (!in.good()) {
+        in.setstate(ios_base::failbit);
+        return in;
+    }
+    ws(in);
+    if (in.peek() != Traits::to_int_type(Char('('))) {
+        if (in >> re) z = complex<T>(re, T());
+        return in;
+    }
+    in.get();
+    if (!(in >> re)) return in;
+    ws(in);
+    if (in.peek() == Traits::to_int_type(Char(','))) {
+        in.get();
+        if (!(in >> im)) return in;
+        ws(in);
+    }
+    if (in.peek() != Traits::to_int_type(Char(')'))) {
+        in.setstate(ios_base::failbit);
+        return in;
+    }
+    in.get();
+    z = complex<T>(re, im);
+    return in;
+}
+
+template <typename T, typename Char, typename Traits>
+basic_ostream<Char, Traits> &operator<<(basic_ostream<Char, Traits> &out, const complex<T> &z) {
+    basic_ostringstream<Char, Traits> text;
+    text.flags(out.flags());
+    text.precision(out.precision());
+    text << '(' << z.real() << ',' << z.imag() << ')';
+    return out << text.str();
+}
+
+inline namespace literals {
+inline namespace complex_literals {
+constexpr complex<long double> operator""il(long double v) { return complex<long double>(0, v); }
+constexpr complex<long double> operator""il(unsigned long long v) { return complex<long double>(0, static_cast<long double>(v)); }
+constexpr complex<double> operator""i(long double v) { return complex<double>(0, double(v)); }
+constexpr complex<double> operator""i(unsigned long long v) { return complex<double>(0, double(v)); }
+constexpr complex<float> operator""if(long double v) { return complex<float>(0, float(v)); }
+constexpr complex<float> operator""if(unsigned long long v) { return complex<float>(0, float(v)); }
+}
 }
 }
 #endif

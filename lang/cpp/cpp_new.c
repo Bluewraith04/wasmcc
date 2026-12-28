@@ -127,7 +127,7 @@ static void check_alloc_access(cx_parser *p, const wasmicc_cx_type *rec, const w
     for (i = 0u; i < owner->cls->member_count; ++i) {
         if (owner->cls->members[i].sym == sym) cm = &owner->cls->members[i];
     }
-    cx_check_member_access_combined(p, owner, cm, acc, sp);
+    cx_check_member_access_combined(p, rec, owner, cm, acc, sp);
 }
 
 static int is_align_type(const wasmicc_cx_type *t)
