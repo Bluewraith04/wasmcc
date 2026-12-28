@@ -550,7 +550,7 @@ int main() {
 `,
     }),
     tut({
-        ...LATER, id: "t_chrono_durations", title: "T281: Durations, casts and time points",
+        id: "t_chrono_durations", title: "T281: Durations, casts and time points",
         code: c`#include <chrono>
 #include <iostream>
 #include <type_traits>
@@ -579,7 +579,7 @@ int main() {
 `,
     }),
     tut({
-        ...LATER, id: "t_chrono_clocks", title: "T282: Measuring time with the clocks",
+        id: "t_chrono_clocks", title: "T282: Measuring time with the clocks",
         code: c`#include <chrono>
 #include <iostream>
 int main() {
@@ -2948,6 +2948,280 @@ R get(int v) { return {v}; }
 int main() {
     char c = 'x';
     std::printf("%d %d\n", make(&c, 3).v, n::get(4).v);
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_ratio_arithmetic", title: "T310: Fractions known when compiling",
+        code: c`#include <iostream>
+#include <ratio>
+#include <type_traits>
+template <typename R> static void show(const char *name) { std::cout << name << ' ' << R::num << '/' << R::den << '\n'; }
+#define SHOW(...) show<__VA_ARGS__>(#__VA_ARGS__)
+using Third = std::ratio<1, 3>;
+using Half = std::ratio<2, 4>;
+using Minus = std::ratio<10, -15>;
+template <typename A, typename B> static void order() {
+    std::cout << std::ratio_equal_v<A, B> << std::ratio_not_equal_v<A, B> << std::ratio_less_v<A, B> << std::ratio_less_equal_v<A, B> << std::ratio_greater_v<A, B>
+              << std::ratio_greater_equal_v<A, B> << ' ';
+}
+int main() {
+    SHOW(Half);
+    SHOW(Minus);
+    SHOW(std::ratio<0, -7>);
+    SHOW(std::ratio<-6, -4>);
+    SHOW(std::ratio<5>);
+    SHOW(std::ratio_add<Third, Half>);
+    SHOW(std::ratio_subtract<Third, Half>);
+    SHOW(std::ratio_subtract<Third, Third>);
+    SHOW(std::ratio_multiply<Minus, Half>);
+    SHOW(std::ratio_divide<Minus, Half>);
+    SHOW(std::ratio_divide<Third, Minus>);
+    SHOW(std::ratio_multiply<std::exa, std::atto>);
+    SHOW(std::ratio_divide<std::tera, std::mega>);
+    SHOW(std::ratio_add<std::ratio<1, 4000000000000000000>, std::ratio<3, 4000000000000000000>>);
+    SHOW(std::ratio_add<std::ratio<9000000000000000000, 7>, std::ratio<-9000000000000000000, 7>>);
+    SHOW(std::ratio_multiply<std::ratio<3000000000000000000, 7>, std::ratio<7, 1500000000000000000>>);
+    SHOW(std::atto);
+    SHOW(std::femto);
+    SHOW(std::pico);
+    SHOW(std::nano);
+    SHOW(std::micro);
+    SHOW(std::milli);
+    SHOW(std::centi);
+    SHOW(std::deci);
+    SHOW(std::deca);
+    SHOW(std::hecto);
+    SHOW(std::kilo);
+    SHOW(std::mega);
+    SHOW(std::giga);
+    SHOW(std::tera);
+    SHOW(std::peta);
+    SHOW(std::exa);
+    order<Third, Half>();
+    order<Half, std::ratio<1, 2>>();
+    order<Minus, std::ratio<-1, 2>>();
+    order<std::ratio<-1, 2>, Half>();
+    order<std::ratio<0>, Minus>();
+    order<std::ratio<9223372036854775806, 9223372036854775807>, std::ratio<9223372036854775805, 9223372036854775806>>();
+    order<std::ratio<-9223372036854775806, 9223372036854775807>, std::ratio<-9223372036854775805, 9223372036854775806>>();
+    order<std::ratio<7, 3>, std::ratio<12, 5>>();
+    std::cout << '\n';
+    static_assert(std::is_same_v<Half::type, std::ratio<1, 2>> && !std::is_same_v<Half, std::ratio<1, 2>>);
+    static_assert(std::is_same_v<std::ratio_add<Half, Half>, std::ratio<1>>);
+    static_assert(std::is_same_v<decltype(Half::num), const std::intmax_t>);
+    static_assert(std::is_base_of_v<std::true_type, std::ratio_less<Third, Half>> && std::ratio_equal<Half, Half>::value);
+    constexpr const std::intmax_t *p = &Half::den;
+    std::cout << *p << '\n';
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_chrono_conversions", title: "T311: Durations of every unit, converted and rounded",
+        code: c`#include <chrono>
+#include <cstdint>
+#include <iostream>
+#include <limits>
+#include <type_traits>
+namespace c = std::chrono;
+using namespace std::literals;
+template <typename D> static void show(const char *name, D d) { std::cout << name << ": " << d.count() << " x " << D::period::num << '/' << D::period::den << ' ' << std::is_floating_point_v<typename D::rep> << '\n'; }
+#define SHOW(x) show(#x, x)
+using Frames = c::duration<int, std::ratio<1, 60>>;
+using Shake = c::duration<double, std::ratio<1, 100000000>>;
+constexpr long long total() {
+    c::milliseconds t = 3s;
+    t += 20ms;
+    t -= 1s;
+    t *= 3;
+    t /= 2;
+    ++t;
+    t--;
+    --t;
+    t++;
+    t %= 1s;
+    t %= 7;
+    return t.count();
+}
+int main() {
+    SHOW(1h + 1min);
+    SHOW(1min - 90s);
+    SHOW(Frames(30) + 250ms);
+    SHOW(Frames(90) * 2);
+    SHOW(3 * 1.5s);
+    SHOW(2.5 * 3ms);
+    SHOW(100ms / 7);
+    SHOW(100ms / 8.0);
+    SHOW(1h % 7);
+    SHOW(1h % 7s);
+    SHOW(-(5us));
+    SHOW(+(5ns));
+    SHOW(1.5h);
+    SHOW(0.5min);
+    SHOW(2.25ms);
+    SHOW(7.0us);
+    SHOW(9.5ns);
+    std::cout << 1h / 1min << ' ' << 1s / 300ms << ' ' << 1.0s / 300ms << ' ' << Frames(61) / 1s << '\n';
+    std::cout << total() << '\n';
+    static_assert(total() == 2);
+    std::cout << (1h == 60min) << (1h != 3600s) << (59min < 1h) << (Frames(60) <= 1s) << (Frames(61) > 1s) << (1ms >= 1001us) << '\n';
+    SHOW(c::duration_cast<c::seconds>(-1999ms));
+    SHOW(c::duration_cast<Frames>(1s));
+    SHOW(c::duration_cast<c::milliseconds>(Frames(1)));
+    SHOW(c::duration_cast<c::hours>(std::chrono::nanoseconds::max()));
+    SHOW(c::duration_cast<Shake>(1us));
+    SHOW(c::duration_cast<c::seconds>(2.99s));
+    SHOW(c::floor<c::seconds>(-1500ms));
+    SHOW(c::ceil<c::seconds>(-1500ms));
+    SHOW(c::round<c::seconds>(-1500ms));
+    SHOW(c::round<c::seconds>(-2500ms));
+    SHOW(c::round<c::seconds>(1501ms));
+    SHOW(c::floor<c::seconds>(4s));
+    SHOW(c::ceil<c::seconds>(4.01s));
+    SHOW(c::abs(-3h));
+    SHOW(c::duration<float>(1h));
+    SHOW(c::duration<double>(Frames(1)));
+    SHOW(c::duration<std::int8_t>::max());
+    SHOW(c::duration<short>::min());
+    std::cout << (c::duration<double>::max().count() == std::numeric_limits<double>::max()) << (c::duration<double>::min().count() < 0) << c::duration_values<int>::zero() << '\n';
+    static_assert(std::is_convertible_v<c::seconds, c::milliseconds> && !std::is_convertible_v<c::milliseconds, c::seconds>);
+    static_assert(std::is_convertible_v<c::milliseconds, c::duration<double>> && !std::is_convertible_v<c::duration<double>, c::seconds>);
+    static_assert(!std::is_convertible_v<int, c::seconds> && std::is_constructible_v<c::seconds, int> && !std::is_constructible_v<c::seconds, double>);
+    static_assert(std::is_constructible_v<c::duration<double>, int> && !std::is_convertible_v<Frames, c::milliseconds>);
+    static_assert(!std::is_convertible_v<c::duration<int, std::exa>, c::duration<int, std::atto>>);
+    static_assert(std::is_same_v<std::common_type_t<Frames, c::milliseconds>::period, std::ratio<1, 3000>>);
+    static_assert(std::is_same_v<decltype(1s + 1.0ms), c::duration<long double, std::milli>>);
+    static_assert(std::is_same_v<c::duration<int, std::ratio<2, 4>>::period, std::ratio<1, 2>>);
+    static_assert(c::treat_as_floating_point_v<double> && !c::treat_as_floating_point_v<int>);
+    static_assert(std::is_trivially_copyable_v<c::seconds> && sizeof(c::seconds) == 8 && sizeof(Frames) == 4);
+    const c::seconds zero{};
+    std::cout << zero.count() << '\n';
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_chrono_timers", title: "T312: A clock of your own, timers and dates",
+        code: c`#include <chrono>
+#include <ctime>
+#include <functional>
+#include <iostream>
+#include <map>
+#include <string>
+#include <type_traits>
+using namespace std::chrono_literals;
+namespace chrono = std::chrono;
+/* A clock that only moves when it is told to. */
+struct GameClock {
+    using duration = chrono::milliseconds;
+    using rep = duration::rep;
+    using period = duration::period;
+    using time_point = chrono::time_point<GameClock>;
+    static constexpr bool is_steady = true;
+    static inline duration passed{0};
+    static time_point now() noexcept { return time_point(passed); }
+};
+class Timers {
+    std::multimap<GameClock::time_point, std::string> due_;
+public:
+    template <typename Rep, typename Period> void after(chrono::duration<Rep, Period> d, std::string name) {
+        due_.emplace(GameClock::now() + chrono::ceil<GameClock::duration>(d), std::move(name));
+    }
+    void run() {
+        while (!due_.empty() && due_.begin()->first <= GameClock::now()) {
+            std::cout << due_.begin()->first.time_since_epoch().count() << ' ' << due_.begin()->second << '\n';
+            due_.erase(due_.begin());
+        }
+    }
+};
+template <typename Clock> static bool ticks() {
+    const auto a = Clock::now();
+    auto b = Clock::now();
+    while (b == a) b = Clock::now();
+    return b > a;
+}
+int main() {
+    Timers timers;
+    timers.after(1.5s, "door opens");
+    timers.after(16667us, "frame");
+    timers.after(1min, "night");
+    timers.after(1500ms, "music");
+    for (const auto step : {16ms, 1ms, 1483ms, 60000ms}) {
+        GameClock::passed += step;
+        timers.run();
+    }
+    constexpr chrono::time_point<GameClock, chrono::seconds> a(90s);
+    constexpr GameClock::time_point b = a - 250ms;
+    static_assert(b < a && a > b && b <= a && a >= b && a != b && !(a == b));
+    static_assert(std::is_same_v<decltype(a - b), chrono::milliseconds>);
+    std::cout << (a - b).count() << ' ' << (2h + a).time_since_epoch().count() << ' ' << chrono::floor<chrono::minutes>(b).time_since_epoch().count() << ' '
+              << chrono::ceil<chrono::minutes>(b).time_since_epoch().count() << ' ' << chrono::round<chrono::seconds>(b).time_since_epoch().count() << ' '
+              << chrono::time_point_cast<chrono::seconds>(b).time_since_epoch().count() << '\n';
+    GameClock::time_point t;
+    t += 5ms;
+    t -= 7ms;
+    std::cout << t.time_since_epoch().count() << (GameClock::time_point::min() < t) << (GameClock::time_point::max() > t) << '\n';
+    static_assert(std::is_convertible_v<decltype(a), GameClock::time_point> && !std::is_convertible_v<GameClock::time_point, chrono::time_point<GameClock, chrono::seconds>>);
+    static_assert(!std::is_convertible_v<chrono::system_clock::time_point, chrono::steady_clock::time_point>);
+    static_assert(std::is_same_v<std::common_type_t<decltype(a), GameClock::time_point>, GameClock::time_point>);
+    static_assert(chrono::steady_clock::is_steady && !chrono::system_clock::is_steady);
+    static_assert(std::is_same_v<chrono::steady_clock::duration, chrono::nanoseconds> && std::is_same_v<chrono::system_clock::duration, chrono::microseconds>);
+    static_assert(std::is_same_v<chrono::high_resolution_clock, chrono::steady_clock>);
+    std::cout << ticks<chrono::steady_clock>() << ticks<chrono::system_clock>() << '\n';
+    const std::time_t wall = std::time(nullptr);
+    const auto gap = chrono::system_clock::now() - chrono::system_clock::from_time_t(wall);
+    std::cout << (chrono::abs(gap) < 3s) << '\n';
+    const std::time_t day = chrono::system_clock::to_time_t(chrono::system_clock::time_point(1000000000s));
+    char text[40];
+    std::strftime(text, sizeof text, "%Y-%m-%d %H:%M:%S", std::gmtime(&day));
+    std::cout << text << '\n';
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_variable_template_specs", title: "T313: Variable templates with specialised values",
+        code: c`#include <cstdio>
+#include <string>
+#include <type_traits>
+#include <vector>
+namespace lib {
+struct Point { int x, y; };
+template <typename T> inline constexpr bool cheap = std::is_arithmetic_v<T>;
+template <typename T> inline constexpr const char *name_of = "something";
+template <typename T, typename = void> inline constexpr int rank = 0;
+template <typename T> inline constexpr int rank<T, std::enable_if_t<std::is_pointer_v<T>>> = 1 + rank<std::remove_pointer_t<T>>;
+template <typename... T> inline constexpr int total = 0;
+template <typename T, typename... R> inline constexpr int total<T, R...> = sizeof(T) + total<R...>;
+template <typename T, int N> int counter = N;
+template <int N> int counter<char, N>{N * 100};
+}
+template <> inline constexpr bool lib::cheap<lib::Point> = true;
+namespace lib {
+template <> inline constexpr const char *name_of<int> = "int";
+template <typename T> inline constexpr const char *name_of<std::vector<T>> = name_of<T>;
+template <> inline constexpr auto name_of<char> = 'c';
+template <> inline const std::string name_of<std::string> = std::string("str") + "ing";
+}
+struct Box {
+    template <typename T> static constexpr int size = 1;
+    template <typename T> static constexpr int size<T[]> = -1;
+    template <typename T, std::size_t N> static constexpr int size<T[N]> = int(N) * size<T>;
+};
+template <typename T> const char *speed() {
+    if constexpr (lib::cheap<T>) return "copy";
+    else return "refer";
+}
+int main() {
+    std::printf("%s %s %s\n", speed<int>(), speed<lib::Point>(), speed<Box>());
+    std::printf("%s %s %s %c %s\n", lib::name_of<int>, lib::name_of<double>, lib::name_of<std::vector<std::vector<int>>>, lib::name_of<char>, lib::name_of<std::string>.c_str());
+    std::printf("%d %d %d\n", lib::rank<int>, lib::rank<int **>, lib::rank<const char *>);
+    std::printf("%d %d\n", lib::total<>, lib::total<char, int, double>);
+    lib::counter<char, 3>++;
+    std::printf("%d %d %d\n", lib::counter<int, 3>, lib::counter<char, 3>, lib::counter<char, 4>);
+    std::printf("%d %d %d\n", Box::size<int>, Box::size<int[]>, Box::size<int[2][3]>);
     return 0;
 }
 `,

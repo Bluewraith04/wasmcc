@@ -1340,8 +1340,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "lib_chrono", stage: 13, area: LIB, title: "std::chrono durations, duration_cast, steady_clock", status: "limitation",
-        note: "does not compile yet (expected ';' after expression)",
+        id: "lib_chrono", stage: 13, area: LIB, title: "std::chrono durations, duration_cast, steady_clock", status: "supported",
         code: c`#include "tout.h"
 #include <chrono>
 int main() {
@@ -1481,8 +1480,7 @@ int main() {
 `,
     }),
     cpp({
-        id: "lib_ratio", stage: 13, area: LIB, title: "std::ratio", status: "limitation",
-        note: "does not compile yet (expected ';' after type alias)",
+        id: "lib_ratio", stage: 13, area: LIB, title: "std::ratio", status: "supported",
         code: c`#include "tout.h"
 #include <ratio>
 int main() {

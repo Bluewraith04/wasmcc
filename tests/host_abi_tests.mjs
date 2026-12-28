@@ -7,7 +7,39 @@ import {
     validateModuleImports,
 } from "../platform/host_abi/wasmicc_host.mjs";
 
-export async function runHostAbiTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
+const HOST_FROM_CPP = String.raw`#include <cstdio>
+#include <wasm_sys.h>
+#include <wasmicc.h>
+extern "C" { WASMICC_IMPORT("wasmicc_sys", "sys_wall_time_ms") double wall(void); }
+namespace host { WASMICC_IMPORT("wasmicc_sys", "sys_monotonic_ms") double now(); }
+extern "C" int version(void) __attribute__((import_module("wasmicc_sys"), import_name("sys_abi_version")));
+WASMICC_EXPORT("twice") int twice(int x) { return 2 * x; }
+extern "C" WASMICC_EXPORT("triple") int triple(int x) { return 3 * x; }
+WASMICC_EXPORT("main") int main() {
+    std::printf("%d %d %d %d %d\n", sys_abi_version(), wall() > 1e12, sys_wall_time_ms() > 1e12, host::now() >= 0, version());
+}
+`;
+
+/** C++ reaches the host through the same headers and attributes as C. */
+async function checkHostFromCpp({ WASMICCPP, outDir, fail }) {
+    const src = path.join(outDir, "host_from_cpp.cpp");
+    const out = path.join(outDir, "host_from_cpp.wasm");
+    fs.writeFileSync(src, HOST_FROM_CPP, "utf8");
+    const built = spawnSync(WASMICCPP, [src, "--sysroot", "build/dist/sysroot", "-lstl_rt", "-lc", "-o", out], { encoding: "utf8" });
+    if (built.status !== 0) {
+        fail(`host_from_cpp compile failed:\n${built.stderr}`);
+        return;
+    }
+    let text = "";
+    const host = wasmiccCreateHost({ onStdout: (t) => { text += t; }, onStderr: () => {} });
+    const { instance } = await WebAssembly.instantiate(fs.readFileSync(out), host.importObject);
+    host.bindMemory(instance.exports.memory);
+    const rc = instance.exports.main(0, 0);
+    const got = `${text.trim()} | ${rc} ${instance.exports.twice(21)} ${instance.exports.triple(5)}`;
+    if (got !== "1 1 1 1 1 | 0 42 15") fail(`host_from_cpp printed: ${got}`);
+}
+
+export async function runHostAbiTests({ WASMICC, WASMICCPP, OUT_DIR, FEATURES, fail }) {
     const ROOT = process.cwd();
     const outDir = path.join(OUT_DIR, "host_abi_tests");
     fs.mkdirSync(outDir, { recursive: true });
@@ -16,6 +48,8 @@ export async function runHostAbiTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
     const libcObjs = ["malloc", "string", "ctype", "stdlib", "math", "stdio", "misc"].map(
         (n) => path.join(libcOutDir, `${n}.o`)
     );
+
+    await checkHostFromCpp({ WASMICCPP, outDir, fail });
 
     const appC = path.join(outDir, "host_app.c");
     const appW = path.join(outDir, "host_app.wasm");

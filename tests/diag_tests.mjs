@@ -217,6 +217,34 @@ int main() {
 }
 `;
 
+const LOSSY_DURATIONS_CPP = `#include <chrono>
+#include <ratio>
+using namespace std::chrono;
+void wait(seconds);
+int main() {
+    seconds a = 5; /* bad */
+    seconds b(5);
+    milliseconds c = b;
+    seconds d = c; /* bad */
+    seconds e(1.5); /* bad */
+    duration<double> f = c;
+    minutes g = f; /* bad */
+    wait(10); /* bad */
+    wait(minutes(10));
+    system_clock::time_point h = steady_clock::now(); /* bad */
+    auto i = steady_clock::now() + steady_clock::now(); /* bad */
+    auto j = steady_clock::now() + b;
+    return 0;
+}
+`;
+
+const UNKNOWN_SPECS_CPP = `template <typename T> constexpr int known = 0;
+template <typename T> constexpr int known<T *> = 1;
+template <typename T> constexpr int unknown<T *> = 1; /* bad */
+template <> constexpr int unknown<int> = 2; /* bad */
+int main() { return known<int *> - 1; }
+`;
+
 const AMBIGUOUS_OPERATORS_CPP = `struct Out { Out &operator<<(const void *); Out &operator<<(int); };
 struct Mid : Out {};
 struct Log : Mid {};
@@ -241,7 +269,7 @@ int main() {
 function checkBadLines(id, code, message, { WASMICCPP, OUT_DIR, fail }) {
     const p = path.join(OUT_DIR, `diag_${id}.cpp`);
     fs.writeFileSync(p, code, "utf8");
-    const res = spawnSync(WASMICCPP, ["-ferror-limit=100", p, "-o", path.join(OUT_DIR, `diag_${id}.wasm`)], { encoding: "utf8" });
+    const res = spawnSync(WASMICCPP, ["-ferror-limit=100", p, "--sysroot", "build/dist/sysroot", "-o", path.join(OUT_DIR, `diag_${id}.wasm`)], { encoding: "utf8" });
     const want = code.split("\n").flatMap((l, i) => (l.includes("/* bad */") ? [i + 1] : []));
     const got = [...res.stderr.matchAll(new RegExp(`:(\\d+):\\d+: error: (?:${message})`, "g"))].map((m) => +m[1]);
     if (res.status === 0 || got.join() !== want.join() || countSubstr(res.stderr, ": error: ") !== want.length) {
@@ -257,6 +285,8 @@ export async function runDiagTests({ WASMICC, WASMICCPP, OUT_DIR, fail }) {
     checkBadLines("narrow_lists", NARROW_LISTS_CPP, "a value in braces must fit", { WASMICCPP, OUT_DIR, fail });
     checkBadLines("endless_templates", ENDLESS_TEMPLATES_CPP, "template instantiation depth exceeded|this operator does not take operands", { WASMICCPP, OUT_DIR, fail });
     checkBadLines("deleted_functions", DELETED_FUNCTIONS_CPP, "a function can only be deleted where|a deleted function cannot have|call to deleted function|use of a deleted function", { WASMICCPP, OUT_DIR, fail });
+    checkBadLines("lossy_durations", LOSSY_DURATIONS_CPP, "no matching constructor|no matching function|this operator does not take operands", { WASMICCPP, OUT_DIR, fail });
+    checkBadLines("unknown_specs", UNKNOWN_SPECS_CPP, "no variable template of this name to specialize", { WASMICCPP, OUT_DIR, fail });
     checkBadLines("ambiguous_operators", AMBIGUOUS_OPERATORS_CPP, "call to overloaded function is ambiguous|this operator does not take operands|no matching function", { WASMICCPP, OUT_DIR, fail });
     // 1. Macro expansion backtrace: use site + definition site note (FR-DIAG-02)
     {

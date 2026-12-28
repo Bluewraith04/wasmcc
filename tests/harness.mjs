@@ -303,7 +303,7 @@ try {
     fail(`buildWasmCppCompiler failed: ${err && err.message ? err.message : String(err)}`);
 }
 await runEmbedTests({ WASMICC, OUT_DIR, FEATURES, fail });
-await runHostAbiTests({ WASMICC, OUT_DIR, FEATURES, fail });
+await runHostAbiTests({ WASMICC, WASMICCPP, OUT_DIR, FEATURES, fail });
 await runEnvTests({ WASMICC, OUT_DIR, FEATURES, fail });
 await runPackSysrootTests({ OUT_DIR, FEATURES, fail });
 await runGuardrailChecks({ fail });

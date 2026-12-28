@@ -305,6 +305,13 @@ typedef struct cx_parser {
     cx_outside_kind in_outside;
 } cx_parser;
 
+/* What __attribute__ says about the host side of a function; NULL where it says nothing. */
+typedef struct cx_attrs {
+    const char *export_name;
+    const char *import_module;
+    const char *import_name;
+} cx_attrs;
+
 typedef struct cx_decl_specs {
     const wasmicc_cx_type *type;
     cx_template_def *ctad_td;
@@ -322,6 +329,7 @@ typedef struct cx_decl_specs {
     int auto_const;
     int auto_vol;
     uint32_t explicit_align;
+    cx_attrs attrs;
 } cx_decl_specs;
 
 typedef struct cx_declarator {
@@ -524,6 +532,7 @@ cx_template_def *cx_tmpl_canon(cx_template_def *td);
 void cx_tmpl_list_add(cx_parser *p, cx_template_def **list, cx_template_def *src);
 void cx_insert_template(cx_parser *p, cx_template_def *td);
 int cx_import_name(cx_parser *p, const cx_namespace *ns, const char *name);
+int cx_punct_at(const cx_parser *p, size_t k, wasmicc_cpp_punct_id id);
 cx_template_def *cx_lookup_template_in_scope_rec(const cx_scope *s, const char *name, int depth);
 cx_template_def *cx_lookup_template(const cx_parser *p, const char *name);
 cx_template_def *cx_find_class_member_template(const wasmicc_cx_type *rec, const char *name);
