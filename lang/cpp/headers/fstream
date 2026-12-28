@@ -83,7 +83,13 @@ public:
     bool is_open() const { return file_ != nullptr; }
     basic_filebuf *open(const char *name, ios_base::openmode mode) {
         const char *how = __wasmicc::file_mode(mode);
-        if (file_ != nullptr || how == nullptr || (file_ = fopen(name, how)) == nullptr) return nullptr;
+        if (file_ != nullptr || how == nullptr) return nullptr;
+        if (how[0] == 'r') { /* the C library's "r+" makes a missing file */
+            FILE *there = fopen(name, "r");
+            if (there == nullptr) return nullptr;
+            fclose(there);
+        }
+        if ((file_ = fopen(name, how)) == nullptr) return nullptr;
         mode_ = mode;
         is_writing_ = false;
         if ((mode & ios_base::ate) == 0 || fseek(file_, 0, SEEK_END) == 0) return this;

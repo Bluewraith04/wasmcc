@@ -2098,4 +2098,397 @@ int main() {
 }
 `,
     }),
+    tut({
+        id: "t_time_manipulators", title: "T298: Dates and times with put_time and get_time",
+        code: c`#include <ctime>
+#include <iomanip>
+#include <iostream>
+#include <sstream>
+#include <string>
+
+static void show(const std::tm &t) {
+    std::cout << t.tm_year << ' ' << t.tm_mon << ' ' << t.tm_mday << ' ' << t.tm_hour << ' ' << t.tm_min << ' ' << t.tm_sec << ' '
+              << t.tm_wday << ' ' << t.tm_yday;
+}
+static void read(const char *text, const char *format) {
+    std::tm t = {};
+    std::istringstream in(text);
+    in >> std::get_time(&t, format);
+    std::cout << '[' << text << "] [" << format << "] ";
+    show(t);
+    std::cout << " fail " << in.fail() << " eof " << in.eof();
+    in.clear();
+    std::string rest;
+    std::getline(in, rest);
+    std::cout << " rest [" << rest << "]\n";
+}
+
+int main() {
+    std::tm t = {};
+    t.tm_year = 124; t.tm_mon = 1; t.tm_mday = 29; t.tm_hour = 15; t.tm_min = 4; t.tm_sec = 9; t.tm_wday = 4; t.tm_yday = 59;
+    std::cout << std::put_time(&t, "%Y-%m-%d %H:%M:%S") << '\n';
+    std::cout << std::put_time(&t, "%a %A %b %B %d %e %j %I %p %y %C %D %F %R %T %u %w %U %W %V %G %g %h") << '\n';
+    std::cout << std::put_time(&t, "%c|%x|%X|%r|%n|%t|%%|%Ey|%Od|100%") << '\n';
+    std::cout << std::setw(30) << std::put_time(&t, "%H") << '|' << std::setw(5) << 1 << '\n';
+    std::cout << std::put_time(&t, "") << std::put_time(&t, "plain \xc3\xa9") << '\n';
+
+    read("2024-02-29 15:04:09", "%Y-%m-%d %H:%M:%S");
+    read("2024-02-29T15:04:09Z", "%Y-%m-%dT%H:%M:%SZ");
+    read("  Thursday, 29 FEBRUARY 2024", "%A, %d %B %Y");
+    read("thu 29 feb 24 rest", "%a %d %b %y");
+    read("12:30:00 AM", "%I:%M:%S %p");
+    read("12:30:00 pm", "%r");
+    read("07:15 PM", "%I:%M %p");
+    read("02/29/24", "%D");
+    read("02/29/70", "%x");
+    read("Thu Feb 29 15:04:09 2024", "%c");
+    read("23:59", "%R");
+    read("15:04:09 x", "%T x");
+    read("2024-13-01", "%Y-%m-%d");
+    read("24:00", "%H:%M");
+    read("12:60", "%H:%M");
+    read("12", "%H:%M");
+    read("12-30", "%H:%M");
+    read("", "%H");
+    read("Mond 3", "%a %d");
+    read("May 5", "%b %d");
+    read("060 4", "%j %w");
+    read("366", "%j");
+    read("100%5", "%j%%%d");
+    read("5   6", "%d%n%m");
+    read("5 6", "%d %q");
+    read("abc 7", "ABC %d");
+    read("\xc3\xa9 7", "\xc3\xa9 %d");
+    read("29.02.2024", "%d.%m.%Y");
+    read("1 2", "%d %");
+    read("12", "%d%Y");
+
+    std::tm a = {}, b = {};
+    std::istringstream two("2023-01-05 2023-03-01");
+    two >> std::get_time(&a, "%Y-%m-%d") >> std::get_time(&b, "%Y-%m-%d");
+    std::cout << b.tm_mon - a.tm_mon << ' ' << two.fail() << two.eof() << '\n';
+    std::cout << std::put_time(&a, "%d/%m/%Y") << ' ' << std::put_time(&b, "%d %b %Y") << '\n';
+
+    std::ostringstream shut;
+    shut.setstate(std::ios::badbit);
+    shut << std::put_time(&t, "%Y") << std::put_money(5.0L);
+    std::cout << '[' << shut.str() << "]\n";
+
+    std::basic_ostringstream<wchar_t> wide;
+    wide << std::put_time(&t, L"%Y %b") << L' ' << std::put_money(L"-1234") << L' ' << std::quoted(L"a\"b");
+    for (wchar_t c : wide.str()) std::cout << static_cast<char>(c);
+    std::tm wt = {};
+    long double wm = 0;
+    std::basic_istringstream<wchar_t> win(L"5 mar 987");
+    win >> std::get_time(&wt, L"%d %b") >> std::get_money(wm);
+    std::cout << ' ' << wt.tm_mday << ' ' << wt.tm_mon << ' ' << wm << '\n';
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_money_quoted_base", title: "T299: put_money, get_money, quoted text and number bases",
+        code: c`#include <iomanip>
+#include <iostream>
+#include <sstream>
+#include <string>
+
+static void number(const char *text) {
+    std::istringstream in(text);
+    long double v = -1;
+    in >> std::get_money(v);
+    std::cout << '[' << text << "] " << v << ' ' << in.fail() << in.eof();
+    std::istringstream again(text);
+    std::string s = "old", rest;
+    again >> std::get_money(s, true);
+    std::cout << " [" << s << "] " << again.fail() << again.eof();
+    again.clear();
+    std::getline(again, rest);
+    std::cout << " rest [" << rest << "]\n";
+}
+static void unquote(const char *text) {
+    std::istringstream in(text);
+    std::string s = "old", rest;
+    in >> std::quoted(s);
+    std::cout << '[' << s << "] " << in.fail() << in.eof();
+    in.clear();
+    std::getline(in, rest);
+    std::cout << " rest [" << rest << "]\n";
+}
+
+int main() {
+    std::cout << std::put_money(123456.0L) << ' ' << std::put_money(-99.5L) << ' ' << std::put_money(0.0L) << ' ' << std::put_money(12) << '\n';
+    std::cout << std::put_money("123456") << ' ' << std::put_money(std::string("-0042")) << ' ' << std::put_money("12a4") << ' '
+              << std::put_money("") << ' ' << std::put_money("x") << ' ' << std::put_money("-") << '\n';
+    std::cout << std::setfill('*') << std::setw(10) << std::put_money(-1234.0L) << '|' << std::left << std::setw(10) << std::put_money(-1234.0L) << '|'
+              << std::internal << std::setw(10) << std::put_money(-1234.0L) << '|' << std::setw(10) << std::put_money("77", true) << '|'
+              << std::showbase << std::put_money(5.0L) << '\n';
+    std::cout << std::put_money(9007199254740992.0L) << '\n';
+    std::cout << std::setfill(' ') << std::right << std::noshowbase;
+    number("123456");
+    number("-789 rest");
+    number("  42.75");
+    number("- 5");
+    number("000123");
+    number("0");
+    number("-000");
+    number("abc");
+    number("$5");
+    number("+5");
+    number("1,234");
+    number("");
+    number("123456789012345678");
+
+    unquote("\"two words\" more");
+    unquote("one two");
+    unquote("\"a \\\"quoted\\\" \\\\ word\"");
+    unquote("\"never ends");
+    unquote("");
+    unquote("   ");
+    unquote("\"\"");
+    std::string mine = "it's 100% 'ok'", back;
+    std::stringstream s;
+    s << std::quoted(mine, '\'', '%');
+    std::cout << s.str() << ' ';
+    s >> std::quoted(back, '\'', '%');
+    std::cout << (back == mine) << '\n';
+    std::cout << std::setw(12) << std::quoted("ab") << '|' << std::left << std::setw(12) << std::quoted(mine.substr(0, 4)) << "|\n";
+    std::istringstream spaced("\"a b\" c");
+    std::string first, second;
+    spaced >> std::quoted(first) >> second;
+    std::cout << first << '/' << second << '\n';
+
+    std::istringstream based("ff 77 0x1f 12 z");
+    int a, b, c, d;
+    char z;
+    based >> std::setbase(16) >> a >> std::setbase(8) >> b >> std::setbase(0) >> c >> std::setbase(10) >> d >> std::resetiosflags(std::ios::skipws) >> z;
+    std::cout << a << ' ' << b << ' ' << c << ' ' << d << " [" << z << "]\n";
+    std::cout << std::setiosflags(std::ios::showpos | std::ios::uppercase | std::ios::showbase) << 5 << ' ' << std::setbase(16) << 255 << ' '
+              << std::setbase(7) << 9 << std::resetiosflags(std::ios::showpos) << ' ' << 9 << '\n';
+    char word[6];
+    std::istringstream longer("abcdefgh");
+    longer >> std::setw(6) >> word;
+    std::cout << word << ' ' << longer.width() << '\n';
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_string_stream_places", title: "T300: String streams: modes, places, moves and buffers",
+        code: c`#include <iostream>
+#include <sstream>
+#include <string>
+#include <utility>
+
+template <typename S>
+static void state(const char *what, S &s) {
+    std::cout << what << ": good " << s.good() << " fail " << s.fail() << " bad " << s.bad() << " eof " << s.eof() << '\n';
+}
+static void print_to(std::ostream &out) { out << "via ostream "; }
+static int read_from(std::istream &in) { int n = -1; in >> n; return n; }
+
+int main() {
+    std::ostringstream o("start text");
+    o << "END";
+    std::cout << o.str() << ' ' << o.tellp() << '\n';
+    std::ostringstream app("start", std::ios::ate), app2("start", std::ios::app);
+    app << "+more"; app2 << "+app";
+    app2.seekp(0); app2 << "S";
+    std::cout << app.str() << ' ' << app2.str() << '\n';
+    o.str("");
+    o << 1 << ',' << 2;
+    std::cout << o.str() << '|' << o.str().size() << '\n';
+    o.seekp(1); o << ';'; o.seekp(0, std::ios::end); o << '!';
+    std::cout << o.str() << '\n';
+    o.seekp(100);
+    state("past the end", o);
+    std::cout << o.tellp() << '\n';
+
+    std::stringstream s;
+    std::cout << s.tellg() << ' ' << s.tellp() << '\n';
+    s << "10 20 30";
+    int a, b;
+    s >> a;
+    s << " 40";
+    s >> b;
+    std::cout << a << ' ' << b << ' ' << s.tellg() << ' ' << s.tellp() << '\n';
+    s.seekg(-2, std::ios::end); s >> a;
+    std::cout << a << '\n';
+    state("at the end", s);
+    s >> a;
+    state("after it", s);
+    s.clear(); s.seekg(0);
+    s >> a;
+    std::cout << a << " peek [" << static_cast<char>(s.peek()) << "] " << s.rdbuf()->in_avail() << '\n';
+    s.seekg(0, std::ios::cur);
+    std::cout << s.tellg() << '\n';
+    print_to(s);
+    std::cout << read_from(s) << ' ' << s.str() << '\n';
+
+    std::istringstream in("alpha beta\ngamma\n\nlast");
+    std::string line;
+    int n = 0;
+    while (std::getline(in, line)) std::cout << ++n << '[' << line << ']';
+    std::cout << '\n';
+    in.clear(); in.str("fresh 5");
+    std::string w; int v;
+    in >> w >> v;
+    std::cout << w << v << in.eof() << '\n';
+    in.clear(); in.seekg(2); in.unget();
+    std::cout << static_cast<char>(in.get()) << static_cast<char>(in.get());
+    in.putback('e'); std::cout << in.good();
+    in.putback('x'); std::cout << in.good() << in.bad() << '\n';
+
+    std::stringstream p("abc"), q("12345");
+    p.swap(q);
+    std::cout << p.str() << ' ' << q.str() << '\n';
+    std::stringstream moved(std::move(p));
+    moved >> n;
+    std::cout << n << ' ' << moved.str() << " [" << p.str() << "]\n";
+    q = std::move(moved);
+    std::cout << q.str() << ' ' << q.eof() << '\n';
+    swap(p, q);
+    std::cout << p.str() << '|' << q.str() << '\n';
+
+    std::ostringstream big;
+    for (int i = 0; i < 5000; ++i) big << i << ' ';
+    std::istringstream all(big.str());
+    long sum = 0;
+    for (int i; all >> i;) sum += i;
+    std::cout << big.str().size() << ' ' << sum << ' ' << big.tellp() << '\n';
+
+    std::stringbuf buf("hello", std::ios::in);
+    std::cout << buf.sputc('x') << ' ' << static_cast<char>(buf.sgetc()) << ' ' << buf.str() << '\n';
+    std::stringbuf both;
+    both.sputn("data", 4);
+    std::cout << &both << ' ' << both.pubseekoff(1, std::ios::beg, std::ios::in) << ' ' << static_cast<char>(both.sbumpc()) << '\n';
+    std::cout << std::string("a") + (std::ostringstream() << 5 << 'x').str() << '\n';
+    std::string zero("a\0b", 3);
+    std::istringstream z(zero);
+    std::cout << z.str().size() << ' ' << z.get() << z.get() << z.get() << z.get() << '\n';
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_file_stream_modes", title: "T301: File streams: modes, places, binary data and moves", refArgs: REF_FILE_STREAMS,
+        code: c`#include <cstdio>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <sstream>
+#include <string>
+#include <utility>
+#include <vector>
+
+static std::string slurp(const std::string &name) {
+    std::ifstream f(name, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+}
+template <typename S>
+static void state(const char *what, S &s) {
+    std::cout << what << ": open " << s.is_open() << " fail " << s.fail() << " bad " << s.bad() << " eof " << s.eof() << '\n';
+}
+static void copy(std::istream &from, std::ostream &to) { to << from.rdbuf(); }
+struct Point { int x, y; };
+
+int main() {
+    std::ifstream none("missing.txt");
+    state("missing", none);
+    if (!none) std::cout << "cannot open\n";
+    {
+        std::ofstream out("a.txt");
+        state("new", out);
+        out << "line one\nline two\n" << 42 << ' ' << 2.5 << '\n';
+        std::cout << out.tellp() << '\n';
+    }
+    std::cout << slurp("a.txt");
+    { std::ofstream more("a.txt", std::ios::app); more << "added\n"; }
+    std::ifstream in("a.txt");
+    std::string line;
+    while (std::getline(in, line)) std::cout << '<' << line << '>';
+    std::cout << '\n';
+    state("read", in);
+    in.clear(); in.seekg(5);
+    in >> line;
+    std::cout << line << ' ' << in.tellg() << '\n';
+    in.seekg(-6, std::ios::end); in >> line;
+    std::cout << line << '\n';
+    in.close();
+    state("closed", in);
+    in.close();
+    state("closed twice", in);
+    in.open("a.txt");
+    in.open("a.txt");
+    state("opened twice", in);
+
+    std::fstream both("b.txt", std::ios::in | std::ios::out);
+    state("no such file", both);
+    both.open("b.txt", std::ios::in | std::ios::out | std::ios::trunc);
+    state("made", both);
+    both << "0123456789";
+    both.seekp(3); both << "xyz";
+    both.seekg(0); both >> line;
+    std::cout << line << '\n';
+    both.clear(); both.seekg(2);
+    char c1 = 0, c2 = 0;
+    both.get(c1).get(c2);
+    both.seekp(both.tellg());
+    both << "##";
+    both.seekg(0);
+    std::getline(both, line);
+    std::cout << c1 << c2 << ' ' << line << '\n';
+    both.close();
+
+    { std::ofstream bin("c.bin", std::ios::binary); Point p[3] = { { 1, 2 }, { 3, 4 }, { 5, -6 } }; bin.write(reinterpret_cast<const char *>(p), sizeof p); }
+    std::ifstream bin("c.bin", std::ios::binary | std::ios::ate);
+    std::cout << bin.tellg() << ' ';
+    bin.seekg(sizeof(Point));
+    Point p;
+    while (bin.read(reinterpret_cast<char *>(&p), sizeof p)) std::cout << p.x << ',' << p.y << ' ';
+    std::cout << bin.gcount() << bin.eof() << '\n';
+
+    { std::ofstream big("big.txt"); for (int i = 0; i < 3000; ++i) big << i << '\n'; }
+    std::ifstream big("big.txt");
+    long sum = 0;
+    int count = 0;
+    for (int i; big >> i; ++count) sum += i;
+    std::cout << count << ' ' << sum << '\n';
+    big.clear(); big.seekg(5000);
+    std::getline(big, line); std::getline(big, line);
+    std::cout << line << ' ' << big.tellg() << '\n';
+    big.unget(); big.unget();
+    std::cout << static_cast<char>(big.peek()) << '\n';
+
+    { std::ifstream from("a.txt"); std::ofstream to("copy.txt"); copy(from, to); }
+    std::cout << (slurp("copy.txt") == slurp("a.txt")) << '\n';
+    std::ofstream first("m.txt"), second;
+    first << "one ";
+    second = std::move(first);
+    second << "two";
+    std::cout << first.is_open() << second.is_open();
+    std::ofstream third(std::move(second));
+    third << " three" << std::flush;
+    std::cout << ' ' << slurp("m.txt") << '\n';
+    third.close();
+    std::ifstream l("a.txt"), r("m.txt");
+    l.swap(r);
+    l >> line; std::cout << line << ' ';
+    r >> line; std::cout << line << '\n';
+
+    std::ofstream bad("a.txt", std::ios::in | std::ios::trunc);
+    state("bad mode", bad);
+    std::ofstream shut;
+    shut << "nowhere";
+    state("never opened", shut);
+    std::filebuf fb;
+    std::cout << (fb.open("a.txt", std::ios::in) != nullptr) << fb.is_open() << static_cast<char>(fb.sgetc()) << (fb.close() != nullptr) << (fb.close() == nullptr) << '\n';
+    std::cout << std::remove("m.txt") << std::ifstream("m.txt").is_open() << '\n';
+    std::ofstream("e.txt").close();
+    std::ifstream e("e.txt");
+    std::cout << e.peek() << e.eof() << e.fail() << '\n';
+    return 0;
+}
+`,
+    }),
 ];

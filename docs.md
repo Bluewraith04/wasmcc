@@ -415,7 +415,7 @@ C files. The language checks pass; some standard library checks do not.
 - global objects, C headers and `extern "C"`.
 
 **Working library parts:** `<utility>`, `<initializer_list>`, `<new>`, `<type_traits>`, `<limits>`, `<memory>`,
-`<string>`, `<string_view>`, `<vector>`, `<array>`, `<deque>`, `<list>`, `<forward_list>`, `<stack>`, `<queue>`, `<map>`, `<set>`, `<unordered_map>`, `<unordered_set>`, `<bitset>`, `<optional>`, `<variant>`, `<any>`, `<tuple>`, `<span>`, `<iterator>`, `<algorithm>`, `<numeric>`, `<functional>`, `<iostream>`, `<istream>`, `<ostream>`, `<ios>`, `<iosfwd>`, `<streambuf>`,
+`<string>`, `<string_view>`, `<vector>`, `<array>`, `<deque>`, `<list>`, `<forward_list>`, `<stack>`, `<queue>`, `<map>`, `<set>`, `<unordered_map>`, `<unordered_set>`, `<bitset>`, `<optional>`, `<variant>`, `<any>`, `<tuple>`, `<span>`, `<iterator>`, `<algorithm>`, `<numeric>`, `<functional>`, `<iostream>`, `<istream>`, `<ostream>`, `<ios>`, `<iosfwd>`, `<streambuf>`, `<iomanip>`, `<sstream>`, `<fstream>`,
 and all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest).
 
 - `long double`, `wchar_t`, `char16_t` and `char32_t` are types of their own, as C++ requires.
@@ -464,6 +464,9 @@ and all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest).
   Check the state with `fail()` or `if (stream)` instead. `wcout` and the other wide standard streams do not exist.
 - An `iostream` is built on `istream` alone, because multiple inheritance is not supported. A `stringstream` or
   `fstream` can be passed as an `istream &` or an `ostream &`, but its address is not an `ostream *`.
+- `<iomanip>` has every C++17 name. `put_money`, `get_money`, `put_time` and `get_time` follow the C locale, so
+  amounts are whole numbers without a currency sign, and month and day names are English.
+- `<fstream>` reads and writes the files that `fopen` does. A wide file stream stores each `wchar_t` as 4 bytes.
 - `<span>` is a C++20 header that `wasmicc++` also offers in C++17 mode.
 - `std::numeric_limits<float>::signaling_NaN()` gives a quiet NaN.
 - Classes have the same size and layout as with Clang, including empty bases and reused padding.
@@ -481,8 +484,7 @@ and all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest).
 
 **Not working yet:**
 `<charconv>`, `<chrono>`, `<random>`, `<complex>`, `<ratio>` and `<valarray>`. They are built into `wasmicc++`, but
-programs that use them may fail to compile, crash or print wrong results. `<iomanip>`, `<sstream>` and
-`<fstream>` work, but some of their rarer names are missing, such as `put_money` and `get_time`.
+programs that use them may fail to compile, crash or print wrong results.
 
 `node scripts/gen_cpp_limitations.mjs` writes a table of every C++ check, with the cause of each
 failure, to `build/dist/cpp_limitations.md`.
@@ -791,7 +793,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 61.9 KB (170,925 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 312.4 KB (1,246,964 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 315.0 KB (1,257,574 bytes raw) |
 | `libc` pack | 48.7 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |

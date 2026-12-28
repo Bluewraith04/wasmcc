@@ -1,5 +1,8 @@
 #ifndef WASMICC_CPP_IOMANIP
 #define WASMICC_CPP_IOMANIP
+#include <cstdio>
+#include <cstdlib>
+#include <ctime>
 #include <ios>
 #include <istream>
 #include <ostream>
@@ -70,6 +73,7 @@ std::basic_ostream<C, Traits> &operator<<(std::basic_ostream<C, Traits> &out, co
 template <typename C, typename Traits, typename Alloc>
 std::basic_istream<C, Traits> &operator>>(std::basic_istream<C, Traits> &in, const quoted_target<C, Traits, Alloc> &q) {
     C c;
+    q.text.clear();
     in >> c;
     if (in.fail()) return in;
     if (c != q.mark) {
@@ -78,7 +82,6 @@ std::basic_istream<C, Traits> &operator>>(std::basic_istream<C, Traits> &in, con
     }
     const std::ios_base::fmtflags flags = in.flags();
     in.unsetf(std::ios_base::skipws);
-    q.text.clear();
     for (;;) {
         in >> c;
         if (in.fail()) break;
@@ -91,6 +94,241 @@ std::basic_istream<C, Traits> &operator>>(std::basic_istream<C, Traits> &in, con
         q.text.push_back(c);
     }
     in.flags(flags);
+    return in;
+}
+
+/* ---------- Money ---------- */
+
+/* Amounts are whole numbers without a currency sign, as the C locale has them. */
+template <typename Money>
+struct money_text { const Money &amount; };
+template <typename Money>
+struct money_target { Money &amount; };
+
+template <typename C, typename Traits>
+void write_money(std::basic_ostream<C, Traits> &out, const C *digits, std::size_t n) {
+    const bool negative = n > 0 && digits[0] == C('-');
+    std::basic_string<C> text;
+    if (negative) text.push_back(C('-'));
+    for (std::size_t i = negative ? 1 : 0; i < n && digits[i] >= C('0') && digits[i] <= C('9'); ++i) text.push_back(digits[i]);
+    if (text.size() == (negative ? 1 : 0)) text.push_back(C('0'));
+    const std::ios_base::fmtflags side = out.flags() & std::ios_base::adjustfield;
+    write_padded(out, text.data(), text.size(),
+                 side == std::ios_base::left ? text.size() : side == std::ios_base::internal && negative ? 1 : 0);
+}
+template <typename C, typename Traits>
+void write_amount(std::basic_ostream<C, Traits> &out, const std::basic_string<C> &digits) { write_money(out, digits.data(), digits.size()); }
+template <typename C, typename Traits>
+void write_amount(std::basic_ostream<C, Traits> &out, long double amount) {
+    char small[400]; /* the largest number has 309 digits */
+    const int n = std::snprintf(small, sizeof small, "%.0Lf", amount);
+    std::basic_string<C> digits(small, small + n);
+    write_money(out, digits.data(), digits.size());
+}
+template <typename C, typename Traits, typename Money>
+std::basic_ostream<C, Traits> &operator<<(std::basic_ostream<C, Traits> &out, const money_text<Money> &money) {
+    typename std::basic_ostream<C, Traits>::sentry ready(out);
+    if (ready) write_amount<C, Traits>(out, money.amount);
+    return out;
+}
+
+inline void store_amount(const std::string &digits, long double &amount) { amount = std::strtold(digits.c_str(), nullptr); }
+template <typename C, typename Traits, typename Alloc>
+void store_amount(const std::string &digits, std::basic_string<C, Traits, Alloc> &amount) { amount.assign(digits.begin(), digits.end()); }
+template <typename C, typename Traits, typename Money>
+std::basic_istream<C, Traits> &operator>>(std::basic_istream<C, Traits> &in, const money_target<Money> &money) {
+    typename std::basic_istream<C, Traits>::sentry ready(in);
+    if (!ready) return in;
+    number_source<C, Traits> from(*in.rdbuf());
+    std::string digits;
+    if (from.take('-', '-')) digits.push_back('-');
+    while (from.peek() > 0 && is_space(static_cast<char>(from.peek()))) from.skip();
+    bool any = false, zero = false;
+    for (int c; (c = from.peek()) >= '0' && c <= '9'; from.skip()) { /* zeros in front are dropped */
+        zero = !any && c == '0';
+        any = any || !zero;
+        if (any) digits.push_back(static_cast<char>(c));
+    }
+    if (zero) digits.push_back('0');
+    if (any || zero) store_amount(digits, money.amount);
+    in.setstate((any || zero ? std::ios_base::goodbit : std::ios_base::failbit) |
+                (from.peek() == -1 ? std::ios_base::eofbit : std::ios_base::goodbit));
+    return in;
+}
+
+/* ---------- Dates and times ---------- */
+
+template <typename C>
+struct time_text {
+    const std::tm *time;
+    const C *format;
+};
+template <typename C>
+struct time_target {
+    std::tm *time;
+    const C *format;
+};
+template <typename C, typename Traits>
+std::basic_ostream<C, Traits> &operator<<(std::basic_ostream<C, Traits> &out, const time_text<C> &t) {
+    typename std::basic_ostream<C, Traits>::sentry ready(out);
+    if (!ready) return out;
+    bool ok = true;
+    auto put = [&](C c) { ok = ok && !Traits::eq_int_type(out.rdbuf()->sputc(c), Traits::eof()); };
+    for (const C *f = t.format; *f != C(); ++f) {
+        if (*f != C('%') || f[1] == C()) {
+            put(*f);
+            continue;
+        }
+        char one[4] = { '%', static_cast<char>(*++f), '\0', '\0' }, text[100];
+        if (one[1] == 'E' || one[1] == 'O') {
+            if (f[1] == C()) {
+                put(f[-1]);
+                put(*f);
+                break;
+            }
+            one[2] = static_cast<char>(*++f);
+        }
+        const std::size_t n = std::strftime(text, sizeof text, one, t.time);
+        for (std::size_t i = 0; i < n; ++i) put(static_cast<C>(text[i]));
+    }
+    if (!ok) out.setstate(std::ios_base::badbit);
+    return out;
+}
+
+inline int upper_case(int c) { return c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c; }
+
+/* Reads the parts of a date and time that a format names. */
+template <typename C, typename Traits>
+class time_reader {
+    using ios = std::ios_base;
+    number_source<C, Traits> from_;
+    std::basic_streambuf<C, Traits> &buf_;
+    std::tm &time_;
+
+    void skip_spaces() { while (from_.peek() > 0 && is_space(static_cast<char>(from_.peek()))) from_.skip(); }
+    void note_end() { if (from_.peek() == -1) state |= ios::eofbit; }
+
+    /* Stores a number of at most digits digits, less down, when it is from least to most. */
+    void number(int &to, int digits, int least, int most, int down = 0) {
+        int v = 0, n = 0;
+        for (int c; n < digits && (c = from_.peek()) >= '0' && c <= '9'; from_.skip(), ++n) v = v * 10 + c - '0';
+        note_end();
+        if (n == 0 || v < least || v > most) state |= ios::failbit;
+        else to = v - down;
+    }
+    /* Reads the longest name in the list, which has a space after each name, and returns its number or -1. */
+    int name(const char *names) {
+        std::string read;
+        int found = -1;
+        for (;;) {
+            const int c = upper_case(from_.peek());
+            int at = 0, next = -1;
+            bool fits = false;
+            if (c > 0) read.push_back(static_cast<char>(c));
+            for (const char *s = names; c > 0 && *s != '\0'; ++at) {
+                std::size_t i = 0;
+                while (i < read.size() && s[i] != ' ' && upper_case(s[i]) == read[i]) ++i;
+                if (i == read.size()) {
+                    fits = true;
+                    if (s[i] == ' ' && next == -1) next = at;
+                }
+                while (*s++ != ' ') {}
+            }
+            if (!fits) break;
+            found = next;
+            from_.skip();
+        }
+        note_end();
+        if (found == -1) state |= ios::failbit;
+        return found;
+    }
+    void part(char kind) {
+        int n;
+        switch (kind) {
+        case 'a': case 'A':
+            n = name("Sunday Monday Tuesday Wednesday Thursday Friday Saturday Sun Mon Tue Wed Thu Fri Sat ");
+            if (n != -1) time_.tm_wday = n % 7;
+            break;
+        case 'b': case 'B': case 'h':
+            n = name("January February March April May June July August September October November December "
+                     "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec ");
+            if (n != -1) time_.tm_mon = n % 12;
+            break;
+        case 'p':
+            n = name("AM PM ");
+            if (n == 0 && time_.tm_hour == 12) time_.tm_hour = 0;
+            else if (n == 1 && time_.tm_hour < 12) time_.tm_hour += 12;
+            break;
+        case 'd': case 'e': number(time_.tm_mday, 2, 1, 31); break;
+        case 'H': number(time_.tm_hour, 2, 0, 23); break;
+        case 'I': number(time_.tm_hour, 2, 1, 12); break;
+        case 'j': number(time_.tm_yday, 3, 0, 365); break;
+        case 'm': number(time_.tm_mon, 2, 1, 12, 1); break;
+        case 'M': number(time_.tm_min, 2, 0, 59); break;
+        case 'S': number(time_.tm_sec, 2, 0, 60); break;
+        case 'w': number(time_.tm_wday, 1, 0, 6); break;
+        case 'Y': number(time_.tm_year, 4, 0, 9999, 1900); break;
+        case 'y':
+            n = 0;
+            number(n, 4, 0, 9999);
+            if ((state & ios::failbit) == 0) time_.tm_year = n < 69 ? n + 100 : n < 100 ? n : n - 1900;
+            break;
+        case 'c': read("%a %b %d %H:%M:%S %Y"); break;
+        case 'D': case 'x': read("%m/%d/%y"); break;
+        case 'F': read("%Y-%m-%d"); break;
+        case 'r': read("%I:%M:%S %p"); break;
+        case 'R': read("%H:%M"); break;
+        case 'T': case 'X': read("%H:%M:%S"); break;
+        case 'n': case 't':
+            skip_spaces();
+            note_end();
+            break;
+        case '%':
+            if (!from_.take('%', '%')) state |= ios::failbit;
+            note_end();
+            break;
+        default: state |= ios::failbit;
+        }
+    }
+    bool take(C c) {
+        const typename Traits::int_type got = buf_.sgetc();
+        if (upper_case(static_cast<int>(Traits::to_char_type(got))) != upper_case(static_cast<int>(c))) return false;
+        from_.skip();
+        return true;
+    }
+
+public:
+    std::ios_base::iostate state = std::ios_base::goodbit;
+
+    time_reader(std::basic_streambuf<C, Traits> &buf, std::tm &time) : from_(buf), buf_(buf), time_(time) {}
+    template <typename F>
+    void read(const F *f) {
+        while (*f != F() && state == ios::goodbit) {
+            if (from_.peek() == -1) {
+                state = ios::failbit;
+            } else if (*f == F('%')) {
+                if (f[1] == F('E') || f[1] == F('O')) ++f;
+                if (*++f == F()) state = ios::failbit;
+                else part(static_cast<char>(*f++));
+            } else if (is_space(*f)) {
+                while (is_space(*f)) ++f;
+                skip_spaces();
+            } else if (take(static_cast<C>(*f))) {
+                ++f;
+            } else {
+                state = ios::failbit;
+            }
+        }
+        note_end();
+    }
+};
+template <typename C, typename Traits>
+std::basic_istream<C, Traits> &operator>>(std::basic_istream<C, Traits> &in, const time_target<C> &t) {
+    typename std::basic_istream<C, Traits>::sentry ready(in);
+    if (!ready) return in;
+    time_reader<C, Traits> reader(*in.rdbuf(), *t.time);
+    reader.read(t.format);
+    in.setstate(reader.state);
     return in;
 }
 }
@@ -119,5 +357,14 @@ template <typename C, typename Traits>
 __wasmicc::quoted_text<C, basic_string_view<C, Traits>> quoted(basic_string_view<C, Traits> s, C mark = C('"'), C escape = C('\\')) {
     return { s, mark, escape };
 }
+
+template <typename Money>
+__wasmicc::money_text<Money> put_money(const Money &amount, bool = false) { return { amount }; }
+template <typename Money>
+__wasmicc::money_target<Money> get_money(Money &amount, bool = false) { return { amount }; }
+template <typename C>
+__wasmicc::time_text<C> put_time(const tm *time, const C *format) { return { time, format }; }
+template <typename C>
+__wasmicc::time_target<C> get_time(tm *time, const C *format) { return { time, format }; }
 }
 #endif
