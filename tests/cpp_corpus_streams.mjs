@@ -2,7 +2,6 @@
 import { REF_FILE_STREAMS } from "./cpp_corpus_numeric.mjs";
 
 const c = String.raw;
-const LATER = { status: "limitation", note: "needs the finished stream and number headers" };
 const tut = (o) => ({ lang: "cpp", area: "C++ tutorial corpus (T series)", stage: 13, status: "supported", ...o });
 const ex = (o) => ({ lang: "cpp", area: "C++ example corpus (E series)", stage: 13, status: "supported", ...o });
 
@@ -737,7 +736,7 @@ int main() {
 `,
     }),
     tut({
-        ...LATER, id: "t_cassert", title: "T287: assert, with and without NDEBUG",
+        id: "t_cassert", title: "T287: assert, with and without NDEBUG",
         code: c`#undef NDEBUG
 #include <cassert>
 #include <iostream>
@@ -4124,6 +4123,206 @@ int main() {
         }
         std::cout << line << '|' << '\n';
     }
+}
+`,
+    }),
+    tut({
+        id: "t_assert_everywhere", title: "T326: assert in constant, member and template functions, switched off and on",
+        code: c`#include <cassert>
+#include <iostream>
+#include <memory>
+#include <vector>
+struct Handle {
+    int id;
+    explicit operator bool() const { return id != 0; }
+};
+constexpr int root(int n) {
+    assert(n >= 0);
+    int r = 0;
+    while ((r + 1) * (r + 1) <= n) ++r;
+    return r;
+}
+static_assert(root(50) == 7);
+template <typename T> T last(const std::vector<T> &v) {
+    assert(!v.empty() && "a last element needs one");
+    return v.back();
+}
+class Stack {
+    std::vector<int> items;
+public:
+    ~Stack() { assert(items.size() < 3); }
+    void push(int v) { items.push_back(v), assert(last(items) == v); }
+    int pop() {
+        assert(!items.empty());
+        int v = items.back();
+        return items.pop_back(), v;
+    }
+};
+#define NDEBUG
+#include <cassert>
+static int without(int n) {
+    assert(++n == 100);
+    assert(this is not even code);
+    return n;
+}
+#undef NDEBUG
+#include <assert.h>
+static int with(int n) {
+    assert(++n == 2);
+    return n;
+}
+int main() {
+    const Handle h = { 4 };
+    const auto p = std::make_unique<int>(3);
+    int value = 5, *raw = &value;
+    assert(h);
+    assert(p), assert(raw), assert(value);
+    int steps = 0;
+    assert(++steps == 1);
+    if (steps) assert(steps == 1);
+    else assert(steps == 0);
+    auto half = [](int n) { assert(n % 2 == 0); return n / 2; };
+    Stack s;
+    s.push(8), s.push(half(6));
+    std::cout << steps << ' ' << s.pop() << ' ' << s.pop() << ' ' << root(17) << '\n';
+    std::cout << without(steps) << ' ' << with(steps) << '\n';
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_func_names", title: "T327: __func__ in every kind of function",
+        code: c`#include <cstdio>
+static void show(const char *f) { std::puts(f); }
+struct Kind {};
+struct A {
+    int v = 0;
+    A() { show(__func__); }
+    A(int);
+    ~A();
+    A &operator=(int) { show(__func__); return *this; }
+    int operator()(int) { show(__func__); return 1; }
+    int operator[](int);
+    bool operator==(const A &) const { show(__func__); return true; }
+    A operator-() { show(__func__); return *this; }
+    A &operator++() { show(__func__); return *this; }
+    A &operator<<=(int) { show(__func__); return *this; }
+    operator int() const { show(__func__); return 1; }
+    operator unsigned long long **() const { show(__func__); return nullptr; }
+    operator const Kind &() const { show(__func__); static Kind k = {}; return k; }
+    explicit operator const char *() const { show(__func__); return ""; }
+    static void *operator new(std::size_t n) { show(__func__); return ::operator new(n); }
+    static void operator delete(void *p) { show(__func__); ::operator delete(p); }
+};
+A::A(int) { show(__func__); }
+A::~A() { show(__func__); }
+int A::operator[](int) { show(__func__); return 1; }
+template <typename T> struct B {
+    B() { show(__func__); }
+    ~B() { show(__func__); }
+    template <typename U> void call(U) { show(__func__); }
+    struct In { In() { show(__func__); } ~In() { show(__func__); } } in;
+};
+namespace n {
+int operator""_km(unsigned long long) { show(__func__); return 1; }
+template <typename T> T same(T v) { show(__func__); return v; }
+struct Out { friend void operator+(Out, int) { show(__func__); } friend void pal(Out) { show(__func__); } };
+}
+int main() {
+    show(__func__);
+    A a, b(1);
+    a = 1, a(1), a[1], (void)(a == b), -a, ++a, a <<= 1, (void)int(a), (void)static_cast<const char *>(a);
+    (void)a.operator unsigned long long **(), (void)a.operator const Kind &();
+    delete new A;
+    B<int> c;
+    c.call(1.5);
+    using namespace n;
+    1_km, same(2);
+    n::Out() + 1, pal(n::Out());
+    [] { show(__func__); }();
+    std::printf("%d %d\n", int(sizeof __func__), int(__func__[0]));
+}
+`,
+    }),
+    tut({
+        id: "t_reference_casts", title: "T328: Casts to reference types, written in every way",
+        code: c`#include <cstdio>
+#include <cstring>
+#include <utility>
+struct Text { char s[8]; };
+struct Box {
+    long long pad = -1;
+    int v = 5;
+    Text t = { "box" };
+    double half = 0.5;
+    operator int &() { std::puts("int &"); return v; }
+    operator const int &() const { std::puts("const int &"); return v; }
+    explicit operator Text &() { std::puts("Text &"); return t; }
+    operator double() const { std::puts("double"); return half; }
+};
+struct Base { int b = 1; };
+struct Kid : Base { int k = 2; operator char &() { static char c = 'c'; return c; } };
+enum Color { red, green };
+int main() {
+    Box x;
+    const Box y;
+    static_cast<int &>(x) = 7;
+    ((int &)static_cast<int &>(x))++;
+    std::printf("%d %d %d\n", x.v, static_cast<const int &>(y), static_cast<const int &>(x));
+    std::printf("%s %s\n", static_cast<Text &>(x).s, static_cast<Text &&>(static_cast<Text &>(x)).s);
+    std::printf("%g %g\n", static_cast<const double &>(x), static_cast<double &&>(y));
+    (int &)x = 70;
+    std::printf("%d %s %g\n", (const int &)x, ((Text &)x).s, (double)x);
+    Kid k;
+    Base &b = static_cast<Base &>(k);
+    b.b = 10;
+    static_cast<Kid &>(b).k = 20;
+    ((Kid &)b).k += 1;
+    ((Base &)k).b += 1;
+    std::printf("%d %d %c\n", k.b, k.k, static_cast<char &>(k));
+    int n = 3;
+    static_cast<int &>(n) = 4;
+    (int &)n += 1;
+    long big = 0x01020304;
+    unsigned char &low = (unsigned char &)big;
+    low = 9;
+    std::printf("%d %lx %d\n", n, big, reinterpret_cast<unsigned char &>(big));
+    Color c = green;
+    std::printf("%d %d\n", (int &)c, reinterpret_cast<int &>(c));
+    const int fixed[2] = { 1, 2 };
+    std::printf("%d %g\n", ((const int (&)[2])fixed)[1], (const double &)n);
+    std::printf("%d\n", ((int &&)n) + static_cast<int &&>(n));
+    float f = 1.0f;
+    std::printf("%x\n", (unsigned &)f);
+}
+`,
+    }),
+    tut({
+        id: "t_array_conversions", title: "T329: Conversion functions to references to arrays",
+        code: c`#include <cstdio>
+struct Box {
+    int v[3] = { 1, 2, 3 };
+    using Row = int (&)[3];
+    using View = const int (&)[3];
+    operator Row() { std::puts("row"); return v; }
+    operator View() const { std::puts("view"); return v; }
+};
+static int sum(const int (&a)[3]) { return a[0] + a[1] + a[2]; }
+template <int N> static int twice(int (&a)[N]) { for (int &x : a) x *= 2; return N; }
+int main() {
+    Box b;
+    const Box c;
+    int (&r)[3] = b;
+    r[1] = 20;
+    const int (&s)[3] = c;
+    std::printf("%d %d\n", b.v[1], s[2]);
+    Box::Row t = static_cast<Box::Row>(b);
+    t[0] = 10;
+    std::printf("%d %d %d\n", sum(b), sum(c), static_cast<Box::View>(c)[1]);
+    std::printf("%d %d\n", twice(t), b.v[0]);
+    int (&u)[3] = (Box::Row)b;
+    (void)static_cast<Box::Row>(b);
+    std::printf("%d\n", u[2]);
 }
 `,
     }),

@@ -491,6 +491,8 @@ void cx_parse_top_decl(cx_parser *p, wasmicc_cx_tu *tu, size_t *tu_cap);
 void cx_error_at(cx_parser *p, wasmicc_span sp, const char *msg, const char *fix);
 void cx_error_always(cx_parser *p, wasmicc_span sp, const char *msg, const char *fix);
 const char *cx_find_similar_sym(const cx_parser *p, const char *name);
+const char *cx_join(const cx_parser *p, const char *a, const char *b, const char *c);
+const char *cx_type_text(const cx_parser *p, const wasmicc_cx_type *ty);
 void cx_soft_enter(cx_parser *p, cx_soft_ctx *ctx, cx_soft_mode mode);
 int cx_soft_leave(cx_parser *p, const cx_soft_ctx *ctx);
 

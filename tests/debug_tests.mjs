@@ -269,6 +269,29 @@ int main() {
 }
 `;
 
+const ASSERT_ERRORS_CPP = `#include <cassert>
+#include <cstdio>
+struct Tank {
+    int level = 0;
+    void fill(int n) { assert(n > 0 && "fill needs water"); level += n; }
+    ~Tank() { assert(level != 9); }
+};
+template <typename T> T least(const T *v, int n) {
+    assert(v != nullptr);
+    return v[n - 1];
+}
+int main() {
+    int which = 0, one[1] = { 7 };
+    std::scanf("%d", &which);
+    {
+        Tank t;
+        t.fill(which == 1 ? -1 : which == 2 ? 9 : 5);
+    }
+    std::printf("%d", least(which == 3 ? nullptr : one, 1));
+    return 0;
+}
+`;
+
 const RANDOM_ERRORS_CPP = `#include <cstdio>
 #include <random>
 int main() {
@@ -372,6 +395,12 @@ export async function runDebugTests({ WASMICC, WASMICCPP, OUT_DIR, FEATURES, fai
     await checkMapAt("unordered_map", { WASMICCPP, OUT_DIR, fail });
     await checkBitsetErrors({ WASMICCPP, OUT_DIR, fail });
     await checkTraps("charconv", CHARCONV_ERRORS_CPP, "35", [...Array(2).fill("to_chars: the base must be from 2 to 36"), "from_chars: the base must be from 2 to 36"], { WASMICCPP, OUT_DIR, fail });
+    const assertSrc = path.join(OUT_DIR, "dbg_assert.cpp");
+    await checkTraps("assert", ASSERT_ERRORS_CPP, "7", [
+        `Assertion failed: n > 0 && "fill needs water" (${assertSrc}:5 in fill)`,
+        `Assertion failed: level != 9 (${assertSrc}:6 in ~Tank)`,
+        `Assertion failed: v != nullptr (${assertSrc}:9 in least)`,
+    ], { WASMICCPP, OUT_DIR, fail });
     await checkTraps("random", RANDOM_ERRORS_CPP, "1", ['random_device: the only source is "/dev/urandom"'], { WASMICCPP, OUT_DIR, fail });
     await checkTraps("optional", OPTIONAL_ERRORS_CPP, "15", Array(4).fill("optional value: the optional is empty"), { WASMICCPP, OUT_DIR, fail });
     await checkTraps("any", ANY_ERRORS_CPP, "11", [...Array(3).fill("any_cast: the any holds another type"), "any_cast: the any is empty"], { WASMICCPP, OUT_DIR, fail });

@@ -79,6 +79,13 @@ export async function runLibcTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
         "    return (va > vb) - (va < vb);\n" +
         "}\n" +
         "\n" +
+        "#define NDEBUG\n" +
+        "#include <assert.h>\n" +
+        "static int assert_off(int n) { assert(++n == 50); return n; }\n" +
+        "#undef NDEBUG\n" +
+        "#include <assert.h>\n" +
+        "static int assert_on(int n) { assert(++n == 5); return n; }\n" +
+        "\n" +
         "WASMICC_EXPORT(\"entry\") int32_t entry(void) {\n" +
         "    /* 1. malloc / calloc / realloc / aligned_alloc / free */\n" +
         "    uint8_t *p1 = (uint8_t *)malloc(100);\n" +
@@ -175,6 +182,7 @@ export async function runLibcTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
         "    wasm_mem_arena_init(&ar, abuf, sizeof(abuf));\n" +
         "    if (wasm_mem_arena_alloc(&ar, 16, 8) == NULL) return 71;\n" +
         "\n" +
+        "    if (assert_off(4) != 4 || assert_on(4) != 5) return 72;\n" +
         "    return 0;\n" +
         "}\n"
     );

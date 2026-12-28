@@ -485,6 +485,8 @@ and all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest).
 - `<valarray>` has every C++17 name. Operators return a `valarray`, where libc++ returns an expression object that
   points to its operands. Copying one masked part to another pairs up the elements that each mask chose; libc++
   uses the places of the target for both.
+- A failed `assert` prints the same message as in C, `Assertion failed: n > 0 (main.cpp:5 in fill)`, and stops the
+  program. Each `#include <cassert>` switches `assert` on or off again, as `NDEBUG` says at that point.
 - The host headers (`wasm_sys.h`, `wasm_gfx.h` and the rest), `WASMICC_IMPORT` and `WASMICC_EXPORT` work in C++ as in C.
 - `<span>` is a C++20 header that `wasmicc++` also offers in C++17 mode.
 - `std::numeric_limits<float>::signaling_NaN()` gives a quiet NaN.
@@ -500,8 +502,6 @@ and all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest).
   `strxfrm`, `asctime`, `ctime`, `timespec_get`, `wcstoimax`, `wcstoumax`, wide-character input and
   output (`wprintf`, `wscanf`, `fgetws` and the rest), and the less common `wcs*` functions.
 - `printf`, `scanf` and `strftime` come from the C library ([section 5](#5-c-library)).
-
-**Not working yet:** including `<cassert>` again after defining or removing `NDEBUG` changes nothing.
 
 `node scripts/gen_cpp_limitations.mjs` writes a table of every C++ check, with the cause of each
 failure, to `build/dist/cpp_limitations.md`.
@@ -812,7 +812,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 61.9 KB (170,925 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 325.6 KB (1,278,911 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 326.1 KB (1,280,354 bytes raw) |
 | `libc` pack | 48.7 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |

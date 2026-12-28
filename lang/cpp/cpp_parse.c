@@ -952,6 +952,14 @@ void cx_parse_member_body_range(cx_parser *p, wasmicc_cx_member *m)
     }
 }
 
+/* The name of a member function as __func__ gives it. */
+static const char *method_own_name(const cx_parser *p, const wasmicc_cx_member *m)
+{
+    if (m->kind == WASMICC_CXMEM_DTOR) return cx_join(p, "~", m->name, "");
+    if (m->is_conversion) return cx_join(p, "operator ", cx_type_text(p, m->type->ret), "");
+    return m->name;
+}
+
 void cx_parse_method_body(
     cx_parser *p, wasmicc_cx_type *rec, wasmicc_cx_member *m, const cx_declarator *decl)
 {
@@ -982,7 +990,7 @@ void cx_parse_method_body(
     }
 
     p->cur_class = rec;
-    p->cur_func_name = m->name;
+    p->cur_func_name = method_own_name(p, m);
     cx_push_scope_kind(p, CXSCOPE_FUNC);
 
     if (!m->is_static) {
@@ -3444,6 +3452,57 @@ static int is_simple_type_kw(const wasmicc_tok *t)
     }
 }
 
+typedef enum ref_cast_kind { REFCAST_STATIC, REFCAST_REINTERPRET, REFCAST_C } ref_cast_kind;
+
+/* Makes the cast of e to reference type ty; a const_cast counts as REFCAST_REINTERPRET. */
+static wasmicc_cx_expr *cast_to_ref(
+    cx_parser *p, const wasmicc_cx_type *ty, wasmicc_cx_expr *e, ref_cast_kind kind, wasmicc_span sp)
+{
+    const wasmicc_cx_type *pt = ty->pointee, *ptr_ty = wasmicc_cx_type_ptr(p->arena, pt);
+    const wasmicc_cx_type *from = e->type;
+    wasmicc_cx_expr *addr = NULL, *d;
+    int down = 0, up = 0, same;
+    if (from == NULL || from->kind == WASMICC_CX_FUNC || pt->kind == WASMICC_CX_FUNC ||
+        e->kind == WASMICC_CXEXPR_OVERLOAD_SET || e->kind == WASMICC_CXEXPR_BRACED_INIT ||
+        cx_type_is_dependent(from) || cx_type_is_dependent(pt)) {
+        kind = REFCAST_STATIC;
+        same = 0;
+    } else {
+        same = wasmicc_cx_type_equal_unqual(from, pt);
+        if (!same && kind != REFCAST_REINTERPRET && cx_type_is_record(from)) {
+            up = cx_type_is_record(pt) && cx_is_derived(p, from, pt);
+            down = cx_type_is_record(pt) && cx_is_derived(p, pt, from);
+            if (!up && !down) {
+                wasmicc_cx_sym *conv = cx_find_conv_op_sym(from, pt, 1);
+                if (conv != NULL) {
+                    e = cx_apply_conv_op(p, conv, e, sp);
+                    from = e->type;
+                    same = wasmicc_cx_type_equal_unqual(from, pt);
+                }
+            }
+        }
+        if (!same && !up && !down && kind == REFCAST_C && (ty->kind == WASMICC_CX_RREF || pt->is_const) &&
+            cx_can_convert(p, e, wasmicc_cx_type_unqual(p->arena, pt))) {
+            kind = REFCAST_STATIC; /* refers to a new value */
+        }
+        if ((same || up || down || kind != REFCAST_STATIC) && (cx_is_lvalue_expr(e) || e->is_xvalue)) {
+            addr = e->is_xvalue && e->kind == WASMICC_CXEXPR_UNARY && e->as.unary.op == WASMICC_CUNOP_DEREF
+                ? e->as.unary.operand : cx_make_addr_of(p, e, sp);
+            if (up) addr = cx_adjust_ptr_offset(p, addr, ptr_ty, (int32_t)cx_compute_base_offset(from, pt), sp);
+            if (down) addr = cx_adjust_ptr_offset(p, addr, ptr_ty, -(int32_t)cx_compute_base_offset(pt, from), sp);
+        } else if (!same && !up && kind == REFCAST_STATIC && cx_type_is_record(pt)) {
+            e = cx_make_object(p, wasmicc_cx_type_unqual(p->arena, pt), &e, 1u, CXINIT_DIRECT, sp);
+        }
+    }
+    if (addr == NULL) addr = cx_bind_ref_arg(p, ty, e, sp);
+    d = cx_alloc_expr(p, WASMICC_CXEXPR_UNARY, sp);
+    d->as.unary.op = WASMICC_CUNOP_DEREF;
+    d->as.unary.operand = cx_make_cast(p, ptr_ty, addr, sp);
+    d->type = pt;
+    d->is_xvalue = ty->kind == WASMICC_CX_RREF && pt->kind != WASMICC_CX_FUNC;
+    return d;
+}
+
 static wasmicc_cx_expr *parse_temp_or_cast(cx_parser *p, const wasmicc_cx_type *ty, wasmicc_span sp)
 {
     int braced = cx_match_punct(p, WASMICC_CPPPUNCT_LBRACE);
@@ -3472,6 +3531,7 @@ static wasmicc_cx_expr *parse_temp_or_cast(cx_parser *p, const wasmicc_cx_type *
         } else {
             if (acnt > 1u) cx_error_at(p, sp, "too many initializers", NULL);
             arg = args[0];
+            if (!braced && ty != NULL && wasmicc_cx_type_is_ref(ty)) return cast_to_ref(p, ty, arg, REFCAST_C, sp);
             if (arg->kind == WASMICC_CXEXPR_BRACED_INIT) arg = cx_materialize_braced_arg(p, arg, ty);
             if (braced) cx_check_narrowing(p, ty, arg);
             if (braced && !cx_can_convert(p, arg, ty) && !cx_type_is_dependent(ty) && !cx_type_is_dependent(arg->type) &&
@@ -4120,34 +4180,7 @@ static wasmicc_cx_expr *parse_primary(cx_parser *p)
         arg = cx_parse_expr(p);
         cx_expect_punct(p, WASMICC_CPPPUNCT_RPAREN, "expected ')'", "insert ')'");
         if (ty != NULL && wasmicc_cx_type_is_ref(ty)) {
-            wasmicc_cx_expr *b;
-            if (ty->kind == WASMICC_CX_RREF && (cx_is_lvalue_expr(arg) || arg->is_xvalue)) {
-                const wasmicc_cx_type *at = arg->type;
-                const wasmicc_cx_type *pt = ty->pointee != NULL ? ty->pointee : wasmicc_cx_type_prim(WASMICC_CX_INT);
-                wasmicc_cx_expr *addr = (arg->is_xvalue && arg->kind == WASMICC_CXEXPR_UNARY &&
-                                         arg->as.unary.op == WASMICC_CUNOP_DEREF)
-                    ? arg->as.unary.operand
-                    : cx_make_addr_of(p, arg, t->span);
-                if (at != NULL && cx_type_is_record(at) && cx_type_is_record(pt) &&
-                    !wasmicc_cx_type_equal_unqual(at, pt)) {
-                    if (cx_is_derived(p, at, pt)) {
-                        uint32_t off = cx_compute_base_offset(at, pt);
-                        addr = cx_adjust_ptr_offset(p, addr, wasmicc_cx_type_ptr(p->arena, pt), (int32_t)off, t->span);
-                    } else if (cx_is_derived(p, pt, at)) {
-                        uint32_t off = cx_compute_base_offset(pt, at);
-                        addr = cx_adjust_ptr_offset(p, addr, wasmicc_cx_type_ptr(p->arena, pt), -(int32_t)off, t->span);
-                    }
-                }
-                b = cx_make_cast(p, wasmicc_cx_type_ptr(p->arena, pt), addr, t->span);
-            } else {
-                b = cx_bind_ref_arg(p, ty, arg, t->span);
-            }
-            wasmicc_cx_expr *d = cx_alloc_expr(p, WASMICC_CXEXPR_UNARY, t->span);
-            d->as.unary.op = WASMICC_CUNOP_DEREF;
-            d->as.unary.operand = cx_make_cast(p, wasmicc_cx_type_ptr(p->arena, ty->pointee), b, t->span);
-            d->type = ty->pointee;
-            if (ty->kind == WASMICC_CX_RREF && ty->pointee->kind != WASMICC_CX_FUNC) d->is_xvalue = 1;
-            return d;
+            return cast_to_ref(p, ty, arg, t->subkind == WASMICC_CPPKW_STATIC_CAST ? REFCAST_STATIC : REFCAST_REINTERPRET, t->span);
         }
         if (ty != NULL && cx_type_is_record(ty)) return cx_make_object(p, ty, &arg, 1u, CXINIT_DIRECT, t->span);
         return cx_make_cast(p, ty, cx_decay(p, arg), t->span);
@@ -5733,6 +5766,7 @@ wasmicc_cx_expr *cx_parse_cast(cx_parser *p)
                 wasmicc_cx_expr *arg = cx_parse_cast(p);
                 return cx_make_object(p, ty, &arg, 1u, CXINIT_DIRECT, sp);
             }
+            if (ty != NULL && wasmicc_cx_type_is_ref(ty)) return cast_to_ref(p, ty, cx_parse_cast(p), REFCAST_C, sp);
             return cx_make_cast(p, ty, cx_parse_cast(p), sp);
         }
         p->pos = saved_pos;

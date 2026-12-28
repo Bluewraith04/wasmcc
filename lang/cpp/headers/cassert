@@ -1,4 +1,2 @@
-#ifndef WASMICC_CPP_CASSERT
-#define WASMICC_CPP_CASSERT
+/* No include guard: each inclusion sets assert again, as NDEBUG says at that point. */
 #include <assert.h>
-#endif

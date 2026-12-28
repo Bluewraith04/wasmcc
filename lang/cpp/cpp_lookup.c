@@ -1493,29 +1493,23 @@ void cx_collect_adl_cands_for_type(
     collect_adl(p, ty, name, cands, cnt, cap, tmpls, 0, 0);
 }
 
-/* Finds the conversion function to dst of a class or its bases; next best is a reference to dst, then another number type. */
-wasmicc_cx_sym *cx_find_conv_op_sym(
-    const wasmicc_cx_type *src_cls, const wasmicc_cx_type *dst, int allow_explicit)
+/* Finds the best conversion function to dst among the const or the other members of a class and its bases. */
+static wasmicc_cx_sym *find_conv_op(
+    const wasmicc_cx_type *src_cls, const wasmicc_cx_type *dst, int allow_explicit, int is_const)
 {
-    wasmicc_cx_sym *exact = NULL, *near = NULL, *second = NULL;
-    const int from_const = src_cls != NULL && src_cls->is_const;
+    wasmicc_cx_sym *near = NULL, *second = NULL;
     size_t i;
-    while (src_cls != NULL && exact == NULL) {
+    while (src_cls != NULL) {
         if (src_cls->unqual_self != NULL) src_cls = src_cls->unqual_self;
         if (src_cls->cls == NULL) break;
         for (i = 0u; i < src_cls->cls->member_count; ++i) {
             const wasmicc_cx_member *m = &src_cls->cls->members[i];
             const wasmicc_cx_type *ret;
             if (m->kind != WASMICC_CXMEM_METHOD || !m->is_conversion || m->sym == NULL || m->type == NULL ||
-                m->type->ret == NULL || (m->is_explicit && !allow_explicit) ||
-                (from_const && !m->is_const_method)) {
+                m->type->ret == NULL || (m->is_explicit && !allow_explicit) || !m->is_const_method != !is_const) {
                 continue;
             }
-            if (wasmicc_cx_type_equal_unqual(m->type->ret, dst)) {
-                if (m->is_const_method == from_const) return m->sym;
-                if (exact == NULL) exact = m->sym;
-                continue;
-            }
+            if (wasmicc_cx_type_equal_unqual(m->type->ret, dst)) return m->sym;
             ret = wasmicc_cx_type_strip_ref(m->type->ret);
             if (near == NULL && wasmicc_cx_type_equal_unqual(ret, wasmicc_cx_type_strip_ref(dst))) near = m->sym;
             if (second == NULL && !m->is_explicit && dst->kind != WASMICC_CX_ENUM && wasmicc_cx_type_is_arith(ret) &&
@@ -1525,7 +1519,16 @@ wasmicc_cx_sym *cx_find_conv_op_sym(
         }
         src_cls = src_cls->cls->base_class;
     }
-    return exact != NULL ? exact : near != NULL ? near : second;
+    return near != NULL ? near : second;
+}
+
+/* Finds the conversion function to dst of a class; an object that is not const prefers its other members. */
+wasmicc_cx_sym *cx_find_conv_op_sym(
+    const wasmicc_cx_type *src_cls, const wasmicc_cx_type *dst, int allow_explicit)
+{
+    wasmicc_cx_sym *sym = NULL;
+    if (src_cls != NULL && !src_cls->is_const) sym = find_conv_op(src_cls, dst, allow_explicit, 0);
+    return sym != NULL ? sym : find_conv_op(src_cls, dst, allow_explicit, 1);
 }
 
 /* Gives the type of member name of owner, declared as ty, when it is reached through an object of type obj. */
