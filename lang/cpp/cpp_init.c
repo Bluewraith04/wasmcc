@@ -872,7 +872,7 @@ static int init_from_list_ctor(
     size_t ccnt = 1u;
     if (m == NULL) return 0;
     cx_check_member_access(p, ty, m, sp);
-    cx_use_fn(p, m->sym);
+    cx_use_fn(p, m->sym, sp);
     list = cx_build_initializer_list_expr(p, m->type->params[0], elem, args, acnt, sp);
     cx_add_default_args(p, m->type, m->sym, &cargs, &ccnt);
     cx_append_expr(p, out, cx_make_ctor_call_with_this(

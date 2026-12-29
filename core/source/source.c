@@ -113,8 +113,24 @@ wasmicc_file_id wasmicc_source_add_buffer(wasmicc_source_mgr *mgr, const char *f
     file->len = len;
     file->line_offsets = line_offsets;
     file->line_count = line_count;
+    file->is_library = 0;
     mgr->file_count++;
     return file->id;
+}
+
+/* Adds a header that comes with the compiler. */
+wasmicc_file_id wasmicc_source_add_library(wasmicc_source_mgr *mgr, const char *name, const char *data, size_t len)
+{
+    const wasmicc_file_id id = wasmicc_source_add_buffer(mgr, name, data, len);
+    if (id != WASMICC_FILE_INVALID) mgr->files[(size_t)id - 1u].is_library = 1;
+    return id;
+}
+
+/* Says whether span lies in a header that comes with the compiler. */
+int wasmicc_source_is_library(const wasmicc_source_mgr *mgr, wasmicc_span span)
+{
+    const wasmicc_source_file *file = wasmicc_source_get_file(mgr, span.file_id);
+    return file != NULL && file->is_library;
 }
 
 wasmicc_file_id wasmicc_source_load_embedded(wasmicc_source_mgr *mgr, const char *name)
@@ -134,7 +150,7 @@ wasmicc_file_id wasmicc_source_load_embedded(wasmicc_source_mgr *mgr, const char
     if (content == NULL) {
         return WASMICC_FILE_INVALID;
     }
-    return wasmicc_source_add_buffer(mgr, name, content, len);
+    return wasmicc_source_add_library(mgr, name, content, len);
 }
 
 wasmicc_file_id wasmicc_source_load(wasmicc_source_mgr *mgr, const char *path)

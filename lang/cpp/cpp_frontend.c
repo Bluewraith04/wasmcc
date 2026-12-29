@@ -70,7 +70,7 @@ static int wasmicc_cpp_compile_to_ir(const wasmicc_compile_req *req, wasmicc_ir_
         return 1;
     }
 
-    if (!wasmicc_cx_parse(req->arena, req->diags, toks, tok_count, &cx_tu)) {
+    if (!wasmicc_cx_parse(req->arena, req->src, req->diags, toks, tok_count, &cx_tu)) {
         return 0;
     }
     if (!wasmicc_cx_elaborate(req->arena, req->diags, &cx_tu, &c_tu)) {

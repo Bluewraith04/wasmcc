@@ -126,9 +126,15 @@ struct cx_template_def {
 #define CX_INST_DEPTH_MAX 256u
 #define CX_INST_CHAIN_MAX 1024u /* like Clang's limit */
 
+/* Something made from a template, and where it is used. */
 typedef struct cx_inst_frame {
-    const char *desc;
+    const wasmicc_cx_type *rec; /* the class itself, or the class of the member name; else NULL */
+    const char *name;           /* the function or variable, or NULL for a class */
+    const cx_template_def *td;  /* its own template, or NULL */
+    const wasmicc_cx_targ_desc *args;
+    size_t arg_count;
     wasmicc_span span;
+    const struct cx_inst_frame *outer; /* what was being read there */
 } cx_inst_frame;
 
 typedef struct cx_ns_alias {
@@ -301,7 +307,10 @@ typedef struct cx_held_access {
 
 typedef struct cx_parser {
     wasmicc_arena *arena;
+    const wasmicc_source_mgr *src;
     wasmicc_diag_list *diags;
+    wasmicc_span error_at; /* where the last error was shown */
+    int is_moved;          /* that is where a library is used, not the place inside it */
     wasmicc_tok *toks;
     size_t count; /* tokens to read: all of them, or up to the end of a pattern */
     size_t total;
@@ -336,7 +345,7 @@ typedef struct cx_parser {
     int deduce_ret_auto;
     const wasmicc_cx_type *deduce_ret_shape; /* the result as declared, such as "const auto &" */
     const wasmicc_cx_type *deduced_ret_type;
-    cx_inst_frame inst_stack[CX_INST_DEPTH_MAX];
+    const cx_inst_frame *inst; /* what is being read, when it is made from a template */
     size_t inst_depth;
     size_t inst_chain;   /* the chain of the body being read */
     size_t deduce_depth; /* deductions waiting for an inner one */
@@ -463,8 +472,11 @@ typedef struct cx_fn_body {
     int done;
     int is_chosen;   /* a call or address outside sizeof and decltype has selected it */
     int is_explicit; /* a specialisation of a member function gave this body */
-    const char *desc;
     wasmicc_span span;
+    const wasmicc_cx_targ_desc *args; /* the arguments of td */
+    size_t arg_count;
+    const cx_inst_frame *user;        /* what was being read where the function is used first */
+    wasmicc_span used_at;
 } cx_fn_body;
 
 /* Parser state put back when an instantiation ends. */
@@ -482,6 +494,7 @@ typedef struct cx_inst_ctx {
     const wasmicc_cx_type *deduce_ret_shape; /* the result as declared, such as "const auto &" */
     const wasmicc_cx_type *deduced_ret_type;
     size_t inst_depth;
+    const cx_inst_frame *inst;
     int pack_elem_cursor;
     cx_outside_kind in_outside;
     int holds_access;
@@ -590,6 +603,13 @@ const char *cx_find_similar_in_ns(const cx_namespace *ns, const char *name);
 const char *cx_find_similar_member(const wasmicc_cx_type *rec, const char *name, int only_virtual);
 const char *cx_join(const cx_parser *p, const char *a, const char *b, const char *c);
 const char *cx_type_text(const cx_parser *p, const wasmicc_cx_type *ty);
+const char *cx_full_type_text(const cx_parser *p, const wasmicc_cx_type *ty);
+const char *cx_name_with_args(const cx_parser *p, const char *name, const wasmicc_cx_targ_desc *args, size_t acnt);
+void cx_begin_step(cx_parser *p, const cx_template_def *td, const wasmicc_cx_targ_desc *args, size_t acnt, wasmicc_span sp);
+int cx_in_library(const cx_parser *p, wasmicc_span sp);
+int cx_hides(const cx_parser *p, wasmicc_span sp);
+cx_namespace *cx_ns_of_type(const cx_parser *p, const wasmicc_cx_type *ty, size_t *out_used);
+int cx_is_default_targ(cx_parser *p, const wasmicc_cx_type *cls, size_t k);
 void cx_soft_enter(cx_parser *p, cx_soft_ctx *ctx, cx_soft_mode mode);
 int cx_soft_leave(cx_parser *p, const cx_soft_ctx *ctx);
 
@@ -812,7 +832,7 @@ wasmicc_cx_sym *cx_declare_func_template(
     cx_parser *p, cx_template_def *td, const wasmicc_cx_targ_desc *args, size_t acnt, wasmicc_span sp);
 void cx_complete_fn(cx_parser *p, wasmicc_cx_sym *sym);
 cx_fn_body *cx_new_fn_body(const cx_parser *p);
-void cx_use_fn(cx_parser *p, wasmicc_cx_sym *sym);
+void cx_use_fn(cx_parser *p, wasmicc_cx_sym *sym, wasmicc_span sp);
 void cx_complete_used_fns(cx_parser *p, const wasmicc_cx_tu *tu);
 wasmicc_cx_type *cx_parse_and_instantiate_tmpl_type(
     cx_parser *p, cx_template_def *td, wasmicc_span sp);

@@ -5,11 +5,13 @@
 #include "pp/token.h"
 #include "source/arena.h"
 #include "source/diag.h"
+#include "source/source.h"
 
 #include <stddef.h>
 
 int wasmicc_cx_parse(
     wasmicc_arena *arena,
+    const wasmicc_source_mgr *src,
     wasmicc_diag_list *diags,
     wasmicc_tok *toks,
     size_t tok_count,

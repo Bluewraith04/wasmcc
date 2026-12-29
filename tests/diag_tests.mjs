@@ -314,13 +314,51 @@ function checkBadLines(id, code, message, { WASMICCPP, OUT_DIR, fail }) {
 }
 
 /** Compiles a C++ program and gives its messages without the file name. */
-function cppMessages(id, code, { WASMICCPP, OUT_DIR }) {
+function cppMessages(id, code, { WASMICCPP, OUT_DIR }, flags = []) {
     const p = path.join(OUT_DIR, `diag_${id}.cpp`);
     fs.writeFileSync(p, code, "utf8");
-    const res = spawnSync(WASMICCPP, [p, "-c", "--sysroot", "build/dist/sysroot", "-o", path.join(OUT_DIR, `diag_${id}.o`)], { encoding: "utf8" });
+    const res = spawnSync(WASMICCPP, [p, "-c", "--sysroot", "build/dist/sysroot", "-o", path.join(OUT_DIR, `diag_${id}.o`), ...flags], { encoding: "utf8" });
     const lines = [...res.stderr.matchAll(/^(.*?):(\d+:\d+): ((?:error|warning|note): .*?)\r?$/gm)]
         .map(([, file, at, text]) => `${file.endsWith(`diag_${id}.cpp`) ? at : path.basename(file)}: ${text}`); // a library's lines may move
     return { status: res.status, lines };
+}
+
+/** How many steps -ftemplate-backtrace-limit shows; 0 shows them all, also those inside the library. */
+const BACKTRACES = [
+    { code: "template <class T> void f(T t) { t.go(); }\ntemplate <class T> void e(T t) { f(t); }\ntemplate <class T> void d(T t) { e(t); }\ntemplate <class T> void c(T t) { d(t); }\ntemplate <class T> void b(T t) { c(t); }\ntemplate <class T> void a(T t) { b(t); }\nint main() {\n    a(1);\n}\n", limit: 1, want: [
+        "1:35: error: 'int' is not a class, so it has no members",
+        "8:5: note: in 'a<int>', used here, 6 steps earlier"
+    ] },
+    { code: "template <class T> void f(T t) { t.go(); }\ntemplate <class T> void e(T t) { f(t); }\ntemplate <class T> void d(T t) { e(t); }\ntemplate <class T> void c(T t) { d(t); }\ntemplate <class T> void b(T t) { c(t); }\ntemplate <class T> void a(T t) { b(t); }\nint main() {\n    a(1);\n}\n", limit: 2, want: [
+        "1:35: error: 'int' is not a class, so it has no members",
+        "2:34: note: in 'f<int>', used here",
+        "8:5: note: in 'a<int>', used here, 5 steps earlier"
+    ] },
+    { code: "template <class T> void f(T t) { t.go(); }\ntemplate <class T> void e(T t) { f(t); }\ntemplate <class T> void d(T t) { e(t); }\ntemplate <class T> void c(T t) { d(t); }\ntemplate <class T> void b(T t) { c(t); }\ntemplate <class T> void a(T t) { b(t); }\nint main() {\n    a(1);\n}\n", limit: 0, want: [
+        "1:35: error: 'int' is not a class, so it has no members",
+        "2:34: note: in 'f<int>', used here",
+        "3:34: note: in 'e<int>', used here",
+        "4:34: note: in 'd<int>', used here",
+        "5:34: note: in 'c<int>', used here",
+        "6:34: note: in 'b<int>', used here",
+        "8:5: note: in 'a<int>', used here"
+    ] },
+    { code: "#include <map>\nstruct P { int x; };\nint main() {\n    std::map<P, int> m;\n    m[P()] = 1;\n}\n", limit: 0, want: [
+        "5:6: error: no '<' for 'const P' and 'const P'",
+        "functional: note: the error is here, inside the library",
+        "__wasmicc_tree: note: in 'std::less<P>::operator()', used here",
+        "__wasmicc_tree: note: in 'find_place', used here",
+        "map: note: in 'add', used here",
+        "map: note: in 'std::map<P, int>::try_add', used here",
+        "5:6: note: in 'std::map<P, int>::operator[]', used here"
+    ] },
+];
+
+function checkBacktraces(env) {
+    BACKTRACES.forEach(({ code, limit, want }, i) => {
+        const { lines } = cppMessages(`backtrace_${i}`, code, env, [`-ftemplate-backtrace-limit=${limit}`]);
+        if (lines.join("\n") !== want.join("\n")) env.fail(`diag_backtrace_${i}: expected\n${want.join("\n")}\ngot\n${lines.join("\n")}`);
+    });
 }
 
 /** Each program has one mistake, which must give exactly one error: its place, its text, its fix and its notes. */
@@ -338,6 +376,7 @@ function checkMistakes(env) {
 
 export async function runDiagTests({ WASMICC, WASMICCPP, OUT_DIR, fail }) {
     checkMistakes({ WASMICCPP, OUT_DIR, fail });
+    checkBacktraces({ WASMICCPP, OUT_DIR, fail });
     {
         const { lines } = cppMessages("cpp_macro", "#define ADD(x) ((x) + unknown_sym)\nint main() {\n    return ADD(1);\n}\n", { WASMICCPP, OUT_DIR });
         const want = ["3:12: error: use of undeclared identifier 'unknown_sym'", "1:23: note: expanded from macro defined here"];
@@ -351,7 +390,7 @@ export async function runDiagTests({ WASMICC, WASMICCPP, OUT_DIR, fail }) {
     checkBadLines("narrow_lists", NARROW_LISTS_CPP, "a value in braces must fit", { WASMICCPP, OUT_DIR, fail });
     checkBadLines("endless_templates", ENDLESS_TEMPLATES_CPP, "template instantiation depth exceeded", { WASMICCPP, OUT_DIR, fail });
     checkBadLines("deleted_functions", DELETED_FUNCTIONS_CPP, "a function can only be deleted where|a deleted function cannot have|'(?:gone|twice|half)' is deleted|use of a deleted function", { WASMICCPP, OUT_DIR, fail });
-    checkBadLines("lossy_durations", LOSSY_DURATIONS_CPP, "cannot convert '.*' to '(?:duration|time_point)<|no constructor of 'duration<.*' takes \\(double\\)|no '\\+' for 'time_point<", { WASMICCPP, OUT_DIR, fail });
+    checkBadLines("lossy_durations", LOSSY_DURATIONS_CPP, "cannot convert '.*' to 'std::chrono::|no constructor of 'std::chrono::seconds' takes \\(double\\)|no '\\+' for 'std::chrono::time_point<", { WASMICCPP, OUT_DIR, fail });
     checkBadLines("unknown_specs", UNKNOWN_SPECS_CPP, "no variable template named 'unknown' was declared", { WASMICCPP, OUT_DIR, fail });
     checkBadLines("ambiguous_operators", AMBIGUOUS_OPERATORS_CPP, "more than one 'operator(?:<<|\\+)' fits this call|no '<<' for 'Sink' and 'int \\(int\\)'", { WASMICCPP, OUT_DIR, fail });
     // 1. Macro expansion backtrace: use site + definition site note (FR-DIAG-02)

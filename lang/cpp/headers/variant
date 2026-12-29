@@ -441,6 +441,8 @@ template <std::size_t... Place, std::size_t... Size, typename F, typename... V>
 struct visit_calls<std::index_sequence<Place...>, std::index_sequence<Size...>, F, V...> {
     template <std::size_t Cell>
     static constexpr decltype(auto) call(F f, V... v) {
+        static_assert(std::is_invocable<F, decltype(variant_access::at<__wasmicc::visit_index<Size...>(Cell, Place)>(static_cast<V>(v)))...>::value,
+                      "the function given to std::visit does not take every type of the variant");
         return __wasmicc::invoke(static_cast<F>(f),
                                  variant_access::at<__wasmicc::visit_index<Size...>(Cell, Place)>(static_cast<V>(v))...);
     }

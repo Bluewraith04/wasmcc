@@ -67,6 +67,7 @@ void wasmicc_diag_init(wasmicc_diag_list *list, wasmicc_arena *arena, uint32_t m
     list->cap = 0u;
     list->error_count = 0u;
     list->max_errors = max_errors != 0u ? max_errors : WASMICC_DIAG_DEFAULT_MAX_ERRORS;
+    list->max_steps = WASMICC_DIAG_DEFAULT_MAX_STEPS;
 }
 
 int wasmicc_diag_add(
@@ -198,7 +199,12 @@ void wasmicc_diag_format_all(
     for (i = 0u; i < list->count; ++i) {
         const wasmicc_diag *diag = &list->items[i];
         size_t len = wasmicc_diag_format_one(src, diag, stack_buf, sizeof(stack_buf));
-        size_t written = len < sizeof(stack_buf) ? len : sizeof(stack_buf) - 1u;
-        write_fn(user_data, 1, stack_buf, written);
+        char *text = len < sizeof(stack_buf) ? stack_buf : (char *)wasmicc_arena_alloc(list->arena, len + 1u);
+        if (text == NULL) {
+            write_fn(user_data, 1, stack_buf, sizeof(stack_buf) - 1u);
+            continue;
+        }
+        if (text != stack_buf) (void)wasmicc_diag_format_one(src, diag, text, len + 1u);
+        write_fn(user_data, 1, text, len);
     }
 }

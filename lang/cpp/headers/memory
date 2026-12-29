@@ -134,6 +134,9 @@ public:
 
 template <typename T>
 class allocator {
+    static_assert(!is_const<T>::value, "a container cannot have const elements");
+    static_assert(!is_reference<T>::value, "a container cannot have references as elements");
+
 public:
     using value_type = T;
     using size_type = size_t;

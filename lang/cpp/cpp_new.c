@@ -262,7 +262,7 @@ static wasmicc_cx_expr *call_delete(
     if (sym != NULL) {
         check_alloc_access(p, fn->rec, sym, sp);
         if (sym->is_deleted) cx_error_with(p, sp, "'%1' is deleted", NULL, sym->name, NULL, NULL);
-        cx_use_fn(p, sym);
+        cx_use_fn(p, sym, sp);
         if (fn->sized) args[n++] = size;
         if (fn->align_ty != NULL) args[n++] = cx_make_cast(p, fn->align_ty, size_lit(p, align_of(elem), sp), sp);
     } else {

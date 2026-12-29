@@ -8,6 +8,7 @@
 #include <stdint.h>
 
 #define WASMICC_DIAG_DEFAULT_MAX_ERRORS 20u
+#define WASMICC_DIAG_DEFAULT_MAX_STEPS 3u
 
 typedef enum wasmicc_diag_severity {
     WASMICC_DIAG_NOTE = 0,
@@ -31,6 +32,7 @@ typedef struct wasmicc_diag_list {
     size_t cap;
     uint32_t error_count;
     uint32_t max_errors;
+    uint32_t max_steps; /* how many steps that led to an error its notes show; 0 shows all, also inside libraries */
 } wasmicc_diag_list;
 
 void wasmicc_diag_init(wasmicc_diag_list *list, wasmicc_arena *arena, uint32_t max_errors);

@@ -330,7 +330,7 @@ static void define_static_member(cx_parser *p, cx_decl_specs *ds, cx_declarator 
         return;
     }
     m->is_defined = 1;
-    cx_use_fn(p, m->sym);
+    cx_use_fn(p, m->sym, decl->span);
     cx_inst_enter(p, &ctx, p->cur_ns, rec, p->soft_mode);
     if (cx_parse_init_clause(p, &args, &acnt, &form) || !m->sym->is_constexpr) {
         decl->type = cx_complete_decl_type(p, ds, decl->type, &args, &acnt, &form, decl->span);

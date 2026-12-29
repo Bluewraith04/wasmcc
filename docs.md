@@ -309,6 +309,7 @@ that names the flag. Exit status is 0 on success and non-zero on any error.
 | `--target=wasm32*`, `-target wasm32*` | Accepted; any non-wasm32 target is an error. |
 | `-M`, `-MM`, `-MD`, `-MMD`, `-MF FILE`, `-MT T`, `-MQ T`, `-MP` | Write Make dependency files, as GCC does. |
 | `-ferror-limit=N`, `-fmax-errors=N` | Stop after N errors (default 20). |
+| `-ftemplate-backtrace-limit=N` | C++: show at most N of the uses that led to an error in a template (default 3). `0` shows all of them, also those inside the library headers. |
 | `-v` | Print the version and continue. |
 | `--version`, `--help` | Print and exit. |
 
@@ -813,7 +814,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 61.9 KB (170,925 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 351.7 KB (1,342,611 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 354.1 KB (1,349,154 bytes raw) |
 | `libc` pack | 48.7 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |

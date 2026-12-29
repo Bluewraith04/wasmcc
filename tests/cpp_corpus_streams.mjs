@@ -5066,4 +5066,71 @@ int main() {
 }
 `,
     }),
+    tut({
+        id: "t_hidden_class_names", title: "T342: template parameters with the names of the user's own classes",
+        code: c`#include <cstdio>
+#include <map>
+#include <string>
+#include <vector>
+struct A { int k = 1; double pad[4]; };
+struct T { int n = 3; };
+struct storage { char big[100]; };
+struct Rules { int r[9]; };
+enum Mode { on, off };
+constexpr int three(int a) { return a + 1; }
+template <typename A> struct one : A { explicit one(const A &b) : A(b) {} };
+template <typename Mode> struct held { Mode m; Mode twice() { return m + m; } };
+struct user { using A = T; A a; struct inner : A {}; };
+template <typename A> int members(int A::*p, const A &a) { return a.*p; }
+template <int N> struct num { char c[N]; };
+int main() {
+    std::vector<int> v{1, 2, 3};
+    std::map<std::string, int> m{{"a", 1}};
+    one<T> h{T()};
+    held<int> x{4};
+    user::inner i;
+    std::printf("%d %d %d\n", (int)sizeof(v), (int)sizeof(m) < 64, (int)sizeof(std::string) < 40);
+    std::printf("%d %d %d %d\n", h.n, x.twice(), i.n, members(&T::n, T()));
+    std::printf("%d %d\n", (int)sizeof(char[three(2)]), (int)sizeof(num<three(4)>));
+    std::printf("%d\n", (int)sizeof(decltype(num<three(6)>())));
+}
+`,
+    }),
+    tut({
+        id: "t_values_in_decltype", title: "T343: template arguments worked out by calls inside decltype",
+        code: c`#include <cstddef>
+#include <cstdio>
+#include <type_traits>
+#include <utility>
+
+template <std::size_t... S>
+constexpr std::size_t sum_with(std::size_t a, std::size_t b) { return (S + ... + (a * 10 + b)); }
+template <std::size_t N>
+struct number { static constexpr std::size_t value = N; };
+template <std::size_t N, typename T>
+constexpr number<N> tag(T) { return {}; }
+
+template <typename... T>
+struct names { static constexpr std::size_t count = sizeof...(T); };
+
+template <typename P, typename S>
+struct table;
+template <std::size_t... Place, std::size_t... Size>
+struct table<std::index_sequence<Place...>, std::index_sequence<Size...>> {
+    template <std::size_t Cell, typename... V>
+    static std::size_t direct(V... v) { return (0 + ... + decltype(tag<sum_with<Size...>(Cell, Place)>(v))::value); }
+    template <std::size_t Cell, typename... V>
+    static std::size_t listed(V... v) {
+        static_assert(std::is_same<names<decltype(tag<sum_with<Size...>(Cell, Place)>(v))...>, names<decltype(tag<sum_with<Size...>(Cell, Place)>(static_cast<V>(v)))...>>::value, "same");
+        return names<decltype(tag<sum_with<Size...>(Cell, Place)>(static_cast<V>(v)))...>::count;
+    }
+};
+
+int main() {
+    using t = table<std::index_sequence<0, 1>, std::index_sequence<3, 4, 5>>;
+    std::printf("%zu\n", t::direct<2>('a', 1.5));
+    std::printf("%zu\n", t::listed<2>('a', 1.5));
+}
+`,
+    }),
 ];

@@ -1325,7 +1325,6 @@ wasmicc_cx_member *cx_inherited_ctor(
     b->ns = (cx_namespace *)ci->def_ns;
     b->has_body = 1;
     b->inherited = from->sym;
-    b->desc = rec->tag != NULL ? rec->tag : "class";
     b->span = sp;
     b->next_inherited = (cx_fn_body *)ci->inherited_ctors;
     ci->inherited_ctors = b;
@@ -1377,7 +1376,7 @@ void cx_write_inherited_ctor(cx_parser *p, const cx_fn_body *b)
     }
     args[0] = cx_adjust_ptr_offset(p, args[0], wasmicc_cx_type_ptr(p->arena, b->rec->cls->base_class),
                                    (int32_t)b->rec->cls->base_offset, b->span);
-    cx_use_fn(p, b->inherited);
+    cx_use_fn(p, b->inherited, b->span);
     cx_emit_ctor_prologue(p, b->rec, d->params[0], 0u, 0u, cx_make_call_expr(p, b->inherited, args, cnt, b->span),
                           &body->as.block.stmts, &body->as.block.count, &cap, b->span);
     d->body = body;
@@ -1453,7 +1452,6 @@ static void defer_special_body(
     b->is_copy = 1;
     b->is_init = is_init;
     b->is_move = is_move;
-    b->desc = rec->tag != NULL ? rec->tag : "class";
     b->span = sp;
     fn->fn_body = b;
 }

@@ -155,6 +155,8 @@ public:
     using node_type = node_handle<Rules, node, A>;
 
     static_assert(std::is_same<value_type, typename memory::value_type>::value, "the allocator must be for the element type");
+    static_assert(std::is_invocable<const Hash &, const key_type &>::value,
+                  "the key type has no hash function: specialise std::hash for it, or name one after the key type");
 
 protected:
     using added = std::pair<iterator, bool>;

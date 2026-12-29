@@ -315,7 +315,7 @@ void cx_check_tparam_names(cx_parser *p, const cx_tparam *params, size_t count, 
 {
     size_t k, i, depth = 0u;
     if (count == 0u) return;
-    if (p->inst_depth > 0u && p->toks[start].span.file_id != p->toks[p->total - 1u].span.file_id) return; /* a library's */
+    if (cx_in_library(p, p->toks[start].span)) return; /* a library's */
     for (k = start; k < p->count; ++k) {
         if (cx_punct_at(p, k, WASMICC_CPPPUNCT_LBRACE) || cx_punct_at(p, k, WASMICC_CPPPUNCT_LPAREN)) depth++;
         if (cx_punct_at(p, k, WASMICC_CPPPUNCT_SEMI) && depth == 0u) return;

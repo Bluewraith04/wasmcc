@@ -34,6 +34,7 @@ typedef struct wasmicc_source_file {
     size_t len;
     uint32_t *line_offsets;
     uint32_t line_count;
+    int is_library; /* a header that comes with the compiler */
 } wasmicc_source_file;
 
 typedef struct wasmicc_source_mgr {
@@ -46,6 +47,8 @@ typedef struct wasmicc_source_mgr {
 
 void wasmicc_source_init(wasmicc_source_mgr *mgr, wasmicc_arena *arena, const wasmicc_loader *loader);
 wasmicc_file_id wasmicc_source_add_buffer(wasmicc_source_mgr *mgr, const char *filename, const char *data, size_t len);
+wasmicc_file_id wasmicc_source_add_library(wasmicc_source_mgr *mgr, const char *name, const char *data, size_t len);
+int wasmicc_source_is_library(const wasmicc_source_mgr *mgr, wasmicc_span span);
 wasmicc_file_id wasmicc_source_load_embedded(wasmicc_source_mgr *mgr, const char *name);
 wasmicc_file_id wasmicc_source_load(wasmicc_source_mgr *mgr, const char *path);
 const wasmicc_source_file *wasmicc_source_get_file(const wasmicc_source_mgr *mgr, wasmicc_file_id id);

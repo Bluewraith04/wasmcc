@@ -602,9 +602,11 @@ void cx_insert_existing_sym(cx_parser *p, cx_scope *s, wasmicc_cx_sym *sym)
     s->syms[s->sym_count++] = sym;
 }
 
+/* The class or enum that name means here; a typedef or template parameter in an inner scope hides the outer ones. */
 wasmicc_cx_type *cx_lookup_tag(const cx_parser *p, const char *name)
 {
     const cx_scope *s;
+    const wasmicc_cx_sym *sym;
     size_t i;
     if (name == NULL) return NULL;
     for (s = p->scope; s != NULL; s = s->parent) {
@@ -612,6 +614,11 @@ wasmicc_cx_type *cx_lookup_tag(const cx_parser *p, const char *name)
             if (s->tags[i - 1u].name != NULL && strcmp(s->tags[i - 1u].name, name) == 0) {
                 return s->tags[i - 1u].type;
             }
+        }
+        sym = cx_lookup_sym_in(s, name);
+        if (sym != NULL && sym->kind == WASMICC_CXSYM_TYPEDEF) {
+            if (!cx_type_is_record(sym->type) && (sym->type == NULL || sym->type->kind != WASMICC_CX_ENUM)) return NULL;
+            return wasmicc_cx_type_unqual(p->arena, sym->type);
         }
         if (searched_base(s->class_scope) != NULL && lookup_base_name(p, s->class_scope, name) != NULL) return NULL;
     }
@@ -1636,11 +1643,12 @@ void cx_collect_lexical_cands(
     }
 }
 
-/* The namespace a class or enum was declared in. */
-static cx_namespace *ns_of_type(const cx_parser *p, const wasmicc_cx_type *ty)
+/* The namespace a class or enum was declared in, and how many of its outer names are namespaces. */
+cx_namespace *cx_ns_of_type(const cx_parser *p, const wasmicc_cx_type *ty, size_t *out_used)
 {
     cx_namespace *cur = p->global_ns;
     size_t i, k;
+    *out_used = ty->ns_count;
     if (ty->tmpl_def != NULL) return ((const cx_template_def *)ty->tmpl_def)->def_ns;
     for (i = 0u; i < ty->ns_count && ty->ns_parts != NULL; ++i) {
         cx_namespace *next = cx_find_child_ns(cur, ty->ns_parts[i], 0, 0);
@@ -1650,6 +1658,7 @@ static cx_namespace *ns_of_type(const cx_parser *p, const wasmicc_cx_type *ty)
         if (next == NULL) break; /* the rest are enclosing classes */
         cur = next;
     }
+    *out_used = i;
     return cur;
 }
 
@@ -1658,6 +1667,7 @@ static void collect_adl(
     size_t *cnt, size_t *cap, cx_template_def **tmpls, int is_targ, int depth)
 {
     const cx_namespace *ns;
+    size_t used;
     size_t i, k;
     if (depth > 16) return;
     while (ty != NULL && (ty->kind == WASMICC_CX_PTR || ty->kind == WASMICC_CX_LREF ||
@@ -1674,7 +1684,7 @@ static void collect_adl(
         return;
     }
     if (ty->kind != WASMICC_CX_STRUCT && ty->kind != WASMICC_CX_UNION && ty->kind != WASMICC_CX_ENUM) return;
-    ns = ns_of_type(p, ty);
+    ns = cx_ns_of_type(p, ty, &used);
     if (ns != NULL && ns->scope != NULL) {
         cx_collect_scope_cands_rec(ns->scope, name, cands, cnt, cap, p->arena, 0);
         if (tmpls != NULL) cx_tmpl_list_add(p, tmpls, cx_lookup_template_in_scope_rec(ns->scope, name, 0));

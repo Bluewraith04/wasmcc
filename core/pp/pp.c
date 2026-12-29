@@ -1441,7 +1441,7 @@ static wasmicc_file_id wasmicc_pp_resolve_include(
         size_t ehlen = 0u;
         const char *eh = pp->opts.extra_header_lookup(name, &ehlen);
         if (eh != NULL) {
-            return wasmicc_source_add_buffer(pp->src, name, eh, ehlen);
+            return wasmicc_source_add_library(pp->src, name, eh, ehlen);
         }
     }
 

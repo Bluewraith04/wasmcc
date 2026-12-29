@@ -417,7 +417,7 @@ static int unify_targs(
 }
 
 /* Says whether an argument of a class is what its template gives by default there. */
-static int is_default_targ(cx_unify *u, const wasmicc_cx_type *cls, size_t k)
+int cx_is_default_targ(cx_parser *p, const wasmicc_cx_type *cls, size_t k)
 {
     const cx_template_def *td = (const cx_template_def *)cls->tmpl_def;
     wasmicc_cx_targ_desc arg;
@@ -425,9 +425,9 @@ static int is_default_targ(cx_unify *u, const wasmicc_cx_type *cls, size_t k)
     int ok;
     if (k >= td->param_count || !td->params[k].has_default) return 0;
     memset(&arg, 0, sizeof(arg));
-    cx_soft_enter(u->p, &soft, CXSOFT_SUBST);
-    ok = cx_parse_tmpl_default(u->p, td, k, cls->tmpl_args, &arg, td->span);
-    if (cx_soft_leave(u->p, &soft)) ok = 0;
+    cx_soft_enter(p, &soft, CXSOFT_SUBST);
+    ok = cx_parse_tmpl_default(p, td, k, cls->tmpl_args, &arg, td->span);
+    if (cx_soft_leave(p, &soft)) ok = 0;
     return ok && cx_targ_equal(&arg, &cls->tmpl_args[k]);
 }
 
@@ -439,7 +439,7 @@ static size_t needed_targs(cx_unify *u, const wasmicc_cx_type *pat, const wasmic
     for (i = 0u; i < pn; ++i) {
         if (pf[i].is_pack_exp) return n;
     }
-    while (n > pn && is_default_targ(u, cls, n - 1u)) --n;
+    while (n > pn && cx_is_default_targ(u->p, cls, n - 1u)) --n;
     return n;
 }
 
@@ -719,6 +719,7 @@ int cx_resolve_nontype_type(
     cx_decl_specs ds;
     cx_declarator decl;
     cx_inst_enter(p, &ctx, td->def_ns, td->enclosing_class, CXSOFT_SUBST);
+    cx_begin_step(p, td, args, acnt < idx ? acnt : idx, sp);
     (void)cx_push_tmpl_scope(p, td, td->params, td->param_count, args, acnt < idx ? acnt : idx, sp);
     p->pos = td->params[idx].ty_start;
     p->pending_gt = 0;

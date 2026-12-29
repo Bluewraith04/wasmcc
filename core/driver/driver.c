@@ -405,6 +405,7 @@ int wasmicc_driver_run(
     int trap_signed_overflow = 0;
     int simd128 = 0;
     uint32_t max_errors = 0u;
+    uint32_t max_steps = WASMICC_DIAG_DEFAULT_MAX_STEPS;
     int verbose = 0;
     int dump_macros = 0;
     int syntax_only = 0;
@@ -608,6 +609,12 @@ int wasmicc_driver_run(
             max_errors = (n > 0u) ? n : 1u;
             continue;
         }
+        if (strncmp(arg, "-ftemplate-backtrace-limit=", 27) == 0) {
+            const char *val = arg + 27;
+            max_steps = 0u;
+            while (*val >= '0' && *val <= '9') max_steps = max_steps * 10u + (uint32_t)(*val++ - '0');
+            continue;
+        }
         if (strncmp(arg, "-W", 2) == 0 || strncmp(arg, "-O", 2) == 0) {
             continue;
         }
@@ -641,6 +648,7 @@ int wasmicc_driver_run(
     loader.user_data = host != NULL ? host->user_data : NULL;
     wasmicc_source_init(&src, &arena, &loader);
     wasmicc_diag_init(&diags, &arena, max_errors);
+    diags.max_steps = max_steps;
 
     if (sysroot != NULL) {
         if (inc_count < 64u) {

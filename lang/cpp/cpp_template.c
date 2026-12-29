@@ -166,6 +166,7 @@ void cx_inst_enter(
     ctx->deduce_ret_shape = p->deduce_ret_shape;
     ctx->deduced_ret_type = p->deduced_ret_type;
     ctx->inst_depth = p->inst_depth;
+    ctx->inst = p->inst;
     ctx->pack_elem_cursor = p->pack_elem_cursor;
     ctx->in_outside = p->in_outside;
     ctx->holds_access = p->holds_access;
@@ -200,6 +201,7 @@ int cx_inst_leave(cx_parser *p, const cx_inst_ctx *ctx)
     p->deduce_ret_shape = ctx->deduce_ret_shape;
     p->deduced_ret_type = ctx->deduced_ret_type;
     p->inst_depth = ctx->inst_depth;
+    p->inst = ctx->inst;
     p->pack_elem_cursor = ctx->pack_elem_cursor;
     p->in_outside = ctx->in_outside;
     p->holds_access = ctx->holds_access;
@@ -207,16 +209,43 @@ int cx_inst_leave(cx_parser *p, const cx_inst_ctx *ctx)
 }
 
 /* Records what is being instantiated for error messages; 0 when nested too deeply. */
-static int push_inst_frame(cx_parser *p, const char *desc, wasmicc_span sp)
+static int push_inst_frame(cx_parser *p, const cx_inst_frame *frame)
 {
+    cx_inst_frame *f;
     if (p->inst_depth >= CX_INST_DEPTH_MAX) {
-        cx_error_too_deep(p, sp);
+        cx_error_too_deep(p, frame->span);
         return 0;
     }
-    p->inst_stack[p->inst_depth].desc = desc;
-    p->inst_stack[p->inst_depth].span = sp;
+    f = (cx_inst_frame *)wasmicc_arena_alloc(p->arena, sizeof(cx_inst_frame));
+    *f = *frame;
+    p->inst = f;
     p->inst_depth++;
     return 1;
+}
+
+/* Records the use of td at sp while its declaration is read, which adds no depth; cx_inst_leave ends it. */
+void cx_begin_step(cx_parser *p, const cx_template_def *td, const wasmicc_cx_targ_desc *args, size_t acnt, wasmicc_span sp)
+{
+    cx_inst_frame *f = (cx_inst_frame *)wasmicc_arena_calloc(p->arena, 1u, sizeof(cx_inst_frame));
+    f->rec = td->enclosing_class;
+    f->name = td->name;
+    f->td = td;
+    f->args = args;
+    f->arg_count = acnt;
+    f->span = sp;
+    f->outer = p->inst;
+    p->inst = f;
+}
+
+/* Records a class whose body, or part of it, is read because of its use at sp. */
+static int push_class_frame(cx_parser *p, const wasmicc_cx_type *rec, wasmicc_span sp)
+{
+    cx_inst_frame f;
+    memset(&f, 0, sizeof(f));
+    f.rec = rec;
+    f.span = sp;
+    f.outer = p->inst;
+    return push_inst_frame(p, &f);
 }
 
 /* ---------- Template parameters and arguments ---------- */
@@ -475,6 +504,7 @@ static void parse_nontype_targ(cx_parser *p, const cx_tparam *tp, size_t end, wa
 {
     wasmicc_cx_expr *ce;
     size_t start = p->pos;
+    const int saved_unevaluated = p->in_unevaluated;
     int64_t val = 0;
     out->kind = 1;
     out->val_ty = tp != NULL && !tp->is_auto && !tp->ty_dependent ? tp->nontype_ty : NULL;
@@ -487,7 +517,9 @@ static void parse_nontype_targ(cx_parser *p, const cx_tparam *tp, size_t end, wa
         return;
     }
     p->in_tmpl_args++;
+    p->in_unevaluated = 0; /* the value is needed even inside decltype */
     ce = cx_parse_cond(p);
+    p->in_unevaluated = saved_unevaluated;
     p->in_tmpl_args--;
     if (out->val_ty == NULL) {
         out->val_ty = ce->type != NULL ? wasmicc_cx_type_unqual(p->arena, ce->type)
@@ -561,6 +593,7 @@ int cx_parse_tmpl_default(
     int half = 0, failed;
     if (!tp->has_default) return 0;
     cx_inst_enter(p, &ctx, td->def_ns, td->enclosing_class, p->soft_mode);
+    cx_begin_step(p, td, args, idx, sp);
     (void)cx_push_tmpl_scope(p, td, tp->def_params != NULL ? tp->def_params : td->params, td->param_count, args, idx, sp);
     p->pos = tp->def_start;
     parse_targ(p, tp, cx_skip_tmpl_arg(p, tp->def_start, &half), out);
@@ -728,7 +761,7 @@ static void instantiate_oom(cx_parser *p, cx_template_def *td, const cx_tmpl_oom
     if (!cx_match_spec_pattern(p, td, &pat, inst.args, inst.arg_count, &ded, &score, sp)) return;
     if (inst.from_spec && !is_explicit && score != inst.spec_score) return; /* belongs to the primary template */
     cx_inst_enter(p, &ctx, td->def_ns, td->enclosing_class, CXSOFT_NONE);
-    if (push_inst_frame(p, inst.cls_type->tag, sp)) {
+    if (push_class_frame(p, inst.cls_type, sp)) {
         (void)cx_push_tmpl_scope(p, td, oom->params, oom->param_count, ded, oom->param_count, sp);
         if (oom->scope != NULL) p->scope->parent = oom->scope;
         p->in_outside = is_explicit ? CXOUT_EXPLICIT : CXOUT_GENERIC;
@@ -823,7 +856,7 @@ static void instantiate_body(cx_parser *p, wasmicc_cx_type *rec, wasmicc_span sp
     td->insts[slot_idx].spec_score = best_score;
 
     cx_inst_enter(p, &ctx, td->def_ns, td->enclosing_class, CXSOFT_NONE);
-    if (push_inst_frame(p, rec->tag, sp)) {
+    if (push_class_frame(p, rec, sp)) {
         if (best != NULL) {
             (void)cx_push_tmpl_scope(p, td, best->params, best->param_count, best_ded, best->param_count, sp);
             p->pos = best->decl_start;
@@ -919,6 +952,7 @@ wasmicc_cx_type *cx_parse_and_instantiate_tmpl_type(
         int failed;
         if (acnt != td->param_count) return dependent_template_id(p, td, args, acnt);
         cx_inst_enter(p, &ctx, td->def_ns, td->enclosing_class, dep ? CXSOFT_PLACEHOLDER : p->soft_mode);
+        cx_begin_step(p, td, args, acnt, sp);
         (void)cx_push_tmpl_scope(p, td, td->params, td->param_count, args, acnt, sp);
         p->pos = td->spec_start;
         res = (wasmicc_cx_type *)cx_parse_typename(p);
@@ -1054,6 +1088,7 @@ wasmicc_cx_sym *cx_declare_func_template(
     rec = (wasmicc_cx_type *)td->enclosing_class;
     b = cx_new_fn_body(p);
     cx_inst_enter(p, &ctx, td->def_ns, rec, CXSOFT_SUBST);
+    cx_begin_step(p, td, args, acnt, sp);
     (void)cx_push_tmpl_scope(p, td, td->params, td->param_count, args, acnt, sp);
     cx_parse_tmpl_signature(p, td, &ds, &decl, &is_const_m, &rq);
     if (rec != NULL && cx_is_alloc_name(td->name)) ds.is_static = 1;
@@ -1114,7 +1149,8 @@ wasmicc_cx_sym *cx_declare_func_template(
     b->decl = decl;
     b->is_auto = ds.is_auto && !decl.has_trailing_ret;
     b->is_decltype_auto = ds.is_decltype_auto;
-    b->desc = format_tmpl_display_tag(p->arena, td->name, args, acnt);
+    b->args = args;
+    b->arg_count = acnt;
     b->span = sp;
     if (rec != NULL) {
         wasmicc_cx_member *m = (wasmicc_cx_member *)wasmicc_arena_calloc(p->arena, 1u, sizeof(wasmicc_cx_member));
@@ -1220,7 +1256,22 @@ cx_fn_body *cx_new_fn_body(const cx_parser *p)
 {
     cx_fn_body *b = (cx_fn_body *)wasmicc_arena_calloc(p->arena, 1u, sizeof(cx_fn_body));
     b->chain = p->inst_chain + 1u;
+    b->user = p->inst;
     return b;
+}
+
+/* Records the function or variable of b, and where it is used first. */
+static int push_body_frame(cx_parser *p, const cx_fn_body *b)
+{
+    cx_inst_frame f;
+    f.rec = b->rec;
+    f.name = b->member != NULL && b->member->kind == WASMICC_CXMEM_DTOR ? cx_join(p, "~", b->member->name, "") : b->sym->name;
+    f.td = b->td;
+    f.args = b->args;
+    f.arg_count = b->arg_count;
+    f.span = b->is_chosen ? b->used_at : b->span;
+    f.outer = b->user;
+    return push_inst_frame(p, &f);
 }
 
 /* Parses or writes what a function or static data member leaves until it is used, once. */
@@ -1242,7 +1293,7 @@ void cx_complete_fn(cx_parser *p, wasmicc_cx_sym *sym)
     }
     p->inst_chain = b->chain;
     cx_inst_enter(p, &ctx, b->ns, b->rec, CXSOFT_NONE);
-    if (push_inst_frame(p, b->desc, b->span)) {
+    if (push_body_frame(p, b)) {
         p->scope = b->scope;
         if (b->is_var) {
             define_waiting_var(p, b);
@@ -1264,12 +1315,16 @@ void cx_complete_fn(cx_parser *p, wasmicc_cx_sym *sym)
     p->inst_chain = saved_chain;
 }
 
-/* Called when a call or address selects sym: finishes what the caller needs at once. */
-void cx_use_fn(cx_parser *p, wasmicc_cx_sym *sym)
+/* Called when a call or address at sp selects sym: finishes what the caller needs at once. */
+void cx_use_fn(cx_parser *p, wasmicc_cx_sym *sym, wasmicc_span sp)
 {
     cx_fn_body *b = sym != NULL ? (cx_fn_body *)sym->fn_body : NULL;
     if (b == NULL) return;
-    if (p->in_unevaluated == 0 && p->soft_mode == CXSOFT_NONE) b->is_chosen = 1;
+    if (p->in_unevaluated == 0 && p->soft_mode == CXSOFT_NONE && !b->is_chosen) {
+        b->is_chosen = 1;
+        b->used_at = sp;
+        b->user = p->inst;
+    }
     if (b->done) return;
     if (b->is_var || b->is_auto || ((sym->is_constexpr || b->is_copy) && p->in_unevaluated == 0)) cx_complete_fn(p, sym);
 }
@@ -1475,6 +1530,7 @@ wasmicc_cx_sym *cx_instantiate_var_template(
     wasmicc_cx_expr **init_args;
     cx_init_form form;
     const cx_tmpl_spec *spec;
+    cx_inst_frame frame;
     wasmicc_cx_targ_desc *ded;
     int score;
 
@@ -1496,8 +1552,15 @@ wasmicc_cx_sym *cx_instantiate_var_template(
     sym->span = td->span;
     sym->is_inline = 1;
 
+    frame.rec = td->enclosing_class;
+    frame.name = td->name;
+    frame.td = td;
+    frame.args = args;
+    frame.arg_count = acnt;
+    frame.span = sp;
+    frame.outer = p->inst;
     cx_inst_enter(p, &ctx, td->def_ns, td->enclosing_class, CXSOFT_NONE);
-    if (push_inst_frame(p, format_tmpl_display_tag(p->arena, td->name, args, acnt), sp)) {
+    if (push_inst_frame(p, &frame)) {
         if (spec != NULL) {
             (void)cx_push_tmpl_scope(p, td, spec->params, spec->param_count, ded, spec->param_count, sp);
         } else {
@@ -1585,12 +1648,12 @@ static void define_member_spec(
     }
     b = sym != NULL ? (cx_fn_body *)sym->fn_body : NULL;
     if (b != NULL && b->is_explicit && cx_at_punct(p, WASMICC_CPPPUNCT_LBRACE)) {
-        cx_error_with(p, decl->span, "'%1' is already defined", NULL, format_tmpl_display_tag(p->arena, td->name, sargs, sacnt), NULL, NULL);
+        cx_error_with(p, decl->span, "'%1' is already defined", NULL, cx_name_with_args(p, td->name, sargs, sacnt), NULL, NULL);
         return;
     }
     if (b == NULL || b->done || b->is_chosen) {
         cx_error_with(p, decl->span, "this specialization comes after '%1' was used", "move it before the first use",
-                      format_tmpl_display_tag(p->arena, td->name, sargs, sacnt), NULL, NULL);
+                      cx_name_with_args(p, td->name, sargs, sacnt), NULL, NULL);
         return;
     }
     if (cx_match_punct(p, WASMICC_CPPPUNCT_ASSIGN)) sym->is_deleted = cx_at_kw(p, WASMICC_CPPKW_DELETE);
@@ -1661,7 +1724,7 @@ static void parse_explicit_func_spec(cx_parser *p, cx_template_def *list, size_t
     b = inst != NULL && inst->func_sym != NULL ? (cx_fn_body *)inst->func_sym->fn_body : NULL;
     if (inst != NULL && !inst->from_spec && b != NULL && (b->done || b->is_chosen)) {
         cx_error_with(p, decl.span, "this specialization comes after '%1' was used", "move it before the first use",
-                      format_tmpl_display_tag(p->arena, td->name, sargs, sacnt), NULL, NULL);
+                      cx_name_with_args(p, td->name, sargs, sacnt), NULL, NULL);
         p->pos = end_pos;
         p->pending_gt = end_pg;
         return;
@@ -1689,7 +1752,7 @@ static void parse_explicit_func_spec(cx_parser *p, cx_template_def *list, size_t
     }
     if (cx_match_punct(p, WASMICC_CPPPUNCT_ASSIGN)) sym->is_deleted = cx_at_kw(p, WASMICC_CPPKW_DELETE);
     if (cx_at_punct(p, WASMICC_CPPPUNCT_LBRACE) && sym->fn_body != NULL) {
-        cx_error_with(p, decl.span, "'%1' is already defined", NULL, format_tmpl_display_tag(p->arena, td->name, sargs, sacnt), NULL, NULL);
+        cx_error_with(p, decl.span, "'%1' is already defined", NULL, cx_name_with_args(p, td->name, sargs, sacnt), NULL, NULL);
     } else if (cx_at_punct(p, WASMICC_CPPPUNCT_LBRACE)) {
         b = cx_new_fn_body(p);
         b->sym = sym;
@@ -1700,7 +1763,8 @@ static void parse_explicit_func_spec(cx_parser *p, cx_template_def *list, size_t
         b->is_decltype_auto = ds.is_decltype_auto;
         b->has_body = 1;
         b->body_pos = p->pos;
-        b->desc = format_tmpl_display_tag(p->arena, td->name, sargs, sacnt);
+        b->args = sargs;
+        b->arg_count = sacnt;
         b->span = sp;
         sym->fn_body = b;
         cx_complete_fn(p, sym);
