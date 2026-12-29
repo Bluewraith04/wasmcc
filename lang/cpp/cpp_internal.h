@@ -358,6 +358,8 @@ typedef struct cx_parser {
     size_t body_pos; /* where the body of the function being read starts */
     int names_friend; /* the next declarator is a friend, whose name may have template arguments */
     int is_quiet; /* this statement has an error already; more would only follow from it */
+    unsigned reported_features;   /* a bit for each cx_feature that was reported */
+    int is_over;                  /* a missing feature makes further errors meaningless */
     const char **missing_headers; /* reported once each */
     size_t missing_header_count;
     wasmicc_cx_sym **hidden_friends; /* functions known only from friend declarations */
@@ -620,6 +622,22 @@ void cx_soft_enter(cx_parser *p, cx_soft_ctx *ctx, cx_soft_mode mode);
 int cx_soft_leave(cx_parser *p, const cx_soft_ctx *ctx);
 
 /* cpp_std_names.c */
+/* Parts of C++ that wasmicc++ leaves out. */
+typedef enum cx_feature {
+    CXFEAT_NONE,
+    CXFEAT_EXCEPTIONS,
+    CXFEAT_RTTI,
+    CXFEAT_MULTIPLE_BASES,
+    CXFEAT_VIRTUAL_BASES,
+    CXFEAT_THREADS,
+    CXFEAT_COROUTINES,
+    CXFEAT_CONCEPTS,
+    CXFEAT_MODULES,
+    CXFEAT_ASM,
+    CXFEAT_COMPLEX,
+    CXFEAT_NOEXCEPT /* as an operator; the specifier is read */
+} cx_feature;
+
 typedef enum cx_std_use {
     CXSTD_ANYWHERE,
     CXSTD_CALLED,   /* without "std::", only in front of '(', '<' or another name */
@@ -634,6 +652,10 @@ typedef struct cx_std_names {
 } cx_std_names;
 
 const cx_std_names *cx_find_std_name(const char *name);
+cx_feature cx_feature_of_std_name(const char *name);
+cx_feature cx_feature_of_word(const char *name);
+void cx_error_unsupported(cx_parser *p, cx_feature feature, wasmicc_span sp);
+void cx_settle_exception_heads(cx_parser *p);
 
 /* cpp_lambda.c */
 int cx_has_this(const cx_parser *p);

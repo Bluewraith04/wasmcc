@@ -515,8 +515,10 @@ and all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest).
 `node scripts/gen_cpp_limitations.mjs` writes a table of every C++ check, with the cause of each
 failure, to `build/dist/cpp_limitations.md`.
 
-Not supported: exceptions, RTTI (`dynamic_cast`, `typeid`), and multiple or virtual inheritance. Each
-gives an error that names the feature.
+Not supported: exceptions, RTTI (`dynamic_cast`, `typeid`), multiple or virtual inheritance, threads,
+inline assembly, the `noexcept` operator, and coroutines, concepts and modules of C++20. Each gives one
+error that names the feature, however often the program uses it. Including a header that belongs to such a
+feature (`<stdexcept>`, `<thread>`, `<typeinfo>`) gives the same error.
 
 ---
 
@@ -822,7 +824,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 61.9 KB (170,925 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 358.3 KB (1,360,039 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 360.9 KB (1,366,342 bytes raw) |
 | `libc` pack | 48.7 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |

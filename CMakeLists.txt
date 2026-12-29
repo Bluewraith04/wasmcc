@@ -355,6 +355,7 @@ target_sources(wasmicc_cpp PRIVATE
     lang/cpp/cpp_template.c
     lang/cpp/cpp_traits.c
     lang/cpp/cpp_types.c
+    lang/cpp/cpp_unsupported.c
 )
 
 # target

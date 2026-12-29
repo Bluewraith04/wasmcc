@@ -1718,6 +1718,7 @@ static int parse_class_using(cx_parser *p, wasmicc_cx_type *ty, wasmicc_cx_acces
         (void)cx_match_kw(p, WASMICC_CPPKW_TYPENAME);
         if (cx_at_outside_name(p, &end)) from = cx_qualifier_class(p, end);
         if (from == NULL || from->cls == NULL || !cx_is_derived(p, ty, from) || wasmicc_cx_type_equal_unqual(ty, from)) {
+            if (ty->cls->lacks_base) p->is_quiet = 1;
             cx_error_at(p, sp, "a using-declaration in a class must name a member of a base class", NULL);
             return takes_ctors;
         }
@@ -1809,7 +1810,7 @@ const wasmicc_cx_type *cx_parse_record_spec_into(
     wasmicc_cx_type *ty = NULL;
     const wasmicc_cx_type *base_ty = NULL;
     wasmicc_cx_access base_acc = is_class ? WASMICC_CXACC_PRIVATE : WASMICC_CXACC_PUBLIC;
-    int cls_final = 0, is_declaration = 0, is_broken = 0;
+    int cls_final = 0, is_declaration = 0, is_broken = 0, lacks_base = 0;
     uint32_t align = 0u;
     cx_place place;
     size_t qual_end, base_start;
@@ -1866,9 +1867,7 @@ const wasmicc_cx_type *cx_parse_record_spec_into(
     if (cx_at_punct(p, WASMICC_CPPPUNCT_COLON)) {
         cx_advance(p);
         if (ty->kind == WASMICC_CX_UNION) cx_error_always(p, cx_peek(p)->span, "a union cannot have a base class", NULL);
-        if (cx_match_kw(p, WASMICC_CPPKW_VIRTUAL)) {
-            cx_error_always(p, cx_peek(p)->span, "virtual inheritance is not supported", NULL);
-        } else {
+        {
             int base_cnt = 0;
             while (!cx_at_eof(p) && !cx_at_punct(p, WASMICC_CPPPUNCT_LBRACE) && !cx_at_punct(p, WASMICC_CPPPUNCT_SEMI)) {
                 if (cx_match_kw(p, WASMICC_CPPKW_PUBLIC)) {
@@ -1883,9 +1882,9 @@ const wasmicc_cx_type *cx_parse_record_spec_into(
                     if (base_cnt == 0) base_acc = WASMICC_CXACC_PRIVATE;
                     continue;
                 }
-                if (cx_match_kw(p, WASMICC_CPPKW_VIRTUAL)) {
-                    cx_error_always(p, cx_peek(p)->span, "virtual inheritance is not supported", NULL);
-                    break;
+                if (cx_at_kw(p, WASMICC_CPPKW_VIRTUAL)) {
+                    cx_error_unsupported(p, CXFEAT_VIRTUAL_BASES, cx_advance(p)->span);
+                    continue;
                 }
                 if (cx_match_punct(p, WASMICC_CPPPUNCT_COMMA)) {
                     base_cnt++;
@@ -1965,13 +1964,15 @@ const wasmicc_cx_type *cx_parse_record_spec_into(
                 }
             }
             if (base_cnt > 1) {
-                cx_error_always(p, sp, "multiple inheritance is not supported", NULL);
+                cx_error_unsupported(p, CXFEAT_MULTIPLE_BASES, sp);
+                lacks_base = p->soft_mode == CXSOFT_NONE;
             }
         }
     }
 
     if (ty->cls == NULL) cx_init_class_info(p, ty, is_class);
-    if (is_broken) ty->cls->is_broken = 1;
+    if (is_broken || lacks_base) ty->cls->is_broken = 1;
+    ty->cls->lacks_base = lacks_base;
     if (cls_final) ty->cls->is_final = 1;
     if (base_ty != NULL) {
         ty->cls->base_class = base_ty;
@@ -3731,6 +3732,21 @@ const wasmicc_cx_type *cx_parse_declarator(
     return ty;
 }
 
+/* Moves past the operand of a throw, whose type may need headers that do not exist. */
+static void skip_operand(cx_parser *p)
+{
+    int depth = 0;
+    for (; !cx_at_eof(p) && (depth > 0 || !cx_at_punct(p, WASMICC_CPPPUNCT_SEMI)); cx_advance(p)) {
+        if (cx_at_punct(p, WASMICC_CPPPUNCT_LPAREN) || cx_at_punct(p, WASMICC_CPPPUNCT_LBRACE) || cx_at_punct(p, WASMICC_CPPPUNCT_LBRACKET)) {
+            depth++;
+        } else if (cx_at_punct(p, WASMICC_CPPPUNCT_RPAREN) || cx_at_punct(p, WASMICC_CPPPUNCT_RBRACE) || cx_at_punct(p, WASMICC_CPPPUNCT_RBRACKET)) {
+            if (depth-- == 0) break;
+        } else if (depth == 0 && cx_at_punct(p, WASMICC_CPPPUNCT_COLON)) {
+            break;
+        }
+    }
+}
+
 /* Reports what is here in place of a type, and skips it when it is a name that nothing declares. */
 static void report_bad_type(cx_parser *p, wasmicc_span sp)
 {
@@ -4966,13 +4982,18 @@ static wasmicc_cx_expr *parse_primary(cx_parser *p)
     }
     if (cx_at_kw(p, WASMICC_CPPKW_THROW)) {
         cx_advance(p);
-        cx_error_always(p, t->span, "C++ exceptions are not supported (-fno-exceptions)", NULL);
-        return cx_alloc_expr(p, WASMICC_CXEXPR_INT_LIT, t->span);
+        cx_error_unsupported(p, CXFEAT_EXCEPTIONS, t->span);
+        skip_operand(p);
+        return cx_int_lit(p, 0, cx_unknown_type(p), t->span);
     }
-    if (cx_at_kw(p, WASMICC_CPPKW_TYPEID) || cx_at_kw(p, WASMICC_CPPKW_DYNAMIC_CAST)) {
+    if (cx_at_kw(p, WASMICC_CPPKW_TYPEID) || cx_at_kw(p, WASMICC_CPPKW_DYNAMIC_CAST) || cx_at_kw(p, WASMICC_CPPKW_NOEXCEPT)) {
+        const cx_feature feature = cx_at_kw(p, WASMICC_CPPKW_NOEXCEPT) ? CXFEAT_NOEXCEPT : CXFEAT_RTTI;
+        size_t after;
         cx_advance(p);
-        cx_error_always(p, t->span, "RTTI is not supported (-fno-rtti)", NULL);
-        return cx_alloc_expr(p, WASMICC_CXEXPR_INT_LIT, t->span);
+        cx_error_unsupported(p, feature, t->span);
+        if (cx_at_punct(p, WASMICC_CPPPUNCT_LT) && cx_skip_tmpl_angle_pos(p, p->pos, &after)) p->pos = after;
+        if (cx_at_punct(p, WASMICC_CPPPUNCT_LPAREN)) cx_skip_balanced_parens(p);
+        return cx_int_lit(p, 0, cx_unknown_type(p), t->span);
     }
     if (cx_match_kw(p, WASMICC_CPPKW_STATIC_CAST) ||
         cx_match_kw(p, WASMICC_CPPKW_CONST_CAST) ||
@@ -8341,7 +8362,20 @@ static wasmicc_cx_stmt *parse_stmt_in(cx_parser *p, int in_block)
         return cx_alloc_stmt(p, WASMICC_CXSTMT_EMPTY, sp);
     }
     if (cx_match_kw(p, WASMICC_CPPKW_TRY)) {
-        cx_error_always(p, sp, "C++ exceptions are not supported (-fno-exceptions)", NULL);
+        wasmicc_cx_stmt *body;
+        size_t start, end;
+        cx_error_unsupported(p, CXFEAT_EXCEPTIONS, sp);
+        body = cx_at_punct(p, WASMICC_CPPPUNCT_LBRACE) ? cx_parse_block(p) : cx_alloc_stmt(p, WASMICC_CXSTMT_EMPTY, sp);
+        while (cx_match_kw(p, WASMICC_CPPKW_CATCH)) {
+            if (cx_at_punct(p, WASMICC_CPPPUNCT_LPAREN)) cx_skip_balanced_parens(p);
+            if (cx_at_punct(p, WASMICC_CPPPUNCT_LBRACE)) cx_skip_braced_range(p, &start, &end);
+        }
+        p->is_quiet = 1;
+        return body;
+    }
+    if (cx_at_kw(p, WASMICC_CPPKW_ASM)) {
+        cx_error_unsupported(p, CXFEAT_ASM, sp);
+        p->panic = 1;
         return cx_alloc_stmt(p, WASMICC_CXSTMT_EMPTY, sp);
     }
     if (cx_match_kw(p, WASMICC_CPPKW_RETURN)) return parse_return(p, sp);
@@ -8564,6 +8598,11 @@ static int report_no_type(cx_parser *p, size_t start)
     const wasmicc_tok *t = cx_peek(p), *next = cx_peek_n(p, 1u);
     if (cx_at_punct(p, WASMICC_CPPPUNCT_COLONCOLON) && next->kind == WASMICC_TOK_IDENT) {
         report_qualified(p, p->pos + 1u);
+        p->panic = 1;
+        return 1;
+    }
+    if (cx_at_kw(p, WASMICC_CPPKW_ASM)) {
+        cx_error_unsupported(p, CXFEAT_ASM, t->span);
         p->panic = 1;
         return 1;
     }
@@ -8970,6 +9009,7 @@ int wasmicc_cx_parse(
     p.global_ns->scope = p.global_scope;
     p.cur_ns = p.global_ns;
     p.is_unbalanced = !has_matching_braces(&p);
+    cx_settle_exception_heads(&p);
 
     memset(out_tu, 0, sizeof(*out_tu));
     out_tu->arena = arena;

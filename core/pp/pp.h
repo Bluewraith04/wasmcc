@@ -14,6 +14,8 @@
 #define WASMICC_PP_MAX_IF_DEPTH 128u
 
 typedef const char *(*wasmicc_pp_extra_header_fn)(const char *name, size_t *out_len);
+/* The message for a header that was not found, with a likely fix or NULL. */
+typedef const char *(*wasmicc_pp_missing_header_fn)(wasmicc_arena *arena, const char *name, const char **out_fix);
 
 typedef struct wasmicc_pp_opts {
     const wasmicc_lex_tables *tables;
@@ -22,6 +24,7 @@ typedef struct wasmicc_pp_opts {
     const char *std_name;
     int debug_info;
     wasmicc_pp_extra_header_fn extra_header_lookup;
+    wasmicc_pp_missing_header_fn missing_header; /* NULL: one fixed message */
 } wasmicc_pp_opts;
 
 typedef struct wasmicc_macro wasmicc_macro;

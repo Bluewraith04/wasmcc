@@ -146,7 +146,7 @@ void cx_error_always(cx_parser *p, wasmicc_span sp, const char *msg, const char 
         p->soft_failed = 1;
         return;
     }
-    if (p->is_quiet) return;
+    if (p->is_quiet || p->is_over) return;
     p->is_quiet = 1;
     if (p->diags == NULL) return;
     if (cx_in_library(p, sp)) { /* show the user's line that led there */
@@ -624,14 +624,19 @@ static int opens_std(const cx_parser *p, const cx_namespace *std_ns)
     return 0;
 }
 
-/* Reports a name of the standard library whose header is missing, once for each header; 0 when it is not such a name. */
+/* Reports a name of the standard library whose header or feature is missing, once for each; 0 when it is not such a name. */
 int cx_error_missing_header(cx_parser *p, const char *name, int is_qualified, wasmicc_span sp)
 {
     const cx_namespace *std_ns = cx_lookup_ns_unqual(p, "std");
     const cx_std_names *known = cx_find_std_name(name);
     size_t i;
     const char **list, *header;
-    if (known == NULL || (std_ns != NULL && declares(std_ns->scope, name))) return 0;
+    if (std_ns != NULL && declares(std_ns->scope, name)) return 0;
+    if (cx_feature_of_std_name(name) != CXFEAT_NONE && (is_qualified || (std_ns != NULL && opens_std(p, std_ns)))) {
+        cx_error_unsupported(p, cx_feature_of_std_name(name), sp);
+        return 1;
+    }
+    if (known == NULL) return 0;
     header = known->header;
     if (p->soft_mode == CXSOFT_NONE && !p->is_quiet) {
         for (i = 0u; i < p->missing_header_count; ++i) {
@@ -674,8 +679,12 @@ void cx_error_undeclared(cx_parser *p, const char *name, wasmicc_span sp)
     int is_in_std = 0;
     if (p->soft_mode == CXSOFT_NONE && !p->is_quiet) {
         const wasmicc_cx_sym *seen = cx_lookup_sym(p, name);
-        if (seen != NULL && seen->is_missing) {
+        if ((seen != NULL && seen->is_missing) || (p->cur_class != NULL && p->cur_class->cls != NULL && p->cur_class->cls->lacks_base)) {
             p->is_quiet = 1;
+            return;
+        }
+        if (cx_feature_of_word(name) != CXFEAT_NONE) {
+            cx_error_unsupported(p, cx_feature_of_word(name), sp);
             return;
         }
         en = enum_with(p, name);

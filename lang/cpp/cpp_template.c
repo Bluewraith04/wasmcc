@@ -2076,6 +2076,16 @@ static void add_variable_spec(cx_parser *p, cx_tparam *params, size_t pcnt, size
     add_spec(p, primary, &spec, p->toks[name].span);
 }
 
+/* Says whether "concept" or "requires" stands here, and is not a name that the program declares. */
+static int at_concept(const cx_parser *p, const cx_tparam *params, size_t pcnt)
+{
+    const wasmicc_tok *t = cx_peek(p);
+    size_t i;
+    if (t->kind != WASMICC_TOK_IDENT || (strcmp(t->text, "concept") != 0 && strcmp(t->text, "requires") != 0)) return 0;
+    for (i = 0u; i < pcnt; ++i) if (params[i].name != NULL && strcmp(params[i].name, t->text) == 0) return 0;
+    return cx_lookup_sym(p, t->text) == NULL && cx_lookup_tag(p, t->text) == NULL && cx_lookup_template(p, t->text) == NULL;
+}
+
 static void parse_template_decl_in(
     cx_parser *p, wasmicc_cx_tu *tu, size_t *tu_cap,
     wasmicc_cx_type *enclosing_rec, wasmicc_cx_access access)
@@ -2091,6 +2101,7 @@ static void parse_template_decl_in(
 
     parse_tmpl_param_list(p, &params, &pcnt);
     cx_check_tparam_names(p, params, pcnt, p->pos);
+    if (at_concept(p, params, pcnt)) cx_error_unsupported(p, CXFEAT_CONCEPTS, cx_peek(p)->span);
 
     if (cx_match_kw(p, WASMICC_CPPKW_FRIEND)) {
         friend_of = enclosing_rec != NULL ? enclosing_rec->cls : NULL;

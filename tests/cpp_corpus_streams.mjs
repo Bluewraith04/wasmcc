@@ -5216,4 +5216,52 @@ int main() {
 }
 `,
     }),
+    tut({
+        id: "t_words_of_missing_features", title: "T346: names that later versions or missing features use, and throw()",
+        code: c`#include <cstdio>
+#include <string>
+#include <vector>
+void plain() throw();
+void plain() throw() { std::printf("plain\n"); }
+struct Base {
+    int v = 1;
+    Base() throw() {}
+    virtual ~Base() throw() {}
+    virtual int get() const throw() = 0;
+};
+struct Derived final : Base {
+    int get() const throw() override { return v + 1; }
+    int more() throw();
+};
+int Derived::more() throw() { return 5; }
+template <class T> T twice(T v) throw() { return v * 2; }
+
+// Words that only later versions of C++ or missing features reserve.
+struct thread { int id; };
+namespace mine { struct mutex { int locks = 0; void lock() { ++locks; } }; }
+int import(int module) { return module + 1; }
+template <class concept> concept pass(concept requires_) { return requires_; }
+struct requires { int co_return = 3; };
+int terminate() { return 8; }
+template <class... T> struct Last : T... { };
+struct Single { int s = 6; };
+
+int main() {
+    plain();
+    Derived d;
+    auto f = [](int x) throw() { return x + 1; };
+    std::printf("%d %d %d %d\n", d.get(), d.more(), twice(4), f(1));
+    thread t{7};
+    mine::mutex m;
+    m.lock();
+    int future = 2, atomic = 3, exception = 4;
+    std::printf("%d %d %d %d %d %d\n", t.id, m.locks, import(1), future, atomic, exception);
+    std::printf("%d %d %d\n", pass(9), requires{}.co_return, terminate());
+    Last<Single> one;
+    std::printf("%d\n", one.s);
+    std::string text = "try { throw 1; } catch (int) {}";
+    std::printf("%s\n", text.c_str());
+}
+`,
+    }),
 ];

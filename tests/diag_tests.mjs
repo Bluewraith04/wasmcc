@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { CPP_MISTAKES, CPP_REPEATS, CPP_WARNINGS } from "./cpp_mistakes.mjs";
+import { CPP_MISTAKES, CPP_REPEATS, CPP_UNSUPPORTED, CPP_WARNINGS } from "./cpp_mistakes.mjs";
 
 function countSubstr(str, sub) {
     let n = 0;
@@ -371,12 +371,12 @@ function checkWarnings(env) {
     });
 }
 
-/** A missing name must give one error, however often the program uses it. */
-function checkRepeats(env) {
-    CPP_REPEATS.forEach(({ code, want }, i) => {
-        const { status, lines } = cppMessages(`repeat_${i}`, code, env);
+/** Each program must be refused with exactly these messages. */
+function checkRefused(env, name, list) {
+    list.forEach(({ code, want }, i) => {
+        const { status, lines } = cppMessages(`${name}_${i}`, code, env);
         if (status === 0 || lines.join("\n") !== want.join("\n")) {
-            env.fail(`diag_repeat_${i}: expected\n${want.join("\n")}\ngot\n${lines.join("\n")}`);
+            env.fail(`diag_${name}_${i}: expected\n${want.join("\n")}\ngot\n${lines.join("\n")}`);
         }
     });
 }
@@ -411,7 +411,8 @@ export async function runDiagTests({ WASMICC, WASMICCPP, OUT_DIR, fail }) {
     checkMistakes({ WASMICCPP, OUT_DIR, fail });
     checkBacktraces({ WASMICCPP, OUT_DIR, fail });
     checkWarnings({ WASMICCPP, OUT_DIR, fail });
-    checkRepeats({ WASMICCPP, OUT_DIR, fail });
+    checkRefused({ WASMICCPP, OUT_DIR, fail }, "repeat", CPP_REPEATS);
+    checkRefused({ WASMICCPP, OUT_DIR, fail }, "unsupported", CPP_UNSUPPORTED);
     checkStdNames({ WASMICCPP, OUT_DIR, fail });
     {
         const { lines } = cppMessages("cpp_macro", "#define ADD(x) ((x) + unknown_sym)\nint main() {\n    return ADD(1);\n}\n", { WASMICCPP, OUT_DIR });

@@ -1584,7 +1584,13 @@ static void wasmicc_pp_handle_include(
     target_fid = wasmicc_pp_resolve_include(pp, file_id, header_name, is_angled);
     if (target_fid == WASMICC_FILE_INVALID) {
         if (pp->diags != NULL) {
-            wasmicc_diag_add(pp->diags, WASMICC_DIAG_ERROR, line[0].span, "included file not found", NULL);
+            size_t k;
+            const char *fix = NULL;
+            const char *msg = pp->opts.missing_header != NULL ? pp->opts.missing_header(pp->arena, header_name, &fix) : "included file not found";
+            for (k = 0u; pp->opts.missing_header != NULL && k < pp->diags->count; ++k) {
+                if (strcmp(pp->diags->items[k].message, msg) == 0) return; /* one message for headers with the same reason */
+            }
+            wasmicc_diag_add(pp->diags, WASMICC_DIAG_ERROR, line[0].span, msg, fix);
         }
         return;
     }

@@ -294,7 +294,9 @@ void cx_build_class_vtable(cx_parser *p, wasmicc_cx_type *rec, int has_vt, wasmi
             }
             has_vt = 1;
         } else {
-            if (m->is_override) {
+            if (m->is_override && ci->lacks_base) {
+                continue;
+            } else if (m->is_override) {
                 const char *near = ci->base_class != NULL ? cx_find_similar_member(ci->base_class, m->name, 1) : NULL;
                 p->is_quiet = 0;
                 cx_error_with(p, m->sym != NULL ? m->sym->span : sp, "'%1' overrides nothing in the base class",

@@ -4,6 +4,7 @@
 #include "cpp_headers.h"
 #include "cpp_lex_tables.h"
 #include "cpp_parse.h"
+#include "cpp_unsupported.h"
 #include "ir/ir.h"
 #include "pp/pp.h"
 #include "wasm_emit/wasm_emit.h"
@@ -31,6 +32,7 @@ static int wasmicc_cpp_compile_to_ir(const wasmicc_compile_req *req, wasmicc_ir_
     opts.std_name = req->std_name;
     opts.debug_info = req->debug_info;
     opts.extra_header_lookup = wasmicc_cpp_header_lookup;
+    opts.missing_header = wasmicc_cpp_missing_header;
     wasmicc_pp_init(&pp, req->arena, req->src, req->diags, &opts);
     {
         const char *cxx = "201703L";
