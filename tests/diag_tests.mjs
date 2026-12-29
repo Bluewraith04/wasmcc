@@ -351,7 +351,7 @@ export async function runDiagTests({ WASMICC, WASMICCPP, OUT_DIR, fail }) {
     checkBadLines("endless_templates", ENDLESS_TEMPLATES_CPP, "template instantiation depth exceeded", { WASMICCPP, OUT_DIR, fail });
     checkBadLines("deleted_functions", DELETED_FUNCTIONS_CPP, "a function can only be deleted where|a deleted function cannot have|'(?:gone|twice|half)' is deleted|use of a deleted function", { WASMICCPP, OUT_DIR, fail });
     checkBadLines("lossy_durations", LOSSY_DURATIONS_CPP, "cannot convert '.*' to '(?:duration|time_point)<|no constructor of 'duration<.*' takes these arguments|no '\\+' for 'time_point<", { WASMICCPP, OUT_DIR, fail });
-    checkBadLines("unknown_specs", UNKNOWN_SPECS_CPP, "no variable template of this name to specialize", { WASMICCPP, OUT_DIR, fail });
+    checkBadLines("unknown_specs", UNKNOWN_SPECS_CPP, "no variable template named 'unknown' was declared", { WASMICCPP, OUT_DIR, fail });
     checkBadLines("ambiguous_operators", AMBIGUOUS_OPERATORS_CPP, "more than one 'operator(?:<<|\\+)' fits this call|no matching function", { WASMICCPP, OUT_DIR, fail });
     // 1. Macro expansion backtrace: use site + definition site note (FR-DIAG-02)
     {

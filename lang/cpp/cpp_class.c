@@ -252,7 +252,16 @@ void cx_build_class_vtable(cx_parser *p, wasmicc_cx_type *rec, int has_vt, wasmi
         wasmicc_cx_member *m = &ci->members[i];
         int found_slot = -1;
         if (m->kind != WASMICC_CXMEM_METHOD && m->kind != WASMICC_CXMEM_DTOR) continue;
-        if (m->is_static || m->owner_class != NULL) continue;
+        if (m->owner_class != NULL) continue;
+        if (m->is_static) {
+            for (k = 0u; k < sz && !methods_override_match(vmembers[k], m); ++k) {}
+            if (k == sz && !m->is_override && !m->is_final && !m->is_pure_virtual) continue;
+            p->is_quiet = 0;
+            cx_error_with(p, m->sym != NULL ? m->sym->span : sp,
+                          k < sz ? "'%1' is virtual in the base class, so it cannot be static here"
+                                 : "'%1' is static, so it cannot be virtual", NULL, m->name, NULL, NULL);
+            continue;
+        }
         for (k = 0u; k < sz; ++k) {
             if (methods_override_match(vmembers[k], m)) {
                 found_slot = (int)k;
@@ -290,6 +299,11 @@ void cx_build_class_vtable(cx_parser *p, wasmicc_cx_type *rec, int has_vt, wasmi
                 p->is_quiet = 0;
                 cx_error_with(p, m->sym != NULL ? m->sym->span : sp, "'%1' overrides nothing in the base class",
                               near != NULL ? "did you mean '%2'?" : NULL, m->name, near, NULL);
+            } else if (!m->is_virtual && (m->is_final || m->is_pure_virtual)) {
+                p->is_quiet = 0;
+                cx_error_with(p, m->sym != NULL ? m->sym->span : sp,
+                              m->is_final ? "'%1' is not virtual, so it cannot be final" : "'%1' is not virtual, so it cannot be '= 0'",
+                              "add 'virtual'", m->name, NULL, NULL);
             }
             if (m->is_virtual) {
                 if (sz + 2u > cap) {
@@ -668,6 +682,39 @@ void cx_populate_implicit_dtor_body(cx_parser *p, wasmicc_cx_type *rec, wasmicc_
     if (p->cur_tu != NULL && p->cur_tu_cap != NULL) cx_append_tu_decl(p, p->cur_tu, d, p->cur_tu_cap);
 }
 
+/* Says whether data members a and b of rec share a union without being parts of one member of it. */
+static int share_union(const wasmicc_cx_type *rec, const char *a, const char *b)
+{
+    const wasmicc_cx_type *u = rec->kind == WASMICC_CX_UNION ? rec : unnamed_union_with(rec, a);
+    size_t i;
+    if (u == NULL || wasmicc_cx_find_field_type(u, b) == NULL) return 0;
+    for (i = 0u; i < u->field_count; ++i) {
+        const wasmicc_cx_type *part = u->field_types[i];
+        if (!u->c_type->fields[i].is_anon || part == NULL || wasmicc_cx_find_field_type(part, a) == NULL) continue;
+        return wasmicc_cx_find_field_type(part, b) == NULL || share_union(part, a, b);
+    }
+    return 1;
+}
+
+/* Reports a constructor initialiser for something that an earlier one has given a value. */
+static void check_mem_init(cx_parser *p, const wasmicc_cx_type *rec, const cx_mem_init_entry *entries, size_t cnt)
+{
+    const cx_mem_init_entry *e = &entries[cnt];
+    size_t i;
+    for (i = 0u; i < cnt; ++i) {
+        const char *old = entries[i].name;
+        if (e->name == NULL ? old == NULL : old != NULL && strcmp(old, e->name) == 0) {
+            cx_error_with(p, e->span, "'%1' already has a value here", "remove one of them",
+                          e->name != NULL ? e->name : cx_class_short_name(rec->cls->base_class), NULL, NULL);
+            return;
+        }
+        if (e->name != NULL && old != NULL && share_union(rec, old, e->name)) {
+            cx_error_with(p, e->span, "'%1' and '%2' share a union, so only one can have a value", NULL, old, e->name, NULL);
+            return;
+        }
+    }
+}
+
 /* Reads the class that a constructor initialiser names; NULL after an error. */
 static const wasmicc_cx_type *parse_init_class(cx_parser *p, const wasmicc_cx_type *rec)
 {
@@ -747,7 +794,9 @@ static cx_mem_init_entry *parse_mem_inits(
             entries = ne;
             cap = nc;
         }
-        entries[cnt++] = e;
+        entries[cnt] = e;
+        if (!*out_delegating) check_mem_init(p, rec, entries, cnt);
+        cnt++;
         if (!cx_match_punct(p, WASMICC_CPPPUNCT_COMMA)) break;
     }
     p->pos = saved;
@@ -856,6 +905,12 @@ void cx_emit_ctor_prologue(
         if (fm->kind != WASMICC_CXMEM_FIELD || fm->name == NULL) continue;
         for (j = 0u; j < ecnt && mi == NULL; ++j) {
             if (entries[j].name != NULL && strcmp(entries[j].name, fm->name) == 0) mi = &entries[j];
+        }
+        if (mi == NULL && fm->default_init == NULL && cx_lives_with(rec, fm) && cx_needs_value(fm->type)) {
+            cx_error_with(p, sp, wasmicc_cx_type_is_ref(fm->type) ? "this constructor leaves the reference '%1' without a value"
+                                                                 : "this constructor leaves the constant '%1' without a value",
+                          "write ': %1(...)' after the parameters", fm->name, NULL, NULL);
+            continue;
         }
         if (mi == NULL && stays_unset(rec, fm, entries, ecnt)) continue;
         msp = mi != NULL ? mi->span : sp;

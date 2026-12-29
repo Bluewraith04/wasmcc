@@ -330,6 +330,7 @@ static void parse_tmpl_param_list(cx_parser *p, cx_tparam **out_params, size_t *
         } else if (!report_untyped_tparam(p, &tp)) {
             parse_nontype_tparam(p, &tp);
         }
+        tp.span = tp.name != NULL && p->toks[p->pos - 1u].kind == WASMICC_TOK_IDENT ? p->toks[p->pos - 1u].span : psp;
         cx_bind_placeholder(p, &tp, cnt, psp);
         if (cx_match_punct(p, WASMICC_CPPPUNCT_ASSIGN)) {
             int half = 0;
@@ -357,6 +358,7 @@ static void parse_tmpl_param_list(cx_parser *p, cx_tparam **out_params, size_t *
     }
     cx_pop_scope(p);
     cx_expect_tmpl_gt(p, "expected '>' after the template parameters", "insert '>'");
+    cx_check_tparam_list(p, arr, cnt);
     *out_params = arr;
     *out_cnt = cnt;
 }
@@ -785,9 +787,12 @@ static const cx_tmpl_spec *find_spec(
     *out_ded = NULL;
     for (i = 0u; i < td->spec_count; ++i) {
         wasmicc_cx_targ_desc *ded = NULL;
-        int sc = 0;
-        if (!cx_match_spec_pattern(p, td, &td->specs[i], args, acnt, &ded, &sc, sp)) continue;
-        if (td->specs[i].is_explicit_full) sc = 100000;
+        int sc = 100000;
+        if (td->specs[i].is_explicit_full) {
+            if (!cx_targs_equal(td->specs[i].args, td->specs[i].arg_count, args, acnt)) continue;
+        } else if (!cx_match_spec_pattern(p, td, &td->specs[i], args, acnt, &ded, &sc, sp)) {
+            continue;
+        }
         if (best == NULL || sc > *out_score) {
             best = &td->specs[i];
             *out_score = sc;
@@ -800,7 +805,7 @@ static const cx_tmpl_spec *find_spec(
 /* Reads the body of a class made from a template; it stays pending while the template has none. */
 static void instantiate_body(cx_parser *p, wasmicc_cx_type *rec, wasmicc_span sp)
 {
-    size_t slot_idx = 0u;
+    size_t slot_idx = 0u, i;
     cx_template_def *td = (cx_template_def *)rec->tmpl_def;
     const wasmicc_cx_targ_desc *args = rec->tmpl_args;
     size_t acnt = rec->tmpl_arg_count;
@@ -809,7 +814,7 @@ static void instantiate_body(cx_parser *p, wasmicc_cx_type *rec, wasmicc_span sp
     const cx_tmpl_spec *best = find_spec(p, td, args, acnt, &best_ded, &best_score, sp);
     cx_inst_ctx ctx;
 
-    if (best == NULL && !td->has_body && td->spec_end <= td->spec_start) return;
+    if (best == NULL ? !td->has_body && td->spec_end <= td->spec_start : !best->has_body) return;
     if (!rec->cls->is_pending) return; /* matching the specialisations needed it */
 
     rec->cls->is_pending = 0;
@@ -829,8 +834,14 @@ static void instantiate_body(cx_parser *p, wasmicc_cx_type *rec, wasmicc_span sp
         /* the body follows its own keyword, which a specialization may choose anew */
         rec->cls->is_class = p->toks[p->pos - 1u].kind == WASMICC_TOK_KEYWORD &&
                              p->toks[p->pos - 1u].subkind == WASMICC_CPPKW_CLASS;
+        for (i = 0u; i < td->oom_count; ++i) if (td->ooms[i].param_count == 0u) rec->cls->keeps_bodies = 1;
         cx_parse_record_spec_into(p, td->is_union, rec->cls->is_class, rec);
         instantiate_ooms(p, td, slot_idx, sp);
+        rec->cls->keeps_bodies = 0;
+        for (i = 0u; i < rec->cls->member_count; ++i) {
+            const wasmicc_cx_member *m = &rec->cls->members[i];
+            if (m->sym != NULL && m->sym->fn_body != NULL && (m->is_virtual || m->is_auto_ret)) cx_complete_fn(p, m->sym);
+        }
     }
     (void)cx_inst_leave(p, &ctx);
 }
@@ -1256,8 +1267,10 @@ void cx_complete_fn(cx_parser *p, wasmicc_cx_sym *sym)
 /* Called when a call or address selects sym: finishes what the caller needs at once. */
 void cx_use_fn(cx_parser *p, wasmicc_cx_sym *sym)
 {
-    const cx_fn_body *b = sym != NULL ? (const cx_fn_body *)sym->fn_body : NULL;
-    if (b == NULL || b->done) return;
+    cx_fn_body *b = sym != NULL ? (cx_fn_body *)sym->fn_body : NULL;
+    if (b == NULL) return;
+    if (p->in_unevaluated == 0 && p->soft_mode == CXSOFT_NONE) b->is_chosen = 1;
+    if (b->done) return;
     if (b->is_var || b->is_auto || ((sym->is_constexpr || b->is_copy) && p->in_unevaluated == 0)) cx_complete_fn(p, sym);
 }
 
@@ -1458,6 +1471,7 @@ wasmicc_cx_sym *cx_instantiate_var_template(
     wasmicc_cx_sym *sym;
     wasmicc_cx_mangle_targ *margs;
     size_t fm_cnt = 0u, acnt_init;
+    const wasmicc_cx_class_info *home;
     wasmicc_cx_expr **init_args;
     cx_init_form form;
     const cx_tmpl_spec *spec;
@@ -1469,12 +1483,14 @@ wasmicc_cx_sym *cx_instantiate_var_template(
     known = find_inst(td, args, acnt);
     if (known != NULL) return known->func_sym;
     spec = find_spec(p, td, args, acnt, &ded, &score, sp);
+    home = td->enclosing_class != NULL ? td->enclosing_class->cls : NULL;
 
     sym = (wasmicc_cx_sym *)wasmicc_arena_calloc(p->arena, 1u, sizeof(wasmicc_cx_sym));
     flatten_mangle_targs(p->arena, args, acnt, &margs, &fm_cnt);
     sym->name = td->name;
     sym->mangled_name = wasmicc_cx_mangle_func_tmpl(
-        p->arena, td->ns_parts, td->ns_count, td->name, NULL, margs, fm_cnt);
+        p->arena, home != NULL ? home->ns_parts : td->ns_parts, home != NULL ? home->ns_count : td->ns_count, td->name, NULL,
+        margs, fm_cnt);
     sym->type = wasmicc_cx_type_prim(WASMICC_CX_BOOL);
     sym->kind = WASMICC_CXSYM_GLOBAL;
     sym->span = td->span;
@@ -1534,6 +1550,27 @@ static cx_template_def *match_explicit_spec(
     return cx_tmpl_canon(best);
 }
 
+/* Reports a friend such as "friend T get<>(const Box &)" when no function template gives that function. */
+void cx_check_friend_spec(cx_parser *p, const cx_declarator *decl)
+{
+    cx_template_def *list = decl->qual_ns != NULL ? cx_lookup_template_in(decl->qual_ns->scope, decl->name) : cx_lookup_template(p, decl->name);
+    wasmicc_cx_targ_desc *args = NULL;
+    size_t cnt = 0u;
+    const size_t end = p->pos;
+    const int end_gt = p->pending_gt;
+    if (list == NULL || list->kind != CXTMPL_FUNC) {
+        cx_error_with(p, decl->span, "no function template named '%1' was declared", NULL, decl->name, NULL, NULL);
+        return;
+    }
+    p->pos = decl->targs_at;
+    p->pending_gt = 0;
+    (void)cx_parse_tmpl_arg_list(p, NULL, &args, &cnt, decl->span);
+    p->pos = end;
+    p->pending_gt = end_gt;
+    if (cx_type_is_dependent(decl->type) || match_explicit_spec(p, list, decl->type, &args, &cnt, decl->span) != NULL) return;
+    cx_error_with(p, decl->span, "no function template '%1' matches this friend", NULL, decl->name, NULL, NULL);
+}
+
 /* Gives a member function template the body that an explicit specialisation starts here. */
 static void define_member_spec(
     cx_parser *p, cx_template_def *td, const cx_declarator *decl,
@@ -1546,8 +1583,14 @@ static void define_member_spec(
     if (cx_match_kw(p, WASMICC_CPPKW_NOEXCEPT) && cx_at_punct(p, WASMICC_CPPPUNCT_LPAREN)) {
         cx_skip_balanced_parens(p);
     }
-    if (sym == NULL || sym->fn_body == NULL || ((cx_fn_body *)sym->fn_body)->done) {
-        cx_error_always(p, sp, "this specialization comes after the function was used", NULL);
+    b = sym != NULL ? (cx_fn_body *)sym->fn_body : NULL;
+    if (b != NULL && b->is_explicit && cx_at_punct(p, WASMICC_CPPPUNCT_LBRACE)) {
+        cx_error_with(p, decl->span, "'%1' is already defined", NULL, format_tmpl_display_tag(p->arena, td->name, sargs, sacnt), NULL, NULL);
+        return;
+    }
+    if (b == NULL || b->done || b->is_chosen) {
+        cx_error_with(p, decl->span, "this specialization comes after '%1' was used", "move it before the first use",
+                      format_tmpl_display_tag(p->arena, td->name, sargs, sacnt), NULL, NULL);
         return;
     }
     if (cx_match_punct(p, WASMICC_CPPPUNCT_ASSIGN)) sym->is_deleted = cx_at_kw(p, WASMICC_CPPKW_DELETE);
@@ -1561,6 +1604,7 @@ static void define_member_spec(
     b->decl = *decl;
     b->scope = p->scope;
     b->has_body = 1;
+    b->is_explicit = 1;
     b->body_pos = p->pos;
     sym->fn_body = b;
 }
@@ -1569,6 +1613,7 @@ static void define_member_spec(
 static void parse_explicit_func_spec(cx_parser *p, cx_template_def *list, size_t sig_start, wasmicc_span sp)
 {
     size_t end_pos = p->pos, sacnt = 0u, fm_cnt = 0u, qual_end;
+    wasmicc_span name_sp;
     int end_pg = p->pending_gt;
     cx_decl_specs ds;
     cx_declarator decl;
@@ -1578,6 +1623,7 @@ static void parse_explicit_func_spec(cx_parser *p, cx_template_def *list, size_t
     wasmicc_cx_sym *sym;
     wasmicc_cx_mangle_targ *margs;
     cx_fn_body *b;
+    cx_tmpl_inst *inst;
 
     p->pos = sig_start;
     p->pending_gt = 0;
@@ -1590,6 +1636,7 @@ static void parse_explicit_func_spec(cx_parser *p, cx_template_def *list, size_t
         else break;
     }
     if (cx_at_outside_name(p, &qual_end)) p->pos = qual_end; /* already entered */
+    name_sp = cx_peek(p)->span;
     if (cx_match_kw(p, WASMICC_CPPKW_OPERATOR)) (void)cx_parse_operator_name(p);
     else if (cx_peek(p)->kind == WASMICC_TOK_IDENT) cx_advance(p);
     if (cx_at_punct(p, WASMICC_CPPPUNCT_LT)) {
@@ -1599,7 +1646,7 @@ static void parse_explicit_func_spec(cx_parser *p, cx_template_def *list, size_t
     td = decl.type != NULL && decl.type->kind == WASMICC_CX_FUNC
         ? match_explicit_spec(p, list, decl.type, &sargs, &sacnt, sp) : NULL;
     if (td == NULL) {
-        cx_error_always(p, sp, "no function template matches this explicit specialization", NULL);
+        cx_error_with(p, name_sp, "no function template '%1' matches this specialization", NULL, list->name, NULL, NULL);
         p->pos = end_pos;
         p->pending_gt = end_pg;
         return;
@@ -1610,8 +1657,22 @@ static void parse_explicit_func_spec(cx_parser *p, cx_template_def *list, size_t
         p->pending_gt = end_pg;
         return;
     }
+    inst = (cx_tmpl_inst *)find_inst(td, sargs, sacnt);
+    b = inst != NULL && inst->func_sym != NULL ? (cx_fn_body *)inst->func_sym->fn_body : NULL;
+    if (inst != NULL && !inst->from_spec && b != NULL && (b->done || b->is_chosen)) {
+        cx_error_with(p, decl.span, "this specialization comes after '%1' was used", "move it before the first use",
+                      format_tmpl_display_tag(p->arena, td->name, sargs, sacnt), NULL, NULL);
+        p->pos = end_pos;
+        p->pending_gt = end_pg;
+        return;
+    }
+    if (inst == NULL) inst = add_inst(p, td, sargs, sacnt);
+    if (inst->func_sym == NULL || !inst->from_spec) {
+        inst->func_sym = (wasmicc_cx_sym *)wasmicc_arena_calloc(p->arena, 1u, sizeof(wasmicc_cx_sym));
+        inst->from_spec = 1;
+    }
+    sym = inst->func_sym;
     flatten_mangle_targs(p->arena, sargs, sacnt, &margs, &fm_cnt);
-    sym = (wasmicc_cx_sym *)wasmicc_arena_calloc(p->arena, 1u, sizeof(wasmicc_cx_sym));
     sym->name = td->name;
     sym->mangled_name = wasmicc_cx_mangle_func_tmpl(
         p->arena, td->ns_parts, td->ns_count, td->name, decl.type, margs, fm_cnt);
@@ -1623,12 +1684,13 @@ static void parse_explicit_func_spec(cx_parser *p, cx_template_def *list, size_t
     sym->is_constexpr = ds.is_constexpr;
     sym->default_args = decl.default_args;
     sym->default_arg_count = decl.param_count;
-    add_inst(p, td, sargs, sacnt)->func_sym = sym;
     if (cx_match_kw(p, WASMICC_CPPKW_NOEXCEPT) && cx_at_punct(p, WASMICC_CPPPUNCT_LPAREN)) {
         cx_skip_balanced_parens(p);
     }
     if (cx_match_punct(p, WASMICC_CPPPUNCT_ASSIGN)) sym->is_deleted = cx_at_kw(p, WASMICC_CPPKW_DELETE);
-    if (cx_at_punct(p, WASMICC_CPPPUNCT_LBRACE)) {
+    if (cx_at_punct(p, WASMICC_CPPPUNCT_LBRACE) && sym->fn_body != NULL) {
+        cx_error_with(p, decl.span, "'%1' is already defined", NULL, format_tmpl_display_tag(p->arena, td->name, sargs, sacnt), NULL, NULL);
+    } else if (cx_at_punct(p, WASMICC_CPPPUNCT_LBRACE)) {
         b = cx_new_fn_body(p);
         b->sym = sym;
         b->scope = p->scope;
@@ -1875,8 +1937,48 @@ static size_t specialised_name_at(const cx_parser *p, size_t start, size_t end)
     return 0u;
 }
 
-static void add_spec(cx_parser *p, cx_template_def *primary, const cx_tmpl_spec *spec)
+/* Reads the arguments of a specialisation without parameters, and compares it with what came before; 0 when it adds nothing. */
+static int settle_full_spec(cx_parser *p, cx_template_def *primary, cx_tmpl_spec *spec, wasmicc_span sp)
 {
+    const size_t end = p->pos;
+    const int end_gt = p->pending_gt;
+    const cx_tmpl_inst *inst;
+    size_t i;
+    int ok;
+    p->pos = spec->pat_start;
+    p->pending_gt = 0;
+    ok = cx_parse_tmpl_arg_list(p, primary, &spec->args, &spec->arg_count, sp);
+    p->pos = end;
+    p->pending_gt = end_gt;
+    if (!ok) return 0;
+    for (i = 0u; i < primary->spec_count; ++i) {
+        cx_tmpl_spec *old = &primary->specs[i];
+        if (!old->is_explicit_full || !cx_targs_equal(old->args, old->arg_count, spec->args, spec->arg_count)) continue;
+        if (!spec->has_body) return 0;
+        if (!old->has_body) {
+            *old = *spec;
+        } else {
+            cx_error_with(p, sp, "'%1' is already defined", NULL,
+                          format_tmpl_display_tag(p->arena, primary->name, spec->args, spec->arg_count), NULL, NULL);
+        }
+        return 0;
+    }
+    inst = find_inst(primary, spec->args, spec->arg_count);
+    if (inst == NULL || (inst->cls_type != NULL ? inst->cls_type->cls->is_pending : inst->func_sym == NULL)) return 1;
+    cx_error_with(p, sp, "this specialization comes after '%1' was used", "move it before the first use",
+                  format_tmpl_display_tag(p->arena, primary->name, spec->args, spec->arg_count), NULL, NULL);
+    return 0;
+}
+
+static void add_spec(cx_parser *p, cx_template_def *primary, cx_tmpl_spec *spec, wasmicc_span sp)
+{
+    size_t i;
+    for (i = 0u; i < spec->param_count; ++i) {
+        if (!spec->params[i].has_default) continue;
+        cx_error_always(p, spec->params[i].span, "a partial specialization cannot have default template arguments", "remove the default");
+        break;
+    }
+    if (spec->is_explicit_full && !settle_full_spec(p, primary, spec, sp)) return;
     if (primary->spec_count == primary->spec_cap) {
         size_t nc = primary->spec_cap == 0u ? 4u : primary->spec_cap * 2u;
         cx_tmpl_spec *ns = (cx_tmpl_spec *)wasmicc_arena_alloc(p->arena, nc * sizeof(cx_tmpl_spec));
@@ -1893,7 +1995,7 @@ static void add_variable_spec(cx_parser *p, cx_tparam *params, size_t pcnt, size
     cx_template_def *primary = cx_tmpl_canon(cx_lookup_template(p, p->toks[name].text));
     cx_tmpl_spec spec;
     if (primary == NULL || primary->kind != CXTMPL_VAR) {
-        cx_error_always(p, p->toks[name].span, "no variable template of this name to specialize", NULL);
+        cx_error_with(p, p->toks[name].span, "no variable template named '%1' was declared", NULL, p->toks[name].text, NULL, NULL);
         return;
     }
     memset(&spec, 0, sizeof(spec));
@@ -1904,7 +2006,8 @@ static void add_variable_spec(cx_parser *p, cx_tparam *params, size_t pcnt, size
     spec.decl_start = start;
     spec.decl_end = p->pos;
     spec.is_explicit_full = pcnt == 0u;
-    add_spec(p, primary, &spec);
+    spec.has_body = 1;
+    add_spec(p, primary, &spec, p->toks[name].span);
 }
 
 static void parse_template_decl_in(
@@ -1915,11 +2018,13 @@ static void parse_template_decl_in(
     cx_tparam *params = NULL;
     size_t pcnt = 0u;
     wasmicc_cx_class_info *friend_of = NULL;
+    const size_t head_start = p->pos;
     wasmicc_cx_type *outer_rec = NULL; /* the class named in front of the declared name */
     cx_namespace *outer_ns = NULL;
     (void)tu; (void)tu_cap;
 
     parse_tmpl_param_list(p, &params, &pcnt);
+    cx_check_tparam_names(p, params, pcnt, p->pos);
 
     if (cx_match_kw(p, WASMICC_CPPKW_FRIEND)) {
         friend_of = enclosing_rec != NULL ? enclosing_rec->cls : NULL;
@@ -1932,6 +2037,7 @@ static void parse_template_decl_in(
         int is_s = cx_at_kw(p, WASMICC_CPPKW_STRUCT);
         const char *tag;
         size_t head_start = p->pos, qual_end;
+        wasmicc_span tag_sp;
         size_t spec_start, bs = 0u, be = 0u; /* spec_start: after "struct", where alignas may stand */
         cx_advance(p);
         spec_start = p->pos;
@@ -1949,9 +2055,11 @@ static void parse_template_decl_in(
             cx_error_at(p, cx_peek(p)->span, "expected the name of the class", NULL);
             return;
         }
+        tag_sp = cx_peek(p)->span;
         tag = cx_advance(p)->text;
         if (cx_at_punct(p, WASMICC_CPPPUNCT_LT)) {
             cx_template_def *primary = cx_tmpl_canon(cx_lookup_template(p, tag));
+            const wasmicc_span name_sp = p->toks[p->pos - 1u].span;
             size_t pat_start = p->pos;
             size_t pat_end = 0u;
             size_t after_gt = 0u;
@@ -1972,13 +2080,18 @@ static void parse_template_decl_in(
             }
             if (cx_at_punct(p, WASMICC_CPPPUNCT_LBRACE)) {
                 cx_skip_braced_range(p, &bs, &be);
+                spec.has_body = 1;
                 spec.decl_end = be;
                 cx_expect_punct(p, WASMICC_CPPPUNCT_SEMI, "expected ';' after the class", "insert ';'");
             } else {
                 cx_expect_punct(p, WASMICC_CPPPUNCT_SEMI, "expected ';'", "insert ';'");
                 spec.decl_end = p->pos;
             }
-            if (primary != NULL) add_spec(p, primary, &spec);
+            if (primary != NULL && primary->kind == CXTMPL_CLASS) {
+                add_spec(p, primary, &spec, name_sp);
+            } else {
+                cx_error_with(p, name_sp, "no class template named '%1' was declared", NULL, tag, NULL, NULL);
+            }
             return;
         }
         while (!cx_at_eof(p) && !cx_at_punct(p, WASMICC_CPPPUNCT_LBRACE) && !cx_at_punct(p, WASMICC_CPPPUNCT_SEMI)) {
@@ -2006,6 +2119,7 @@ static void parse_template_decl_in(
             td->spec_end = be;
             td->has_body = (be > bs);
             td->span = sp;
+            td->name_span = tag_sp;
             cx_insert_template(p, td);
         }
         return;
@@ -2013,6 +2127,7 @@ static void parse_template_decl_in(
 
     if (cx_match_kw(p, WASMICC_CPPKW_USING)) {
         const char *aname = (cx_peek(p)->kind == WASMICC_TOK_IDENT) ? cx_advance(p)->text : NULL;
+        const wasmicc_span name_sp = p->toks[p->pos - 1u].span;
         size_t rhs_start, rhs_end = 0u;
         cx_expect_punct(p, WASMICC_CPPPUNCT_ASSIGN, "expected '=' in alias template", "insert '='");
         rhs_start = p->pos;
@@ -2031,6 +2146,7 @@ static void parse_template_decl_in(
             td->spec_end = rhs_end;
             td->has_body = 1;
             td->span = sp;
+            td->name_span = name_sp;
             cx_insert_template(p, td);
         }
         return;
@@ -2048,9 +2164,12 @@ static void parse_template_decl_in(
         int outside = enclosing_rec == NULL && friend_of == NULL && cx_find_outside_name(p, sig_start, &on);
         int is_static_oom = 0, is_ctor;
         size_t first_eq_pos = 0u, var_at, spec_at = 0u;
-        size_t stop_pos = 0u;
+        size_t stop_pos = 0u, name_at = sig_start;
 
-        if (outside && p->toks[on.end].kind == WASMICC_TOK_IDENT) fn_name = p->toks[on.end].text;
+        if (outside && p->toks[on.end].kind == WASMICC_TOK_IDENT) {
+            fn_name = p->toks[on.end].text;
+            name_at = on.end;
+        }
         while (scan < p->count && p->toks[scan].kind != WASMICC_TOK_EOF) {
             const wasmicc_tok *tk = &p->toks[scan];
             size_t after;
@@ -2068,7 +2187,11 @@ static void parse_template_decl_in(
                     p->pos = scan + 1u;
                     p->pending_gt = 0;
                     fn_name = cx_parse_operator_name(p);
+                    name_at = scan;
                     scan = p->pos;
+                    if (pcnt > 0u && !outside) {
+                        cx_check_operator_template(p, fn_name, name_at, scan, enclosing_rec != NULL);
+                    }
                     p->pos = sp_pos;
                     p->pending_gt = sp_pg;
                     continue;
@@ -2103,6 +2226,7 @@ static void parse_template_decl_in(
                     fn_name == NULL && first_eq_pos == 0u && scan > sig_start) {
                     if (p->toks[scan - 1u].kind == WASMICC_TOK_IDENT) {
                         fn_name = p->toks[scan - 1u].text;
+                        name_at = scan - 1u;
                     } else if ((p->toks[scan - 1u].kind == WASMICC_TOK_PUNCT &&
                                 (p->toks[scan - 1u].subkind == WASMICC_CPPPUNCT_GT ||
                                  p->toks[scan - 1u].subkind == WASMICC_CPPPUNCT_RSHIFT))) {
@@ -2119,6 +2243,7 @@ static void parse_template_decl_in(
                                 if (ad <= 0) {
                                     if (back > sig_start && p->toks[back - 1u].kind == WASMICC_TOK_IDENT) {
                                         fn_name = p->toks[back - 1u].text;
+                                        name_at = back - 1u;
                                     }
                                     break;
                                 }
@@ -2133,6 +2258,10 @@ static void parse_template_decl_in(
             scan++;
         }
 
+        for (scan = sig_start; scan < name_at; ++scan) {
+            if (p->toks[scan].kind != WASMICC_TOK_KEYWORD || p->toks[scan].subkind != WASMICC_CPPKW_VIRTUAL) continue;
+            cx_error_always(p, p->toks[scan].span, "a function template cannot be virtual", "remove 'virtual'");
+        }
         is_ctor = outside ? on.is_ctor
             : enclosing_rec != NULL && fn_name != NULL && strcmp(fn_name, cx_class_short_name(enclosing_rec)) == 0;
         if (is_ctor) stop_pos = skip_ctor_template(p);
@@ -2183,6 +2312,7 @@ static void parse_template_decl_in(
             vtd->spec_end = stop_pos;
             vtd->has_body = first_eq_pos < stop_pos;
             vtd->span = sp;
+            vtd->name_span = p->toks[var_at].span;
             if (outer_rec != NULL) {
                 define_member_template(p, vtd, sp);
                 return;
@@ -2206,6 +2336,10 @@ static void parse_template_decl_in(
             }
         }
 
+        if (pcnt == 0u) {
+            cx_error_with(p, p->toks[name_at].span, "no function template named '%1' was declared", NULL, fn_name, NULL, NULL);
+            return;
+        }
         {
             cx_template_def *td = (cx_template_def *)wasmicc_arena_calloc(p->arena, 1u, sizeof(cx_template_def));
             td->kind = CXTMPL_FUNC;
@@ -2222,6 +2356,9 @@ static void parse_template_decl_in(
                             p->toks[stop_pos].kind == WASMICC_TOK_PUNCT &&
                             p->toks[stop_pos].subkind == WASMICC_CPPPUNCT_LBRACE);
             td->span = sp;
+            td->name_span = p->toks[name_at].span;
+            td->head_start = head_start;
+            td->body_at = stop_pos;
             td->is_ctor = is_ctor;
             for (scan = sig_start; is_ctor && scan < sig_start + 2u; ++scan) { /* it may follow "explicit" */
                 if (p->toks[scan].kind == WASMICC_TOK_KEYWORD && p->toks[scan].subkind == WASMICC_CPPKW_CONSTEXPR) {

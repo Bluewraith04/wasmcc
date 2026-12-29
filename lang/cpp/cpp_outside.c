@@ -200,6 +200,18 @@ static void finish_member_fn(cx_parser *p, wasmicc_cx_type *rec, wasmicc_cx_memb
         return;
     }
     if (m->body_end > m->body_start && p->in_outside == CXOUT_GENERIC) return; /* an explicit one came first */
+    if (p->in_outside == CXOUT_EXPLICIT && m->sym->fn_body != NULL) { /* it replaces the body from the template */
+        const cx_fn_body *b = (const cx_fn_body *)m->sym->fn_body;
+        if (b->done || b->is_chosen) {
+            cx_error_with(p, decl->span, "this specialization comes after '%1' was used", "move it before the first use",
+                          m->name, NULL, NULL);
+            p->panic = 1;
+            return;
+        }
+        m->sym->fn_body = NULL;
+        m->body_start = 0u;
+        m->body_end = 0u;
+    }
     if (m->body_end > m->body_start && m->sym->fn_body == NULL) {
         cx_error_with(p, decl->span, "'%1' already has a body", NULL, decl->name != NULL ? decl->name : "this function", NULL, NULL);
         p->panic = 1;
@@ -304,7 +316,14 @@ static void define_static_member(cx_parser *p, cx_decl_specs *ds, cx_declarator 
         p->panic = 1;
         return;
     }
-    if (m->is_defined && p->in_outside == CXOUT_GENERIC) return;
+    if (m->is_defined && p->in_outside == CXOUT_GENERIC) {
+        p->panic = 1; /* an explicit one came first; its initialiser is not read */
+        return;
+    }
+    if (!ds->is_auto && !ds->is_constexpr && !cx_check_variable_type(p, m->sym->type, decl)) {
+        p->panic = 1;
+        return;
+    }
     if (m->is_defined) {
         cx_error_with(p, decl->span, "'%1' is already defined", NULL, decl->name, NULL, NULL);
         p->panic = 1;

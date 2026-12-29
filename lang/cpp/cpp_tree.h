@@ -62,6 +62,7 @@ typedef struct wasmicc_cx_sym {
     int has_const_int;
     int64_t const_int_val;
     const wasmicc_cx_const_data *const_data; /* the value of a constexpr object, when it is known */
+    struct wasmicc_cx_sym *static_copy; /* holds a local constant for the functions inside its own, else NULL */
     const struct wasmicc_cx_decl *constexpr_decl;
     int64_t enum_val;
     wasmicc_cx_access access; /* of an enumerator of a class */

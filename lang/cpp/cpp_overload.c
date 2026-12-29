@@ -7,6 +7,7 @@ typedef struct cx_ics {
     cx_ics_rank_fwd rank;
     int sub;
     int by_const_ref;        /* a new value would bind to const T &, which T && beats */
+    int from_null;           /* a null pointer constant becomes a pointer */
     int to_list;             /* a braced list becomes a std::initializer_list, which beats all other types */
     wasmicc_cx_sym *user_fn;
     int user_is_ctor;
@@ -104,7 +105,7 @@ static int cmp_bases(cx_parser *p, const cx_ics *a, const wasmicc_cx_type *da, c
     int nearer = -1;
     if (ca->kind != cb->kind) return 0;
     if (ca->kind == WASMICC_CX_PTR || ca->kind == WASMICC_CX_MEMPTR) {
-        if (a->sub != 0 || b->sub != 0) return 0; /* a null pointer has no class */
+        if (a->from_null || b->from_null) return 0; /* a null pointer has no class */
         if (ca->kind == WASMICC_CX_MEMPTR) nearer = 1;
         cb = ca->kind == WASMICC_CX_PTR ? cb->pointee : cb->owner_class;
         ca = ca->kind == WASMICC_CX_PTR ? ca->pointee : ca->owner_class;
@@ -224,7 +225,11 @@ static const call_cand *pick_cand(cx_parser *p, const call_set *set, size_t acnt
     }
     for (i = 0u; i < set->cnt && best != NULL; ++i) {
         const call_cand *c = &set->v[i];
-        if (c == best || !c->viable || same_function(c->sym, best->sym)) continue;
+        if (c == best || !c->viable) continue;
+        if (same_function(c->sym, best->sym) &&
+            (c->td == NULL || best->td == NULL || c->td == best->td || !cx_tmpl_differ(p, c->td, best->td))) {
+            continue;
+        }
         if (!cand_is_better(p, best, c, acnt)) *out_ambiguous = 1;
     }
     return best;
@@ -688,6 +693,7 @@ static void eval_std_ics(
     out->rank = ICS_BAD;
     out->sub = 0;
     out->to_list = 0;
+    out->from_null = 0;
     out->by_const_ref = 0;
     out->user_fn = NULL;
     out->user_is_ctor = 0;
@@ -775,7 +781,7 @@ static void eval_std_ics(
     /* Qualification conversion T* -> const T*, Derived* -> Base*, T* -> void* */
     if (st->kind == WASMICC_CX_PTR && dt->kind == WASMICC_CX_PTR) {
         if (st_is_null) {
-            out->rank = ICS_CONV; out->sub = 1; return;
+            out->rank = ICS_CONV; out->from_null = 1; return;
         }
         if (st->pointee != NULL && dt->pointee != NULL) {
             if (holds_const(st->pointee) && !holds_const(dt->pointee)) return;
@@ -802,11 +808,11 @@ static void eval_std_ics(
         return;
     }
     if (dt->kind == WASMICC_CX_PTR && st_is_null) {
-        out->rank = ICS_CONV; out->sub = 1; return;
+        out->rank = ICS_CONV; out->from_null = 1; return;
     }
     if (dt->kind == WASMICC_CX_MEMPTR) {
         if (st_is_null) {
-            out->rank = ICS_CONV; out->sub = 1; return;
+            out->rank = ICS_CONV; out->from_null = 1; return;
         }
         if (st->kind == WASMICC_CX_MEMPTR &&
             wasmicc_cx_type_equal_unqual(st->pointee, dt->pointee)) {
@@ -837,7 +843,6 @@ static void eval_std_ics(
     /* Standard arithmetic & pointer->bool conversions */
     if (wasmicc_cx_type_is_arith(st) && wasmicc_cx_type_is_arith(dt) && dt->kind != WASMICC_CX_ENUM) {
         out->rank = ICS_CONV;
-        out->sub = (dt->kind == WASMICC_CX_BOOL) ? 1 : 0;
         return;
     }
     if ((st->kind == WASMICC_CX_PTR || st->kind == WASMICC_CX_MEMPTR) && dt->kind == WASMICC_CX_BOOL) {
@@ -911,6 +916,7 @@ static void eval_expr_ics(cx_parser *p, wasmicc_cx_expr *arg, const wasmicc_cx_t
     out->rank = ICS_BAD;
     out->sub = 0;
     out->to_list = 0;
+    out->from_null = 0;
     out->by_const_ref = dst != NULL && dst->kind == WASMICC_CX_LREF;
     out->user_fn = NULL;
     out->user_is_ctor = 0;

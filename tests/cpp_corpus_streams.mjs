@@ -4601,4 +4601,469 @@ int main() {
 }
 `,
     }),
+    tut({
+        id: "t_nested_captures", title: "T333: captures in nested lambdas, member functions and packs",
+        code: c`#include <cstdio>
+#include <functional>
+#include <memory>
+#include <string>
+#include <utility>
+int twice(int n) { return n * 2; }
+struct Counter {
+    int n = 1;
+    std::string name = "c";
+    int bump(int by) { return n += by; }
+    int run() {
+        auto a = [this] { return [this] { return n + 1; }(); };
+        auto b = [=] { return [=] { return this->n + 2; }(); };
+        auto c = [&] { auto k = [&] { return bump(10); }; return k(); };
+        auto d = [*this]() mutable { auto k = [this] { return n = 100; }; k(); return n; };
+        auto e = [*this] { return [*this] { return n + (int)name.size(); }(); };
+        auto f = [this](auto x) { return [=, this2 = this](auto y) { return this2->n * x * y; }; };
+        int r = a() * 1000000 + b() * 10000;
+        r += c();
+        std::printf("%d %d %d %d\n", r, d(), e(), f(2)(3));
+        return n;
+    }
+};
+template <class... T> void show(const T &...t) {
+    auto each = [&](auto f) { (f(t), ...); };
+    each([](const auto &x) { std::printf("%s;", std::to_string(x).c_str()); });
+    auto count = [=] { return sizeof...(t); };
+    std::printf("%d\n", (int)count());
+}
+template <class F, class... T> auto bind_all(F f, T... t) {
+    return [f, t...](auto... more) mutable { return f(t..., more...); };
+}
+template <class... T> int nested(T... t) {
+    auto outer = [t...] { return [=] { return [&t...] { return (0 + ... + t); }(); }(); };
+    return outer();
+}
+template <class... T> int each_one(T... t) {
+    int sum = 0;
+    (..., [&, t] { sum = sum * 10 + t; }());
+    (..., [=, &sum] { sum += t; }());
+    int k = 0;
+    int parts[] = {[t] { return t * 2; }()...};
+    for (int p : parts) k += p;
+    return sum * 100 + k;
+}
+template <class... T> int by_ref(T &...t) {
+    auto f = [&t...] { ((t += 1), ...); };
+    f();
+    return (0 + ... + t);
+}
+template <class... S> std::string glue(S... s) {
+    auto f = [s...]() mutable { return (std::string() + ... + s); };
+    return f() + f();
+}
+int main() {
+    Counter c;
+    std::printf("%d\n", c.run());
+    show(1, 2.5, 3L);
+    show();
+    std::printf("%d\n", bind_all([](int a, int b, int d, int e) { return a * 1000 + b * 100 + d * 10 + e; }, 1, 2)(3, 4));
+    std::printf("%d %d\n", nested(1, 2, 3), nested());
+    std::printf("%d\n", each_one(1, 2, 3));
+    int x = 1, y = 2;
+    std::printf("%d %d %d\n", by_ref(x, y), x, y);
+    std::printf("%s\n", glue(std::string("ab"), "c", std::string("d")).c_str());
+    auto p = std::make_unique<int>(7);
+    auto own = [p = std::move(p)] { return [&p] { return *p; }(); };
+    std::printf("%d\n", own());
+    int table[3] = {1, 2, 3};
+    auto arr = [table] { return [=] { return table[0] + table[2]; }(); };
+    table[0] = 50;
+    std::printf("%d\n", arr());
+    int (&fn)(int) = twice;
+    auto call = [fn] { return fn(4); };
+    auto init = [v{3}, w(4)] { return v * w; };
+    std::printf("%d %d\n", call(), init());
+    std::function<int(int)> fact = [&fact](int n) { return n < 2 ? 1 : n * [&] { return fact(n - 1); }(); };
+    std::printf("%d\n", fact(6));
+    const int limit = 3;
+    auto plain = [] { return [] { return limit; }(); };
+    auto shadow = [=](auto x) { int y = 5; return x + y; };
+    std::printf("%d %d\n", plain(), shadow(1));
+    auto make = [n = 10] { return [=]() mutable { return ++n; }; };
+    auto counter = make();
+    counter();
+    std::printf("%d\n", counter());
+    return 0;
+}
+`,
+    }),
+    tut({
+        id: "t_pack_captures", title: "T334: lambdas that capture a whole parameter pack",
+        code: c`#include <cstdio>
+template <class... T> int a(T... t) { auto f = [&] { return (0 + ... + t); }; return f(); }
+template <class... T> int b(T... t) { auto f = [=] { return (0 + ... + t); }; return f(); }
+template <class... T> int c(const T &...t) { auto g = [](auto... x) { return (0 + ... + x); }; auto f = [&] { return g(t...); }; return f(); }
+int main() { std::printf("%d %d %d\n", a(1, 2, 3), b(1, 2, 3), c(1, 2)); return 0; }
+`,
+    }),
+    tut({
+        id: "t_outer_constants", title: "T335: constants and statics of a function used in its lambdas and local classes",
+        code: c`#include <cstdio>
+struct P { int x, y; constexpr int sum() const { return x + y; } };
+enum class E { a, b = 4 };
+template <int N> int tmpl() { return N; }
+int main() {
+    const int k = 3;
+    constexpr long big = 1L << 20;
+    constexpr double d = 2.5;
+    constexpr P p{4, 5};
+    constexpr E e = E::b;
+    const bool yes = true;
+    constexpr int arr[3] = {7, 8, 9};
+    auto a = [] { return k; };
+    auto b = [] { return [] { return k + 1; }(); };
+    auto c = [] { return big; };
+    auto g = [](auto n) { return k + n; };
+    auto h = [] { return (int)e + (yes ? 1 : 0); };
+    auto i = [] { return tmpl<k>(); };
+    auto j = [] { int t[k] = {}; return (int)sizeof t; };
+    auto m = [=] { return d + p.sum() + arr[1]; };
+    auto n = [] { return d * 2; };
+    auto o = [] { return p.x + arr[2]; };
+    struct Local { int f() { return k; } static int g() { return k * 2; } };
+    std::printf("%d %d %ld %d %d\n", a(), b(), c(), g(1), h());
+    std::printf("%d %d %g %g %d\n", i(), j(), m(), n(), o());
+    static int s = 2;
+    static const char *const word = "word";
+    constexpr const char *text = "text";
+    static constexpr P sp{1, 2};
+    constexpr char name[] = "name";
+    auto q = [] { ++s; return s + (int)word[0] + (int)text[1] + sp.sum() + name[2]; };
+    auto r = [] { return [] { struct In { int f() { return s + k; } }; return In().f(); }(); };
+    const int run = a() + 1;
+    auto t = [run] { return run; };
+    const float half = 0.5f;
+    auto u = [half](int v) { return v * half; };
+    std::printf("%d %d %d %g\n", q(), r(), t(), u(3));
+    std::printf("%d %d\n", Local().f(), Local::g());
+}
+`,
+    }),
+    tut({
+        id: "t_member_specs", title: "T336: specialised member functions with a body in the class template",
+        code: c`#include <cstdio>
+template <class T> struct S { int f() { return 1; } int k() { return 1; } };
+template <> int S<int>::f() { return 2; }
+template <class T> struct R { int f() { return 1; } int k(); template <class U> int g() { return 1; } };
+template <class T> int R<T>::k() { return 1; }
+template <> int R<int>::f() { return 2; }
+template <> int R<int>::k() { return 3; }
+template <> template <> int R<int>::g<long>() { return 4; }
+namespace n { template <class T> struct Q { int f() { return 1; } }; }
+template <> int n::Q<int>::f() { return 5; }
+int main() {
+    std::printf("%d %d\n", S<int>().f(), S<int>().k());
+    std::printf("%d %d %d %d\n", R<int>().f(), R<int>().k(), R<int>().g<long>(), R<int>().g<int>());
+    std::printf("%d\n", n::Q<int>().f());
+}
+`,
+    }),
+    tut({
+        id: "t_namespace_specs", title: "T337: specialisations declared, defined and used across namespaces",
+        code: c`#include <cstdio>
+namespace n { template <class T> struct S { int f() { return 1; } template <class U> int g() { return 1; } }; template <class T> int h(T) noexcept { return 1; } template <class T> constexpr int v = 1; }
+template <> int n::S<int>::f() { return 2; }
+template <> template <> int n::S<int>::g<long>() { return 3; }
+template <> int n::h<int>(int) noexcept { return 4; }
+namespace n { template <> int h(long) noexcept; template <> int h(long) noexcept { return 5; } template <> constexpr int v<int> = 6; template <class T> constexpr int v<T *> = 7; template <> constexpr int v<char *> = 8; template <> struct S<char>; template <class T> struct S<T *> { int f() { return 9; } }; template <> struct S<char> { int f() { return 10; } }; template <> struct S<int *>; template <> struct S<int *> { int f() { return 11; } }; }
+int main() { std::printf("%d %d %d %d %d %d %d %d %d %d\n", n::S<int>().f(), n::S<int>().g<long>(), n::h(1), n::h(1L), n::v<int>, n::v<int *>, n::v<char *>, n::S<char>().f(), n::S<long *>().f(), n::S<int *>().f()); }
+`,
+    }),
+    tut({
+        id: "t_member_var_templates", title: "T338: variable templates that are members of classes and class templates",
+        code: c`#include <cstdio>
+struct A { template <class U> static constexpr int v = sizeof(U); template <class U> static const int w; };
+template <class U> const int A::w = 7;
+template <class T> struct S {
+    template <class U> static constexpr int v = sizeof(U) + sizeof(T);
+    int get() { return v<char> + S::v<short> + S<T>::template v<long long>; }
+};
+template <class T> int use() { return S<T>::template v<char> + A::v<T>; }
+int main() {
+    std::printf("%d %d\n", A::v<short>, A::w<int>);
+    std::printf("%d %d %d\n", S<int>().get(), S<int>::v<char>, S<char>::v<double>);
+    std::printf("%d\n", use<int>());
+}
+`,
+    }),
+    tut({
+        id: "t_friend_specs", title: "T339: friends that name one specialisation of a function template",
+        code: c`#include <cstdio>
+template <class T> struct B;
+template <class T> bool operator==(const B<T> &, const B<T> &);
+template <class T> T get(const B<T> &);
+template <class T> T both(const B<T> &, T);
+template <class T> struct B {
+    B(T x) : v(x) {}
+    friend bool operator==<>(const B &, const B &);
+    friend T get<>(const B<T> &);
+    friend T both<T>(const B<T> &, T);
+private:
+    T v;
+};
+template <class T> bool operator==(const B<T> &a, const B<T> &b) { return a.v == b.v; }
+template <class T> T get(const B<T> &b) { return b.v; }
+template <class T> T both(const B<T> &b, T t) { return b.v + t; }
+int main() {
+    B<int> a(1), b(1), c(2);
+    std::printf("%d %d %d %d\n", a == b, a == c, get(a), both(c, 3));
+}
+`,
+    }),
+    tut({
+        id: "t_valid_members", title: "T340: valid declarations close to common mistakes in classes and overloads",
+        code: c`#include <cstdio>
+#include <cstddef>
+#include <new>
+#include <string>
+#include <type_traits>
+namespace arrow_star_ok {
+struct P { int x; }; struct A { P *p; int &operator->*(int P::*m) const { return p->*m; } }; int run() { P p{3}; A a{&p}; return a->*&P::x - 3; }
+}
+namespace ctors_ok {
+struct A { int v = 1; A (*make)(int) = nullptr; inline A() {} explicit inline constexpr A(int n) : v(n) {} inline ~A() {} constexpr inline explicit A(long n) : v((int)n) {} }; int run() { A a(1), b; return a.v - b.v; }
+}
+namespace deleted_const_ok {
+struct A { const int n; A() = delete; A(int x) : n(x) {} }; struct B { const int n; }; struct C { int &r; C() = default; C(int &q) : r(q) {} }; int run() { A a(1); B b{2}; return a.n + b.n - 3; }
+}
+namespace friends_ok {
+template <class T> struct B; template <class T> bool operator==(const B<T> &, const B<T> &); template <class T> struct B { T v; friend bool operator==<>(const B &, const B &); template <class U> friend struct B; template <class U> friend U get(const B<U> &); }; template <class T> bool operator==(const B<T> &a, const B<T> &b) { return a.v == b.v; } template <class U> U get(const B<U> &b) { return b.v; } int run() { B<int> a{1}, b{1}; return a == b ? get(a) - 1 : 5; }
+}
+namespace ops_ok {
+struct A { int v; void *operator new(std::size_t n) { return ::operator new(n); } void *operator new(std::size_t, void *p) { return p; } void operator delete(void *p) { ::operator delete(p); } void operator delete(void *p, std::size_t) { ::operator delete(p); } static int s(int) { return 1; } A operator,(int n) const { return A{v + n}; } friend A operator~(const A &a) { return A{~a.v}; } template <class T> A operator+(const T &t) const { return A{v + (int)t}; } template <class T> friend A operator-(const A &a, const T &t) { return A{a.v - (int)t}; } template <class... T> int operator()(T... t) const { return v + (0 + ... + t); } }; long operator""_km(unsigned long long n) { return (long)n; } template <class T> T &operator<<(T &a, const A &x) { a += x.v; return a; } enum E { e }; int operator+(E, int) { return 7; } int run() { A *p = new A{1}; int r = (*p, 2).v + (*p + 1).v + (*p - 1).v + (*p)(1, 2) + (e + 1); r << *p; delete p; return r - 17; }
+}
+namespace overload_tmpl_ok {
+template <class T> int f(T) { return 1; } template <class T> int f(T *) { return 2; } template <class T, int N> int f(T (&)[N]) { return 3; } template <int N> int f() { return 4; } template <class T> int f() { return 5; } int run() { int x = 0, a[2] = {}; return f(x) + f(&x) + a[1] + f<1>() + f<int>() - 12; }
+}
+namespace overloads_ok {
+int f(const char *) { return 1; } int f(const std::string &) { return 2; } int g(bool) { return 1; } int g(const std::string &) { return 2; } int h(void *) { return 1; } int h(const void *) { return 2; } int k(unsigned) { return 1; } int k(int) { return 2; } int m(char *) { return 1; } int m(...) { return 2; } struct A { explicit operator bool() const { return true; } operator int() const { return 3; } }; int q(int) { return 1; } int q(double) { return 2; } int run() { int x = 0; const int *p = &x; return f("a") + f(std::string()) + g("x") + h(&x) + h(p) + k('a') + m(0) + m(1) + q(A()) + q(1.5f) - 15; }
+}
+namespace redecl_ok {
+template <class T> int f(T, int = 1); template <typename U> int f(U, int) { return 1; } template <class T> struct S; template <class T> struct S; template <class T> struct S {}; template <class T> struct S; template <class T> using A = T; template <class T> using A = T; int run() { S<int> s; A<int> a = f(1); return a - 1; }
+}
+namespace same_names_ok {
+template <class T> struct K { int T1; }; template <class A, class B> struct S { B v; A f(A a, B b) { A x = a; const B y = b; return x + (A)y; } struct I { A i; }; enum { N = 1 }; static A mk(const A &p) { return p; } }; template <typename Tp, class C = K<Tp>> struct Z : C { typedef Tp value_type; using type = Tp; Tp *q = nullptr; friend class W; }; class W {}; int run() { S<int, long> s{1}; Z<int> z; z.T1 = 1; return s.f(1, 2) + S<int, long>::mk(1) + z.T1 - 5; }
+}
+namespace sfinae_ok {
+template <class T, std::enable_if_t<std::is_integral<T>::value, int> = 0> int f(T) { return 1; }
+template <class T, std::enable_if_t<!std::is_integral<T>::value, int> = 0> int f(T) { return 2; }
+template <class T> typename std::enable_if<(sizeof(T) > 4), int>::type g(T) { return 1; }
+template <class T> typename std::enable_if<(sizeof(T) <= 4), int>::type g(T) { return 2; }
+int run() { return f(1) + f(1.5) + g(1) + g(1.5) - 6; }
+}
+namespace specs_ok {
+namespace n { template <class T> struct S { int f() { return 1; } template <class U> int g() { return 1; } }; template <class T> int h(T) noexcept { return 1; } template <class T> constexpr int v = 1; } template <> int n::S<int>::f() { return 2; } template <> template <> int n::S<int>::g<long>() { return 3; } template <> int n::h<int>(int) noexcept { return 4; } namespace n { template <> int h(long) noexcept; template <> int h(long) noexcept { return 5; } template <> constexpr int v<int> = 6; template <class T> constexpr int v<T *> = 7; template <> constexpr int v<char *> = 8; template <> struct S<char>; template <class T> struct S<T *> { int f() { return 9; } }; template <> struct S<char> { int f() { return 10; } }; template <> struct S<int *>; template <> struct S<int *> { int f() { return 11; } }; } int run() { return n::S<int>().f() + n::S<int>().g<long>() + n::h(1) + n::h(1L) + n::v<int> + n::v<int *> + n::v<char *> + n::S<char>().f() + n::S<long *>().f() + n::S<int *>().f() - 65; }
+}
+namespace static_ok {
+struct P { int x; }; enum class E { a }; struct A { static const int i = 1; static const E e = E::a; static constexpr double d = 1.5; inline static P p{2}; static const bool b = true; static constexpr P q{3}; static int (*fn)(int); static int m[2][2]; static const char *const names[]; }; int (*A::fn)(int) = nullptr; int A::m[2][2] = {{1, 2}, {3, 4}}; const char *const A::names[] = {"a", "b"}; const int A::i; int run() { return A::i + (int)A::d + A::p.x + A::b + A::q.x + A::m[1][1] + (A::fn != nullptr) - 12; }
+}
+namespace union_parts_ok {
+struct S { union { struct { int a, b; }; long c; }; int d; S() : a(1), b(2), d(3) {} }; int run() { S s; return s.a + s.b + s.d - 6; }
+}
+namespace values_ok {
+struct D { int x; D() : x(1) {} }; struct E {}; struct A { const int n = 2; const D d; const int m; int &r; A(int &q) : m(3), r(q) {} A(int &q, int) : A(q) {} }; struct G { const int k; int &r; }; template <class T> struct H { const T v; H(T t) : v(t) {} }; int run() { int z = 4; A a(z, 1); G g{5, z}; H<int> h(6); return a.n + a.d.x + a.m + a.r + g.k + g.r + h.v - 25; }
+}
+namespace var_tmpl_ok {
+template <class T> struct S { template <class U> static constexpr int v = sizeof(U); static T a; static const T b; }; template <class T> T S<T>::a = 2; template <class T> const T S<T>::b = 3; template <> int S<int>::a = 4; template <class T> inline T w = T(1); template <class T> extern const int e; template <class T> const int e = 5; int run() { return S<int>::v<char> + S<int>::a + S<long>::a + S<int>::b + w<int> + e<int> - 16; }
+}
+namespace virtual_ok {
+struct A { virtual ~A() = default; virtual int f() const = 0; virtual int g() { return 1; } static int s() { return 2; } int h() { return 3; } }; struct B : A { ~B() override {} int f() const override { return 4; } int g() final { return 5; } static int s() { return 6; } virtual int h() { return 7; } }; struct C final : B { int f() const final { return 8; } int h() override { return 9; } int g(int) { return 1; } }; int run() { C c; A &a = c; return a.f() + a.g() + a.h() + C::s() + c.h() - 31; }
+}
+int main() {
+    std::printf("arrow_star %d\n", arrow_star_ok::run());
+    std::printf("ctors %d\n", ctors_ok::run());
+    std::printf("deleted_const %d\n", deleted_const_ok::run());
+    std::printf("friends %d\n", friends_ok::run());
+    std::printf("ops %d\n", ops_ok::run());
+    std::printf("overload_tmpl %d\n", overload_tmpl_ok::run());
+    std::printf("overloads %d\n", overloads_ok::run());
+    std::printf("redecl %d\n", redecl_ok::run());
+    std::printf("same_names %d\n", same_names_ok::run());
+    std::printf("sfinae %d\n", sfinae_ok::run());
+    std::printf("specs %d\n", specs_ok::run());
+    std::printf("static %d\n", static_ok::run());
+    std::printf("union_parts %d\n", union_parts_ok::run());
+    std::printf("values %d\n", values_ok::run());
+    std::printf("var_tmpl %d\n", var_tmpl_ok::run());
+    std::printf("virtual %d\n", virtual_ok::run());
+}
+`,
+    }),
+    tut({
+        id: "t_valid_specs", title: "T341: valid declarations close to common mistakes in specialisations and operators",
+        code: c`#include <cstdio>
+namespace bool_exact_ok {
+void f(bool) {} void f(int) {} void f(double) {}
+int run() {
+f(true); f(1); f('a'); f(1.5f);
+return 0;
+}
+}
+namespace bool_ptr_ok {
+void f(bool) {} void f(void *) {} void g(bool) {} void g(const void *) {}
+int run() {
+int x; f(&x); g(&x);
+return 0;
+}
+}
+namespace captures_ok {
+int g = 1; enum E { e }; struct A { int x = 1; int f() { int n = 1; static int s = 2; auto a = [this] { return x; }; auto b = [*this] { return x; }; auto c = [=] { return n + x + s + g + e; }; auto d = [&, n] { return n + x; }; auto k = [=, &n] { return n + x; }; auto m = [n = n + 1, &r = n] { return n + r; }; auto h = [n] { return [n] { return n; }(); }; auto q = [&n](int s) { return n + s; }; return a() + b() + c() + d() + k() + m() + h() + q(1); } };
+template <class... T> int sum(T... t) { auto f = [t...] { return (0 + ... + t); }; auto k = [&t...] { return (0 + ... + t); }; return f() + k(); }
+int run() { A a; return a.f() + sum(1, 2) > 100; }
+}
+namespace ctor_named_param_ok {
+struct A { int a; A(int A) : a(A) {} };
+int run() { return 0; }
+}
+namespace derived_ok {
+struct A {}; struct M : A {}; struct D : M {}; void f(A *) {} void f(M *) {} void f(void *) {} void f(bool) {} void g(A &) {} void g(M &) {}
+int run() {
+D d; f(&d); g(d);
+return 0;
+}
+}
+namespace dflt_fn_ok {
+template <class T = int, class U> void f(U) {}
+int run() {
+f(1);
+return 0;
+}
+}
+namespace dflt_merge_ok {
+template <class T, class U = int> struct S; template <class T = char, class U> struct S {};
+int run() {
+S<> s;
+return 0;
+}
+}
+namespace dflt_pack_ok {
+template <class T = int, class... U> struct S {};
+int run() {
+S<> s; S<int, long> t;
+return 0;
+}
+}
+namespace member_values_ok {
+struct D { D() {} int x; }; int g; struct A { const int r = 1; int &q = g; const D d; union { int a; const long b; }; A() : a(1) {} A(int n) : r(n), a(n) {} A(long) : A() {} };
+int run() { return 0; }
+}
+namespace members_ok {
+struct A { virtual ~A() {} static int f() { return 1; } virtual int g() const { return 2; } explicit A(int) {} constexpr explicit operator bool() const { return true; } };
+int run() { return 0; }
+}
+namespace null_ok {
+void f(char *) {} void f(long) {} void g(int) {} void g(char *) {}
+int run() {
+f(nullptr); g(0);
+return 0;
+}
+}
+namespace ops_ok {
+enum E { a }; struct A { int operator()() { return 1; } int operator()(int, int = 2) { return 1; } A &operator++() { return *this; } A operator++(int) { return *this; } int operator[](const char *) const { return 1; } A *operator->() { return this; } A &operator*() { return *this; } A operator*(int) { return *this; } A operator-() { return *this; } A &operator=(int) { return *this; } A operator,(A x) { return x; } bool operator&&(A) { return true; } void *operator new(unsigned long n) { return nullptr; } void operator delete(void *) {} static void *operator new[](unsigned long n) { return nullptr; } friend A operator+(int, A x) { return x; } }; E operator|(E x, E) { return x; } E operator~(E x) { return x; } A operator+(const A &x) { return x; } A operator-(const A &x, int) { return x; } A &operator--(A &x) { return x; } A operator--(A &x, int) { return x; } int operator""_k(unsigned long long n) { return (int)n; } template <class T> T operator<<(T x, A) { return x; }
+int run() { return 0; }
+}
+namespace pack_fn_ok {
+template <class... T, class U> void f(U) {}
+int run() {
+f<int, long>(1);
+return 0;
+}
+}
+namespace spec_candidate_ok {
+template <class T> int f(T) { return 1; }
+template <class T> int f(T *) { return 2; }
+int g(int *p) { return f(p); }
+template <> int f<int *>(int *) { return 3; }
+int h(int *p) { return f<int *>(p); }
+int run() { return 0; }
+}
+namespace spec_declared_ok {
+template <class T> struct S { int v = 1; };
+template <> struct S<int>;
+S<int> *p;
+template <> struct S<int> { int v = 2; };
+int g() { S<int> s; return s.v; }
+int run() { return 0; }
+}
+namespace spec_decltype_ok {
+template <class T> int f(T) { return 1; }
+decltype(f(1)) x = 1;
+template <> int f(int) { return 2; }
+int run() { return 0; }
+}
+namespace spec_fn_declared_ok {
+template <class T> int f(T) { return 1; }
+template <> int f(int);
+int g() { return f(1); }
+template <> int f(int) { return 2; }
+int run() { return 0; }
+}
+namespace spec_in_template_ok {
+template <class T> int f(T) { return 1; }
+template <class T> int g(T t) { return f(t); }
+template <> int f(int) { return 2; }
+int h() { return g(1); }
+int run() { return 0; }
+}
+namespace spec_other_ok {
+template <class T> struct S { int v = 1; };
+int g() { S<int> s; return s.v; }
+template <> struct S<long> { int v = 2; };
+int run() { return 0; }
+}
+namespace spec_ptr_ok {
+template <class T> struct S { int v = 1; };
+S<int> *p;
+S<int> &f(S<int> &);
+template <> struct S<int> { int v = 2; };
+int run() { return 0; }
+}
+namespace static_ok_ok {
+struct A { static int x; static int t[]; static const int c = 1; static const char *const s; typedef int I; static I y; static A a; }; int A::x = 1; int A::t[3] = {1, 2, 3}; const int A::c; const char *const A::s = "s"; A::I A::y = 2; A A::a; template <class T> struct S { static T x; static T a[2]; static const typename T::K k; }; template <class T> T S<T>::x{}; template <class T> T S<T>::a[2]; template <class T> const typename T::K S<T>::k = 1; struct Z { typedef int K; }; int z() { return S<Z>::k; }
+int run() { return 0; }
+}
+namespace tparam_uses_ok {
+struct K { int T; }; template <class T, int N> struct S { T v[N];  void f(const T &t) { T u = t; (void)u; int n = N; v[0] = n; for (T k = 0; k < N; ++k) {} (void)sizeof(T); } template <class U> T g(U T2) { return T(T2); } }; template <class T> void f(T T1) { K k; k.T = T1; }
+int run() {
+S<int, 3> s; s.f(2); f<int>(3);
+return 0;
+}
+}
+namespace union_ok {
+int g; union U { int x; long y; static int &r; int f() { return x; } U() : x(1) {} ~U() {} }; int &U::r = g;
+int run() { return 0; }
+}
+int main() {
+    std::printf("bool_exact %d\n", bool_exact_ok::run());
+    std::printf("bool_ptr %d\n", bool_ptr_ok::run());
+    std::printf("captures %d\n", captures_ok::run());
+    std::printf("ctor_named_param %d\n", ctor_named_param_ok::run());
+    std::printf("derived %d\n", derived_ok::run());
+    std::printf("dflt_fn %d\n", dflt_fn_ok::run());
+    std::printf("dflt_merge %d\n", dflt_merge_ok::run());
+    std::printf("dflt_pack %d\n", dflt_pack_ok::run());
+    std::printf("member_values %d\n", member_values_ok::run());
+    std::printf("members %d\n", members_ok::run());
+    std::printf("null %d\n", null_ok::run());
+    std::printf("ops %d\n", ops_ok::run());
+    std::printf("pack_fn %d\n", pack_fn_ok::run());
+    std::printf("spec_candidate %d\n", spec_candidate_ok::run());
+    std::printf("spec_declared %d\n", spec_declared_ok::run());
+    std::printf("spec_decltype %d\n", spec_decltype_ok::run());
+    std::printf("spec_fn_declared %d\n", spec_fn_declared_ok::run());
+    std::printf("spec_in_template %d\n", spec_in_template_ok::run());
+    std::printf("spec_other %d\n", spec_other_ok::run());
+    std::printf("spec_ptr %d\n", spec_ptr_ok::run());
+    std::printf("static_ok %d\n", static_ok_ok::run());
+    std::printf("tparam_uses %d\n", tparam_uses_ok::run());
+    std::printf("union %d\n", union_ok::run());
+}
+`,
+    }),
 ];

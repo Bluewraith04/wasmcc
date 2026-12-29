@@ -1399,12 +1399,9 @@ void cx_init_local_static(
     init = cx_init_static(p, &body, sym, args, acnt, form, sp);
     init = cx_record_constant(p, sym, init, &body, 0u, sp);
     settle_static(p, sym, &init, &body, mark, sp);
-    if (cnt == 0u && !wasmicc_cx_type_has_dtor(sym->type)) {
-        append(p, out, cx_var_decl(p, sym, init, sp));
-        return;
-    }
     sym->mangled_name = cx_fmt_temp_name(p, "__wasmicc_lstat_", p->temp_counter++);
-    cx_add_static_object(p, sym, init, sp);
+    cx_add_static_object(p, sym, init, sp); /* not a C local: lambdas and local classes inside can use it */
+    if (cnt == 0u && !wasmicc_cx_type_has_dtor(sym->type)) return;
     cx_register_exit_dtor(p, &body, sym, sp);
     cx_finish_temps(p, mark, &body, 0u, sp);
     guard = cx_new_local(p, "_guard_", wasmicc_cx_type_prim(WASMICC_CX_CHAR));
@@ -1422,6 +1419,34 @@ static wasmicc_cx_decl *add_global_decl(cx_parser *p, wasmicc_cx_sym *sym, wasmi
     d->init = init;
     if (p->cur_tu != NULL && p->cur_tu_cap != NULL) cx_append_tu_decl(p, p->cur_tu, d, p->cur_tu_cap);
     return d;
+}
+
+/* The value of constant sym of the function around this one, which no capture holds; NULL when it is not known. */
+wasmicc_cx_expr *cx_outer_constant(cx_parser *p, wasmicc_cx_sym *sym, wasmicc_span sp)
+{
+    const wasmicc_cx_type *ty = wasmicc_cx_type_unqual(p->arena, sym->type);
+    wasmicc_cx_expr *id = cx_ident_of(p, sym, sp), *init;
+    int64_t n;
+    double f;
+    int kind;
+    if (!sym->has_const_int && sym->const_data == NULL) return NULL;
+    if (sym->has_const_int || is_int_or_enum(ty)) return cx_eval_int(id, &n) ? cx_int_lit(p, n, ty, sp) : NULL;
+    kind = wasmicc_cx_type_is_arith(ty) ? cx_eval_number(id, &n, &f) : 0;
+    if (kind == 2) {
+        wasmicc_cx_expr *e = cx_alloc_expr(p, WASMICC_CXEXPR_FLOAT_LIT, sp);
+        e->as.float_lit.val = f;
+        e->type = ty;
+        return e;
+    }
+    if (sym->static_copy == NULL) {
+        init = data_list(p, sym->type, sym->const_data, sp);
+        if (init == NULL) return NULL;
+        sym->static_copy = (wasmicc_cx_sym *)wasmicc_arena_alloc(p->arena, sizeof(wasmicc_cx_sym));
+        *sym->static_copy = *sym;
+        sym->static_copy->mangled_name = cx_fmt_temp_name(p, "__wasmicc_const_", p->temp_counter++);
+        cx_add_static_object(p, sym->static_copy, init, sp);
+    }
+    return cx_ident_of(p, sym->static_copy, sp);
 }
 
 /* Declares a global that another file defines. */

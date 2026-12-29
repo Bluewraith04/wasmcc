@@ -942,6 +942,25 @@ static int at_least_as_special(
     return 1;
 }
 
+/* Says whether a and b, which gave the same function, are different templates: one has a T where the other has a type. */
+int cx_tmpl_differ(cx_parser *p, const cx_template_def *a, const cx_template_def *b)
+{
+    cx_declarator da, db;
+    size_t k;
+    parse_placeholder_sig(p, a, &da);
+    parse_placeholder_sig(p, b, &db);
+    if (da.type == NULL || db.type == NULL || da.type->kind != WASMICC_CX_FUNC || db.type->kind != WASMICC_CX_FUNC ||
+        da.pack_param_idx >= 0 || db.pack_param_idx >= 0) {
+        return 0;
+    }
+    for (k = 0u; k < da.type->param_count && k < db.type->param_count; ++k) {
+        const wasmicc_cx_type *at = order_strip(p, da.type->params[k]), *bt = order_strip(p, db.type->params[k]);
+        if (at->kind == WASMICC_CX_TPARAM && at->tmpl_def == NULL && !cx_type_is_dependent(bt)) return 1;
+        if (bt->kind == WASMICC_CX_TPARAM && bt->tmpl_def == NULL && !cx_type_is_dependent(at)) return 1;
+    }
+    return 0;
+}
+
 /* Returns 1 when a is more specialised than b, -1 when b is, 0 when neither is. */
 int cx_tmpl_compare(cx_parser *p, const cx_template_def *a, const cx_template_def *b, size_t nargs)
 {

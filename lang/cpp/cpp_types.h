@@ -66,6 +66,7 @@ typedef struct wasmicc_cx_member {
 
 struct wasmicc_cx_class_info {
     int is_class;
+    int keeps_bodies; /* a specialisation may still replace the body of a member */
     int is_broken;  /* a member has an error, so uses of the class may seem wrong */
     int is_pending; /* made from a template whose body was not read for it yet */
     const char **ns_parts;

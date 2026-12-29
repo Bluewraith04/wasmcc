@@ -114,7 +114,8 @@ const cx_tpack_binding *cx_lookup_tpack(const cx_parser *p, const char *name)
     return NULL;
 }
 
-static const cx_ppack_binding *lookup_ppack(const cx_parser *p, const char *name)
+/* Finds the parameter pack that name means here, or NULL. */
+const cx_ppack_binding *cx_lookup_ppack(const cx_parser *p, const char *name)
 {
     const cx_scope *s;
     size_t i;
@@ -129,7 +130,7 @@ static const cx_ppack_binding *lookup_ppack(const cx_parser *p, const char *name
 
 int cx_find_pack_len(const cx_parser *p, const char *name, size_t *out_len)
 {
-    const cx_ppack_binding *pp = lookup_ppack(p, name);
+    const cx_ppack_binding *pp = cx_lookup_ppack(p, name);
     const cx_tpack_binding *tp;
     if (pp != NULL) { *out_len = pp->count; return 1; }
     tp = cx_lookup_tpack(p, name);
@@ -138,7 +139,7 @@ int cx_find_pack_len(const cx_parser *p, const char *name, size_t *out_len)
 }
 
 /* Says whether the pack named at k is already expanded before end, as in f(x...) or sizeof...(x). */
-static int is_expanded_inside(const cx_parser *p, size_t k, size_t end)
+int cx_is_expanded_inside(const cx_parser *p, size_t k, size_t end)
 {
     int depth = 0, level = 0, past_comma = 0;
     if (k >= 3u && p->toks[k - 2u].kind == WASMICC_TOK_PUNCT && p->toks[k - 2u].subkind == WASMICC_CPPPUNCT_ELLIPSIS &&
@@ -179,7 +180,7 @@ int cx_find_pack_len_in_range(const cx_parser *p, size_t start, size_t end, size
 {
     size_t k;
     for (k = start; k < end && k < p->count; ++k) {
-        if (p->toks[k].kind == WASMICC_TOK_IDENT && !is_expanded_inside(p, k, end)) {
+        if (p->toks[k].kind == WASMICC_TOK_IDENT && !cx_is_expanded_inside(p, k, end)) {
             if (cx_find_pack_len(p, p->toks[k].text, out_len)) return 1;
         }
     }
@@ -252,7 +253,7 @@ wasmicc_cx_sym *cx_lookup_sym(const cx_parser *p, const char *name)
 {
     const cx_scope *s;
     if (p->pack_elem_cursor >= 0 && name != NULL) {
-        const cx_ppack_binding *pp = lookup_ppack(p, name);
+        const cx_ppack_binding *pp = cx_lookup_ppack(p, name);
         const cx_tpack_binding *tp;
         if (pp != NULL && (size_t)p->pack_elem_cursor < pp->count) {
             return pp->syms[p->pack_elem_cursor];
@@ -653,6 +654,19 @@ static void merge_tmpl_defaults(cx_template_def *to, const cx_template_def *from
     }
 }
 
+/* Finds the template that scope s itself declares, or NULL. */
+cx_template_def *cx_lookup_template_in(const cx_scope *s, const char *name)
+{
+    size_t i;
+    if (s == NULL || name == NULL) return NULL;
+    for (i = s->template_count; i > 0u; --i) {
+        if (s->templates[i - 1u]->name != NULL && strcmp(s->templates[i - 1u]->name, name) == 0) {
+            return s->templates[i - 1u];
+        }
+    }
+    return NULL;
+}
+
 static void insert_template_in(cx_parser *p, cx_scope *s, cx_template_def *td)
 {
     size_t i;
@@ -701,7 +715,10 @@ static void insert_template_in(cx_parser *p, cx_scope *s, cx_template_def *td)
 
 void cx_insert_template(cx_parser *p, cx_template_def *td)
 {
+    if (!cx_check_template_again(p, p->scope, td)) return;
     insert_template_in(p, p->scope, td);
+    if (td->kind == CXTMPL_CLASS) td = cx_lookup_template_in(p->scope, td->name); /* it has the defaults of both */
+    if (td->kind != CXTMPL_FUNC && td->has_body != -1) cx_check_tparam_order(p, td->params, td->param_count);
 }
 
 /* The definition that owns the instantiations and specialisations of td. */
@@ -734,18 +751,6 @@ void cx_tmpl_list_add(cx_parser *p, cx_template_def **list, cx_template_def *src
     }
 }
 
-static cx_template_def *lookup_template_in(const cx_scope *s, const char *name)
-{
-    size_t i;
-    if (s == NULL || name == NULL) return NULL;
-    for (i = s->template_count; i > 0u; --i) {
-        if (s->templates[i - 1u]->name != NULL && strcmp(s->templates[i - 1u]->name, name) == 0) {
-            return s->templates[i - 1u];
-        }
-    }
-    return NULL;
-}
-
 /* Brings every meaning of ns::name into the current scope; returns 0 when there is none. */
 int cx_import_name(cx_parser *p, const cx_namespace *ns, const char *name)
 {
@@ -770,7 +775,7 @@ int cx_import_name(cx_parser *p, const cx_namespace *ns, const char *name)
         found = 1;
     }
     if (td != NULL && td->kind == CXTMPL_FUNC) {
-        cx_template_def *own = lookup_template_in(p->scope, name);
+        cx_template_def *own = cx_lookup_template_in(p->scope, name);
         cx_template_def *merged = own != NULL && own->kind == CXTMPL_FUNC ? own : NULL;
         cx_tmpl_list_add(p, &merged, td);
         for (i = 0u; i < p->scope->template_count; ++i) {
@@ -779,7 +784,7 @@ int cx_import_name(cx_parser *p, const cx_namespace *ns, const char *name)
         if (own == NULL) insert_template_in(p, p->scope, merged);
         found = 1;
     } else if (td != NULL) {
-        if (lookup_template_in(p->scope, name) != td) insert_template_in(p, p->scope, td);
+        if (cx_lookup_template_in(p->scope, name) != td) insert_template_in(p, p->scope, td);
         found = 1;
     }
     return found;
@@ -790,7 +795,7 @@ cx_template_def *cx_lookup_template_in_scope_rec(const cx_scope *s, const char *
     size_t i;
     cx_template_def *found;
     if (s == NULL || name == NULL || depth > 16) return NULL;
-    found = lookup_template_in(s, name);
+    found = cx_lookup_template_in(s, name);
     if (found != NULL) return found;
     for (i = 0u; i < s->using_ns_count; ++i) {
         if (s->using_ns[i] != NULL && s->using_ns[i]->scope != NULL) {
@@ -1758,7 +1763,7 @@ int cx_has_local_template(const cx_parser *p, const char *name)
 {
     const cx_scope *s;
     for (s = p->scope; s != NULL && s->class_scope == NULL && s->parent != NULL; s = s->parent) {
-        if (lookup_template_in(s, name) != NULL) return 1;
+        if (cx_lookup_template_in(s, name) != NULL) return 1;
         if (s->kind == CXSCOPE_FUNC) break;
     }
     return 0;

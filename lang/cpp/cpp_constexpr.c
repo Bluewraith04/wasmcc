@@ -777,6 +777,7 @@ static int ce_addr(ce_ctx *ctx, const wasmicc_cx_expr *e, uint32_t *out)
     default:
         break;
     }
+    if (ce_is_object(ce_type(e->type)) && e->kind != WASMICC_CXEXPR_INIT_LIST) return 0; /* left by an error */
     return ce_temporary(ctx, e, ce_type(e->type), out);
 }
 
