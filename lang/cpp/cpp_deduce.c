@@ -17,6 +17,7 @@ typedef struct cx_unify {
     const cx_tparam *tparams;
     size_t tpcnt;
     int score;
+    cx_deduce_fail *why; /* gets the reason of a failure, or NULL */
 } cx_unify;
 
 static int unify_type(cx_unify *u, const wasmicc_cx_type *pat, const wasmicc_cx_type *conc, cx_match_mode mode);
@@ -256,7 +257,14 @@ static int bind_deduced(cx_unify *u, int idx, const wasmicc_cx_targ_desc *arg)
 {
     if (u->has[idx]) {
         if (u->is_explicit != NULL && u->is_explicit[idx]) return 1;
-        return cx_targ_equal(&u->ded[idx], arg);
+        if (cx_targ_equal(&u->ded[idx], arg)) return 1;
+        if (u->why != NULL && u->tparams[idx].name != NULL && arg->kind == 0 && u->ded[idx].kind == 0) {
+            u->why->kind = CXFAIL_CLASH;
+            u->why->name = u->tparams[idx].name;
+            u->why->first = u->ded[idx].type;
+            u->why->second = arg->type;
+        }
+        return 0;
     }
     u->ded[idx] = *arg;
     u->has[idx] = 1;
@@ -737,7 +745,13 @@ static int finish_deduction(cx_unify *u, const cx_template_def *td, wasmicc_span
         if (!u->has[k]) {
             cx_soft_ctx soft;
             int ok;
-            if (!tp->has_default) return 0;
+            if (!tp->has_default) {
+                if (u->why != NULL && tp->name != NULL) {
+                    u->why->kind = CXFAIL_UNKNOWN;
+                    u->why->name = tp->name;
+                }
+                return 0;
+            }
             cx_soft_enter(u->p, &soft, CXSOFT_SUBST);
             ok = cx_parse_tmpl_default(u->p, td, k, u->ded, &u->ded[k], sp);
             if (cx_soft_leave(u->p, &soft) || !ok) return 0;
@@ -805,7 +819,7 @@ int cx_deduce_func_template(
     cx_parser *p, cx_template_def *td,
     const wasmicc_cx_targ_desc *exp_args, size_t exp_cnt,
     wasmicc_cx_expr *const *raw_args, size_t raw_acnt,
-    wasmicc_cx_targ_desc **out_args, size_t *out_cnt, wasmicc_span sp)
+    wasmicc_cx_targ_desc **out_args, size_t *out_cnt, cx_deduce_fail *why, wasmicc_span sp)
 {
     cx_soft_ctx soft;
     cx_unify u;
@@ -818,7 +832,14 @@ int cx_deduce_func_template(
     if (td == NULL || td->kind != CXTMPL_FUNC) return 0;
     is_exp = (int *)wasmicc_arena_calloc(p->arena, td->param_count + 1u, sizeof(int));
     unify_init(&u, p, td->params, td->param_count, is_exp);
-    if (!bind_explicit_args(&u, is_exp, td, exp_args, exp_cnt)) return 0;
+    u.why = why;
+    if (!bind_explicit_args(&u, is_exp, td, exp_args, exp_cnt)) {
+        if (why != NULL) {
+            why->kind = CXFAIL_TARGS;
+            why->high = td->param_count;
+        }
+        return 0;
+    }
 
     cx_soft_enter(p, &soft, CXSOFT_PLACEHOLDER);
     (void)cx_push_placeholder_scope(p, td, td->params, td->param_count, u.ded, exp_cnt, sp);
@@ -831,10 +852,23 @@ int cx_deduce_func_template(
     for (k = 0u; k < fixed; ++k) {
         if (decl.default_args == NULL || decl.default_args[k] == NULL) req = k + 1u;
     }
-    if (raw_acnt < req || (!has_pack && !decl.type->is_variadic && raw_acnt > fixed)) return 0;
+    if (raw_acnt < req || (!has_pack && !decl.type->is_variadic && raw_acnt > fixed)) {
+        if (why != NULL) {
+            why->kind = CXFAIL_COUNT;
+            why->low = req;
+            why->high = fixed;
+            why->is_open = has_pack || decl.type->is_variadic;
+        }
+        return 0;
+    }
 
     for (k = 0u; ok && k < raw_acnt && k < fixed; ++k) {
         ok = unify_call_arg(&u, decl.type->params[k], raw_args[k]);
+        if (!ok && why != NULL && why->kind != CXFAIL_CLASH) {
+            why->kind = CXFAIL_ARG;
+            why->at = k;
+            why->first = decl.type->params[k];
+        }
     }
     if (ok && has_pack) {
         size_t n = raw_acnt > fixed ? raw_acnt - fixed : 0u;

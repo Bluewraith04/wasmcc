@@ -25,6 +25,13 @@ static void eval_std_ics(
     int st_is_null, const wasmicc_cx_type *dst, cx_ics *out);
 static void eval_expr_ics(cx_parser *p, wasmicc_cx_expr *arg, const wasmicc_cx_type *dst, cx_ics *out);
 
+static const wasmicc_cx_type *class_of_expr(const wasmicc_cx_expr *e)
+{
+    const wasmicc_cx_type *t = e != NULL ? e->type : NULL;
+    if (t == NULL || (t->kind != WASMICC_CX_STRUCT && t->kind != WASMICC_CX_UNION)) return NULL;
+    return t->unqual_self != NULL ? t->unqual_self : t;
+}
+
 /* ---------- Candidates ---------- */
 
 /* One function considered for a call. */
@@ -41,11 +48,34 @@ typedef struct call_cand {
     cx_ics *ics;                 /* one conversion for each argument */
 } call_cand;
 
+/* Templates that were tried for a call, kept to explain why none fits. */
+typedef struct call_tmpls {
+    cx_template_def *list;
+    size_t skip;
+    int is_one; /* only the first of list */
+    struct call_tmpls *next;
+} call_tmpls;
+
 typedef struct call_set {
     call_cand *v;
     size_t cnt;
     size_t cap;
+    call_tmpls *tmpls;
+    const wasmicc_cx_targ_desc *exp_targs;
+    size_t exp_cnt;
 } call_set;
+
+static void keep_tmpls(cx_parser *p, call_set *set, cx_template_def *list, size_t skip, int is_one)
+{
+    call_tmpls *t, **end = &set->tmpls;
+    if (list == NULL || p->soft_mode != CXSOFT_NONE) return; /* nothing will be explained */
+    t = (call_tmpls *)wasmicc_arena_calloc(p->arena, 1u, sizeof(call_tmpls));
+    t->list = list;
+    t->skip = skip;
+    t->is_one = is_one;
+    while (*end != NULL) end = &(*end)->next;
+    *end = t;
+}
 
 static call_cand *add_cand(cx_parser *p, call_set *set, wasmicc_cx_sym *sym, const cx_template_def *td, size_t skip)
 {
@@ -79,12 +109,15 @@ static void add_tmpl_cands(
         cx_error_too_deep(p, sp);
         return;
     }
+    keep_tmpls(p, set, list, skip, 0);
+    set->exp_targs = exp_targs;
+    set->exp_cnt = exp_cnt;
     p->deduce_depth++;
     for (td = list; td != NULL; td = td->next_overload) {
         wasmicc_cx_targ_desc *ded = NULL;
         size_t ded_cnt = 0u;
         wasmicc_cx_sym *sym;
-        if (!cx_deduce_func_template(p, td, exp_targs, exp_cnt, args + skip, acnt - skip, &ded, &ded_cnt, sp)) continue;
+        if (!cx_deduce_func_template(p, td, exp_targs, exp_cnt, args + skip, acnt - skip, &ded, &ded_cnt, NULL, sp)) continue;
         sym = cx_declare_func_template(p, td, ded, ded_cnt, sp);
         if (sym != NULL) (void)add_cand(p, set, sym, cx_tmpl_canon(td), skip);
     }
@@ -139,13 +172,23 @@ static int holds_const(const wasmicc_cx_type *ty)
     return ty->is_const;
 }
 
+/* The number of arguments that s cannot do without; params is how many it can take. */
+static size_t needed_args(const wasmicc_cx_sym *s, size_t params)
+{
+    size_t req = 0u, k;
+    for (k = 0u; k < params; ++k) {
+        if (s == NULL || s->default_args == NULL || k >= s->default_arg_count || s->default_args[k] == NULL) req = k + 1u;
+    }
+    return req;
+}
+
 /* Fills in the conversions of one candidate and says whether it can be called. */
 static void rate_cand(
     cx_parser *p, call_cand *c, const wasmicc_cx_type *obj_ty, int obj_is_lval,
     wasmicc_cx_expr *const *args, size_t acnt, int std_only)
 {
     const wasmicc_cx_sym *s = c->sym;
-    size_t given = acnt - c->skip, u_params, req = 0u, k;
+    size_t given = acnt - c->skip, u_params, k;
     if (c->fty == NULL || c->fty->kind != WASMICC_CX_FUNC) return;
     if (s != NULL && s->is_member_func && obj_ty != NULL) {
         if (obj_ty->is_const && !s->is_const_method) return;
@@ -156,10 +199,7 @@ static void rate_cand(
         if (s->ref_qual == 1 && !obj_is_lval) c->this_sub += 4; /* && is preferred for an object about to end */
     }
     u_params = c->fty->param_count > c->off ? c->fty->param_count - c->off : 0u;
-    for (k = 0u; k < u_params; ++k) {
-        if (s == NULL || s->default_args == NULL || k >= s->default_arg_count || s->default_args[k] == NULL) req = k + 1u;
-    }
-    if (given < req || (!c->fty->is_variadic && given > u_params)) return;
+    if (given < needed_args(s, u_params) || (!c->fty->is_variadic && given > u_params)) return;
     c->ics = (cx_ics *)wasmicc_arena_calloc(p->arena, acnt + 1u, sizeof(cx_ics));
     if (c->skip > 0u) {
         c->ics[0].sub = c->this_sub > 1 ? 1 : 0;
@@ -239,7 +279,7 @@ static const call_cand *pick_cand(cx_parser *p, const call_set *set, size_t acnt
 const wasmicc_cx_type *cx_pick_guide(
     cx_parser *p, cx_template_def *guides, wasmicc_cx_expr *const *args, size_t acnt, wasmicc_span sp)
 {
-    call_set set = { NULL, 0u, 0u };
+    call_set set = { NULL, 0u, 0u, NULL, NULL, 0u };
     const call_cand *best;
     int ambiguous = 0;
     size_t i;
@@ -275,7 +315,7 @@ static wasmicc_cx_member *ctor_from_tmpl(
     wasmicc_cx_sym *sym;
     wasmicc_cx_member *made;
     if (td == NULL || !td->is_ctor) return NULL;
-    if (!cx_deduce_func_template(p, td, NULL, 0u, args, acnt, &ded, &ded_cnt, sp)) return NULL;
+    if (!cx_deduce_func_template(p, td, NULL, 0u, args, acnt, &ded, &ded_cnt, NULL, sp)) return NULL;
     sym = cx_declare_func_template(p, td, ded, ded_cnt, sp);
     if (sym == NULL || sym->fn_body == NULL) return NULL;
     made = ((cx_fn_body *)sym->fn_body)->member;
@@ -313,14 +353,13 @@ wasmicc_cx_member *cx_find_list_ctor(
     return NULL;
 }
 
-/* Picks the constructor of rec for these arguments; the result has no member for a plain copy. */
-static const call_cand *pick_ctor(
-    cx_parser *p, const wasmicc_cx_type *rec, wasmicc_cx_expr *const *args, size_t acnt,
-    int allow_explicit, int std_only, int *out_ambiguous, wasmicc_span sp)
+/* Collects and rates the constructors of rec for these arguments; one for a plain copy has no member. */
+static void rate_ctors(
+    cx_parser *p, call_set *set, const wasmicc_cx_type *rec, wasmicc_cx_expr *const *args, size_t acnt,
+    int allow_explicit, int std_only, wasmicc_span sp)
 {
     const wasmicc_cx_class_info *ci = rec->cls;
     const wasmicc_cx_type *urec = rec->unqual_self != NULL ? rec->unqual_self : rec;
-    call_set set = { NULL, 0u, 0u };
     size_t i;
     int copy_deleted = 0;
     cx_complete_class(p, rec, sp);
@@ -334,13 +373,14 @@ static const call_cand *pick_ctor(
             }
             if (m->is_explicit && !allow_explicit) continue;
             if (m->is_inherited && !may_inherit(p, urec, m, acnt)) continue;
-            c = add_cand(p, &set, m->sym, NULL, 0u);
+            c = add_cand(p, set, m->sym, NULL, 0u);
             c->ctor = m;
         } else {
             cx_template_def *td = (cx_template_def *)m->tmpl_def;
+            if (m->kind == WASMICC_CXMEM_TEMPLATE && td != NULL && td->is_ctor) keep_tmpls(p, set, td, 0u, 1);
             m = ctor_from_tmpl(p, urec, m, args, acnt, allow_explicit, sp);
             if (m == NULL) continue;
-            c = add_cand(p, &set, m->sym, cx_tmpl_canon(td), 0u);
+            c = add_cand(p, set, m->sym, cx_tmpl_canon(td), 0u);
             c->ctor = m;
         }
         c->fty = m->type;
@@ -349,14 +389,287 @@ static const call_cand *pick_ctor(
     if (acnt == 1u && ci->copy_ctor_sym == NULL && ci->move_ctor_sym == NULL &&
         !ci->has_user_copy_ctor && !ci->has_user_move_ctor && !copy_deleted) {
         const wasmicc_cx_type **pt = (const wasmicc_cx_type **)wasmicc_arena_alloc(p->arena, sizeof(*pt));
-        call_cand *c = add_cand(p, &set, NULL, NULL, 0u);
+        call_cand *c = add_cand(p, set, NULL, NULL, 0u);
         pt[0] = wasmicc_cx_type_lref(p->arena, wasmicc_cx_type_qual(p->arena, urec, 1, 0));
         c->fty = wasmicc_cx_type_func(p->arena, wasmicc_cx_type_prim(WASMICC_CX_VOID), pt, 1u, 0);
     }
-    for (i = 0u; i < set.cnt; ++i) {
-        rate_cand(p, &set.v[i], NULL, 0, args, acnt, std_only || set.v[i].ctor == NULL);
+    for (i = 0u; i < set->cnt; ++i) {
+        rate_cand(p, &set->v[i], NULL, 0, args, acnt, std_only || set->v[i].ctor == NULL);
     }
+}
+
+/* Picks the constructor of rec for these arguments; the result has no member for a plain copy. */
+static const call_cand *pick_ctor(
+    cx_parser *p, const wasmicc_cx_type *rec, wasmicc_cx_expr *const *args, size_t acnt,
+    int allow_explicit, int std_only, int *out_ambiguous, wasmicc_span sp)
+{
+    call_set set = { NULL, 0u, 0u, NULL, NULL, 0u };
+    rate_ctors(p, &set, rec, args, acnt, allow_explicit, std_only, sp);
     return pick_cand(p, &set, acnt, out_ambiguous);
+}
+
+/* ---------- Why calls fail ---------- */
+
+#define CX_NOTES_MAX 4u    /* functions listed below one error */
+#define CX_MISFITS_MAX 64u /* functions looked at for that list */
+#define CX_ORDER_LIBRARY 2 /* added to the order of functions outside the user's file */
+
+static wasmicc_span tmpl_span(const cx_template_def *td) { return td->name_span.length > 0u ? td->name_span : td->span; }
+
+/* Where the program declares c. */
+static wasmicc_span cand_span(const call_cand *c) { return c->td != NULL ? tmpl_span(c->td) : c->sym->span; }
+
+/* What a note says about one function that was considered for a call. */
+typedef struct misfit {
+    wasmicc_span span;
+    const char *text;
+    int order; /* the user's own functions and those with the right number of arguments come first */
+} misfit;
+
+typedef struct misfit_list {
+    misfit v[CX_MISFITS_MAX];
+    size_t cnt;
+} misfit_list;
+
+/* The message for a wrong number of arguments; want gets the number it names as %2. */
+static const char *count_text(size_t req, size_t params, int is_open, size_t given, size_t *want)
+{
+    *want = given < req ? req : params;
+    if (params == 0u && !is_open) return "'%1' takes no arguments";
+    if (req == params && !is_open) return *want == 1u ? "'%1' needs %2 argument, not %3" : "'%1' needs %2 arguments, not %3";
+    if (given < req) return *want == 1u ? "'%1' needs at least %2 argument, not %3" : "'%1' needs at least %2 arguments, not %3";
+    return *want == 1u ? "'%1' takes at most %2 argument, not %3" : "'%1' takes at most %2 arguments, not %3";
+}
+
+/* The name and parameter types of a function. */
+static const char *cand_text(const cx_parser *p, const call_cand *c)
+{
+    const char *text = cx_join(p, c->sym->name, "(", "");
+    size_t k;
+    for (k = c->off; k < c->fty->param_count; ++k) {
+        text = cx_join(p, text, k > c->off ? ", " : "", cx_type_text(p, c->fty->params[k]));
+    }
+    if (c->fty->is_variadic) text = cx_join(p, text, c->fty->param_count > c->off ? ", " : "", "...");
+    return cx_join(p, text, ")", "");
+}
+
+/* What an argument is: its type, the name of a function, or a list. */
+static const char *arg_text(const cx_parser *p, const wasmicc_cx_expr *a)
+{
+    if (a->kind == WASMICC_CXEXPR_BRACED_INIT) return "{...}";
+    if (a->kind == WASMICC_CXEXPR_OVERLOAD_SET && a->as.overload_set.fn_name != NULL) return a->as.overload_set.fn_name;
+    return cx_type_text(p, wasmicc_cx_type_strip_ref(a->type));
+}
+
+/* The kinds of the arguments of a call, such as "(int, const char *)". */
+static const char *args_text(const cx_parser *p, wasmicc_cx_expr *const *args, size_t acnt)
+{
+    const char *text = "(";
+    size_t k;
+    for (k = 0u; k < acnt; ++k) {
+        text = cx_join(p, text, k > 0u ? ", " : "", arg_text(p, args[k]));
+    }
+    return cx_join(p, text, ")", "");
+}
+
+/* Says why argument k does not fit parameter type pt of the function that %1 names. */
+static const char *arg_reason(const cx_parser *p, const char *name, const wasmicc_cx_type *pt, const wasmicc_cx_expr *a, size_t k)
+{
+    const char *nth = cx_number_text(p, (uint32_t)k + 1u), *msg;
+    const int same = a->type != NULL && wasmicc_cx_type_is_ref(pt) && wasmicc_cx_type_equal_unqual(pt->pointee, a->type);
+    if (pt->kind == WASMICC_CX_LREF && !holds_const(pt->pointee) && same) {
+        msg = cx_is_lvalue_expr(a) ? "'%1' could change argument %2, but it is const" : "'%1' needs a variable as argument %2, not a value";
+    } else if (pt->kind == WASMICC_CX_RREF && same && cx_is_lvalue_expr(a)) {
+        msg = "'%1' needs a value that may be moved from as argument %2, not a variable";
+    } else {
+        return cx_fill_in(p, "'%1' cannot take argument %2: %3", name, nth,
+                          cx_fill_in(p, "'%1' does not convert to '%2'", arg_text(p, a), cx_type_text(p, pt), NULL));
+    }
+    return cx_fill_in(p, msg, name, nth, cx_type_text(p, pt));
+}
+
+/* Says why c cannot be called; sets is_count when the number of arguments is wrong. */
+static const char *cand_reason(
+    const cx_parser *p, const call_cand *c, const wasmicc_cx_type *obj_ty, wasmicc_cx_expr *const *args, size_t acnt,
+    int *is_count)
+{
+    const char *name = cand_text(p, c);
+    const size_t given = acnt - c->skip, params = c->fty->param_count - c->off;
+    const size_t req = needed_args(c->sym, params);
+    size_t want, k;
+    if (c->viable) return cx_fill_in(p, "'%1' is explicit, so its name must be written", name, NULL, NULL);
+    if (given < req || (given > params && !c->fty->is_variadic)) {
+        const char *msg = count_text(req, params, c->fty->is_variadic, given, &want);
+        *is_count = 1;
+        return cx_fill_in(p, msg, name, cx_number_text(p, (uint32_t)want), cx_number_text(p, (uint32_t)given));
+    }
+    if (c->ics == NULL) {
+        return cx_fill_in(p, obj_ty != NULL && obj_ty->is_const ? "'%1' can change its object, but this object is const"
+                              : c->sym->ref_qual == 2 ? "'%1' needs an object that may be moved from" : "'%1' needs an object with a name",
+                          name, NULL, NULL);
+    }
+    for (k = c->skip; k + 1u < acnt && c->ics[k].rank != ICS_BAD; ++k) {}
+    return arg_reason(p, name, cand_param(c, k), args[k], k - c->skip);
+}
+
+/* Says why template td gives no function for these arguments; NULL when it gives one. */
+static const char *tmpl_reason(
+    cx_parser *p, const call_set *set, cx_template_def *td, wasmicc_cx_expr *const *args, size_t acnt, wasmicc_span sp, int *is_count)
+{
+    cx_deduce_fail why;
+    wasmicc_cx_targ_desc *ded = NULL;
+    size_t cnt = 0u, want;
+    const char *msg;
+    memset(&why, 0, sizeof(why));
+    if (cx_deduce_func_template(p, td, set->exp_targs, set->exp_cnt, args, acnt, &ded, &cnt, &why, sp) &&
+        cx_declare_func_template(p, td, ded, cnt, sp) != NULL) {
+        return NULL;
+    }
+    switch (why.kind) {
+    case CXFAIL_TARGS:
+        return cx_fill_in(p, why.high == 1u ? "'%1' has %2 template parameter, not %3" : "'%1' has %2 template parameters, not %3", td->name, cx_number_text(p, (uint32_t)why.high),
+                          cx_number_text(p, (uint32_t)set->exp_cnt));
+    case CXFAIL_COUNT:
+        *is_count = 1;
+        msg = count_text(why.low, why.high, why.is_open, acnt, &want);
+        return cx_fill_in(p, msg, td->name, cx_number_text(p, (uint32_t)want), cx_number_text(p, (uint32_t)acnt));
+    case CXFAIL_CLASH:
+        return cx_fill_in(p, "'%1' needs one type for '%2', but the arguments give %3", td->name, why.name,
+                          cx_fill_in(p, "'%1' and '%2'", cx_type_text(p, why.first), cx_type_text(p, why.second), NULL));
+    case CXFAIL_UNKNOWN:
+        return cx_fill_in(p, "'%1' cannot tell '%2' from these arguments", td->name, why.name, NULL);
+    case CXFAIL_ARG:
+        return arg_reason(p, td->name, why.first, args[why.at], why.at);
+    default:
+        return cx_fill_in(p, "'%1' does not apply to these types", td->name, NULL, NULL);
+    }
+}
+
+/* Adds a note unless its function has no place in the source or is listed already. */
+static void add_misfit(const cx_parser *p, misfit_list *list, wasmicc_span span, const char *text, int is_count)
+{
+    const int order = (span.file_id != p->toks[p->total - 1u].span.file_id ? CX_ORDER_LIBRARY : 0) + is_count;
+    size_t i;
+    if (list->cnt == CX_MISFITS_MAX || span.length == 0u) return;
+    for (i = 0u; i < list->cnt; ++i) {
+        if (list->v[i].span.file_id == span.file_id && list->v[i].span.offset == span.offset) return;
+    }
+    for (i = list->cnt++; i > 0u; --i) { /* keep them in the order of the source */
+        const misfit *m = &list->v[i - 1u];
+        if (m->order < order || (m->order == order && (m->span.file_id != span.file_id || m->span.offset < span.offset))) break;
+        list->v[i] = *m;
+    }
+    list->v[i].span = span;
+    list->v[i].text = text;
+    list->v[i].order = order;
+}
+
+/* Shows the first notes of a list and how many are left out. */
+static void show_notes(const cx_parser *p, const misfit_list *list, wasmicc_span sp)
+{
+    const size_t left = list->cnt > CX_NOTES_MAX ? list->cnt - CX_NOTES_MAX : 0u;
+    size_t i;
+    for (i = 0u; i < list->cnt - left; ++i) {
+        (void)wasmicc_diag_add(p->diags, WASMICC_DIAG_NOTE, list->v[i].span, list->v[i].text, NULL);
+    }
+    if (left > 0u) cx_note_with(p, sp, "and %1 more", cx_number_text(p, (uint32_t)left), NULL, NULL);
+}
+
+/* Lists the functions of set with the reason why each does not fit; an operator lists only the user's own. */
+static void note_misfits(
+    cx_parser *p, const call_set *set, int is_op, const wasmicc_cx_type *obj_ty, wasmicc_cx_expr *const *args, size_t acnt,
+    wasmicc_span sp)
+{
+    misfit_list *list = (misfit_list *)wasmicc_arena_calloc(p->arena, 1u, sizeof(misfit_list));
+    const call_tmpls *t;
+    size_t i;
+    for (i = 0u; i < set->cnt; ++i) {
+        const call_cand *c = &set->v[i];
+        int is_count = 0;
+        const char *text;
+        if (c->sym == NULL || c->fty == NULL || c->fty->kind != WASMICC_CX_FUNC) continue;
+        text = cand_reason(p, c, obj_ty, args, acnt, &is_count);
+        add_misfit(p, list, cand_span(c), text, is_count);
+    }
+    for (t = set->tmpls; t != NULL; t = t->next) {
+        cx_template_def *td = t->list;
+        for (; td != NULL; td = t->is_one ? NULL : td->next_overload) {
+            int is_count = 0;
+            const char *text = tmpl_reason(p, set, td, args + t->skip, acnt - t->skip, sp, &is_count);
+            if (text != NULL) add_misfit(p, list, tmpl_span(td), text, is_count);
+        }
+    }
+    while (is_op && list->cnt > 0u && list->v[list->cnt - 1u].order >= CX_ORDER_LIBRARY) list->cnt--;
+    show_notes(p, list, sp);
+}
+
+/* Lists the functions that fit a call as well as best does. */
+static void note_equals(cx_parser *p, const call_set *set, const call_cand *best, size_t acnt, wasmicc_span sp)
+{
+    misfit_list *list = (misfit_list *)wasmicc_arena_calloc(p->arena, 1u, sizeof(misfit_list));
+    size_t i;
+    for (i = 0u; i < set->cnt; ++i) {
+        const call_cand *c = &set->v[i];
+        if (!c->viable || c->sym == NULL) continue;
+        if (c != best && ((same_function(c->sym, best->sym) && c->td == best->td) || cand_is_better(p, best, c, acnt))) continue;
+        add_misfit(p, list, cand_span(c), cx_fill_in(p, "'%1' fits", cand_text(p, c), NULL, NULL), 0);
+    }
+    show_notes(p, list, sp);
+}
+
+/* Reports that no constructor of rec takes these arguments, and why. */
+void cx_error_no_ctor(
+    cx_parser *p, const wasmicc_cx_type *rec, wasmicc_cx_expr *const *args, size_t acnt, int allow_explicit, wasmicc_span sp)
+{
+    call_set all = { NULL, 0u, 0u, NULL, NULL, 0u }, set = { NULL, 0u, 0u, NULL, NULL, 0u };
+    size_t i;
+    if (p->soft_mode != CXSOFT_NONE || p->is_quiet) {
+        cx_error_always(p, sp, "", NULL);
+        return;
+    }
+    if (cx_is_broken_type(rec)) return;
+    for (i = 0u; i < acnt; ++i) if (args[i]->type != NULL && cx_is_broken_type(args[i]->type)) return;
+    if (!cx_error_call(p, sp, "no constructor of '%1' takes %2", cx_type_text(p, rec), args_text(p, args, acnt), NULL)) return;
+    rate_ctors(p, &all, rec, args, acnt, 1, 0, sp);
+    set.tmpls = all.tmpls;
+    for (i = 0u; i < all.cnt; ++i) {
+        const call_cand *c = &all.v[i];
+        const wasmicc_cx_type *first = c->fty != NULL && c->fty->param_count == 1u ? c->fty->params[0] : NULL;
+        if (c->sym == NULL || (first != NULL && wasmicc_cx_type_is_ref(first) && wasmicc_cx_type_equal_unqual(first->pointee, rec))) continue;
+        if (c->viable && allow_explicit) continue;
+        *add_cand(p, &set, c->sym, NULL, 0u) = *c;
+    }
+    note_misfits(p, &set, 0, NULL, args, acnt, sp);
+}
+
+/* Reports a call or operator that nothing in set fits, and why. */
+static void name_failed_call(
+    cx_parser *p, const call_set *set, const char *op, const wasmicc_cx_type *obj_ty, wasmicc_cx_expr *const *args, size_t acnt,
+    wasmicc_span sp)
+{
+    const uint32_t before = p->diags != NULL ? p->diags->error_count : 0u;
+    const char *name = set->cnt > 0u && set->v[0].sym != NULL ? set->v[0].sym->name : set->tmpls != NULL ? set->tmpls->list->name : "function";
+    if (op != NULL && acnt == 2u && (strcmp(op, "++") == 0 || strcmp(op, "--") == 0)) {
+        cx_error_with(p, sp, "'%2' has no '%1' that can stand after a value", "write '%1' before it", op, cx_type_text(p, args[0]->type), NULL);
+        return;
+    }
+    if (op != NULL && strcmp(op, "()") != 0) {
+        cx_error_operands(p, sp, op, args[0]->type, acnt > 1u ? args[1]->type : NULL);
+    } else {
+        const size_t skip = op != NULL ? 1u : 0u;
+        const char *given = args_text(p, args + skip, acnt - skip), *home = obj_ty != NULL ? cx_type_text(p, obj_ty) : NULL;
+        const int none = acnt == skip;
+        if (op != NULL && class_of_expr(args[0])->cls->is_lambda) {
+            cx_error_with(p, sp, none ? "this lambda cannot be called without arguments" : "this lambda cannot be called with %1", NULL, given, NULL, NULL);
+        } else if (op != NULL || (home != NULL && strcmp(name, "operator()") == 0)) {
+            cx_error_with(p, sp, none ? "'%1' cannot be called without arguments" : "'%1' cannot be called with %2", NULL, home, given, NULL);
+        } else if (home != NULL) {
+            cx_error_with(p, sp, none ? "no '%1' of '%2' can be called without arguments" : "no '%1' of '%2' takes %3", NULL, name, home, given);
+        } else {
+            cx_error_with(p, sp, none ? "no '%1' can be called without arguments" : "no '%1' takes %2", NULL, name, given, NULL);
+        }
+    }
+    if (p->diags != NULL && p->diags->error_count > before) note_misfits(p, set, op != NULL && strcmp(op, "()") != 0, obj_ty, args, acnt, sp);
 }
 
 /* Appends the default arguments that the call leaves out. */
@@ -381,11 +694,15 @@ wasmicc_cx_member *cx_select_class_ctor_ex(
     int allow_explicit, wasmicc_span sp)
 {
     const call_cand *best;
+    call_set set = { NULL, 0u, 0u, NULL, NULL, 0u };
     int ambiguous = 0;
     if (rec == NULL || rec->cls == NULL) return NULL;
-    best = pick_ctor(p, rec, *io_args, *io_acnt, allow_explicit, 0, &ambiguous, sp);
+    rate_ctors(p, &set, rec, *io_args, *io_acnt, allow_explicit, 0, sp);
+    best = pick_cand(p, &set, *io_acnt, &ambiguous);
     if (best == NULL || best->ctor == NULL) return NULL;
-    if (ambiguous) cx_error_types(p, sp, "more than one constructor of '%1' fits these arguments equally well", NULL, rec, NULL);
+    if (ambiguous && cx_error_call(p, sp, "more than one constructor of '%1' fits these arguments equally well", cx_type_text(p, rec), NULL, NULL)) {
+        note_equals(p, &set, best, *io_acnt, sp);
+    }
     cx_check_member_access(p, rec, best->ctor, sp);
     if (best->ctor->is_deleted) cx_error_types(p, sp, "this constructor of '%1' is deleted", NULL, rec, NULL);
     cx_use_fn(p, best->sym);
@@ -1106,22 +1423,16 @@ static void report_misfit(
 {
     const wasmicc_cx_sym *s = c->sym;
     const size_t given = acnt - c->skip, params = c->fty->param_count - c->off;
-    size_t req = 0u, k;
+    const size_t req = needed_args(s, params);
+    size_t want, k;
     if (s->is_member_func && obj_ty != NULL && obj_ty->is_const && !s->is_const_method) {
         cx_error_with(p, sp, "'%1' can change its object, but this object is const",
                       "declare '%1' const if it changes nothing", s->name, NULL, NULL);
         return;
     }
-    for (k = 0u; k < params; ++k) {
-        if (s->default_args == NULL || k >= s->default_arg_count || s->default_args[k] == NULL) req = k + 1u;
-    }
     if (given < req || (given > params && !c->fty->is_variadic)) {
-        const size_t want = given < req ? req : params;
-        cx_error_with(p, sp, req == params && !c->fty->is_variadic
-                          ? (want == 1u ? "'%1' needs %2 argument, not %3" : "'%1' needs %2 arguments, not %3")
-                          : given < req ? (want == 1u ? "'%1' needs at least %2 argument, not %3" : "'%1' needs at least %2 arguments, not %3")
-                                        : (want == 1u ? "'%1' takes at most %2 argument, not %3" : "'%1' takes at most %2 arguments, not %3"),
-                      NULL, s->name, cx_number_text(p, (uint32_t)want), cx_number_text(p, (uint32_t)given));
+        const char *msg = count_text(req, params, c->fty->is_variadic, given, &want);
+        cx_error_with(p, sp, msg, NULL, s->name, cx_number_text(p, (uint32_t)want), cx_number_text(p, (uint32_t)given));
         return;
     }
     for (k = c->skip; c->ics != NULL && k < acnt; ++k) {
@@ -1140,9 +1451,9 @@ static void report_misfit(
     cx_error_with(p, sp, "'%1' does not take these arguments", NULL, s->name, NULL, NULL);
 }
 
-/* Reports a call that no function of set fits. */
+/* Reports a call that no function of set fits; op is the operator when it was not written as a call. */
 static void report_no_match(
-    cx_parser *p, const call_set *set, const wasmicc_cx_type *obj_ty, wasmicc_cx_expr *const *args, size_t acnt, wasmicc_span sp)
+    cx_parser *p, const call_set *set, const char *op, const wasmicc_cx_type *obj_ty, wasmicc_cx_expr *const *args, size_t acnt, wasmicc_span sp)
 {
     size_t i, k;
     if (p->soft_mode == CXSOFT_NONE) {
@@ -1153,18 +1464,20 @@ static void report_no_match(
             for (k = 0u; fty != NULL && k < fty->param_count; ++k) if (cx_is_broken_type(fty->params[k])) return;
         }
     }
-    if (p->soft_mode == CXSOFT_NONE && set->cnt == 1u && set->v[0].sym != NULL && set->v[0].fty != NULL &&
-        set->v[0].fty->kind == WASMICC_CX_FUNC) {
+    if (p->soft_mode != CXSOFT_NONE || p->is_quiet) {
+        cx_error_always(p, sp, "", NULL);
+    } else if (set->cnt == 1u && set->tmpls == NULL && set->v[0].sym != NULL && set->v[0].fty != NULL &&
+               set->v[0].fty->kind == WASMICC_CX_FUNC && op == NULL) {
         report_misfit(p, &set->v[0], obj_ty, args, acnt, sp);
     } else {
-        cx_error_always(p, sp, "no matching function for call", NULL);
+        name_failed_call(p, set, op, obj_ty, args, acnt, sp);
     }
 }
 
 /* Chooses among set and builds the call; returns NULL without an error when optional and none fits. */
 static wasmicc_cx_expr *resolve_set(
     cx_parser *p, call_set *set, wasmicc_cx_expr *bound_this, const wasmicc_cx_type *obj_ty, int obj_is_lval,
-    int is_qualified, int optional, wasmicc_cx_expr **raw_args, size_t raw_acnt, wasmicc_span sp)
+    int is_qualified, const char *op, int optional, wasmicc_cx_expr **raw_args, size_t raw_acnt, wasmicc_span sp)
 {
     size_t i, k;
     const call_cand *best;
@@ -1183,10 +1496,12 @@ static wasmicc_cx_expr *resolve_set(
         if (optional) return NULL;
         bad = cx_int_lit(p, 0, p->soft_mode == CXSOFT_NONE ? cx_unknown_type(p) : wasmicc_cx_type_prim(WASMICC_CX_INT), sp);
         for (i = 0u; i < raw_acnt; ++i) if (p->soft_mode == CXSOFT_NONE && cx_type_is_dependent(raw_args[i]->type)) return bad;
-        report_no_match(p, set, obj_ty, raw_args, raw_acnt, sp);
+        report_no_match(p, set, op, obj_ty, raw_args, raw_acnt, sp);
         return bad;
     }
-    if (ambiguous) cx_error_with(p, sp, "more than one '%1' fits this call equally well", NULL, best->sym->name, NULL, NULL);
+    if (ambiguous && cx_error_call(p, sp, "more than one '%1' fits this call equally well", best->sym->name, NULL, NULL)) {
+        note_equals(p, set, best, raw_acnt, sp);
+    }
     chosen = best->sym;
     best_ics = best->ics + best->skip;
     raw_args += best->skip;
@@ -1249,11 +1564,11 @@ wasmicc_cx_expr *cx_resolve_and_build_call_tmpl(
     wasmicc_cx_expr *bound_this, const wasmicc_cx_type *obj_ty, int obj_is_lval,
     int is_qualified, wasmicc_cx_expr **raw_args, size_t raw_acnt, wasmicc_span sp)
 {
-    call_set set = { NULL, 0u, 0u };
+    call_set set = { NULL, 0u, 0u, NULL, NULL, 0u };
     size_t i;
     for (i = 0u; i < in_cnt; ++i) (void)add_cand(p, &set, in_cands[i], NULL, 0u);
     add_tmpl_cands(p, &set, (cx_template_def *)tmpl_cands, exp_targs, exp_cnt, raw_args, raw_acnt, 0u, sp);
-    return resolve_set(p, &set, bound_this, obj_ty, obj_is_lval, is_qualified, 0, raw_args, raw_acnt, sp);
+    return resolve_set(p, &set, bound_this, obj_ty, obj_is_lval, is_qualified, NULL, 0, raw_args, raw_acnt, sp);
 }
 
 wasmicc_cx_expr *cx_resolve_and_build_call(
@@ -1265,19 +1580,13 @@ wasmicc_cx_expr *cx_resolve_and_build_call(
         p, cands, cand_cnt, NULL, NULL, 0u, bound_this, obj_ty, obj_is_lval, 0, raw_args, raw_acnt, sp);
 }
 
-static const wasmicc_cx_type *class_of_expr(const wasmicc_cx_expr *e)
-{
-    const wasmicc_cx_type *t = e != NULL ? e->type : NULL;
-    if (t == NULL || (t->kind != WASMICC_CX_STRUCT && t->kind != WASMICC_CX_UNION)) return NULL;
-    return t->unqual_self != NULL ? t->unqual_self : t;
-}
-
 /* Says whether the built-in operator may still apply when no overload does. */
-static int builtin_op_possible(const char *opname, wasmicc_cx_expr *const *args, size_t acnt)
+static int builtin_op_possible(cx_parser *p, const char *opname, wasmicc_cx_expr *const *args, size_t acnt)
 {
     int has_class = 0;
     size_t i, k;
-    if (strcmp(opname, "operator=") == 0 || strcmp(opname, "operator,") == 0) return 1;
+    if (strcmp(opname, "operator,") == 0) return 1;
+    if (strcmp(opname, "operator=") == 0) return class_of_expr(args[0]) == NULL || cx_can_convert(p, args[1], class_of_expr(args[0]));
     if (acnt == 1u && strcmp(opname, "operator&") == 0) return 1;
     for (i = 0u; i < acnt; ++i) {
         const wasmicc_cx_type *t = class_of_expr(args[i]);
@@ -1299,7 +1608,7 @@ wasmicc_cx_expr *cx_try_overloaded_op(
     static const char *const member_only[] = { "operator=", "operator()", "operator[]", "operator->" };
     const wasmicc_cx_type *obj_ty = NULL;
     wasmicc_cx_expr *obj_ptr = NULL;
-    call_set set = { NULL, 0u, 0u };
+    call_set set = { NULL, 0u, 0u, NULL, NULL, 0u };
     wasmicc_cx_sym **syms = NULL;
     size_t cnt = 0u, cap = 0u, i;
     int obj_lval = 0, overloadable = 0, free_ok = 1;
@@ -1344,8 +1653,9 @@ wasmicc_cx_expr *cx_try_overloaded_op(
         for (i = 0u; i < cnt; ++i) (void)add_cand(p, &set, syms[i], NULL, 0u);
         add_tmpl_cands(p, &set, tmpls, NULL, 0u, args, acnt, 0u, sp);
     }
-    if (set.cnt == 0u) return NULL;
-    return resolve_set(p, &set, obj_ptr, obj_ty, obj_lval, 0, builtin_op_possible(opname, args, acnt), args, acnt, sp);
+    if (set.cnt == 0u && set.tmpls == NULL) return NULL;
+    return resolve_set(p, &set, obj_ptr, obj_ty, obj_lval, 0, opname + 8,
+                       builtin_op_possible(p, opname, args, acnt), args, acnt, sp);
 }
 
 /* ---------- Operands of built-in operators ---------- */

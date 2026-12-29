@@ -951,7 +951,7 @@ static void init_class(
         for (k = 0u; k < acnt; ++k) if (cx_type_is_dependent(args[k]->type)) return;
         if (acnt == 0u) cx_error_types(p, sp, "'%1' has no constructor without arguments", NULL, uty, NULL);
         else if (acnt == 1u && form == CXINIT_COPY && args[0]->type != NULL) cx_error_convert(p, uty, args[0], args[0]->span);
-        else cx_error_types(p, sp, "no constructor of '%1' takes these arguments", NULL, uty, NULL);
+        else cx_error_no_ctor(p, uty, args, acnt, allow_explicit, sp);
     }
 }
 

@@ -209,6 +209,20 @@ static const char *plain_type_name(const wasmicc_cx_type *ty)
     }
 }
 
+static const char *type_around(const cx_parser *p, const wasmicc_cx_type *ty, const char *inner);
+
+/* The text of a class template with arguments that are not known yet, such as "vector<T>". */
+static const char *pattern_text(const cx_parser *p, const wasmicc_cx_type *ty)
+{
+    const char *text = cx_join(p, ty->tag != NULL ? ty->tag : "(template)", "<", "");
+    size_t i;
+    for (i = 0u; i < ty->tmpl_arg_count; ++i) {
+        const wasmicc_cx_targ_desc *a = &ty->tmpl_args[i];
+        text = cx_join(p, text, i > 0u ? ", " : "", a->kind == 0 && a->type != NULL ? type_around(p, a->type, "") : "...");
+    }
+    return cx_join(p, text, ">", "");
+}
+
 /* Writes a type as in a declaration of inner, such as "const char *" or "int (*)(double)". */
 static const char *type_around(const cx_parser *p, const wasmicc_cx_type *ty, const char *inner)
 {
@@ -227,7 +241,7 @@ static const char *type_around(const cx_parser *p, const wasmicc_cx_type *ty, co
         return type_around(p, ty->pointee, text);
     }
     if (ty->kind == WASMICC_CX_ARRAY) {
-        return type_around(p, ty->elem, cx_join(p, inner, cx_join(p, "[", cx_number_text(p, ty->array_len), "]"), ""));
+        return type_around(p, ty->elem, cx_join(p, inner, cx_join(p, "[", ty->array_len_tparam_idx >= 0 ? "..." : cx_number_text(p, ty->array_len), "]"), ""));
     }
     if (ty->kind == WASMICC_CX_FUNC) {
         text = "(";
@@ -235,7 +249,8 @@ static const char *type_around(const cx_parser *p, const wasmicc_cx_type *ty, co
         if (ty->is_variadic) text = cx_join(p, text, ty->param_count > 0u ? ", " : "", "...");
         return type_around(p, ty->ret, cx_join(p, inner, text, ")"));
     }
-    text = cx_join(p, ty->is_const ? "const " : "", ty->is_volatile ? "volatile " : "", plain_type_name(ty));
+    text = cx_join(p, ty->is_const ? "const " : "", ty->is_volatile ? "volatile " : "",
+                   ty->kind == WASMICC_CX_TPARAM && ty->tmpl_arg_count > 0u ? pattern_text(p, ty) : plain_type_name(ty));
     return inner[0] == '\0' ? text : cx_join(p, text, inner[0] == '[' ? "" : " ", inner);
 }
 
@@ -255,6 +270,30 @@ static const char *fill_in(const cx_parser *p, const char *text, const char *con
         text = at + 2;
     }
     return cx_join(p, out, text, "");
+}
+
+/* Puts a, b and c in the places of %1, %2 and %3. */
+const char *cx_fill_in(const cx_parser *p, const char *text, const char *a, const char *b, const char *c)
+{
+    const char *names[3];
+    names[0] = a;
+    names[1] = b;
+    names[2] = c;
+    return fill_in(p, text, names);
+}
+
+/* Adds a note whose text names a, b and c. */
+void cx_note_with(const cx_parser *p, wasmicc_span sp, const char *msg, const char *a, const char *b, const char *c)
+{
+    (void)wasmicc_diag_add(p->diags, WASMICC_DIAG_NOTE, sp, cx_fill_in(p, msg, a, b, c), NULL);
+}
+
+/* Like cx_error_with, and says whether the error was shown, so that notes may follow it. */
+int cx_error_call(cx_parser *p, wasmicc_span sp, const char *msg, const char *a, const char *b, const char *c)
+{
+    const uint32_t before = p->diags != NULL ? p->diags->error_count : 0u;
+    cx_error_with(p, sp, msg, NULL, a, b, c);
+    return p->diags != NULL && p->diags->error_count > before;
 }
 
 /* Reports an error whose text and fix name a, b and c as %1, %2 and %3. */

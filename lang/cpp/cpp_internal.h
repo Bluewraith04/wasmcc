@@ -712,6 +712,9 @@ wasmicc_cx_sym *cx_find_declared_fn(cx_parser *p, const char *mname);
 void cx_add_friend_name(cx_parser *p, wasmicc_cx_class_info *ci, const char *name);
 void cx_add_friend_tmpl(cx_parser *p, wasmicc_cx_class_info *ci, cx_template_def *td);
 const char *cx_class_short_name(const wasmicc_cx_type *rec);
+int cx_error_call(cx_parser *p, wasmicc_span sp, const char *msg, const char *a, const char *b, const char *c);
+void cx_note_with(const cx_parser *p, wasmicc_span sp, const char *msg, const char *a, const char *b, const char *c);
+const char *cx_fill_in(const cx_parser *p, const char *text, const char *a, const char *b, const char *c);
 void cx_error_too_deep(cx_parser *p, wasmicc_span sp);
 int cx_range_names_tparam(const cx_parser *p, size_t start, size_t end);
 
@@ -735,6 +738,8 @@ wasmicc_cx_expr *cx_scalar_operand(
     cx_parser *p, wasmicc_cx_expr *e, const wasmicc_cx_type *other, wasmicc_span sp);
 void cx_fit_operands(cx_parser *p, wasmicc_c_binop op, wasmicc_cx_expr **io_l, wasmicc_cx_expr **io_r, wasmicc_span sp);
 wasmicc_cx_expr *cx_fit_operand(cx_parser *p, wasmicc_c_unop op, wasmicc_cx_expr *e, wasmicc_span sp);
+void cx_error_no_ctor(
+    cx_parser *p, const wasmicc_cx_type *rec, wasmicc_cx_expr *const *args, size_t acnt, int allow_explicit, wasmicc_span sp);
 wasmicc_cx_member *cx_select_class_ctor_ex(
     cx_parser *p, const wasmicc_cx_type *rec, wasmicc_cx_expr ***io_args, size_t *io_acnt,
     int allow_explicit, wasmicc_span sp);
@@ -834,11 +839,29 @@ int cx_match_spec_pattern(
     cx_parser *p, cx_template_def *primary, const cx_tmpl_spec *spec,
     const wasmicc_cx_targ_desc *concrete, size_t ccnt,
     wasmicc_cx_targ_desc **out_deduced, int *out_score, wasmicc_span sp);
+/* Why a function template gives no function for a call. */
+typedef enum cx_deduce_reason {
+    CXFAIL_TYPES = 0, /* no other reason: the types it makes are not valid */
+    CXFAIL_TARGS,     /* more template arguments than parameters: high */
+    CXFAIL_COUNT,     /* the number of arguments: low to high, or no limit when is_open */
+    CXFAIL_ARG,       /* argument at does not have the form of type first */
+    CXFAIL_CLASH,     /* parameter name would be both first and second */
+    CXFAIL_UNKNOWN    /* nothing tells what parameter name is */
+} cx_deduce_reason;
+
+typedef struct cx_deduce_fail {
+    cx_deduce_reason kind;
+    size_t at, low, high;
+    int is_open;
+    const char *name;
+    const wasmicc_cx_type *first, *second;
+} cx_deduce_fail;
+
 int cx_deduce_func_template(
     cx_parser *p, cx_template_def *td,
     const wasmicc_cx_targ_desc *exp_args, size_t exp_cnt,
     wasmicc_cx_expr *const *raw_args, size_t raw_acnt,
-    wasmicc_cx_targ_desc **out_args, size_t *out_cnt, wasmicc_span sp);
+    wasmicc_cx_targ_desc **out_args, size_t *out_cnt, cx_deduce_fail *why, wasmicc_span sp);
 int cx_deduce_from_func_type(
     cx_parser *p, cx_template_def *td, const wasmicc_cx_targ_desc *exp_args, size_t exp_cnt,
     const wasmicc_cx_type *fty, wasmicc_cx_targ_desc **out_args, size_t *out_cnt, wasmicc_span sp);
