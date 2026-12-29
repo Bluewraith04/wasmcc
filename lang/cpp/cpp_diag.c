@@ -186,6 +186,41 @@ void cx_error_too_deep(cx_parser *p, wasmicc_span sp)
     p->soft_mode = saved;
 }
 
+/* Adds a warning at sp, or, when a library is used wrongly, where that use is. */
+void cx_warn_use(cx_parser *p, wasmicc_span sp, const char *msg, const char *fix, const wasmicc_cx_type *a, const wasmicc_cx_type *b)
+{
+    const cx_inst_frame *from = p->inst;
+    const char *at, *bt;
+    if (p->soft_mode != CXSOFT_NONE || p->is_quiet || p->in_unevaluated > 0 || p->diags == NULL) return;
+    if (cx_in_library(p, sp)) {
+        while (from != NULL && cx_in_library(p, from->span)) from = from->outer;
+        if (from == NULL) return;
+        sp = from->span;
+    }
+    at = a != NULL ? cx_type_text(p, wasmicc_cx_type_unqual(p->arena, a)) : NULL;
+    bt = b != NULL ? cx_type_text(p, wasmicc_cx_type_unqual(p->arena, b)) : NULL;
+    msg = cx_fill_in(p, msg, at, bt, NULL);
+    if (wasmicc_diag_has(p->diags, p->diags->count, sp, msg)) return;
+    (void)wasmicc_diag_add(p->diags, WASMICC_DIAG_WARNING, sp, msg, fix != NULL ? cx_fill_in(p, fix, at, bt, NULL) : NULL);
+    emit_inst_notes(p, from);
+}
+
+/* Adds a warning about code that the user wrote. */
+void cx_warn(cx_parser *p, wasmicc_span sp, const char *msg, const char *fix, const wasmicc_cx_type *a, const wasmicc_cx_type *b)
+{
+    if (!cx_in_library(p, sp)) cx_warn_use(p, sp, msg, fix, a, b);
+}
+
+/* Warns when an object of class to is made from one of a derived class, whose other parts are lost. */
+void cx_warn_sliced(cx_parser *p, const wasmicc_cx_type *to, const wasmicc_cx_expr *from)
+{
+    const wasmicc_cx_type *ty = from->type;
+    if (!cx_type_is_record(to) || !cx_type_is_record(ty) || to->cls == NULL || wasmicc_cx_type_equal_unqual(to, ty)) return;
+    if (!to->cls->has_vtable && ty->c_type->size <= to->c_type->size) return; /* nothing is lost */
+    if (!cx_is_derived(p, ty, to)) return;
+    cx_warn(p, from->span, "this copies only the '%1' part of '%2'", "use a reference or a pointer to '%1'", to, ty);
+}
+
 static uint32_t cx_edit_dist(const char *a, const char *b)
 {
     size_t la = strlen(a), lb = strlen(b);
@@ -548,6 +583,8 @@ const char *cx_number_text(const cx_parser *p, uint32_t n)
     return cx_join(p, digits + at, "", "");
 }
 
+static const wasmicc_cx_sym *find_similar_sym(const cx_parser *p, const char *name);
+
 /* The scoped enum that has an enumerator of this name and can be seen from here. */
 static const wasmicc_cx_type *enum_with(const cx_parser *p, const char *name)
 {
@@ -566,17 +603,99 @@ static const wasmicc_cx_type *enum_with(const cx_parser *p, const char *name)
     return NULL;
 }
 
+/* Says whether scope s itself declares name. */
+static int declares(const cx_scope *s, const char *name)
+{
+    size_t i;
+    if (cx_lookup_sym_in(s, name) != NULL) return 1;
+    for (i = 0u; i < s->tag_count; ++i) if (s->tags[i].name != NULL && strcmp(s->tags[i].name, name) == 0) return 1;
+    for (i = 0u; i < s->template_count; ++i) if (strcmp(s->templates[i]->name, name) == 0) return 1;
+    return 0;
+}
+
+/* Says whether names of std are used here without "std::". */
+static int opens_std(const cx_parser *p, const cx_namespace *std_ns)
+{
+    const cx_scope *s;
+    size_t i;
+    for (s = p->scope; s != NULL; s = s->parent) {
+        for (i = 0u; i < s->using_ns_count; ++i) if (s->using_ns[i] == std_ns) return 1;
+    }
+    return 0;
+}
+
+/* Reports a name of the standard library whose header is missing, once for each header; 0 when it is not such a name. */
+int cx_error_missing_header(cx_parser *p, const char *name, int is_qualified, wasmicc_span sp)
+{
+    const cx_namespace *std_ns = cx_lookup_ns_unqual(p, "std");
+    const cx_std_names *known = cx_find_std_name(name);
+    size_t i;
+    const char **list, *header;
+    if (known == NULL || (std_ns != NULL && declares(std_ns->scope, name))) return 0;
+    header = known->header;
+    if (p->soft_mode == CXSOFT_NONE && !p->is_quiet) {
+        for (i = 0u; i < p->missing_header_count; ++i) {
+            if (strcmp(p->missing_headers[i], header) != 0) continue;
+            p->is_quiet = 1;
+            return 1;
+        }
+        list = (const char **)wasmicc_arena_alloc(p->arena, (i + 1u) * sizeof(*list));
+        if (i > 0u) memcpy(list, p->missing_headers, i * sizeof(*list));
+        list[p->missing_header_count++] = header;
+        p->missing_headers = list;
+    }
+    cx_error_with(p, sp, is_qualified ? "'std::%1' is not declared" : "use of undeclared identifier '%1'",
+                  is_qualified || known->is_global || (std_ns != NULL && opens_std(p, std_ns))
+                      ? "add '#include <%2>'" : "add '#include <%2>' and write 'std::%1'",
+                  name, header, NULL);
+    return 1;
+}
+
+/* Says whether the program uses the unknown name at sp in the way that the library's name is used. */
+static int fits_std_name(const cx_parser *p, const char *name, wasmicc_span sp)
+{
+    const cx_std_names *known = cx_find_std_name(name);
+    size_t k = p->pos + 1u < p->count ? p->pos + 1u : p->pos;
+    if (known != NULL && known->use != CXSTD_CALLED) return known->use == CXSTD_ANYWHERE;
+    while (k > 0u && (p->toks[k].span.file_id != sp.file_id || p->toks[k].span.offset != sp.offset)) {
+        k--;
+    }
+    return p->toks[k + 1u].kind == WASMICC_TOK_IDENT || cx_punct_at(p, k + 1u, WASMICC_CPPPUNCT_LPAREN) ||
+           cx_punct_at(p, k + 1u, WASMICC_CPPPUNCT_LT);
+}
+
 /* Reports a name that nothing declares, with a likely fix when there is one. */
 void cx_error_undeclared(cx_parser *p, const char *name, wasmicc_span sp)
 {
     const wasmicc_cx_type *en;
+    const wasmicc_cx_sym *like;
+    const cx_namespace *std_ns = NULL;
     const char *near = NULL, *fix = NULL;
+    int is_in_std = 0;
     if (p->soft_mode == CXSOFT_NONE && !p->is_quiet) {
+        const wasmicc_cx_sym *seen = cx_lookup_sym(p, name);
+        if (seen != NULL && seen->is_missing) {
+            p->is_quiet = 1;
+            return;
+        }
         en = enum_with(p, name);
-        near = en != NULL ? en->tag : cx_find_similar_sym(p, name);
+        like = find_similar_sym(p, name);
+        std_ns = cx_lookup_ns_unqual(p, "std");
+        near = en != NULL ? en->tag : like != NULL ? like->name : NULL;
         if (near != NULL) fix = en != NULL ? "write '%2::%1'" : "did you mean '%2'?";
+        if (en == NULL && (like == NULL || cx_in_library(p, like->span) || cx_find_std_name(near) != NULL) && fits_std_name(p, name, sp)) {
+            is_in_std = std_ns != NULL && declares(std_ns->scope, name);
+            if (is_in_std) fix = "write 'std::%1'"; /* better than a name like it */
+            else if (cx_error_missing_header(p, name, 0, sp)) return;
+        }
     }
     cx_error_with(p, sp, "use of undeclared identifier '%1'", fix, name, near, NULL);
+    if (is_in_std) { /* go on as if the program said so */
+        cx_scope *here = p->scope;
+        p->scope = p->global_scope;
+        (void)cx_import_name(p, std_ns, name);
+        p->scope = here;
+    }
 }
 
 /* The name in ns that is most like name, or NULL. */
@@ -701,10 +820,11 @@ void cx_error_convert(cx_parser *p, const wasmicc_cx_type *to, const wasmicc_cx_
     cx_error_types(p, sp, "cannot convert '%1' to '%2'", fix, wasmicc_cx_type_unqual(p->arena, from), wasmicc_cx_type_unqual(p->arena, to));
 }
 
-const char *cx_find_similar_sym(const cx_parser *p, const char *name)
+/* The variable or function that can be seen here whose name is most like name, or NULL. */
+static const wasmicc_cx_sym *find_similar_sym(const cx_parser *p, const char *name)
 {
     const cx_scope *s;
-    const char *best = NULL;
+    const wasmicc_cx_sym *best = NULL;
     uint32_t best_d = 3u;
     size_t nlen = strlen(name);
     if (nlen < 2u) return NULL;
@@ -717,7 +837,7 @@ const char *cx_find_similar_sym(const cx_parser *p, const char *name)
             d = cx_edit_dist(name, cand);
             if (d < best_d && d <= (nlen <= 4u ? 1u : 2u)) {
                 best_d = d;
-                best = cand;
+                best = s->syms[i];
             }
         }
     }

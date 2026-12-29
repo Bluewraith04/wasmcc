@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { CPP_MISTAKES } from "./cpp_mistakes.mjs";
+import { CPP_MISTAKES, CPP_REPEATS, CPP_WARNINGS } from "./cpp_mistakes.mjs";
 
 function countSubstr(str, sub) {
     let n = 0;
@@ -361,6 +361,39 @@ function checkBacktraces(env) {
     });
 }
 
+/** Each program is valid and must give exactly these warnings. */
+function checkWarnings(env) {
+    CPP_WARNINGS.forEach(({ code, want }, i) => {
+        const { status, lines } = cppMessages(`warning_${i}`, code, env);
+        if (status !== 0 || lines.join("\n") !== want.join("\n")) {
+            env.fail(`diag_warning_${i}: expected\n${want.join("\n")}\ngot\n${lines.join("\n")}`);
+        }
+    });
+}
+
+/** A missing name must give one error, however often the program uses it. */
+function checkRepeats(env) {
+    CPP_REPEATS.forEach(({ code, want }, i) => {
+        const { status, lines } = cppMessages(`repeat_${i}`, code, env);
+        if (status === 0 || lines.join("\n") !== want.join("\n")) {
+            env.fail(`diag_repeat_${i}: expected\n${want.join("\n")}\ngot\n${lines.join("\n")}`);
+        }
+    });
+}
+
+/** Every header that a message names must declare the names it is given for. */
+function checkStdNames(env) {
+    const rows = [...fs.readFileSync("lang/cpp/cpp_std_names.c", "utf8").matchAll(/\{ "(\w+)", ([01]), CXSTD_\w+,((?:\s*"[^"]*")+) \}/g)];
+    if (rows.length < 40) env.fail(`diag_std_names: only ${rows.length} rows read`);
+    rows.forEach(([, header, isGlobal, texts], i) => {
+        const names = [...texts.matchAll(/"([^"]*)"/g)].map((m) => m[1]).join("").trim().split(" ");
+        const uses = names.map((n) => (n === "chrono" ? "namespace use = std::chrono;" : `using std::${n};`));
+        const plain = isGlobal === "1" ? `namespace plain {\n${names.map((n) => `using ::${n};`).join("\n")}\n}\n` : "";
+        const { status, lines } = cppMessages(`std_names_${i}`, `#include <${header}>\nnamespace known {\n${uses.join("\n")}\n}\n${plain}int main() { return 0; }\n`, env);
+        if (status !== 0) env.fail(`diag_std_names: <${header}>:\n${lines.join("\n")}`);
+    });
+}
+
 /** Each program has one mistake, which must give exactly one error: its place, its text, its fix and its notes. */
 function checkMistakes(env) {
     CPP_MISTAKES.forEach(({ code, message, fix, notes = [] }, i) => {
@@ -377,6 +410,9 @@ function checkMistakes(env) {
 export async function runDiagTests({ WASMICC, WASMICCPP, OUT_DIR, fail }) {
     checkMistakes({ WASMICCPP, OUT_DIR, fail });
     checkBacktraces({ WASMICCPP, OUT_DIR, fail });
+    checkWarnings({ WASMICCPP, OUT_DIR, fail });
+    checkRepeats({ WASMICCPP, OUT_DIR, fail });
+    checkStdNames({ WASMICCPP, OUT_DIR, fail });
     {
         const { lines } = cppMessages("cpp_macro", "#define ADD(x) ((x) + unknown_sym)\nint main() {\n    return ADD(1);\n}\n", { WASMICCPP, OUT_DIR });
         const want = ["3:12: error: use of undeclared identifier 'unknown_sym'", "1:23: note: expanded from macro defined here"];

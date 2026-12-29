@@ -1,5 +1,6 @@
 #include "cpp_elab.h"
 #include "c_build.h"
+#include "c_parser.h"
 #include "cpp_internal.h"
 
 #include <string.h>
@@ -50,6 +51,8 @@ static wasmicc_c_sym *elab_sym(wasmicc_arena *arena, wasmicc_cx_sym *sym)
     cs->is_static = sym->is_static;
     cs->is_extern = sym->is_extern;
     cs->is_weak = (!sym->is_static && sym->is_inline) ? 1 : 0;
+    cs->is_noreturn = sym->is_noreturn;
+    cs->is_internal = cname != NULL && cname[0] == '_';
     cs->is_constexpr = sym->is_constexpr;
     cs->has_const_int = sym->has_const_int;
     cs->const_int_val = sym->const_int_val;
@@ -416,6 +419,12 @@ static void flatten_init_list(
     }
 }
 
+/* Exempts a variable that gets its value in a way the warnings do not follow. */
+static void no_warnings_for(wasmicc_c_expr *e)
+{
+    if (e != NULL && e->kind == WASMICC_CEXPR_IDENT && e->as.ident.sym != NULL) e->as.ident.sym->is_internal = 1;
+}
+
 static wasmicc_c_expr *build_expr(elab_ctx *ec, const wasmicc_cx_expr *e)
 {
     wasmicc_arena *arena = ec->arena;
@@ -536,6 +545,7 @@ static wasmicc_c_expr *build_expr(elab_ctx *ec, const wasmicc_cx_expr *e)
         res = wasmicc_c_new_expr(arena, WASMICC_CEXPR_VA_START, e->span);
         res->type = cty;
         res->as.va_op.ap = elab_expr(ec, e->as.va_op.ap);
+        no_warnings_for(res->as.va_op.ap);
         res->as.va_op.arg2 = elab_expr(ec, e->as.va_op.arg2);
         return res;
     case WASMICC_CXEXPR_VA_ARG:
@@ -554,6 +564,7 @@ static wasmicc_c_expr *build_expr(elab_ctx *ec, const wasmicc_cx_expr *e)
         res = wasmicc_c_new_expr(arena, WASMICC_CEXPR_VA_COPY, e->span);
         res->type = cty;
         res->as.va_op.ap = elab_expr(ec, e->as.va_op.ap);
+        no_warnings_for(res->as.va_op.ap);
         res->as.va_op.arg2 = elab_expr(ec, e->as.va_op.arg2);
         return res;
     case WASMICC_CXEXPR_INIT_LIST: {
@@ -705,6 +716,7 @@ static wasmicc_c_stmt *elab_stmt(elab_ctx *ec, const wasmicc_cx_stmt *s)
         cs = wasmicc_c_new_stmt(arena, WASMICC_CSTMT_SWITCH, s->span);
         cs->as.switch_stmt.expr = elab_expr(ec, s->as.switch_stmt.expr);
         cs->as.switch_stmt.body = elab_stmt(ec, s->as.switch_stmt.body);
+        cs->as.switch_stmt.covers_all = s->as.switch_stmt.covers_all;
         return cs;
     case WASMICC_CXSTMT_CASE:
         cs = wasmicc_c_new_stmt(arena, WASMICC_CSTMT_CASE, s->span);
@@ -726,8 +738,24 @@ static wasmicc_c_stmt *elab_stmt(elab_ctx *ec, const wasmicc_cx_stmt *s)
     }
 }
 
+/* Adds the warnings about the functions the user wrote; a template gives each of them once. */
+static void warn_functions(const wasmicc_source_mgr *src, wasmicc_diag_list *diags, const wasmicc_c_tu *tu)
+{
+    size_t i, k, n;
+    for (i = 0u; i < tu->decl_count; ++i) {
+        const size_t before = diags->count;
+        if (wasmicc_source_is_library(src, tu->decls[i]->span)) continue;
+        wasmicc_c_warn_function(diags, tu, tu->decls[i]);
+        for (k = n = before; k < diags->count; ++k) {
+            if (!wasmicc_diag_has(diags, n, diags->items[k].span, diags->items[k].message)) diags->items[n++] = diags->items[k];
+        }
+        diags->count = n;
+    }
+}
+
 int wasmicc_cx_elaborate(
     wasmicc_arena *arena,
+    const wasmicc_source_mgr *src,
     wasmicc_diag_list *diags,
     const wasmicc_cx_tu *cx_tu,
     wasmicc_c_tu *out_c_tu
@@ -757,7 +785,7 @@ int wasmicc_cx_elaborate(
         cd->export_name = sd->export_name;
         cd->import_module = sd->import_module;
         cd->import_name = sd->import_name;
-        cd->is_noreturn = sd->is_noreturn;
+        cd->is_noreturn = sd->sym != NULL && sd->sym->is_noreturn;
         cd->is_init = sd->is_init;
         if (sd->kind == WASMICC_CXDECL_FUNC) {
             const wasmicc_cx_type *ret = sd->sym != NULL && sd->sym->type != NULL ? sd->sym->type->ret : NULL;
@@ -782,6 +810,7 @@ int wasmicc_cx_elaborate(
         out_c_tu->decls[i] = cd;
     }
 
+    if (diags != NULL && wasmicc_diag_error_count(diags) == 0u) warn_functions(src, diags, out_c_tu);
     return diags == NULL || wasmicc_diag_error_count(diags) == 0u;
 }
 

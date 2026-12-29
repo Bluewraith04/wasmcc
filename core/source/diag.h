@@ -43,6 +43,8 @@ int wasmicc_diag_add(
     const char *message,
     const char *fix
 );
+/* Says whether one of the first count diagnostics has this place and message. */
+int wasmicc_diag_has(const wasmicc_diag_list *list, size_t count, wasmicc_span span, const char *message);
 size_t wasmicc_diag_count(const wasmicc_diag_list *list);
 uint32_t wasmicc_diag_error_count(const wasmicc_diag_list *list);
 const wasmicc_diag *wasmicc_diag_get(const wasmicc_diag_list *list, size_t index);

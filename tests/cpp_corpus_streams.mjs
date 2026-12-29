@@ -5133,4 +5133,87 @@ int main() {
 }
 `,
     }),
+    tut({
+        id: "t_assign_by_name", title: "T344: generated assignment operators called by name",
+        code: c`#include <cstdio>
+#include <string>
+#include <type_traits>
+struct Point { int x, y; };
+struct Named : Point {
+    char tag = 'n';
+    Named(int a, int b, char t) : Point{a, b}, tag(t) {}
+    Named(const Named &o) = default;
+    Named &operator=(const Named &o) { Point::operator=(o); tag = o.tag; return *this; }
+};
+struct Shape {
+    int sides = 0;
+    virtual int id() const { return 1; }
+    virtual ~Shape() {}
+};
+struct Box : Shape {
+    int w = 0;
+    int id() const override { return 2; }
+    Box &operator=(const Box &o) { this->Shape::operator=(o); w = o.w; return *this; }
+};
+union Cell { int i; char c[8]; };
+struct Text { std::string s; };
+template <class T> struct Wrap : T {
+    Wrap &operator=(const T &t) { T::operator=(t); return *this; }
+};
+struct Self { int v; void take(const Self &o) { operator=(o); } };
+int main() {
+    Named a(1, 2, 'a'), b(3, 4, 'b');
+    a = b;
+    std::printf("%d %d %c\\n", a.x, a.y, a.tag);
+    Box p, q;
+    q.sides = 4;
+    q.w = 9;
+    p = q;
+    std::printf("%d %d %d\\n", p.sides, p.w, p.id());
+    Point u{1, 1}, v{5, 6};
+    (u.operator=(v)).x += 1;
+    Point *w = &v;
+    w->operator=({7, 8});
+    std::printf("%d %d %d %d\\n", u.x, u.y, v.x, v.y);
+    Cell c1, c2;
+    c1.c[7] = 'z';
+    c2.operator=(c1);
+    std::printf("%c\\n", c2.c[7]);
+    Text s{"one"}, t{"two"};
+    s.operator=(t);
+    s.operator=(Text{"three"});
+    std::printf("%s %s\\n", s.s.c_str(), t.s.c_str());
+    Wrap<Point> wp;
+    wp = Point{10, 11};
+    Self m{1}, n{2};
+    m.take(n);
+    std::printf("%d %d %d\\n", wp.x, wp.y, m.v);
+    std::printf("%d %d\\n", (int)std::is_trivially_copyable<Point>::value, (int)std::is_trivially_copyable<Cell>::value);
+}
+`,
+    }),
+    tut({
+        id: "t_never_returns", title: "T345: functions that never return, and switches over a whole enum",
+        code: c`#include <cstdio>
+#include <cstdlib>
+[[noreturn]] void stop(int code) { std::printf("stop %d\\n", code); std::exit(code); }
+template <class T> [[noreturn]] void fail(T v) { stop((int)v); }
+struct Log { [[noreturn]] static void quit(int c) { stop(c); } };
+enum class Kind { low, mid, high };
+int weight(Kind k) {
+    switch (k) {
+    case Kind::low: return 1;
+    case Kind::mid: return 5;
+    case Kind::high: return 9;
+    }
+}
+int positive(int v) { if (v > 0) return v; Log::quit(3); }
+double half(double v) { if (v > 1) return v / 2; fail(4.5); }
+int main() {
+    std::printf("%d %d %d\\n", weight(Kind::low), weight(Kind::mid), weight(Kind::high));
+    std::printf("%d %.1f\\n", positive(2), half(5));
+    half(0.5);
+}
+`,
+    }),
 ];

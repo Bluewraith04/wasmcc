@@ -73,7 +73,7 @@ static int wasmicc_cpp_compile_to_ir(const wasmicc_compile_req *req, wasmicc_ir_
     if (!wasmicc_cx_parse(req->arena, req->src, req->diags, toks, tok_count, &cx_tu)) {
         return 0;
     }
-    if (!wasmicc_cx_elaborate(req->arena, req->diags, &cx_tu, &c_tu)) {
+    if (!wasmicc_cx_elaborate(req->arena, req->src, req->diags, &cx_tu, &c_tu)) {
         return 0;
     }
     return wasmicc_c_lower(req->arena, req->diags, &c_tu, req->debug_info, req->trap_signed_overflow, out_mod);

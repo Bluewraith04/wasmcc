@@ -1456,6 +1456,41 @@ static void defer_special_body(
     fn->fn_body = b;
 }
 
+/* Gives rec, whose objects are copied as plain data, an operator= that the program can call by that name. */
+void cx_need_named_assign(cx_parser *p, const wasmicc_cx_type *rec, const char *name, wasmicc_span sp)
+{
+    const wasmicc_cx_type *ptys[2], *ret;
+    wasmicc_cx_type *own;
+    wasmicc_cx_class_info *ci;
+    wasmicc_cx_member *cm;
+    wasmicc_cx_sym *fn;
+    if (name == NULL || strcmp(name, "operator=") != 0 || !cx_type_is_record(rec)) return;
+    own = (wasmicc_cx_type *)(rec->unqual_self != NULL ? rec->unqual_self : rec);
+    ci = own->cls;
+    if (ci == NULL || cx_find_class_member(own, name, -1) != NULL) return;
+    ret = wasmicc_cx_type_lref(p->arena, own);
+    ptys[0] = wasmicc_cx_type_ptr(p->arena, own);
+    ptys[1] = wasmicc_cx_type_lref(p->arena, wasmicc_cx_type_qual(p->arena, own, 1, 0));
+    cm = cx_add_class_member(p, ci);
+    if (cm == NULL) return;
+    fn = (wasmicc_cx_sym *)wasmicc_arena_calloc(p->arena, 1u, sizeof(wasmicc_cx_sym));
+    cm->kind = WASMICC_CXMEM_METHOD;
+    cm->access = WASMICC_CXACC_PUBLIC;
+    cm->name = name;
+    cm->type = wasmicc_cx_type_func(p->arena, ret, &ptys[1], 1u, 0);
+    cm->sym = fn;
+    cm->is_defaulted = 1;
+    fn->name = name;
+    fn->mangled_name = wasmicc_cx_mangle_method(p->arena, ci->ns_parts, ci->ns_count, 0, 0, name, cm->type);
+    fn->type = wasmicc_cx_type_func(p->arena, ret, ptys, 2u, 0);
+    fn->kind = WASMICC_CXSYM_FUNC;
+    fn->is_inline = 1;
+    fn->is_member_func = 1;
+    defer_special_body(p, own, fn, 0, 0, sp);
+    ((cx_fn_body *)fn->fn_body)->scope = (cx_scope *)ci->scope;
+    ((cx_fn_body *)fn->fn_body)->ns = (cx_namespace *)ci->def_ns;
+}
+
 /* Writes the body that defer_special_body kept. */
 void cx_write_special_body(cx_parser *p, const cx_fn_body *b)
 {

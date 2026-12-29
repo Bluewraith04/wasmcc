@@ -17,4 +17,7 @@ int wasmicc_c_parse(
     wasmicc_c_tu *out_tu
 );
 
+/* Adds the warnings about the body of function d. */
+void wasmicc_c_warn_function(wasmicc_diag_list *diags, const wasmicc_c_tu *tu, const wasmicc_c_decl *d);
+
 #endif /* WASMICC_C_PARSER_H */

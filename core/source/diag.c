@@ -113,6 +113,16 @@ int wasmicc_diag_add(
     return 1;
 }
 
+int wasmicc_diag_has(const wasmicc_diag_list *list, size_t count, wasmicc_span span, const char *message)
+{
+    size_t i;
+    for (i = 0u; i < count; ++i) {
+        const wasmicc_diag *d = &list->items[i];
+        if (d->span.file_id == span.file_id && d->span.offset == span.offset && strcmp(d->message, message) == 0) return 1;
+    }
+    return 0;
+}
+
 size_t wasmicc_diag_count(const wasmicc_diag_list *list)
 {
     return list != NULL ? list->count : 0u;

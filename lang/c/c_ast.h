@@ -47,6 +47,8 @@ typedef struct wasmicc_c_sym {
     int is_static;
     int is_extern;
     int is_weak;
+    int is_noreturn; /* a call to this function never comes back */
+    int is_internal; /* made by the compiler, so no warning names it */
     int is_constexpr;
     int has_const_int;
     int64_t const_int_val;
@@ -307,6 +309,7 @@ struct wasmicc_c_stmt {
         struct {
             wasmicc_c_expr *expr;
             wasmicc_c_stmt *body;
+            int covers_all; /* the cases name every value */
         } switch_stmt;
         struct {
             int64_t val;

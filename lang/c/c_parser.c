@@ -2840,7 +2840,10 @@ static wasmicc_c_stmt *parse_stmt(wasmicc_c_parser *p)
 
 /* ---------- Semantic warnings pass (FR-DIAG-06) ---------- */
 
+struct wasmicc_warn_ctx;
+
 static int stmt_always_returns(const wasmicc_c_tu *tu, const wasmicc_c_stmt *s);
+static void warn_check_stmt(struct wasmicc_warn_ctx *w, const wasmicc_c_stmt *s);
 typedef struct wasmicc_warn_ctx {
     wasmicc_diag_list *diags;
     const wasmicc_c_tu *tu;
@@ -2938,13 +2941,9 @@ static void warn_check_expr(wasmicc_warn_ctx *w, const wasmicc_c_expr *e)
                 warn_check_expr(w, e->as.binary.lhs);
             }
         } else if (e->as.binary.op == WASMICC_CBIN_LOGAND || e->as.binary.op == WASMICC_CBIN_LOGOR) {
-            uint8_t saved[256];
+            /* The right side may not run, but what follows is mostly written for when it did. */
             warn_check_expr(w, e->as.binary.lhs);
-            if (w->count > 0u) memcpy(saved, w->state, w->count);
             warn_check_expr(w, e->as.binary.rhs);
-            for (i = 0u; i < w->count; ++i) {
-                if (saved[i] == 0u && w->state[i] == 1u) w->state[i] = 0u;
-            }
         } else {
             warn_check_expr(w, e->as.binary.lhs);
             warn_check_expr(w, e->as.binary.rhs);
@@ -2989,9 +2988,21 @@ static void warn_check_expr(wasmicc_warn_ctx *w, const wasmicc_c_expr *e)
     case WASMICC_CEXPR_COMPOUND_LIT:
         warn_check_expr(w, e->as.compound_lit.init);
         break;
+    case WASMICC_CEXPR_STMT_EXPR:
+        for (i = 0u; i < e->as.stmt_expr.stmt_count; ++i) {
+            warn_check_stmt(w, e->as.stmt_expr.stmts[i]);
+        }
+        warn_check_expr(w, e->as.stmt_expr.result);
+        break;
     default:
         break;
     }
+}
+
+static int is_always_true(const wasmicc_c_expr *cond)
+{
+    int64_t v;
+    return wasmicc_c_eval_int(cond, &v) && v != 0;
 }
 
 static void warn_check_stmt(wasmicc_warn_ctx *w, const wasmicc_c_stmt *s)
@@ -3013,7 +3024,7 @@ static void warn_check_stmt(wasmicc_warn_ctx *w, const wasmicc_c_stmt *s)
             warn_check_expr(w, s->as.var_decl.init);
         }
         if (sym != NULL && sym->kind == WASMICC_CSYM_LOCAL &&
-            !sym->is_static && !sym->is_extern && !sym->addr_taken &&
+            !sym->is_static && !sym->is_extern && !sym->addr_taken && !sym->is_internal &&
             sym->vla_len_expr == NULL && wasmicc_c_type_is_scalar(sym->type) &&
             w->count < 256u) {
             w->locals[w->count] = sym;
@@ -3056,6 +3067,7 @@ static void warn_check_stmt(wasmicc_warn_ctx *w, const wasmicc_c_stmt *s)
         warn_check_expr(w, s->as.while_stmt.cond);
         if (w->count > 0u) memcpy(pre, w->state, w->count);
         warn_check_stmt(w, s->as.while_stmt.body);
+        if (is_always_true(s->as.while_stmt.cond)) break; /* the body runs at least once */
         for (i = 0u; i < w->count; ++i) {
             if (w->state[i] != 2u) w->state[i] = pre[i];
         }
@@ -3072,6 +3084,7 @@ static void warn_check_stmt(wasmicc_warn_ctx *w, const wasmicc_c_stmt *s)
         if (w->count > 0u) memcpy(pre, w->state, w->count);
         warn_check_stmt(w, s->as.for_stmt.body);
         warn_check_expr(w, s->as.for_stmt.step);
+        if (s->as.for_stmt.cond == NULL || is_always_true(s->as.for_stmt.cond)) break;
         for (i = 0u; i < w->count; ++i) {
             if (w->state[i] != 2u) w->state[i] = pre[i];
         }
@@ -3159,10 +3172,17 @@ static int expr_is_noreturn_call(const wasmicc_c_tu *tu, const wasmicc_c_expr *e
     size_t i;
     if (e == NULL) return 0;
     if (e->kind == WASMICC_CEXPR_BUILTIN_TRAP) return 1;
+    if (e->kind == WASMICC_CEXPR_STMT_EXPR) {
+        for (i = 0u; i < e->as.stmt_expr.stmt_count; ++i) {
+            if (stmt_always_returns(tu, e->as.stmt_expr.stmts[i])) return 1;
+        }
+        return expr_is_noreturn_call(tu, e->as.stmt_expr.result);
+    }
     if (e->kind != WASMICC_CEXPR_CALL || e->as.call.callee == NULL ||
         e->as.call.callee->kind != WASMICC_CEXPR_IDENT || e->as.call.callee->as.ident.sym == NULL) {
         return 0;
     }
+    if (e->as.call.callee->as.ident.sym->is_noreturn) return 1;
     name = e->as.call.callee->as.ident.sym->name;
     if (name == NULL) return 0;
     for (i = 0u; i < sizeof(names) / sizeof(names[0]); ++i) {
@@ -3215,11 +3235,32 @@ static int stmt_always_returns(const wasmicc_c_tu *tu, const wasmicc_c_stmt *s)
                !stmt_has_own_break(s->as.for_stmt.body);
     case WASMICC_CSTMT_SWITCH:
         /* Cases fall through to the next, so the body's end decides, unless a break leaves early. */
-        return stmt_has_default(s->as.switch_stmt.body) &&
+        return (s->as.switch_stmt.covers_all || stmt_has_default(s->as.switch_stmt.body)) &&
                !stmt_has_own_break(s->as.switch_stmt.body) &&
                stmt_always_returns(tu, s->as.switch_stmt.body);
     default:
         return 0;
+    }
+}
+
+void wasmicc_c_warn_function(wasmicc_diag_list *diags, const wasmicc_c_tu *tu, const wasmicc_c_decl *d)
+{
+    wasmicc_warn_ctx w;
+    if (d == NULL || d->kind != WASMICC_CDECL_FUNC || d->body == NULL) return;
+    memset(&w, 0, sizeof(w));
+    w.diags = diags;
+    w.tu = tu;
+    warn_check_stmt(&w, d->body);
+    if (d->sym != NULL && d->sym->type != NULL &&
+        d->sym->type->kind == WASMICC_CTYPE_FUNC &&
+        d->sym->type->ret != NULL &&
+        d->sym->type->ret->kind != WASMICC_CTYPE_VOID &&
+        !d->is_noreturn &&
+        (d->sym->name == NULL || strcmp(d->sym->name, "main") != 0) &&
+        !stmt_always_returns(tu, d->body)) {
+        wasmicc_diag_add(
+            diags, WASMICC_DIAG_WARNING, d->span,
+            "non-void function does not return a value in all control paths", NULL);
     }
 }
 
@@ -3228,25 +3269,7 @@ static void check_tu_warnings(wasmicc_diag_list *diags, const wasmicc_c_tu *tu)
     size_t i;
     if (diags == NULL || tu == NULL) return;
     for (i = 0u; i < tu->decl_count; ++i) {
-        const wasmicc_c_decl *d = tu->decls[i];
-        if (d != NULL && d->kind == WASMICC_CDECL_FUNC && d->body != NULL) {
-            wasmicc_warn_ctx w;
-            memset(&w, 0, sizeof(w));
-            w.diags = diags;
-            w.tu = tu;
-            warn_check_stmt(&w, d->body);
-            if (d->sym != NULL && d->sym->type != NULL &&
-                d->sym->type->kind == WASMICC_CTYPE_FUNC &&
-                d->sym->type->ret != NULL &&
-                d->sym->type->ret->kind != WASMICC_CTYPE_VOID &&
-                !d->is_noreturn &&
-                (d->sym->name == NULL || strcmp(d->sym->name, "main") != 0) &&
-                !stmt_always_returns(tu, d->body)) {
-                wasmicc_diag_add(
-                    diags, WASMICC_DIAG_WARNING, d->span,
-                    "non-void function does not return a value in all control paths", NULL);
-            }
-        }
+        wasmicc_c_warn_function(diags, tu, tu->decls[i]);
     }
 }
 

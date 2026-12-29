@@ -1419,17 +1419,12 @@ wasmicc_cx_expr *cx_convert_arg(cx_parser *p, const wasmicc_cx_type *pt, wasmicc
 
 /* Says why candidate c does not fit the call. */
 static void report_misfit(
-    cx_parser *p, const call_cand *c, const wasmicc_cx_type *obj_ty, wasmicc_cx_expr *const *args, size_t acnt, wasmicc_span sp)
+    cx_parser *p, const call_cand *c, wasmicc_cx_expr *const *args, size_t acnt, wasmicc_span sp)
 {
     const wasmicc_cx_sym *s = c->sym;
     const size_t given = acnt - c->skip, params = c->fty->param_count - c->off;
     const size_t req = needed_args(s, params);
     size_t want, k;
-    if (s->is_member_func && obj_ty != NULL && obj_ty->is_const && !s->is_const_method) {
-        cx_error_with(p, sp, "'%1' can change its object, but this object is const",
-                      "declare '%1' const if it changes nothing", s->name, NULL, NULL);
-        return;
-    }
     if (given < req || (given > params && !c->fty->is_variadic)) {
         const char *msg = count_text(req, params, c->fty->is_variadic, given, &want);
         cx_error_with(p, sp, msg, NULL, s->name, cx_number_text(p, (uint32_t)want), cx_number_text(p, (uint32_t)given));
@@ -1451,6 +1446,28 @@ static void report_misfit(
     cx_error_with(p, sp, "'%1' does not take these arguments", NULL, s->name, NULL, NULL);
 }
 
+/* Reports a call that fails only because the object is const; 0 when it fails for another reason. */
+static int report_const_object(cx_parser *p, const call_set *set, const char *op, const wasmicc_cx_type *obj_ty, wasmicc_span sp)
+{
+    const wasmicc_cx_type *rec = obj_ty;
+    const wasmicc_cx_member *at;
+    const wasmicc_cx_sym *s = NULL;
+    const char *fix = "declare '%1' const if it changes nothing";
+    size_t i;
+    if (rec == NULL || !rec->is_const || rec->cls == NULL) return 0;
+    for (i = 0u; i < set->cnt; ++i) {
+        s = set->v[i].sym;
+        if (s == NULL || !s->is_member_func || s->is_const_method) return 0;
+    }
+    if (s == NULL) return 0;
+    if (cx_in_library(p, s->span)) {
+        at = op != NULL && strcmp(op, "[]") == 0 ? cx_find_class_member(rec, "at", WASMICC_CXMEM_METHOD) : NULL;
+        fix = at != NULL ? "use 'at'" : NULL;
+    }
+    cx_error_with(p, sp, "'%1' can change its object, but this object is const", fix, op != NULL ? op : s->name, NULL, NULL);
+    return 1;
+}
+
 /* Reports a call that no function of set fits; op is the operator when it was not written as a call. */
 static void report_no_match(
     cx_parser *p, const call_set *set, const char *op, const wasmicc_cx_type *obj_ty, wasmicc_cx_expr *const *args, size_t acnt, wasmicc_span sp)
@@ -1466,9 +1483,11 @@ static void report_no_match(
     }
     if (p->soft_mode != CXSOFT_NONE || p->is_quiet) {
         cx_error_always(p, sp, "", NULL);
+    } else if (report_const_object(p, set, op, obj_ty, sp)) {
+        return;
     } else if (set->cnt == 1u && set->tmpls == NULL && set->v[0].sym != NULL && set->v[0].fty != NULL &&
                set->v[0].fty->kind == WASMICC_CX_FUNC && op == NULL) {
-        report_misfit(p, &set->v[0], obj_ty, args, acnt, sp);
+        report_misfit(p, &set->v[0], args, acnt, sp);
     } else {
         name_failed_call(p, set, op, obj_ty, args, acnt, sp);
     }
@@ -1482,7 +1501,7 @@ static wasmicc_cx_expr *resolve_set(
     size_t i, k;
     const call_cand *best;
     const cx_ics *best_ics;
-    int ambiguous = 0;
+    int ambiguous = 0, keeps_copy;
     wasmicc_cx_sym *chosen;
     const wasmicc_cx_type *fty;
     size_t param_off, total_acnt;
@@ -1503,6 +1522,8 @@ static wasmicc_cx_expr *resolve_set(
         note_equals(p, set, best, raw_acnt);
     }
     chosen = best->sym;
+    keeps_copy = chosen->is_member_func && cx_in_library(p, chosen->span) && /* such as push_back */
+                 (strncmp(chosen->name, "push", 4u) == 0 || strcmp(chosen->name, "insert") == 0);
     best_ics = best->ics + best->skip;
     raw_args += best->skip;
     raw_acnt -= best->skip;
@@ -1540,6 +1561,7 @@ static wasmicc_cx_expr *resolve_set(
     for (k = 0u; k < raw_acnt; ++k) {
         const wasmicc_cx_type *pt = (fty != NULL && (k + param_off) < fty->param_count)
             ? fty->params[k + param_off] : NULL;
+        if (keeps_copy && pt != NULL && wasmicc_cx_type_is_ref(pt)) cx_warn_sliced(p, wasmicc_cx_type_strip_ref(pt), raw_args[k]);
         final_args[k + param_off] = convert_arg(p, pt, raw_args[k], &best_ics[k]);
     }
     if (fty != NULL && param_off + raw_acnt < total_acnt && chosen->default_args != NULL) {

@@ -714,6 +714,16 @@ static void delete_object(
     const wasmicc_cx_type *rec = class_of(elem);
     wasmicc_cx_sym *dtor = rec != NULL ? rec->cls->dtor_sym : NULL;
     usual_delete fn;
+    if (rec != NULL && rec->cls->has_vtable && !rec->cls->is_final && (dtor == NULL || !dtor->is_virtual)) {
+        const char *msg = "'%1' has virtual functions but no virtual destructor, so deleting it through this type destroys only the '%1' part";
+        const char *fix = "write 'virtual ~%1() = default;' in '%1'";
+        const wasmicc_cx_type *home = p->cur_class; /* std::unique_ptr deletes here */
+        if (!cx_in_library(p, sp)) cx_warn(p, sp, msg, fix, rec, NULL);
+        else if (home != NULL && home->tmpl_def != NULL && rec->cls->is_base &&
+                 strcmp(((const cx_template_def *)home->tmpl_def)->name, "default_delete") == 0) {
+            cx_warn_use(p, sp, msg, fix, rec, NULL);
+        }
+    }
     if (dtor != NULL && dtor->is_virtual && dtor->vslot >= 0) {
         wasmicc_cx_expr **args = new_args(p, 1u);
         args[0] = cx_ident_of(p, ptr, sp);

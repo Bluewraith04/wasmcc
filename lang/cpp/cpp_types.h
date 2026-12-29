@@ -102,6 +102,7 @@ struct wasmicc_cx_class_info {
     uint32_t base_offset;
     int is_final;
     int is_abstract;
+    int is_base; /* another class derives from it */
     int is_lambda;
     int is_captureless_lambda;
     int has_vtable;

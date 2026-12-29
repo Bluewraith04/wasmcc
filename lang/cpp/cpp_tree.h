@@ -47,6 +47,8 @@ typedef struct wasmicc_cx_sym {
     int is_extern;
     int is_inline;
     int is_extern_c;
+    int is_noreturn;
+    int is_missing; /* stands for a name that nothing declares, which was reported */
     int is_constexpr;
     int is_member_func;
     int is_const_method;
@@ -292,6 +294,7 @@ struct wasmicc_cx_stmt {
         struct {
             wasmicc_cx_expr *expr;
             wasmicc_cx_stmt *body;
+            int covers_all; /* the cases name every value of the enum */
         } switch_stmt;
         struct {
             int64_t val;
@@ -324,7 +327,6 @@ typedef struct wasmicc_cx_decl {
     size_t param_count;
     wasmicc_cx_stmt *body;
     wasmicc_cx_expr *init;
-    int is_noreturn;
     int is_init;
 } wasmicc_cx_decl;
 

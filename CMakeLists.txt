@@ -337,20 +337,21 @@ target_sources(wasmicc_cpp PRIVATE
     lang/cpp/cpp_class.c
     lang/cpp/cpp_constexpr.c
     lang/cpp/cpp_deduce.c
-    lang/cpp/cpp_init.c
-    lang/cpp/cpp_literal.c
-    lang/cpp/cpp_new.c
     lang/cpp/cpp_diag.c
     lang/cpp/cpp_elab.c
     lang/cpp/cpp_frontend.c
     lang/cpp/cpp_headers.c
+    lang/cpp/cpp_init.c
     lang/cpp/cpp_lambda.c
     lang/cpp/cpp_lex_tables.c
+    lang/cpp/cpp_literal.c
     lang/cpp/cpp_lookup.c
     lang/cpp/cpp_mangle.c
+    lang/cpp/cpp_new.c
     lang/cpp/cpp_outside.c
     lang/cpp/cpp_overload.c
     lang/cpp/cpp_parse.c
+    lang/cpp/cpp_std_names.c
     lang/cpp/cpp_template.c
     lang/cpp/cpp_traits.c
     lang/cpp/cpp_types.c

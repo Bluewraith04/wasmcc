@@ -358,6 +358,8 @@ typedef struct cx_parser {
     size_t body_pos; /* where the body of the function being read starts */
     int names_friend; /* the next declarator is a friend, whose name may have template arguments */
     int is_quiet; /* this statement has an error already; more would only follow from it */
+    const char **missing_headers; /* reported once each */
+    size_t missing_header_count;
     wasmicc_cx_sym **hidden_friends; /* functions known only from friend declarations */
     size_t hidden_friend_count;
     cx_outside_kind in_outside;
@@ -370,6 +372,7 @@ typedef struct cx_attrs {
     const char *export_name;
     const char *import_module;
     const char *import_name;
+    int is_noreturn;
 } cx_attrs;
 
 typedef struct cx_decl_specs {
@@ -587,6 +590,10 @@ void cx_error_with(
 void cx_error_types(
     cx_parser *p, wasmicc_span sp, const char *msg, const char *fix, const wasmicc_cx_type *a, const wasmicc_cx_type *b);
 void cx_error_undeclared(cx_parser *p, const char *name, wasmicc_span sp);
+int cx_error_missing_header(cx_parser *p, const char *name, int is_qualified, wasmicc_span sp);
+void cx_warn(cx_parser *p, wasmicc_span sp, const char *msg, const char *fix, const wasmicc_cx_type *a, const wasmicc_cx_type *b);
+void cx_warn_use(cx_parser *p, wasmicc_span sp, const char *msg, const char *fix, const wasmicc_cx_type *a, const wasmicc_cx_type *b);
+void cx_warn_sliced(cx_parser *p, const wasmicc_cx_type *to, const wasmicc_cx_expr *from);
 int cx_is_broken_type(const wasmicc_cx_type *ty);
 void cx_error_operands(
     cx_parser *p, wasmicc_span sp, const char *op, const wasmicc_cx_type *a, const wasmicc_cx_type *b);
@@ -598,7 +605,6 @@ void cx_error_const(cx_parser *p, const wasmicc_cx_expr *e, wasmicc_span sp);
 void cx_error_convert(cx_parser *p, const wasmicc_cx_type *to, const wasmicc_cx_expr *e, wasmicc_span sp);
 const char *cx_number_text(const cx_parser *p, uint32_t n);
 const wasmicc_cx_type *cx_unknown_type(const cx_parser *p);
-const char *cx_find_similar_sym(const cx_parser *p, const char *name);
 const char *cx_find_similar_in_ns(const cx_namespace *ns, const char *name);
 const char *cx_find_similar_member(const wasmicc_cx_type *rec, const char *name, int only_virtual);
 const char *cx_join(const cx_parser *p, const char *a, const char *b, const char *c);
@@ -612,6 +618,22 @@ cx_namespace *cx_ns_of_type(const cx_parser *p, const wasmicc_cx_type *ty, size_
 int cx_is_default_targ(cx_parser *p, const wasmicc_cx_type *cls, size_t k);
 void cx_soft_enter(cx_parser *p, cx_soft_ctx *ctx, cx_soft_mode mode);
 int cx_soft_leave(cx_parser *p, const cx_soft_ctx *ctx);
+
+/* cpp_std_names.c */
+typedef enum cx_std_use {
+    CXSTD_ANYWHERE,
+    CXSTD_CALLED,   /* without "std::", only in front of '(', '<' or another name */
+    CXSTD_QUALIFIED /* only with "std::", because programs use such names themselves */
+} cx_std_use;
+
+typedef struct cx_std_names {
+    const char *header;
+    int is_global;     /* a C header, whose names also work without "std::" */
+    cx_std_use use;    /* where a missing name is taken to be one of these */
+    const char *names; /* with a space before and after each */
+} cx_std_names;
+
+const cx_std_names *cx_find_std_name(const char *name);
 
 /* cpp_lambda.c */
 int cx_has_this(const cx_parser *p);
@@ -950,6 +972,7 @@ wasmicc_cx_member *cx_match_class_method_decl(
     const wasmicc_cx_type *rec, const char *name, const wasmicc_cx_type *fty,
     int is_const_m, int rq, int is_conv);
 void cx_default_member(cx_parser *p, wasmicc_cx_type *rec, wasmicc_cx_member *m, wasmicc_span sp);
+void cx_need_named_assign(cx_parser *p, const wasmicc_cx_type *rec, const char *name, wasmicc_span sp);
 void cx_write_special_body(cx_parser *p, const cx_fn_body *b);
 
 /* cpp_elab.c */

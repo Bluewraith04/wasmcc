@@ -1082,7 +1082,7 @@ static wasmicc_cx_type *ctad_from_ctors(
     int bd = 0;
     for (scan = td->spec_start; scan < td->spec_end && scan < p->count; ++scan) {
         cx_soft_ctx soft;
-        cx_declarator cdecl;
+        cx_declarator ctor_decl;
         cx_unify u;
         if (is_punct_tok(p, scan, WASMICC_CPPPUNCT_LBRACE)) bd++;
         else if (is_punct_tok(p, scan, WASMICC_CPPPUNCT_RBRACE) && bd > 0) bd--;
@@ -1095,10 +1095,10 @@ static wasmicc_cx_type *ctad_from_ctors(
         (void)cx_push_placeholder_scope(p, td, td->params, td->param_count, NULL, 0u, sp);
         p->pos = scan;
         p->pending_gt = 0;
-        cx_parse_declarator(p, wasmicc_cx_type_prim(WASMICC_CX_VOID), 0, &cdecl);
+        cx_parse_declarator(p, wasmicc_cx_type_prim(WASMICC_CX_VOID), 0, &ctor_decl);
         (void)cx_soft_leave(p, &soft);
         unify_init(&u, p, td->params, td->param_count, NULL);
-        if (ctad_try_ctor(&u, &cdecl, cargs, cacnt, as_list) && finish_deduction(&u, td, sp)) {
+        if (ctad_try_ctor(&u, &ctor_decl, cargs, cacnt, as_list) && finish_deduction(&u, td, sp)) {
             return cx_instantiate_class_template(p, td, u.ded, td->param_count, sp);
         }
     }

@@ -933,6 +933,10 @@ static void init_class(
         return;
     }
     cm = cx_select_class_ctor_ex(p, ty, &args, &acnt, allow_explicit, sp);
+    if (from_same && form == CXINIT_COPY && (cm == NULL || cm->type == NULL || cm->type->param_count == 0u ||
+                                             wasmicc_cx_type_equal_unqual(wasmicc_cx_type_strip_ref(cm->type->params[0]), uty))) {
+        cx_warn_sliced(p, uty, args[0]);
+    }
     if (cm != NULL && cm->sym != NULL) {
         for (k = 0u; listed && k < written && k < cm->type->param_count; ++k) {
             cx_check_narrowing(p, cm->type->params[k], args[k]);

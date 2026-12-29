@@ -1136,6 +1136,7 @@ wasmicc_cx_sym *cx_declare_func_template(
         sym->is_const_method = is_const_m;
         sym->ref_qual = rq;
         sym->is_deleted = is_deleted;
+        sym->is_noreturn = ds.attrs.is_noreturn;
         sym->default_args = decl.default_args;
         sym->default_arg_count = decl.param_count;
         add_inst(p, td, args, acnt)->func_sym = sym;
@@ -1182,7 +1183,7 @@ static void parse_free_fn_body(cx_parser *p, cx_fn_body *b)
     size_t k;
     d->kind = WASMICC_CXDECL_FUNC;
     d->sym = sym;
-    d->span = sym->span;
+    d->span = b->decl.span.file_id != WASMICC_FILE_INVALID ? b->decl.span : sym->span;
     d->param_count = fty->param_count;
     if (d->param_count > 0u) {
         d->params = (wasmicc_cx_sym **)wasmicc_arena_alloc(p->arena, d->param_count * sizeof(wasmicc_cx_sym *));
@@ -1744,6 +1745,7 @@ static void parse_explicit_func_spec(cx_parser *p, cx_template_def *list, size_t
     sym->span = sp;
     sym->is_inline = 1;
     sym->is_static = ds.is_static;
+    sym->is_noreturn = ds.attrs.is_noreturn;
     sym->is_constexpr = ds.is_constexpr;
     sym->default_args = decl.default_args;
     sym->default_arg_count = decl.param_count;
