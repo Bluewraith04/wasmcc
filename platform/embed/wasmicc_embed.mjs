@@ -47,6 +47,14 @@ export async function verifyPack(pack, manifestEntry) {
     return true;
 }
 
+/** What to say when the compiler itself failed; its instance cannot be used again. */
+function crashText(err) {
+    const text = err && err.message ? err.message : String(err);
+    return err instanceof RangeError || /stack/i.test(text)
+        ? "the compiler ran out of stack space: the program is nested too deeply"
+        : `the compiler stopped unexpectedly: ${text}`;
+}
+
 function createInProcessEngine(mod) {
     const enc = new TextEncoder();
     const dec = new TextDecoder();
@@ -76,6 +84,33 @@ function createInProcessEngine(mod) {
         exp.wasmicc_free(dp);
     };
 
+    const compileWith = (instance, userFiles, args) => {
+        const exp = instance.exports;
+        exp.wasmicc_reset();
+        for (const [p, b] of vfs.entries()) mountIntoVfs(exp, p, b);
+        for (const [p, v] of Object.entries(userFiles || {})) {
+            mountIntoVfs(exp, p, typeof v === "string" ? enc.encode(v) : new Uint8Array(v));
+        }
+        const parts = args.map((a) => enc.encode(a));
+        const total = parts.reduce((acc, p) => acc + p.length + 1, 0);
+        const ap = exp.wasmicc_alloc(total > 0 ? total : 1);
+        const buf = new Uint8Array(exp.memory.buffer, ap, total);
+        let off = 0;
+        for (const p of parts) { buf.set(p, off); off += p.length; buf[off++] = 0; }
+        const rc = exp.compile(ap, total);
+        exp.wasmicc_free(ap);
+        const ol = exp.wasmicc_output_len();
+        const op = exp.wasmicc_output_ptr();
+        const wasm = ol > 0 ? new Uint8Array(exp.memory.buffer.slice(op, op + ol)) : new Uint8Array(0);
+        const dl = exp.wasmicc_diag_json_len();
+        const dp = exp.wasmicc_diag_json_ptr();
+        const diags = JSON.parse(dec.decode(new Uint8Array(exp.memory.buffer, dp, dl)));
+        const el = exp.wasmicc_stderr_len();
+        const ep = exp.wasmicc_stderr_ptr();
+        const stderr = el > 0 ? dec.decode(new Uint8Array(exp.memory.buffer, ep, el)) : "";
+        return { ok: rc === 0, rc, wasm, diags, stderr };
+    };
+
     return {
         mountFiles(files) {
             for (const [k, v] of Object.entries(files)) {
@@ -91,30 +126,12 @@ function createInProcessEngine(mod) {
         },
         async compile(userFiles, args) {
             const instance = await ensureInst();
-            const exp = instance.exports;
-            exp.wasmicc_reset();
-            for (const [p, b] of vfs.entries()) mountIntoVfs(exp, p, b);
-            for (const [p, v] of Object.entries(userFiles || {})) {
-                mountIntoVfs(exp, p, typeof v === "string" ? enc.encode(v) : new Uint8Array(v));
+            try {
+                return compileWith(instance, userFiles, args);
+            } catch (err) {
+                inst = null;
+                throw new Error(crashText(err));
             }
-            const parts = args.map((a) => enc.encode(a));
-            const total = parts.reduce((acc, p) => acc + p.length + 1, 0);
-            const ap = exp.wasmicc_alloc(total > 0 ? total : 1);
-            const buf = new Uint8Array(exp.memory.buffer, ap, total);
-            let off = 0;
-            for (const p of parts) { buf.set(p, off); off += p.length; buf[off++] = 0; }
-            const rc = exp.compile(ap, total);
-            exp.wasmicc_free(ap);
-            const ol = exp.wasmicc_output_len();
-            const op = exp.wasmicc_output_ptr();
-            const wasm = ol > 0 ? new Uint8Array(exp.memory.buffer.slice(op, op + ol)) : new Uint8Array(0);
-            const dl = exp.wasmicc_diag_json_len();
-            const dp = exp.wasmicc_diag_json_ptr();
-            const diags = JSON.parse(dec.decode(new Uint8Array(exp.memory.buffer, dp, dl)));
-            const el = exp.wasmicc_stderr_len();
-            const ep = exp.wasmicc_stderr_ptr();
-            const stderr = el > 0 ? dec.decode(new Uint8Array(exp.memory.buffer, ep, el)) : "";
-            return { ok: rc === 0, rc, wasm, diags, stderr };
         },
         terminate() {},
     };
@@ -122,7 +139,8 @@ function createInProcessEngine(mod) {
 
 function createWorkerEngine(wasmBytes) {
     const workerSrc = `
-let inst = null;
+const crashText = ${crashText};
+let mod = null, inst = null;
 const vfs = new Map();
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -140,7 +158,7 @@ self.onmessage = async (e) => {
     const m = e.data;
     try {
         if (m.type === "init") {
-            inst = (await WebAssembly.instantiate(m.wasmBytes, {})).instance;
+            mod = await WebAssembly.compile(m.wasmBytes);
             self.postMessage({ id: m.id, ok: true });
         } else if (m.type === "mount") {
             for (const [k, v] of m.entries) {
@@ -150,6 +168,7 @@ self.onmessage = async (e) => {
             }
             self.postMessage({ id: m.id, ok: true });
         } else if (m.type === "compile") {
+            if (!inst) inst = await WebAssembly.instantiate(mod, {});
             const exp = inst.exports;
             exp.wasmicc_reset();
             for (const [p, b] of vfs.entries()) addF(exp, p, b);
@@ -171,7 +190,8 @@ self.onmessage = async (e) => {
             self.postMessage({ id: m.id, ok: true, res: { ok: rc === 0, rc, wasm, diags, stderr } }, [wasm.buffer]);
         }
     } catch (err) {
-        self.postMessage({ id: m.id, ok: false, error: err && err.message ? err.message : String(err) });
+        if (m.type === "compile") inst = null;
+        self.postMessage({ id: m.id, ok: false, error: m.type === "compile" ? crashText(err) : String(err && err.message ? err.message : err) });
     }
 };`;
     const url = URL.createObjectURL(new Blob([workerSrc], { type: "text/javascript" }));

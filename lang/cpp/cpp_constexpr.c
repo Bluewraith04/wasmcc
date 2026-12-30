@@ -3,9 +3,10 @@
 
 #include <string.h>
 
-#define CE_MAX_STEPS 1000000
-#define CE_MAX_DEPTH 200
-#define CE_MAX_MEMORY (32u * 1024u * 1024u)
+#define CE_MAX_STEPS 1048576u /* statements, like Clang */
+#define CE_MAX_DEPTH 512      /* calls, like Clang */
+#define CE_MAX_MEMORY (64u * 1024u * 1024u)
+#define CE_SIZE_CLASSES 27u   /* powers of two up to CE_MAX_MEMORY */
 
 /* A scalar; a pointer is the address of simulated memory, and an array or class is its own address. */
 typedef struct ce_val {
@@ -53,7 +54,11 @@ typedef struct ce_ctx {
     const wasmicc_cx_stmt *seek; /* the case label that a switch jumps to */
     ce_flow flow;
     int depth;
-    int steps;
+    uint32_t steps;
+    void *spare[CE_SIZE_CLASSES]; /* memory to use again, by size; each piece starts with the next one's address */
+    const cx_parser *p;           /* NULL when nobody asks why the evaluation stopped */
+    wasmicc_span here;            /* the last statement or call outside the library */
+    cx_eval_stop stop;
 } ce_ctx;
 
 static int ce_eval(ce_ctx *ctx, const wasmicc_cx_expr *e, ce_val *out);
@@ -63,10 +68,27 @@ static int ce_stmt(ce_ctx *ctx, const wasmicc_cx_stmt *s);
 
 /* ---------- Memory ---------- */
 
-static void ce_init(ce_ctx *ctx)
+static void ce_init(ce_ctx *ctx, const cx_parser *p, wasmicc_span sp)
 {
     memset(ctx, 0, sizeof(*ctx));
     ctx->next_base = 64u;
+    ctx->p = p;
+    ctx->here = sp;
+}
+
+/* Records the limit that ends the evaluation. */
+static int ce_stop(ce_ctx *ctx, const char *why)
+{
+    if (ctx->stop.why == NULL) {
+        ctx->stop.why = why;
+        ctx->stop.at = ctx->here;
+    }
+    return 0;
+}
+
+static void ce_go_to(ce_ctx *ctx, wasmicc_span sp)
+{
+    if (ctx->p != NULL && !cx_in_library(ctx->p, sp)) ctx->here = sp;
 }
 
 static void ce_end(ce_ctx *ctx)
@@ -80,9 +102,37 @@ static void *ce_alloc(ce_ctx *ctx, size_t size)
         wasmicc_arena_init(&ctx->mem, 4096u);
         ctx->has_mem = 1;
     }
-    if (size > CE_MAX_MEMORY - ctx->used) return NULL;
+    if (size > CE_MAX_MEMORY - ctx->used) {
+        (void)ce_stop(ctx, "the evaluation stopped here: it needs more than 64 MB of memory");
+        return NULL;
+    }
     ctx->used += (uint32_t)size;
     return wasmicc_arena_calloc(&ctx->mem, 1u, size > 0u ? size : 1u);
+}
+
+static size_t ce_size_class(size_t size)
+{
+    size_t k = 4u;
+    while (k + 1u < CE_SIZE_CLASSES && ((size_t)1 << k) < size) k++;
+    return k;
+}
+
+/* Gives memory of at least that size, all zero; ce_give takes it back. */
+static void *ce_take(ce_ctx *ctx, size_t size)
+{
+    size_t k = ce_size_class(size);
+    void *piece = ctx->spare[k];
+    if (piece == NULL) return ce_alloc(ctx, size > CE_MAX_MEMORY ? size : (size_t)1 << k);
+    memcpy(&ctx->spare[k], piece, sizeof(void *));
+    memset(piece, 0, size > sizeof(void *) ? size : sizeof(void *));
+    return piece;
+}
+
+static void ce_give(ce_ctx *ctx, void *piece, size_t size)
+{
+    size_t k = ce_size_class(size);
+    memcpy(piece, &ctx->spare[k], sizeof(void *));
+    ctx->spare[k] = piece;
 }
 
 /* Makes room for one more element in a list, or returns NULL. */
@@ -102,8 +152,14 @@ static void *ce_grow(ce_ctx *ctx, void *list, size_t cnt, size_t *cap, size_t el
 static ce_block *ce_new_block(ce_ctx *ctx, uint32_t size)
 {
     ce_block *list, *b;
-    uint8_t *bytes = (uint8_t *)ce_alloc(ctx, (size_t)size * 2u);
+    uint8_t *bytes;
+    if (size > CE_MAX_MEMORY || size > UINT32_MAX - 64u - ctx->next_base) {
+        (void)ce_stop(ctx, "the evaluation stopped here: it needs more than 64 MB of memory");
+        return NULL;
+    }
+    bytes = (uint8_t *)ce_take(ctx, (size_t)size * 2u);
     if (bytes == NULL) return NULL;
+    ctx->steps += size / 1024u; /* large objects take time too */
     list = (ce_block *)ce_grow(ctx, ctx->blocks, ctx->block_count, &ctx->block_cap, sizeof(ce_block));
     if (list == NULL) return NULL;
     ctx->blocks = list;
@@ -115,6 +171,18 @@ static ce_block *ce_new_block(ce_ctx *ctx, uint32_t size)
     b->state = bytes + size;
     ctx->next_base += (size + 47u) & ~15u;
     return b;
+}
+
+/* Ends the life of the objects from number first on, except literals, functions and globals. */
+static void ce_drop(ce_ctx *ctx, size_t first)
+{
+    size_t k, kept = first;
+    for (k = first; k < ctx->block_count; ++k) {
+        ce_block *b = &ctx->blocks[k];
+        if (b->sym != NULL || b->lit != NULL) ctx->blocks[kept++] = *b;
+        else ce_give(ctx, b->bytes, (size_t)b->size * 2u);
+    }
+    ctx->block_count = kept;
 }
 
 /* Finds the object that an address lies in or just after. */
@@ -643,8 +711,10 @@ static int ce_call(ce_ctx *ctx, const wasmicc_cx_expr *e, ce_val *out)
         fn = b != NULL && b->sym != NULL && b->sym->kind == WASMICC_CXSYM_FUNC ? b->sym : NULL;
     }
     d = fn != NULL ? fn->constexpr_decl : NULL;
-    if (d == NULL || d->body == NULL || d->param_count != cnt || ctx->depth >= CE_MAX_DEPTH) return 0;
-    args = (uint32_t *)ce_alloc(ctx, (cnt + 1u) * sizeof(uint32_t));
+    if (d == NULL || d->body == NULL || d->param_count != cnt) return 0;
+    ce_go_to(ctx, e->span);
+    if (ctx->depth >= CE_MAX_DEPTH) return ce_stop(ctx, "the evaluation stopped here, 512 calls deep");
+    args = (uint32_t *)ce_take(ctx, cnt * sizeof(uint32_t));
     if (args == NULL) return 0;
     for (k = 0u; k < cnt; ++k) {
         size_t at = e->right_first ? cnt - 1u - k : k;
@@ -673,9 +743,8 @@ static int ce_call(ce_ctx *ctx, const wasmicc_cx_expr *e, ce_val *out)
     ok = ce_stmt(ctx, d->body) && (ctx->flow == CE_RETURN || ret_type->kind == WASMICC_CTYPE_VOID);
     ctx->depth--;
     for (k = 0u; k < cnt; ++k) ce_find_block(ctx, args[k])->is_dead = 1;
-    for (k = first_local; k < ctx->block_count; ++k) {
-        if (ctx->blocks[k].sym == NULL && ctx->blocks[k].lit == NULL) ctx->blocks[k].is_dead = 1;
-    }
+    ce_drop(ctx, first_local);
+    ce_give(ctx, args, cnt * sizeof(uint32_t));
     *out = ctx->ret;
     if (ret_addr != 0u) out->i = ret_addr;
     ctx->flow = CE_NEXT;
@@ -709,7 +778,7 @@ static int ce_temporary(ce_ctx *ctx, const wasmicc_cx_expr *e, const wasmicc_c_t
 static int ce_addr(ce_ctx *ctx, const wasmicc_cx_expr *e, uint32_t *out)
 {
     ce_val v;
-    if (e == NULL || ++ctx->steps > CE_MAX_STEPS) return 0;
+    if (e == NULL) return 0;
     switch (e->kind) {
     case WASMICC_CXEXPR_IDENT:
         if (e->as.ident.sym != NULL && e->as.ident.sym->kind == WASMICC_CXSYM_ENUM_CONST) break;
@@ -873,7 +942,7 @@ static int ce_eval(ce_ctx *ctx, const wasmicc_cx_expr *e, ce_val *out)
 {
     const wasmicc_cx_sym *sym;
     uint32_t addr;
-    if (e == NULL || ++ctx->steps > CE_MAX_STEPS) return 0;
+    if (e == NULL) return 0;
     memset(out, 0, sizeof(*out));
     out->type = ce_type(e->type);
     switch (e->kind) {
@@ -959,7 +1028,7 @@ static int ce_cond(ce_ctx *ctx, const wasmicc_cx_expr *e, int *out)
 /* Runs the body of a loop; *out_done is set when the loop ends. */
 static int ce_loop_body(ce_ctx *ctx, const wasmicc_cx_stmt *body, int *out_done)
 {
-    if (++ctx->steps > CE_MAX_STEPS || !ce_stmt(ctx, body)) return 0;
+    if (!ce_stmt(ctx, body)) return 0;
     *out_done = ctx->flow == CE_BREAK || ctx->flow == CE_RETURN;
     if (ctx->flow != CE_RETURN) ctx->flow = CE_NEXT;
     return 1;
@@ -1012,11 +1081,14 @@ static int ce_var_decl(ce_ctx *ctx, const wasmicc_cx_sym *sym, const wasmicc_cx_
 
 static int ce_stmt(ce_ctx *ctx, const wasmicc_cx_stmt *s)
 {
-    size_t saved = ctx->slot_count;
+    size_t saved = ctx->slot_count, first;
     int ok = 1, go = 1, done = 0;
     ce_val v;
     if (s == NULL || ctx->flow != CE_NEXT) return 1;
-    if (++ctx->steps > CE_MAX_STEPS) return 0;
+    ce_go_to(ctx, s->span);
+    if (++ctx->steps > CE_MAX_STEPS) {
+        return ce_stop(ctx, "the evaluation stopped here after 1048576 steps; it may never end");
+    }
     if (ctx->seek != NULL && s->kind != WASMICC_CXSTMT_BLOCK && s->kind != WASMICC_CXSTMT_CASE &&
         s->kind != WASMICC_CXSTMT_LABEL) {
         return 1;
@@ -1039,21 +1111,21 @@ static int ce_stmt(ce_ctx *ctx, const wasmicc_cx_stmt *s)
              ce_stmt(ctx, go ? s->as.if_stmt.then_branch : s->as.if_stmt.else_branch);
         break;
     case WASMICC_CXSTMT_WHILE:
-        while (ok && !done) {
+        for (first = ctx->block_count; ok && !done; ce_drop(ctx, first)) {
             ok = ce_cond(ctx, s->as.while_stmt.cond, &go);
             if (!ok || !go) break;
             ok = ce_loop_body(ctx, s->as.while_stmt.body, &done);
         }
         break;
     case WASMICC_CXSTMT_DO_WHILE:
-        do {
+        for (first = ctx->block_count; ok && !done && go; ce_drop(ctx, first)) {
             ok = ce_loop_body(ctx, s->as.while_stmt.body, &done);
             if (ok && !done) ok = ce_cond(ctx, s->as.while_stmt.cond, &go);
-        } while (ok && !done && go);
+        }
         break;
     case WASMICC_CXSTMT_FOR:
         ok = ce_stmt(ctx, s->as.for_stmt.init);
-        while (ok && !done) {
+        for (first = ctx->block_count; ok && !done; ce_drop(ctx, first)) {
             size_t inner = ctx->slot_count;
             if (s->as.for_stmt.cond != NULL) ok = ce_cond(ctx, s->as.for_stmt.cond, &go);
             if (!ok || !go) break;
@@ -1132,7 +1204,7 @@ static wasmicc_cx_const_data *ce_save(const ce_ctx *ctx, wasmicc_arena *arena, u
 
 /* Evaluates the initialiser of sym; returns NULL when its value is not constant. */
 const wasmicc_cx_const_data *cx_eval_data(
-    wasmicc_arena *arena, wasmicc_cx_sym *sym, const wasmicc_cx_expr *init,
+    cx_parser *p, wasmicc_cx_sym *sym, const wasmicc_cx_expr *init,
     wasmicc_cx_stmt *const *stmts, size_t stmt_count)
 {
     const wasmicc_c_type *ct = ce_type(sym->type);
@@ -1140,26 +1212,27 @@ const wasmicc_cx_const_data *cx_eval_data(
     ce_block *b;
     uint32_t addr;
     ce_ctx ctx;
-    ce_init(&ctx);
+    ce_init(&ctx, p, init != NULL ? init->span : stmt_count > 0u ? stmts[0]->span : p->toks[p->pos].span);
     b = ce_new_block(&ctx, ct->size);
     if (b != NULL) {
         addr = b->base;
         b->sym = sym;
         if (ce_bind(&ctx, sym, addr) && (init == NULL || ce_into(&ctx, init, addr, ct)) &&
             ce_run_list(&ctx, stmts, stmt_count)) {
-            data = ce_save(&ctx, arena, addr);
+            data = ce_save(&ctx, p->arena, addr);
         }
     }
+    p->eval_stop = ctx.stop;
     ce_end(&ctx);
     return data;
 }
 
 /* Evaluates the initialiser of sym and keeps its value for constant expressions; returns 0 when it has none. */
 int cx_eval_object(
-    wasmicc_arena *arena, wasmicc_cx_sym *sym, const wasmicc_cx_expr *init,
+    cx_parser *p, wasmicc_cx_sym *sym, const wasmicc_cx_expr *init,
     wasmicc_cx_stmt *const *stmts, size_t stmt_count)
 {
-    sym->const_data = cx_eval_data(arena, sym, init, stmts, stmt_count);
+    sym->const_data = cx_eval_data(p, sym, init, stmts, stmt_count);
     return sym->const_data != NULL;
 }
 
@@ -1181,7 +1254,7 @@ int cx_eval_number(const wasmicc_cx_expr *e, int64_t *out_int, double *out_float
     ce_ctx ctx;
     ce_val v;
     int kind = 0;
-    ce_init(&ctx);
+    ce_init(&ctx, NULL, e->span);
     if (ce_eval(&ctx, e, &v) && v.type->kind != WASMICC_CTYPE_VOID) {
         kind = ce_is_float(v.type) ? 2 : ce_is_address(v.type) ? 0 : 1;
     }
@@ -1203,12 +1276,13 @@ static int is_kept_scalar(const wasmicc_cx_sym *sym)
     return !sym->has_const_int && sym->const_data != NULL && wasmicc_cx_type_is_scalar(sym->type);
 }
 
-/* Evaluates an integer constant expression. */
-int cx_eval_int(const wasmicc_cx_expr *e, int64_t *out)
+/* Evaluates an integer constant expression; *stop says which limit ended that, if one did. */
+static int eval_int(const cx_parser *p, const wasmicc_cx_expr *e, int64_t *out, cx_eval_stop *stop)
 {
     ce_ctx ctx;
     ce_val v;
     int ok;
+    memset(stop, 0, sizeof(*stop));
     if (e == NULL) return 0;
     if (e->kind == WASMICC_CXEXPR_INT_LIT) {
         *out = e->as.int_lit.val;
@@ -1220,10 +1294,21 @@ int cx_eval_int(const wasmicc_cx_expr *e, int64_t *out)
         *out = sym->kind == WASMICC_CXSYM_ENUM_CONST ? sym->enum_val : sym->const_int_val;
         return 1;
     }
-    ce_init(&ctx);
+    ce_init(&ctx, p, e->span);
     ok = ce_eval(&ctx, e, &v) && !ce_is_float(v.type) && v.type->kind != WASMICC_CTYPE_VOID &&
          (!ce_is_address(v.type) || v.i == 0);
     ce_end(&ctx);
     if (ok) *out = v.i;
+    *stop = ctx.stop;
     return ok;
 }
+
+/* Evaluates an integer constant expression, if e is one. */
+int cx_eval_int(const wasmicc_cx_expr *e, int64_t *out)
+{
+    cx_eval_stop stop;
+    return eval_int(NULL, e, out, &stop);
+}
+
+/* Evaluates an expression that must be an integer constant; cx_error_constant reports it when it is not. */
+int cx_eval_const(cx_parser *p, const wasmicc_cx_expr *e, int64_t *out) { return eval_int(p, e, out, &p->eval_stop); }

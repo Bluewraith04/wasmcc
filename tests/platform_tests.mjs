@@ -78,6 +78,14 @@ export async function runPlatformTests() {
     if (!dump.includes("48 <span class=\"sp\">69</span> 00 ff") || !dump.includes("Hi..")) fail(`hexDump output unexpected:\n${dump}`);
     console.log("  [platform] project files, multi-file compile, memory view: PASSED");
 
+    // A program that is nested too deeply ends with a clear error, and the compiler still works afterwards
+    const deep = `int main(void) { return ${"(".repeat(200000)}1${")".repeat(200000)}; }\n`;
+    const crash = await compiler.compile({ files: { "/deep.c": deep }, args: ["/deep.c", "-o", "/deep.wasm"] }).then(() => "no error", (e) => e.message);
+    if (crash !== "the compiler ran out of stack space: the program is nested too deeply") fail(`deeply nested program: ${crash}`);
+    const after = await compiler.compile({ files: { "/a.c": "int main(void) { return 0; }\n" }, args: ["/a.c", "-o", "/a.wasm"] });
+    if (!after.ok) fail(`the compiler does not work after a crash:\n${after.stderr}`);
+    console.log("  [platform] deeply nested program: PASSED");
+
     // 3. Frame callbacks: sys_on_frame + startFrameLoop, stopping by NULL and by exit()
     const frameSrc = (end) => `#include <stdio.h>\n#include <stdlib.h>\n#include <wasm_sys.h>\nstatic int n;\n` +
         `static void frame(double ms) { (void)ms; printf("frame %d\\n", ++n); if (n == 3) { ${end} } }\n` +

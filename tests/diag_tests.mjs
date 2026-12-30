@@ -425,7 +425,7 @@ export async function runDiagTests({ WASMICC, WASMICCPP, OUT_DIR, fail }) {
     checkBadLines("constant_args", CONSTANT_ARGS_CPP, "a template argument must be a constant", { WASMICCPP, OUT_DIR, fail });
     checkBadLines("narrow_values", NARROW_VALUES_CPP, "a value in braces must fit", { WASMICCPP, OUT_DIR, fail });
     checkBadLines("narrow_lists", NARROW_LISTS_CPP, "a value in braces must fit", { WASMICCPP, OUT_DIR, fail });
-    checkBadLines("endless_templates", ENDLESS_TEMPLATES_CPP, "template instantiation depth exceeded", { WASMICCPP, OUT_DIR, fail });
+    checkBadLines("endless_templates", ENDLESS_TEMPLATES_CPP, "template instantiation depth exceeds", { WASMICCPP, OUT_DIR, fail });
     checkBadLines("deleted_functions", DELETED_FUNCTIONS_CPP, "a function can only be deleted where|a deleted function cannot have|'(?:gone|twice|half)' is deleted|use of a deleted function", { WASMICCPP, OUT_DIR, fail });
     checkBadLines("lossy_durations", LOSSY_DURATIONS_CPP, "cannot convert '.*' to 'std::chrono::|no constructor of 'std::chrono::seconds' takes \\(double\\)|no '\\+' for 'std::chrono::time_point<", { WASMICCPP, OUT_DIR, fail });
     checkBadLines("unknown_specs", UNKNOWN_SPECS_CPP, "no variable template named 'unknown' was declared", { WASMICCPP, OUT_DIR, fail });

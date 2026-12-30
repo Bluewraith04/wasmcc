@@ -101,6 +101,11 @@ int draw(void) {
                 args: ["bad.c", "-o", "bad.wasm"],
             });
 
+            // A program that is nested too deeply; the compiles after it must still work
+            const deep = `int main(void) { return ${"(".repeat(200000)}1${")".repeat(200000)}; }\n`;
+            const crash = await compiler.compile({ files: { "deep.c": deep }, args: ["deep.c", "-o", "deep.wasm"] })
+                .then(() => "no error", (e) => e.message);
+
             // LIB-UC9: wasm_js.h interop
             const jsC = `#include <wasmicc.h>
 #include <wasm_js.h>
@@ -140,6 +145,7 @@ int run_js(void) {
                 stdout,
                 badOk: bad.ok,
                 badDiagsLen: bad.diags.length,
+                crash,
                 seenStr,
                 jsRc,
                 wasmBytes: Array.from(comp.wasm),
@@ -155,6 +161,7 @@ int run_js(void) {
         assert.ok(res.stdout.includes("browser_abi=1"));
         assert.equal(res.badOk, false);
         assert.ok(res.badDiagsLen > 0);
+        assert.equal(res.crash, "the compiler ran out of stack space: the program is nested too deeply");
         assert.equal(res.seenStr, "playwright");
         assert.equal(res.jsRc, 110);
 

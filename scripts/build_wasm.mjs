@@ -117,6 +117,7 @@ export function buildWasmCppCompiler() {
         "-ffunction-sections",
         "-fdata-sections",
         "-Wl,--gc-sections",
+        "-Wl,-z,stack-size=8388608", // templates may nest 256 levels deep
         "-Wl,--strip-all",
         `-I${path.join(ROOT, "core")}`,
         `-I${path.join(ROOT, "core", "headers")}`,

@@ -11,6 +11,7 @@ import { runSelfhostTests } from "./selfhost_tests.mjs";
 import { runStbTests } from "./stb_tests.mjs";
 import { runC11C23Tests } from "./c11_c23_tests.mjs";
 import { runLimitTests } from "./limit_tests.mjs";
+import { runCppLimitTests } from "./cpp_limit_tests.mjs";
 import { runCppSizeTests } from "./cpp_size_tests.mjs";
 import { runDiagTests } from "./diag_tests.mjs";
 import { runDebugTests } from "./debug_tests.mjs";
@@ -306,8 +307,9 @@ try {
     if (!cppRes.usedWasmOpt) fail("wasmicc++.wasm was built without wasm-opt, so its size cannot be checked");
     if (cppRes.rawBytes > CPP_RAW_LIMIT) fail(`wasmicc++.wasm raw size ${cppRes.rawBytes} exceeds ${CPP_RAW_LIMIT}`);
     if (cppRes.gzBytes > CPP_GZ_LIMIT) fail(`wasmicc++.wasm gz size ${cppRes.gzBytes} exceeds ${CPP_GZ_LIMIT}`);
+    runCppLimitTests({ WASMICCPP, WASM_PATH: cppRes.path, OUT_DIR, fail });
 } catch (err) {
-    fail(`buildWasmCppCompiler failed: ${err && err.message ? err.message : String(err)}`);
+    fail(`the browser build of the C++ compiler failed: ${err && err.message ? err.message : String(err)}`);
 }
 await runEmbedTests({ WASMICC, OUT_DIR, FEATURES, fail });
 await runHostAbiTests({ WASMICC, WASMICCPP, OUT_DIR, FEATURES, fail });

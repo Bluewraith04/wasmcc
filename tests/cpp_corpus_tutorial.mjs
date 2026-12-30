@@ -15699,4 +15699,80 @@ int main() {
 }
 `,
     }),
+
+    tut({
+        id: "cpp_constexpr_limits",
+        stage: 15,
+        status: "supported",
+        title: "T352: long and deep constant evaluations",
+        code: c`#include <cstdio>
+
+struct Matrix { unsigned v[8][8]; };
+struct Buffer { char text[50000]; };
+
+constexpr Matrix times(const Matrix &a, const Matrix &b) {
+    Matrix r{};
+    for (int i = 0; i < 8; ++i)
+        for (int j = 0; j < 8; ++j)
+            for (int k = 0; k < 8; ++k) r.v[i][j] += a.v[i][k] * b.v[k][j];
+    return r;
+}
+constexpr Matrix power(Matrix m, int n) {
+    Matrix r{};
+    for (int i = 0; i < 8; ++i) r.v[i][i] = 1;
+    while (n > 0) {
+        if (n & 1) r = times(r, m);
+        m = times(m, m);
+        n /= 2;
+    }
+    return r;
+}
+constexpr Matrix start() {
+    Matrix m{};
+    for (int i = 0; i < 64; ++i) m.v[i / 8][i % 8] = i * 7 % 11;
+    return m;
+}
+constexpr int depth(int n) { return n == 0 ? 0 : 1 + depth(n - 1); }
+constexpr int primes(int limit) {
+    int count = 0;
+    for (int n = 2; n < limit; ++n) {
+        bool is_prime = true;
+        for (int d = 2; d * d <= n; ++d) {
+            if (n % d == 0) { is_prime = false; break; }
+        }
+        count += is_prime;
+    }
+    return count;
+}
+constexpr int last_of(char c, int at) {
+    Buffer b{};
+    b.text[at] = c;
+    int i = 49999;
+    do {
+        const char &now = b.text[i];
+        if (now == c) return i;
+    } while (i-- > 49990);
+    return -1;
+}
+constexpr int many_buffers() {
+    int sum = 0;
+    for (int i = 0; i < 2000; ++i) sum += last_of('x', 49995 + i % 5);
+    return sum;
+}
+
+constexpr Matrix big = power(start(), 1000);
+constexpr int deep = depth(500);
+constexpr int found = primes(10000);
+constexpr int buffers = many_buffers();
+static_assert(deep == 500 && found == 1229, "");
+
+int main() {
+    volatile int limit = 1000;
+    std::printf("%u %u %u\n", big.v[0][0], big.v[3][4], big.v[7][7]);
+    std::printf("%d %d %d %d\n", deep, found, buffers, primes(limit));
+    Matrix again = power(start(), limit);
+    std::printf("%d\n", again.v[5][6] == big.v[5][6]);
+}
+`,
+    }),
 ];

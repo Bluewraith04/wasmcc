@@ -415,9 +415,12 @@ static int parse_alignas(cx_parser *p, uint32_t *align)
     if (cx_is_type_start(p)) {
         const wasmicc_cx_type *ty = cx_parse_typename(p);
         if (ty != NULL && ty->c_type != NULL) want = ty->c_type->align;
-    } else if (!cx_eval_int(cx_parse_cond(p), &want)) {
-        cx_error_always(p, sp, "alignment is not an integer constant", NULL);
-        want = 0;
+    } else {
+        const wasmicc_cx_expr *e = cx_parse_cond(p);
+        if (!cx_eval_const(p, e, &want)) {
+            cx_error_constant(p, e, sp, "alignment is not an integer constant");
+            want = 0;
+        }
     }
     if (want < 0 || (want & (want - 1)) != 0 || want > 0x10000000) {
         cx_error_always(p, sp, "alignment is not a power of two", NULL);
@@ -2527,7 +2530,7 @@ const wasmicc_cx_type *cx_parse_record_spec_into(
                         if (cx_match_punct(p, WASMICC_CPPPUNCT_COLON)) {
                             int64_t bval = 0;
                             wasmicc_cx_expr *be = cx_parse_cond(p);
-                            if (!cx_eval_int(be, &bval)) {
+                            if (!cx_eval_const(p, be, &bval)) {
                                 cx_error_constant(p, be, be->span, "the width of a bit-field must be a constant");
                             } else if (bval < 0 || (bval == 0 && mdecl.name != NULL)) {
                                 cx_error_always(p, be->span, "the width of a bit-field must be more than 0", NULL);
@@ -2810,9 +2813,7 @@ static const wasmicc_cx_type *parse_enum_spec(cx_parser *p)
             (void)check_name_free(p, et->text, WASMICC_CXSYM_ENUM_CONST, ty, et->span);
             if (cx_match_punct(p, WASMICC_CPPPUNCT_ASSIGN)) {
                 wasmicc_cx_expr *ve = cx_parse_cond(p);
-                if (!cx_eval_int(ve, &next_val)) {
-                    if (!cx_type_is_dependent(ve->type)) cx_error_always(p, ve->span, "the value of an enumerator must be an integer constant", NULL);
-                }
+                if (!cx_eval_const(p, ve, &next_val)) cx_error_constant(p, ve, ve->span, "the value of an enumerator must be an integer constant");
             }
             esym = cx_insert_sym(p, et->text, inner, WASMICC_CXSYM_ENUM_CONST, et->span);
             if (esym != NULL) {
@@ -3410,7 +3411,7 @@ static void parse_decl_inner_v2(
                 if (le->kind == WASMICC_CXEXPR_IDENT && le->as.ident.sym != NULL &&
                     le->as.ident.sym->is_tparam_nontype) {
                     len_tp = le->as.ident.sym->tparam_idx;
-                } else if (!cx_eval_int(le, &len) || len < 0) {
+                } else if (!cx_eval_const(p, le, &len) || len < 0) {
                     cx_error_constant(p, le, bsp, "an array size must be a constant that is not negative");
                     len = 1;
                 }
@@ -6925,8 +6926,10 @@ wasmicc_cx_expr *cx_build_assign(
 wasmicc_cx_expr *cx_parse_assign(cx_parser *p)
 {
     const size_t left = p->full_temp_count;
-    wasmicc_cx_expr *lhs = cx_parse_cond(p);
+    wasmicc_cx_expr *lhs;
     wasmicc_c_binop op;
+    p->nesting++;
+    lhs = cx_parse_cond(p);
     if (peek_assignop(p, &op)) {
         const size_t right = p->full_temp_count;
         wasmicc_span sp = cx_peek(p)->span;
@@ -6939,6 +6942,7 @@ wasmicc_cx_expr *cx_parse_assign(cx_parser *p)
         cx_swap_temps(p, left, right, p->full_temp_count -
                       (size_t)(cx_is_class_prvalue(lhs) && wasmicc_cx_type_has_dtor(lhs->type)));
     }
+    p->nesting--;
     return lhs;
 }
 
@@ -7147,7 +7151,7 @@ static void parse_static_assert(cx_parser *p)
     }
     cx_expect_punct(p, WASMICC_CPPPUNCT_RPAREN, "expected ')'", "insert ')'");
     cx_expect_punct(p, WASMICC_CPPPUNCT_SEMI, "expected ';' after static_assert", "insert ';'");
-    if (!cx_eval_int(ce, &val)) {
+    if (!cx_eval_const(p, ce, &val)) {
         cx_error_constant(p, ce, sp, "the condition of static_assert must be a constant");
     } else if (val == 0) {
         cx_error_with(p, sp, msg == NULL || msg[0] == '\0' ? "static_assert failed" : cx_in_library(p, sp) ? "%1" : "static_assert failed: %1",
@@ -7914,7 +7918,7 @@ static wasmicc_cx_stmt *parse_if(cx_parser *p, wasmicc_span sp)
         if (cx_match_kw(p, WASMICC_CPPKW_ELSE)) s->as.if_stmt.else_branch = parse_stmt(p);
         return close_stmt_scope(p, &out, s, sp);
     }
-    if (!cx_eval_int(cond, &cv)) {
+    if (!cx_eval_const(p, cond, &cv)) {
         cx_error_constant(p, cond, cond->span, "the condition of 'if constexpr' must be a constant");
     }
     s = cx_alloc_stmt(p, WASMICC_CXSTMT_EMPTY, sp);
@@ -8342,7 +8346,13 @@ static wasmicc_cx_stmt *parse_stmt(cx_parser *p)
     wasmicc_cx_stmt **stmts = NULL;
     size_t cnt = 0u, cap = 0u;
     cx_stmt_list out;
-    if (!at_block_declaration(p)) return parse_stmt_in(p, 0);
+    if (!at_block_declaration(p)) {
+        wasmicc_cx_stmt *s;
+        p->nesting++;
+        s = parse_stmt_in(p, 0);
+        p->nesting--;
+        return s;
+    }
     out.stmts = &stmts;
     out.cnt = &cnt;
     out.cap = &cap;
@@ -8463,8 +8473,8 @@ static wasmicc_cx_stmt *parse_stmt_in(cx_parser *p, int in_block)
         wasmicc_cx_stmt *s = cx_alloc_stmt(p, WASMICC_CXSTMT_CASE, sp);
         wasmicc_cx_expr *ce = cx_parse_cond(p);
         int64_t cv = 0;
-        if (!cx_eval_int(ce, &cv)) {
-            if (!cx_type_is_dependent(ce->type)) cx_error_always(p, ce->span, "a case value must be an integer constant", NULL);
+        if (!cx_eval_const(p, ce, &cv)) {
+            cx_error_constant(p, ce, ce->span, "a case value must be an integer constant");
         } else {
             add_case(p, cv, ce->span);
         }
@@ -8529,6 +8539,7 @@ wasmicc_cx_stmt *cx_parse_block(cx_parser *p)
     if (p->scope != NULL && p->scope->kind == CXSCOPE_FUNC) p->body_pos = p->pos;
     cx_expect_punct(p, WASMICC_CPPPUNCT_LBRACE, "expected '{'", "insert '{'");
     cx_push_scope(p);
+    p->nesting++;
     while (!cx_at_eof(p) && !cx_at_punct(p, WASMICC_CPPPUNCT_RBRACE)) {
         size_t loop_start = p->pos;
         p->is_quiet = 0;
@@ -8539,6 +8550,7 @@ wasmicc_cx_stmt *cx_parse_block(cx_parser *p)
         end_stmt(p, loop_start);
         if (p->pos == loop_start && !cx_at_eof(p)) cx_advance(p);
     }
+    p->nesting--;
     p->is_quiet = saved_quiet;
     cx_expect_punct(p, WASMICC_CPPPUNCT_RBRACE, "expected '}' to close the block", "insert '}'");
     if (p->scope != NULL && p->scope->dtor_count > 0u) {

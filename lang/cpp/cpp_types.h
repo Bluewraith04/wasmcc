@@ -101,6 +101,7 @@ struct wasmicc_cx_class_info {
     wasmicc_cx_access base_access;
     int has_dependent_base; /* the base clause uses a template parameter, so plain names are not looked up there */
     uint32_t base_offset;
+    uint32_t base_data_size; /* the bytes of the base class that hold its members */
     int is_final;
     int is_abstract;
     int is_base; /* another class derives from it */

@@ -105,8 +105,8 @@ static void add_tmpl_cands(
     wasmicc_cx_expr *const *args, size_t acnt, size_t skip, wasmicc_span sp)
 {
     cx_template_def *td;
-    if (p->deduce_depth >= CX_INST_DEPTH_MAX) {
-        cx_error_too_deep(p, sp);
+    if (p->deduce_depth >= CX_INST_DEPTH_MAX || cx_is_nested_too_deep(p)) {
+        cx_error_too_deep(p, sp, CX_INST_DEPTH_MAX);
         return;
     }
     keep_tmpls(p, set, list, skip, 0);

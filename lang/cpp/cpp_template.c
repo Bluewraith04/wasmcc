@@ -212,8 +212,8 @@ int cx_inst_leave(cx_parser *p, const cx_inst_ctx *ctx)
 static int push_inst_frame(cx_parser *p, const cx_inst_frame *frame)
 {
     cx_inst_frame *f;
-    if (p->inst_depth >= CX_INST_DEPTH_MAX) {
-        cx_error_too_deep(p, frame->span);
+    if (p->inst_depth >= CX_INST_DEPTH_MAX || cx_is_nested_too_deep(p)) {
+        cx_error_too_deep(p, frame->span, CX_INST_DEPTH_MAX);
         return 0;
     }
     f = (cx_inst_frame *)wasmicc_arena_alloc(p->arena, sizeof(cx_inst_frame));
@@ -525,7 +525,7 @@ static void parse_nontype_targ(cx_parser *p, const cx_tparam *tp, size_t end, wa
         out->val_ty = ce->type != NULL ? wasmicc_cx_type_unqual(p->arena, ce->type)
                                        : wasmicc_cx_type_prim(WASMICC_CX_INT);
     }
-    if (!cx_eval_int(ce, &val)) {
+    if (!cx_eval_const(p, ce, &val)) {
         cx_error_constant(p, ce, ce->span, "a template argument must be a constant");
     }
     out->val = out->val_ty->kind == WASMICC_CX_BOOL ? (val != 0) : val;
@@ -1289,7 +1289,7 @@ void cx_complete_fn(cx_parser *p, wasmicc_cx_sym *sym)
     if (!b->has_body) return;
     b->done = 1;
     if (b->chain > CX_INST_CHAIN_MAX) {
-        cx_error_too_deep(p, b->span);
+        cx_error_too_deep(p, b->span, CX_INST_CHAIN_MAX);
         return;
     }
     p->inst_chain = b->chain;

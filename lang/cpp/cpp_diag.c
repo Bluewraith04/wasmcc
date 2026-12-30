@@ -147,7 +147,7 @@ void cx_error_always(cx_parser *p, wasmicc_span sp, const char *msg, const char 
         p->soft_failed = 1;
         return;
     }
-    if (p->is_quiet || p->is_over) return;
+    if (p->is_quiet || p->is_over || p->is_too_deep) return;
     p->is_quiet = 1;
     if (p->diags == NULL) return;
     if (cx_in_library(p, sp)) { /* show the user's line that led there */
@@ -175,16 +175,24 @@ void cx_error_at(cx_parser *p, wasmicc_span sp, const char *msg, const char *fix
     p->panic = 1;
 }
 
+/* Says whether the code being read is nested as deeply as the stack allows. */
+int cx_is_nested_too_deep(const cx_parser *p) { return p->nesting >= CX_NESTING_MAX; }
+
 /* Reports templates that need each other without end, also while an error would only rule a template out. */
-void cx_error_too_deep(cx_parser *p, wasmicc_span sp)
+void cx_error_too_deep(cx_parser *p, wasmicc_span sp, uint32_t max)
 {
     const cx_soft_mode saved = p->soft_mode;
     p->soft_failed = 1;
     if (p->is_too_deep) return;
-    p->is_too_deep = 1;
     p->soft_mode = CXSOFT_NONE;
-    cx_error_always(p, sp, "template instantiation depth exceeded", NULL);
+    if (cx_is_nested_too_deep(p)) {
+        cx_error_always(p, sp, "these template instantiations contain too much nested code", "end the recursion of the templates earlier");
+    } else {
+        cx_error_with(p, sp, "template instantiation depth exceeds %1", "end the recursion with a specialization or 'if constexpr'",
+                      cx_number_text(p, max), NULL, NULL);
+    }
     p->soft_mode = saved;
+    p->is_too_deep = 1;
 }
 
 /* Adds a warning at sp, or, when a library is used wrongly, where that use is. */
@@ -566,8 +574,12 @@ static int has_call(const wasmicc_cx_expr *e)
 /* Reports that e is not constant, unless that may follow from an error in what it calls. */
 void cx_error_constant(cx_parser *p, const wasmicc_cx_expr *e, wasmicc_span sp, const char *msg)
 {
-    if (e != NULL && (cx_type_is_dependent(e->type) || (p->diags != NULL && p->diags->error_count > 0u && has_call(e)))) return;
+    const uint32_t before = p->diags != NULL ? p->diags->error_count : 0u;
+    if (e != NULL && (cx_type_is_dependent(e->type) || (before > 0u && has_call(e)))) return;
     cx_error_always(p, sp, msg, NULL);
+    if (p->eval_stop.why != NULL && p->diags != NULL && p->diags->error_count > before) {
+        cx_note_with(p, p->eval_stop.at, p->eval_stop.why, NULL, NULL, NULL);
+    }
 }
 
 /* Reports an error whose text and fix name the types a and b as %1 and %2. */

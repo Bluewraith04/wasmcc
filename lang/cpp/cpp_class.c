@@ -401,7 +401,7 @@ uint32_t cx_data_size(const wasmicc_cx_type *t)
         const wasmicc_c_field *f = &t->c_type->fields[i];
         uint32_t stop = f->offset;
         if (f->is_bitfield) stop += (f->bit_offset + f->bit_width + 7u) / 8u;
-        else if (f->name != NULL && strcmp(f->name, "__base") == 0) stop += cx_data_size(t->cls->base_class);
+        else if (f->name != NULL && strcmp(f->name, "__base") == 0) stop += t->cls->base_data_size;
         else stop += f->type->size;
         if (stop > end) end = stop;
     }
@@ -421,7 +421,7 @@ void cx_layout_class(
         return;
     }
     while (strcmp(fields[at].name, "__base") != 0) at++;
-    used = cx_data_size(base);
+    used = ty->cls->base_data_size = cx_data_size(base);
     shape = (wasmicc_c_type *)wasmicc_arena_alloc(p->arena, sizeof(*shape));
     *shape = *base->c_type;
     shape->size = used;

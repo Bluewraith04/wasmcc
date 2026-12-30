@@ -125,6 +125,13 @@ struct cx_template_def {
 
 #define CX_INST_DEPTH_MAX 256u
 #define CX_INST_CHAIN_MAX 1024u /* like Clang's limit */
+#define CX_NESTING_MAX 800u     /* fits in the stack that browsers give */
+
+/* The limit that ended a constant evaluation, if one did. */
+typedef struct cx_eval_stop {
+    const char *why;
+    wasmicc_span at;
+} cx_eval_stop;
 
 /* Something made from a template, and where it is used. */
 typedef struct cx_inst_frame {
@@ -352,7 +359,9 @@ typedef struct cx_parser {
     size_t inst_depth;
     size_t inst_chain;   /* the chain of the body being read */
     size_t deduce_depth; /* deductions waiting for an inner one */
-    int is_too_deep;     /* that was reported */
+    size_t nesting;      /* the blocks, statements and expressions being read, in all templates together */
+    int is_too_deep;     /* one of these was reported, so later errors would only follow from it */
+    cx_eval_stop eval_stop; /* from the last expression that had to be constant */
     cx_soft_mode soft_mode;
     int soft_failed;
     int pack_elem_cursor;
@@ -811,18 +820,20 @@ const char *cx_class_short_name(const wasmicc_cx_type *rec);
 int cx_error_call(cx_parser *p, wasmicc_span sp, const char *msg, const char *a, const char *b, const char *c);
 void cx_note_with(const cx_parser *p, wasmicc_span sp, const char *msg, const char *a, const char *b, const char *c);
 const char *cx_fill_in(const cx_parser *p, const char *text, const char *a, const char *b, const char *c);
-void cx_error_too_deep(cx_parser *p, wasmicc_span sp);
+void cx_error_too_deep(cx_parser *p, wasmicc_span sp, uint32_t max);
+int cx_is_nested_too_deep(const cx_parser *p);
 int cx_range_names_tparam(const cx_parser *p, size_t start, size_t end);
 
 /* cpp_constexpr.c */
 const wasmicc_cx_const_data *cx_eval_data(
-    wasmicc_arena *arena, wasmicc_cx_sym *sym, const wasmicc_cx_expr *init,
+    cx_parser *p, wasmicc_cx_sym *sym, const wasmicc_cx_expr *init,
     wasmicc_cx_stmt *const *stmts, size_t stmt_count);
 int cx_eval_object(
-    wasmicc_arena *arena, wasmicc_cx_sym *sym, const wasmicc_cx_expr *init,
+    cx_parser *p, wasmicc_cx_sym *sym, const wasmicc_cx_expr *init,
     wasmicc_cx_stmt *const *stmts, size_t stmt_count);
 int cx_const_data_word(const wasmicc_cx_const_data *d, uint32_t at, uint32_t size, uint32_t *out);
 int cx_eval_int(const wasmicc_cx_expr *e, int64_t *out);
+int cx_eval_const(cx_parser *p, const wasmicc_cx_expr *e, int64_t *out);
 int cx_eval_number(const wasmicc_cx_expr *e, int64_t *out_int, double *out_float);
 const wasmicc_c_field *cx_bitfield_of(const wasmicc_cx_expr *e);
 void cx_check_narrowing(cx_parser *p, const wasmicc_cx_type *ty, wasmicc_cx_expr *e);

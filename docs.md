@@ -426,6 +426,20 @@ C files. The language and standard library checks pass.
   (write `[[maybe_unused]]` to keep one without the warning);
 - a lambda that does not fit a function pointer says why: captures, parameters or result type.
 
+**Compile-time limits**, the same in the native and the browser compiler:
+
+| What | Limit | Clang |
+| :--- | ---: | ---: |
+| Templates that need each other (classes, variables, functions with an `auto` result) | 256 levels | 1024 |
+| Function templates whose bodies call the next one | 1024 levels | 1024 |
+| Nested blocks, statements and expressions in all of those levels together | 800 | none |
+| Statements run by one constant evaluation (large objects count too) | 1,048,576 | 1,048,576 |
+| Nested calls in a constant evaluation | 512 | 512 |
+| Memory for one constant evaluation | 64 MB | none |
+
+Past a limit there is one error. For a constant evaluation, a note shows the line where it stopped, such as
+`the evaluation stopped here after 1048576 steps; it may never end`. The limits cannot be changed with an option.
+
 **Where the standard library throws**, the program prints a message with the name of the function and what was wrong,
 such as `vector at: index 7 out of range for size 5` or `stoi: the text does not start with a number`, and stops.
 This holds with and without `-g`. `new` without enough memory prints `operator new: out of memory`.
@@ -842,7 +856,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 62.7 KB (170,273 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 369.0 KB (1,383,622 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 369.9 KB (1,385,544 bytes raw) |
 | `libc` pack | 48.7 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 1.7 KB |

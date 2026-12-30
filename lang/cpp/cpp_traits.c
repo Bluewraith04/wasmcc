@@ -517,7 +517,7 @@ static int has_unique_bytes(const wasmicc_cx_type *t)
         if (f->name == NULL && !f->is_anon) continue;
         if (f->name != NULL && strcmp(f->name, "__base") == 0) {
             if (!cx_is_empty_ty(unqual(t->cls->base_class)) && !has_unique_bytes(t->cls->base_class)) return 0;
-            bits = (uint64_t)cx_data_size(t->cls->base_class) * 8u;
+            bits = (uint64_t)t->cls->base_data_size * 8u;
             continue;
         }
         if (t->field_types[i] == NULL ||

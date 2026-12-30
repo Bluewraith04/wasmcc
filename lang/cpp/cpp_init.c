@@ -1288,18 +1288,18 @@ wasmicc_cx_expr *cx_record_constant(
     cx_parser *p, wasmicc_cx_sym *sym, wasmicc_cx_expr *init, const cx_stmt_list *out, size_t start, wasmicc_span sp)
 {
     if (sym->is_constexpr && !wasmicc_cx_type_is_int(sym->type)) {
-        if (!cx_eval_object(p->arena, sym, init, *out->stmts + start, *out->cnt - start)) {
+        if (!cx_eval_object(p, sym, init, *out->stmts + start, *out->cnt - start)) {
             cx_error_constant(p, init, sp, "the value of a constexpr variable must be a constant");
         }
         return init;
     }
     if (init == NULL && sym->is_constexpr && *out->cnt > start &&
-        !cx_eval_object(p->arena, sym, init, *out->stmts + start, *out->cnt - start) &&
+        !cx_eval_object(p, sym, init, *out->stmts + start, *out->cnt - start) &&
         (p->diags == NULL || p->diags->error_count == 0u)) {
-        cx_error_always(p, sp, "the value of a constexpr variable must be a constant", NULL);
+        cx_error_constant(p, NULL, sp, "the value of a constexpr variable must be a constant");
     }
     if (init == NULL || !sym->type->is_const) return init;
-    if (!cx_eval_int(init, &sym->const_int_val)) {
+    if (!cx_eval_const(p, init, &sym->const_int_val)) {
         if (sym->is_constexpr) {
             cx_error_constant(p, init, init->span, "the value of a constexpr variable must be a constant");
         }
@@ -1358,7 +1358,7 @@ static void settle_static(
     const wasmicc_cx_const_data *d = sym->const_data;
     wasmicc_cx_expr *il;
     if (*out->cnt == 0u || p->full_temp_count != mark) return;
-    if (d == NULL) d = cx_eval_data(p->arena, sym, *io_init, *out->stmts, *out->cnt);
+    if (d == NULL) d = cx_eval_data(p, sym, *io_init, *out->stmts, *out->cnt);
     il = d != NULL ? data_list(p, sym->type, d, sp) : NULL;
     if (il == NULL) return;
     *io_init = il;
