@@ -2,14 +2,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { CPP_FEATURES } from "../tests/feature_corpus_cpp.mjs";
-import { CPP_NEGATIVE } from "../tests/cpp_corpus_negative.mjs";
-import { CPP_TUTORIAL } from "../tests/cpp_corpus_tutorial.mjs";
-import { CPP_EXAMPLES } from "../tests/cpp_corpus_examples.mjs";
-import { CPP_DSA } from "../tests/cpp_corpus_dsa.mjs";
-import { CPP_NUMERIC } from "../tests/cpp_corpus_numeric.mjs";
-import { CPP_STREAMS } from "../tests/cpp_corpus_streams.mjs";
-import { CPP_SUITES } from "../tests/cpp_corpus_suites.mjs";
+import { CPP_FEATURES } from "../tests/features/corpus/feature_corpus_cpp.mjs";
+import { CPP_NEGATIVE } from "../tests/features/corpus/cpp_corpus_negative.mjs";
+import { CPP_TUTORIAL } from "../tests/features/corpus/cpp_corpus_tutorial.mjs";
+import { CPP_EXAMPLES } from "../tests/features/corpus/cpp_corpus_examples.mjs";
+import { CPP_DSA } from "../tests/features/corpus/cpp_corpus_dsa.mjs";
+import { CPP_NUMERIC } from "../tests/features/corpus/cpp_corpus_numeric.mjs";
+import { CPP_STREAMS } from "../tests/features/corpus/cpp_corpus_streams.mjs";
+import { CPP_SUITES } from "../tests/features/corpus/cpp_corpus_suites.mjs";
 import { ROOT } from "./paths.mjs";
 
 const HEADERS_DIR = path.join(ROOT, "lang", "cpp", "headers");
@@ -23,7 +23,7 @@ const count = (st) => ALL_CPP.filter((t) => t.status === st).length;
 export function cppChecks(level = "#") {
     const headers = fs.readdirSync(HEADERS_DIR);
     let md = `${level} C++ checks\n\n`;
-    md += `Each check compiles a program with \`wasmicc++\` and with \`zig c++\` and compares the output (\`tests/feature_tests.mjs\`). `;
+    md += `Each check compiles a program with \`wasmicc++\` and with \`zig c++\` and compares the output (\`tests/features/feature_tests.mjs\`). `;
     md += `"supported" means the outputs match; "limitation" means it is known not to work; "reject" means it must give an error.\n\n`;
     md += `${count("supported")} supported, ${count("limitation")} limitations, ${count("reject")} must be rejected. `;
     md += `${headers.length} headers are embedded from \`lang/cpp/headers/\`.\n`;

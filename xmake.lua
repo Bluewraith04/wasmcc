@@ -53,7 +53,7 @@ target_end()
 target("wasmicc_tests")
     set_kind("binary")
     add_deps("wasmicc_core", "wasmicc_c")
-    add_files("tests/test_core_source.c")
+    add_files("tests/unit/test_core_source.c")
     if has_config("WASMICC_WITH_CPP") then
         add_defines("WASMICC_WITH_CPP=1")
     else
@@ -72,7 +72,7 @@ target_end()
 target("wasmicc_pp_tests")
     set_kind("binary")
     add_deps("wasmicc_core", "wasmicc_c")
-    add_files("tests/test_core_pp.c")
+    add_files("tests/unit/test_core_pp.c")
     if has_config("WASMICC_WITH_CPP") then
         add_defines("WASMICC_WITH_CPP=1")
     else
@@ -91,7 +91,7 @@ target_end()
 target("wasmicc_c_tests")
     set_kind("binary")
     add_deps("wasmicc_core", "wasmicc_c")
-    add_files("tests/test_c_frontend.c")
+    add_files("tests/unit/test_c_frontend.c")
     if has_config("WASMICC_WITH_CPP") then
         add_defines("WASMICC_WITH_CPP=1")
     else
@@ -110,7 +110,7 @@ target_end()
 target("wasmicc_fuzz")
     set_kind("binary")
     add_deps("wasmicc_core", "wasmicc_c")
-    add_files("tests/test_fuzz.c")
+    add_files("tests/unit/test_fuzz.c")
     if has_config("WASMICC_WITH_CPP") then
         add_defines("WASMICC_WITH_CPP=1")
     else

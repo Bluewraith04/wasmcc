@@ -71,7 +71,7 @@ jobs:
           node scripts/build_packs.mjs
 
       - name: Compile every test program with a sanitized wasmicc++
-        run: node --no-warnings tests/sanitizer_tests.mjs
+        run: node --no-warnings tests/compiler/sanitizer_tests.mjs
 
   build-and-test:
     name: ${{ matrix.name }}
@@ -200,10 +200,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ matrix.playwright_cache }}
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tests/browser_deps/package-lock.json') }}
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tests/platform/browser_deps/package-lock.json') }}
 
       - name: Install Playwright
-        working-directory: tests/browser_deps
+        working-directory: tests/platform/browser_deps
         run: |
           npm ci --no-audit --no-fund
           ${{ matrix.playwright_install }}
@@ -223,13 +223,13 @@ jobs:
         run: node --no-warnings tests/harness.mjs
 
       - name: Platform tests (Rust bindings, docs site and playground in Chromium)
-        run: node --no-warnings tests/platform_tests.mjs
+        run: node --no-warnings tests/platform/platform_tests.mjs
 
       - name: Browser tests (embed in Chromium)
-        run: node --no-warnings tests/browser_tests.mjs
+        run: node --no-warnings tests/platform/browser_tests.mjs
 
       - name: npm package (pack, install, use from Node and Chromium)
-        run: node --no-warnings tests/npm_tests.mjs
+        run: node --no-warnings tests/platform/npm_tests.mjs
 
       - name: CMake build
         run: |

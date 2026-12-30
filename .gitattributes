@@ -1,0 +1,5 @@
+# Generated and third-party files: GitHub folds generated files in diffs and leaves all of these out of the language stats.
+lang/cpp/cpp_headers.c linguist-generated
+CMakeLists.txt linguist-generated
+platform/playground/vendor/** linguist-vendored
+tests/fixtures/stb_image.h linguist-vendored

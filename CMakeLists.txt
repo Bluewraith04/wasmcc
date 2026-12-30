@@ -225,7 +225,7 @@ target_link_libraries(wasmicc_c_tests PRIVATE
 )
 # private sourcefiles from sourcebatch c.build for target wasmicc_c_tests
 target_sources(wasmicc_c_tests PRIVATE 
-    tests/test_c_frontend.c
+    tests/unit/test_c_frontend.c
 )
 
 # target
@@ -407,7 +407,7 @@ target_link_libraries(wasmicc_fuzz PRIVATE
 )
 # private sourcefiles from sourcebatch c.build for target wasmicc_fuzz
 target_sources(wasmicc_fuzz PRIVATE 
-    tests/test_fuzz.c
+    tests/unit/test_fuzz.c
 )
 
 # target
@@ -457,7 +457,7 @@ target_link_libraries(wasmicc_pp_tests PRIVATE
 )
 # private sourcefiles from sourcebatch c.build for target wasmicc_pp_tests
 target_sources(wasmicc_pp_tests PRIVATE 
-    tests/test_core_pp.c
+    tests/unit/test_core_pp.c
 )
 
 # target
@@ -507,6 +507,6 @@ target_link_libraries(wasmicc_tests PRIVATE
 )
 # private sourcefiles from sourcebatch c.build for target wasmicc_tests
 target_sources(wasmicc_tests PRIVATE 
-    tests/test_core_source.c
+    tests/unit/test_core_source.c
 )
 

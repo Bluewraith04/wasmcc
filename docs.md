@@ -348,7 +348,7 @@ takes precedence over one in a library. The linker removes every function and ob
 
 ## 4. Language support
 
-Status comes from the feature suite, `tests/feature_tests.mjs`. Each check compiles a small program
+Status comes from the feature suite, `tests/features/feature_tests.mjs`. Each check compiles a small program
 with wasmicc and with Clang (`zig cc` / `zig c++`) and compares the output. A check is:
 
 - **supported** — the outputs must match;
@@ -357,8 +357,8 @@ with wasmicc and with Clang (`zig cc` / `zig c++`) and compares the output. A ch
 - **difference** — a deliberate, documented difference from Clang;
 - **reject** — must be refused with an error.
 
-The full list, with notes, is in `tests/feature_corpus_c.mjs`, `tests/feature_corpus_cpp.mjs` and
-`tests/feature_corpus_cli.mjs`. Run `node tests/feature_tests.mjs` to see it.
+The full list, with notes, is in `tests/features/corpus/feature_corpus_c.mjs`, `tests/features/corpus/feature_corpus_cpp.mjs` and
+`tests/features/corpus/feature_corpus_cli.mjs`. Run `node tests/features/feature_tests.mjs` to see it.
 
 ### C
 
@@ -957,14 +957,14 @@ Source layout:
 | `runtime/` | C library, environment headers, `stl_rt`, SIMD, GPU and WebGPU libraries. |
 | `platform/` | Browser embed, host shim and runner, playground, docs site styles, Rust bindings. |
 | `scripts/` | Browser build, packs, generators, guardrail checks. |
-| `tests/` | `harness.mjs` runs everything; `feature_tests.mjs` is the feature suite. |
+| `tests/` | `harness.mjs` runs the main suite. The rest is in folders: `unit/` (C test programs), `compiler/`, `runtime/`, `features/` (the feature suite and its programs), `platform/`, `perf/`, `external/` (the GCC and libc++ suites), `support/` and `fixtures/`. |
 
 Tests:
 
 ```sh
-node tests/harness.mjs          # everything: unit tests, corpora, libc, linker, self-hosting, stb_image,
-                                # c-testsuite, diagnostics, debug checks, packs, feature suite, sizes
-node tests/feature_tests.mjs    # the feature suite only; add a filter, e.g. "c23" or "pp_"
+node tests/harness.mjs                   # everything: unit tests, corpora, libc, linker, self-hosting, stb_image,
+                                         # c-testsuite, diagnostics, debug checks, packs, feature suite, sizes
+node tests/features/feature_tests.mjs    # the feature suite only; add a filter, e.g. "c23" or "pp_"
 ```
 
 Changes to the C frontend that should not change its output are checked with
@@ -980,15 +980,15 @@ if `tests/fixtures/c-testsuite` has been cloned from
 `build/<platform>/<arch>/release/`; set `WASMICC_BIN_DIR` to use another folder.
 
 Browser tests need Playwright: `npm ci` and `npx playwright install chromium` in
-`tests/browser_deps/`. Then:
+`tests/platform/browser_deps/`. Then:
 
 ```sh
-node tests/platform_tests.mjs   # Rust bindings (needs cargo), the docs site and the playground under a sub-path in Chromium
-node tests/browser_tests.mjs    # embed API in Chromium
-node tests/gpu_tests.mjs        # GPU and WebGPU; needs a real GPU and Chrome (not run in CI)
-node tests/webgpu_tests.mjs
-node tests/sanitizer_tests.mjs  # GCC or Clang ASan + UBSan build, run over every test program (set CC)
-node tests/npm_tests.mjs        # builds the npm package, installs it in a fresh project, uses it from Node and Chromium
+node tests/platform/platform_tests.mjs    # Rust bindings (needs cargo), the docs site and the playground under a sub-path in Chromium
+node tests/platform/browser_tests.mjs     # embed API in Chromium
+node tests/platform/gpu_tests.mjs         # GPU and WebGPU; needs a real GPU and Chrome (not run in CI)
+node tests/platform/webgpu_tests.mjs
+node tests/compiler/sanitizer_tests.mjs   # GCC or Clang ASan + UBSan build, run over every test program (set CC)
+node tests/platform/npm_tests.mjs         # builds the npm package, installs it in a fresh project, uses it from Node and Chromium
 ```
 
 CI (`.github/workflows/ci.yml`) runs on Windows (zig cc), Linux (GCC) and macOS on Apple silicon
@@ -1006,7 +1006,7 @@ Rules for contributions:
 - The only spellings of the name are `wasmicc` and `WASMICC`.
 - The C compiler compiles itself, and that build must give byte-identical output.
 
-To add a feature check, add an entry to the matching `tests/feature_corpus_*.mjs` file with a
+To add a feature check, add an entry to the matching `tests/features/corpus/feature_corpus_*.mjs` file with a
 status. When something starts working, change its status from `limitation` to `supported` and
 update this file in the same change.
 

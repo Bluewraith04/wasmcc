@@ -12,10 +12,10 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import { ROOT, WASMICC, WASMICCPP } from "./paths.mjs";
-import { M1_CORPUS } from "../tests/m1_corpus.mjs";
-import { M2_CORPUS } from "../tests/m2_corpus.mjs";
-import { C_FEATURES } from "../tests/feature_corpus_c.mjs";
-import { GCC_TORTURE_SUBSET } from "../tests/conformance_tests.mjs";
+import { C_BASIC_PROGRAMS } from "../tests/compiler/c_programs_basic.mjs";
+import { C_EXTENDED_PROGRAMS } from "../tests/compiler/c_programs_extended.mjs";
+import { C_FEATURES } from "../tests/features/corpus/feature_corpus_c.mjs";
+import { GCC_TORTURE_SUBSET } from "../tests/compiler/conformance_tests.mjs";
 
 const OUT = path.join(ROOT, "build", "c_identity");
 const BASELINE = path.join(OUT, "baseline.json");
@@ -48,7 +48,7 @@ function collectJobs() {
         fs.writeFileSync(file, code);
         return { file, dir };
     };
-    for (const tc of [...M1_CORPUS, ...M2_CORPUS]) jobs.push({ key: `corpus/${tc.name}`, src: writeSrc(`corpus_${tc.name}`, tc.code).file, args: [] });
+    for (const tc of [...C_BASIC_PROGRAMS, ...C_EXTENDED_PROGRAMS]) jobs.push({ key: `corpus/${tc.name}`, src: writeSrc(`corpus_${tc.name}`, tc.code).file, args: [] });
     for (const tc of GCC_TORTURE_SUBSET) jobs.push({ key: `torture/${tc.name}`, src: writeSrc(`torture_${tc.name}`, tc.code).file, args: [] });
     for (const tc of C_FEATURES) {
         if (!tc.code || tc.lang === "cpp") continue;
@@ -66,7 +66,7 @@ function collectJobs() {
     if (save || !fs.existsSync(snap)) {
         fs.rmSync(snap, { recursive: true, force: true });
         for (const dir of ["core", path.join("lang", "c")]) fs.cpSync(path.join(ROOT, dir), path.join(snap, dir), { recursive: true });
-        fs.cpSync(path.join(ROOT, "tests", "selfhost_entry.c"), path.join(snap, "tests", "selfhost_entry.c"));
+        fs.cpSync(path.join(ROOT, "tests", "compiler", "selfhost_entry.c"), path.join(snap, "tests", "selfhost_entry.c"));
     }
     const selfInc = ["-I", path.join(snap, "core"), "-I", path.join(snap, "lang", "c")];
     for (const f of [...cFilesUnder(path.join(snap, "core")), ...cFilesUnder(path.join(snap, "lang", "c")), path.join(snap, "tests", "selfhost_entry.c")]) {

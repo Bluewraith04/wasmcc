@@ -15,8 +15,7 @@ on:
       - "platform/**"
       - "scripts/**"
       - "tests/fixtures/stb_image.h"
-      - "tests/feature_corpus_cpp.mjs"
-      - "tests/cpp_corpus_*.mjs"
+      - "tests/features/corpus/*.mjs"
       - "xmake.lua"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
