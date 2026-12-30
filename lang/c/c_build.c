@@ -43,7 +43,7 @@ void wasmicc_c_mark_addr_taken(wasmicc_c_expr *e)
         if (e->as.ident.sym->kind == WASMICC_CSYM_LOCAL || e->as.ident.sym->kind == WASMICC_CSYM_PARAM) {
             e->as.ident.sym->addr_taken = 1;
         }
-    } else if (e->kind == WASMICC_CEXPR_MEMBER) {
+    } else if (e->kind == WASMICC_CEXPR_MEMBER && !e->as.member.is_arrow) {
         wasmicc_c_mark_addr_taken(e->as.member.base);
     }
 }

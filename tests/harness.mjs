@@ -6,6 +6,7 @@ import { M1_CORPUS } from "./m1_corpus.mjs";
 import { M2_CORPUS } from "./m2_corpus.mjs";
 import { runLinkTests } from "./link_tests.mjs";
 import { runLibcTests } from "./libc_tests.mjs";
+import { runAllocTests } from "./alloc_tests.mjs";
 import { runSelfhostTests } from "./selfhost_tests.mjs";
 import { runStbTests } from "./stb_tests.mjs";
 import { runC11C23Tests } from "./c11_c23_tests.mjs";
@@ -15,6 +16,7 @@ import { runDiagTests } from "./diag_tests.mjs";
 import { runDebugTests } from "./debug_tests.mjs";
 import { runConformanceTests } from "./conformance_tests.mjs";
 import { runPerfBench } from "./perf_bench.mjs";
+import { runCppPerfBench } from "./cpp_perf_bench.mjs";
 import { buildWasmCompiler, buildWasmCppCompiler } from "../scripts/build_wasm.mjs";
 import { runEmbedTests } from "./embed_tests.mjs";
 import { runHostAbiTests } from "./host_abi_tests.mjs";
@@ -208,6 +210,7 @@ console.log(`[bench] ${lineCount}-line C compile (CLI process median/10): ${medi
 
 await runLinkTests({ WASMICC, OUT_DIR, FEATURES, fail });
 await runLibcTests({ WASMICC, OUT_DIR, FEATURES, fail });
+runAllocTests({ WASMICC, OUT_DIR, fail });
 await runSelfhostTests({ WASMICC, OUT_DIR, FEATURES, fail });
 await runStbTests({ WASMICC, OUT_DIR, FEATURES, fail });
 await runC11C23Tests({ WASMICC, OUT_DIR, FEATURES, fail });
@@ -316,6 +319,10 @@ await runFeatureTests({ fail });
 const perfRes = await runPerfBench({ WASMICC, OUT_DIR, fail });
 if (!perfRes || perfRes.geomean > 5.0) {
     fail(`NFR-PERF-05 failed: geomean=${perfRes ? perfRes.geomean.toFixed(2) : "null"} > 5.00x`);
+}
+const cppPerf = runCppPerfBench({ WASMICCPP, OUT_DIR, fail });
+if (!cppPerf || cppPerf.geomean > 5.0) {
+    fail(`NFR-PERF-05 failed for C++: geomean=${cppPerf ? cppPerf.geomean.toFixed(2) : "null"} > 5.00x`);
 }
 
 if (failures > 0) {

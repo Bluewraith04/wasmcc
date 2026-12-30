@@ -13069,7 +13069,7 @@ int main() {
     std::printf("%d %d %d\n", jugs(5, 3, 4), jugs(9, 4, 6), jugs(6, 4, 5));
     std::unordered_map<std::uint32_t, std::uint32_t> large;
     std::uint32_t x = 1, sum = 0;
-    for (int i = 0; i < 10000; ++i) {
+    for (int i = 0; i < 100000; ++i) {
         x = x * 1664525u + 1013904223u;
         large[x >> 12] += 1;
         if (i % 3 == 0) large.erase(x >> 13);

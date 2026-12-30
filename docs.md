@@ -544,7 +544,8 @@ Headers: `assert.h`, `complex.h` (error: not supported), `ctype.h`, `errno.h`, `
 Missing on purpose: processes, signals, threads, sockets. `getenv` returns `NULL`.
 
 - **Memory:** `malloc`, `calloc`, `realloc`, `free`, `aligned_alloc`; 16-byte alignment; `NULL`
-  when memory runs out. With `-g`, invalid and double `free` trap.
+  when memory runs out. The time of a call does not grow with the number of blocks in use. With `-g`,
+  invalid and double `free` trap.
 - **stdio:** `stdout` is line-buffered and `stderr` unbuffered; both go to the host. `stdin` reads
   from the host (the runner's standard input, or the `stdin` option in a page). `fopen`
   reads and writes the virtual file system. Output is flushed at exit.
@@ -840,8 +841,8 @@ bindings crate over the four groups.
 
 | File | Size (gzip) |
 | --- | --- |
-| `wasmicc.wasm` (C) | 62.8 KB (170,021 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 368.8 KB (1,383,371 bytes raw) |
+| `wasmicc.wasm` (C) | 62.7 KB (170,273 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 369.0 KB (1,383,622 bytes raw) |
 | `libc` pack | 48.7 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 1.7 KB |
@@ -851,10 +852,10 @@ bindings crate over the four groups.
 
 The base download for C is about 126 KB gzipped.
 
-Program sizes: an empty program is 53 bytes. A hello world with `puts` is 5,845 bytes; one that
+Program sizes: an empty program is 53 bytes. A hello world with `puts` is 5,884 bytes; one that
 calls `printf` is about 17.7 KB, because `printf` always includes the floating-point formatter.
 
-C++ program sizes: an empty program is 80 bytes, and a hello world with `std::cout` is 10,996 bytes.
+C++ program sizes: an empty program is 80 bytes, and a hello world with `std::cout` is 10,875 bytes.
 Template code that is not used is not in the program, and code that several files make from the same
 template is there once.
 
@@ -863,10 +864,10 @@ compiles in 4–10 ms; `stb_image.h` takes 220–285 ms; throughput is about 41,
 second.
 
 Run-time speed: C programs of the benchmark set take on average about 1.2 times as long as native code
-from Clang `-O2` for a standard x86-64 processor. C++ programs take longer, because each small function
-stays a call for the WebAssembly engine to remove: about 3 times for sorting, 2 times for building
-strings and 11 times for a matrix class. Programs with many small allocations, such as large maps, are
-much slower for now, because `malloc` gets slower with every block in use.
+from Clang `-O2` for a standard x86-64 processor. C++ programs take longer, about 4.4 times on average,
+because each small function stays a call for the WebAssembly engine to remove: about 3 times for
+sorting, 6 times for maps, 2 times for building strings and 11 times for a matrix class. The test
+harness fails when either average is above 5.
 
 ---
 
