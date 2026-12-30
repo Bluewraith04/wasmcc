@@ -10,6 +10,10 @@ const BIN = path.join(OUT, `wasmicc++${EXE_EXT}`);
 const SYSROOT = path.join(ROOT, "build", "dist", "sysroot");
 const SAN_FLAGS = ["-fsanitize=address,undefined", "-fno-sanitize-recover=undefined", "-fno-omit-frame-pointer", "-g", "-O1"];
 
+/** Files that hold test programs. */
+const CORPORA = ["m1_corpus", "m2_corpus", "feature_corpus_c", "feature_corpus_cpp", "cpp_corpus_negative", "cpp_corpus_tutorial",
+    "cpp_corpus_examples", "cpp_corpus_dsa", "cpp_corpus_numeric", "cpp_corpus_streams", "cpp_corpus_suites"];
+
 function listC(dir) {
     const out = [];
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -34,7 +38,7 @@ async function collectInputs() {
     fs.rmSync(srcDir, { recursive: true, force: true });
     fs.mkdirSync(srcDir, { recursive: true });
     const inputs = [];
-    for (const m of ["m1_corpus", "m2_corpus", "cpp_corpus", "feature_corpus_c", "feature_corpus_cpp"]) {
+    for (const m of CORPORA) {
         const mod = await import(`./${m}.mjs`);
         for (const arr of Object.values(mod)) {
             if (!Array.isArray(arr)) continue;
