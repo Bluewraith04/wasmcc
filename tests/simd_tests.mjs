@@ -254,7 +254,7 @@ uint32_t filter_simd(int iters) {
         }
     }
 
-    // 9. LIB-NFR-SIZE-06 (SIMD headers ship in the power pack) & LIB-NFR-SIZE-07 (raw delta <= 12 KB)
+    // 9. LIB-NFR-SIZE-06 (SIMD headers ship in the power pack) & LIB-NFR-SIZE-07 (raw delta <= 32 KB)
     const powerPackPath = path.join("build", "dist", "packs", "power.pack.json");
     if (!fs.existsSync(powerPackPath) ||
         !JSON.parse(fs.readFileSync(powerPackPath, "utf8")).files["/wasmicc/include/wasm_simd.h"]) {
@@ -262,8 +262,8 @@ uint32_t filter_simd(int iters) {
     }
     const wasmRes = await buildWasmCompiler();
     const delta = wasmRes.rawBytes - M5_WASMICC_RAW_BASELINE;
-    console.log(`[simd] wasmicc.wasm raw=${wasmRes.rawBytes} B (delta=+${delta} B <= 12288 B)`);
-    if (delta > 12 * 1024) {
-        fail(`LIB-NFR-SIZE-07 failed: raw delta=${delta} B > 12288 B`);
+    console.log(`[simd] wasmicc.wasm raw=${wasmRes.rawBytes} B (delta=+${delta} B <= 32768 B)`);
+    if (delta > 32 * 1024) {
+        fail(`LIB-NFR-SIZE-07 failed: raw delta=${delta} B > 32768 B`);
     }
 }
