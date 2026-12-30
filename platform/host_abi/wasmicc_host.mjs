@@ -525,15 +525,18 @@ export function trapCalls(err) {
     return trapFrames(err).map((f) => f.name).filter(Boolean);
 }
 
-/** Calls main like a C runtime: runs atexit handlers and flushes stdio on return; returns the exit status. */
-export function runMain(instance) {
+/**
+ * Calls main like a C runtime: on return, runs atexit handlers and flushes stdio; returns the exit status.
+ * Given the host, it leaves that to startFrameLoop when the program has set a frame callback.
+ */
+export function runMain(instance, host = null) {
     const ex = instance.exports;
     const main = ex.main;
     if (typeof main !== "function") throw new Error("missing entry function 'main'");
     try {
         if (typeof ex.__wasmicc_init === "function") ex.__wasmicc_init();
         const rc = main.length >= 2 ? main(0, 0) : main();
-        if (typeof ex.__wasmicc_finish === "function") ex.__wasmicc_finish();
+        if (!(host?.getFrameCallbackIndex() > 0)) ex.__wasmicc_finish?.();
         return typeof rc === "number" ? rc | 0 : 0;
     } catch (err) {
         if (err instanceof wasmicc_exit_signal) return err.status;
@@ -543,7 +546,8 @@ export function runMain(instance) {
 
 /**
  * Calls the frame callback registered with sys_on_frame() once per animation frame.
- * Stops when the program clears it, calls exit(), or traps. Returns { stop, done }.
+ * Stops when the program clears it, calls exit(), or traps. Then it ends the program as runMain does.
+ * Returns { stop, done }.
  */
 export function startFrameLoop(instance, host, options = {}) {
     const ex = instance.exports;
@@ -552,26 +556,37 @@ export function startFrameLoop(instance, host, options = {}) {
     const requestFrame = options.requestFrame
         || (typeof requestAnimationFrame === "function" ? requestAnimationFrame : (f) => setTimeout(() => f(now()), 16));
     const t0 = now();
-    let stopped = false, finish;
-    const done = new Promise((resolve) => { finish = resolve; });
-    const end = (result) => { if (!stopped) { stopped = true; finish(result); } };
+    let stopped = false, stopping = false, inFrame = false, settle;
+    const done = new Promise((resolve) => { settle = resolve; });
+    const end = (result) => { if (!stopped) { stopped = true; settle(result); } };
+    const failure = (err) => (err instanceof wasmicc_exit_signal ? { status: err.status } : { status: -1, error: err });
+    const close = (result) => {
+        if (stopped) return;
+        stopped = true;
+        try { ex.__wasmicc_finish?.(); } catch (err) { result = failure(err); }
+        settle(result);
+    };
     const tick = () => {
         if (stopped) return;
         const idx = host.getFrameCallbackIndex();
         const fn = idx > 0 && table ? table.get(idx) : null;
-        if (!fn) return end({ status: 0 });
+        if (!fn) return close({ status: 0 });
+        inFrame = true;
         try {
             options.beforeFrame?.();
             fn(now() - t0);
             options.afterFrame?.();
         } catch (err) {
-            if (err instanceof wasmicc_exit_signal) return end({ status: err.status });
-            return end({ status: -1, error: err });
+            return end(failure(err));
+        } finally {
+            inFrame = false;
         }
+        if (stopping) return close({ status: 0, stopped: true });
         requestFrame(tick);
     };
     requestFrame(tick);
-    return { stop: () => end({ status: 0, stopped: true }), done };
+    const stop = () => { if (inFrame) stopping = true; else close({ status: 0, stopped: true }); };
+    return { stop, done };
 }
 
 /**

@@ -15775,4 +15775,87 @@ int main() {
 }
 `,
     }),
+    tut({
+        id: "t353_many_exit_functions",
+        stage: 16,
+        status: "supported",
+        title: "T353: many objects are destroyed at exit, in the right order",
+        code: c`
+#include <cstdio>
+#include <cstdlib>
+struct Loud {
+    int id;
+    Loud(int i) : id(i) {}
+    ~Loud() { std::printf("%d ", id); }
+};
+template <int N> struct Chain {
+    static void make() { static Loud object(N); Chain<N - 1>::make(); }
+};
+template <> struct Chain<0> { static void make() {} };
+
+Loud first(1000), second(1001);
+void late() { std::printf("late "); }
+void plain() { std::printf("plain "); std::atexit(late); static Loud last(3000); }
+void line() { std::printf("\n"); }
+
+int main() {
+    std::printf("%d ", std::atexit(line));
+    Chain<40>::make();
+    std::printf("%d ", std::atexit(plain));
+    static Loud after(2000);
+    int ok = 0;
+    for (int i = 0; i < 100; ++i) ok += ::atexit(line) == 0;
+    std::printf("%d\n", ok);
+}
+`,
+    }),
+    tut({
+        id: "t354_thread_local",
+        stage: 16,
+        status: "supported",
+        title: "T354: thread_local variables",
+        code: c`
+#include <array>
+#include <cstdio>
+
+int start() { return 20; }
+thread_local int counter = 5;
+static thread_local std::array<int, 3> values = {start(), 2, 3};
+extern thread_local int later;
+thread_local int later = 7;
+namespace deep { inline thread_local const double half = 0.5; }
+
+struct Noisy {
+    int id;
+    Noisy(int i) : id(i) { std::printf("made %d\n", i); }
+    static thread_local int alive;
+    thread_local static int seen;
+};
+thread_local int Noisy::alive = 3;
+thread_local int Noisy::seen = 4;
+
+int next() {
+    thread_local int value = 10;
+    static thread_local Noisy noisy(value);
+    thread_local auto step = 2;
+    return value += step;
+}
+template <class T> T &store() {
+    thread_local T value{};
+    return value;
+}
+
+int main() {
+    std::printf("%d %d %d\n", ++counter, later, next());
+    std::printf("%d %d\n", next(), next() + 0);
+    values[1] += 5;
+    store<int>() += 4;
+    store<long>() += 5;
+    store<int>() += 4;
+    std::printf("%d %d %d %ld %.1f %d %d\n", values[0], values[1], store<int>(), store<long>(), deep::half, Noisy::alive, Noisy::seen);
+    for (int i = 0; i < 3; ++i) { thread_local int total; total += i; std::printf("%d ", total); }
+    std::printf("\n");
+}
+`,
+    }),
 ];

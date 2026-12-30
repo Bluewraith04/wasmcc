@@ -1,4 +1,4 @@
-/* The global C++ allocation functions, under their linked names; a program may replace any of them. */
+/* The C++ exit list, and the global allocation functions under their linked names, which a program may replace. */
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -31,6 +31,40 @@ static void out_of_memory(void)
     abort();
 }
 #endif
+
+typedef void (*exit_function)(void);
+
+static exit_function *exit_list;
+static size_t exit_count, exit_capacity;
+static int exit_list_waits; /* set while the C library is to call run_exit_list */
+
+static void run_exit_list(void)
+{
+    while (exit_count > 0u) {
+        exit_count--;
+        exit_list[exit_count]();
+    }
+    exit_list_waits = 0;
+}
+
+/* The atexit of C++ programs, which also destroys their static objects: the last one first, with no limit. */
+int __wasmicc_atexit(exit_function fn)
+{
+    if (fn == NULL) return -1;
+    if (exit_count == exit_capacity) {
+        size_t capacity = exit_capacity == 0u ? 32u : exit_capacity * 2u;
+        exit_function *list = (exit_function *)realloc(exit_list, capacity * sizeof(exit_function));
+        if (list == NULL) return -1;
+        exit_list = list;
+        exit_capacity = capacity;
+    }
+    if (!exit_list_waits) {
+        if (atexit(run_exit_list) != 0) return -1;
+        exit_list_waits = 1;
+    }
+    exit_list[exit_count++] = fn;
+    return 0;
+}
 
 new_handler _ZSt15set_new_handlerPFvvE(new_handler handler)
 {

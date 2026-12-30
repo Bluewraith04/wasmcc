@@ -555,6 +555,7 @@ int cx_is_type_start_at(const cx_parser *p, size_t off)
         case WASMICC_CPPKW_VOLATILE:
         case WASMICC_CPPKW_STATIC:
         case WASMICC_CPPKW_EXTERN:
+        case WASMICC_CPPKW_THREAD_LOCAL:
         case WASMICC_CPPKW_INLINE:
         case WASMICC_CPPKW_TYPEDEF:
         case WASMICC_CPPKW_CONSTEXPR:
@@ -2997,6 +2998,7 @@ void cx_parse_decl_specs(cx_parser *p, cx_decl_specs *ds)
         parse_attributes(p, &ds->attrs);
         if (cx_at_kw(p, WASMICC_CPPKW_STATIC)) { ds->is_static = 1; cx_advance(p); }
         else if (cx_at_kw(p, WASMICC_CPPKW_EXTERN)) { ds->is_extern = 1; cx_advance(p); }
+        else if (cx_match_kw(p, WASMICC_CPPKW_THREAD_LOCAL)) ds->is_thread_local = 1;
         else if (cx_at_kw(p, WASMICC_CPPKW_INLINE)) { ds->is_inline = 1; cx_advance(p); }
         else if (cx_at_kw(p, WASMICC_CPPKW_TYPEDEF)) { ds->is_typedef = 1; cx_advance(p); }
         else if (cx_at_kw(p, WASMICC_CPPKW_CONSTEXPR)) { ds->is_constexpr = 1; cx_advance(p); }
@@ -7801,6 +7803,7 @@ static void parse_decl_into(cx_parser *p, wasmicc_cx_stmt ***stmts, size_t *cnt,
     out.cnt = cnt;
     out.cap = cap;
     cx_parse_decl_specs(p, &ds);
+    if (ds.is_thread_local && !ds.is_extern) ds.is_static = 1; /* programs have one thread */
     if (ends_type_decl(p, &ds)) return;
     if (ds.has_no_type && report_no_type(p, p->pos)) return;
     memset(&auto_part, 0, sizeof(auto_part));
@@ -8677,7 +8680,7 @@ static int parse_ns_member(
     } else if (decl->type != NULL && decl->type->kind == WASMICC_CX_FUNC) {
         int true_ec = p->in_extern_c || (ns_cnt == 0u && !in_anon && strcmp(decl->name, "main") == 0);
         const char *mname = true_ec
-            ? decl->name
+            ? (strcmp(decl->name, "atexit") == 0 ? CX_ATEXIT_NAME : decl->name)
             : wasmicc_cx_mangle_func(p->arena, ns_parts, ns_cnt, decl->name, decl->type);
         wasmicc_cx_sym *sym = cx_find_declared_fn(p, mname);
         wasmicc_cx_decl *d;

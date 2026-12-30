@@ -66,8 +66,8 @@ async function run({ wasm, stdinUrl, runId, wantMemory, canvas }) {
         instance = await WebAssembly.instantiate(mod, importObject);
         host.bindMemory(instance.exports.memory);
         // wasmicc: runMain calls main, runs atexit handlers and flushes stdout; exit() inside
-        // the program ends it with that status.
-        const status = runMain(instance);
+        // the program ends it with that status. With frames, startFrameLoop does the ending.
+        const status = runMain(instance, host);
         const ms = performance.now() - t0;
 
         // wasmicc: a program that called sys_on_frame(fn) keeps running after main returns;

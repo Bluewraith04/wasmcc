@@ -948,7 +948,7 @@ wasmicc_cx_sym *cx_get_rt_atexit(cx_parser *p)
 {
     const wasmicc_cx_type *cb = wasmicc_cx_type_ptr(
         p->arena, wasmicc_cx_type_func(p->arena, wasmicc_cx_type_prim(WASMICC_CX_VOID), NULL, 0u, 0));
-    return ensure_rt_func(p, &p->sym_atexit, "atexit", wasmicc_cx_type_prim(WASMICC_CX_INT), &cb, 1u);
+    return ensure_rt_func(p, &p->sym_atexit, CX_ATEXIT_NAME, wasmicc_cx_type_prim(WASMICC_CX_INT), &cb, 1u);
 }
 
 void cx_add_init_stmt(cx_parser *p, wasmicc_cx_stmt *s)
