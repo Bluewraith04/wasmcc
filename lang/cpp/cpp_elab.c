@@ -598,12 +598,11 @@ static wasmicc_c_expr *build_expr(elab_ctx *ec, const wasmicc_cx_expr *e)
         }
         return res;
     case WASMICC_CXEXPR_MEMBER:
-        res = wasmicc_c_build_member(
-            arena,
-            elab_expr(ec, e->as.member.base),
-            e->as.member.field_name,
-            e->as.member.is_arrow,
-            e->span, &err);
+        res = elab_expr(ec, e->as.member.base);
+        if (e->as.member.is_arrow) { /* p->m would count as taking the address of p in &p->m */
+            res = wasmicc_c_build_unary(arena, WASMICC_CUNOP_DEREF, res, e->span, &err);
+        }
+        if (err == NULL) res = wasmicc_c_build_member(arena, res, e->as.member.field_name, 0, e->span, &err);
         if (err != NULL && diags != NULL) {
             wasmicc_diag_add(diags, WASMICC_DIAG_ERROR, e->span, err, NULL);
         }

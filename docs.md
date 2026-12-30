@@ -841,7 +841,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 62.8 KB (170,021 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 368.6 KB (1,382,587 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 368.8 KB (1,383,371 bytes raw) |
 | `libc` pack | 48.7 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 1.7 KB |
@@ -854,7 +854,7 @@ The base download for C is about 126 KB gzipped.
 Program sizes: an empty program is 53 bytes. A hello world with `puts` is 5,845 bytes; one that
 calls `printf` is about 17.7 KB, because `printf` always includes the floating-point formatter.
 
-C++ program sizes: an empty program is 80 bytes, and a hello world with `std::cout` is 11,012 bytes.
+C++ program sizes: an empty program is 80 bytes, and a hello world with `std::cout` is 10,996 bytes.
 Template code that is not used is not in the program, and code that several files make from the same
 template is there once.
 
@@ -862,8 +862,11 @@ Compile speed, with the browser build: loading the compiler takes under 5 ms; a 
 compiles in 4–10 ms; `stb_image.h` takes 220–285 ms; throughput is about 41,000–52,000 lines per
 second.
 
-Run-time speed: on the benchmark set, generated code is on average about 2 to 3 times slower than
-GCC/Clang `-O2` native code (copy-heavy code is slower than that).
+Run-time speed: C programs of the benchmark set take on average about 1.2 times as long as native code
+from Clang `-O2` for a standard x86-64 processor. C++ programs take longer, because each small function
+stays a call for the WebAssembly engine to remove: about 3 times for sorting, 2 times for building
+strings and 11 times for a matrix class. Programs with many small allocations, such as large maps, are
+much slower for now, because `malloc` gets slower with every block in use.
 
 ---
 

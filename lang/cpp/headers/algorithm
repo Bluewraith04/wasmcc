@@ -27,6 +27,16 @@ using diff_of = typename std::iterator_traits<It>::difference_type;
 template <typename It, typename Tag>
 inline constexpr bool has_tag = std::is_base_of<Tag, typename std::iterator_traits<It>::iterator_category>::value;
 
+template <typename T, typename Owner>
+class element_iterator;
+/* Gives the pointer inside an iterator of vector, string and the like, so that steps and reads need no calls. */
+template <typename It>
+It pointer_inside(It it) { return it; }
+template <typename T, typename Owner>
+T *pointer_inside(element_iterator<T, Owner> it) { return it.base(); }
+template <typename It>
+inline constexpr bool is_direct = std::is_same<decltype(__wasmicc::pointer_inside(std::declval<It>())), It>::value;
+
 /* Swaps the elements at a and b, with the swap of their own type if there is one. */
 template <typename A, typename B>
 void swap_at(A a, B b) {
@@ -530,6 +540,10 @@ pair<Yes, No> partition_copy(It first, It last, Yes yes, No no, Pred pred) {
 }
 template <typename It, typename Pred>
 It partition_point(It first, It last, Pred pred) {
+    if constexpr (!__wasmicc::is_direct<It>) {
+        const auto start = __wasmicc::pointer_inside(first);
+        return first + (std::partition_point(start, __wasmicc::pointer_inside(last), pred) - start);
+    }
     for (auto n = std::distance(first, last); n > 0;) {
         const auto half = n / 2;
         It middle = std::next(first, half);
@@ -1018,24 +1032,24 @@ template <typename It, typename Compare>
 void sort(It first, It last, Compare comp) {
     int splits = 0;
     for (auto n = last - first; n > 1; n /= 2) splits += 2;
-    __wasmicc::quick_sort(first, last, comp, splits, true);
+    __wasmicc::quick_sort(__wasmicc::pointer_inside(first), __wasmicc::pointer_inside(last), comp, splits, true);
 }
 template <typename It>
 void sort(It first, It last) { std::sort(first, last, __wasmicc::less()); }
 template <typename It, typename Compare>
 void stable_sort(It first, It last, Compare comp) {
     const auto n = last - first;
-    if (n < 16) return __wasmicc::insertion_sort(first, last, comp);
+    if (n < 16) return __wasmicc::insertion_sort(__wasmicc::pointer_inside(first), __wasmicc::pointer_inside(last), comp);
     __wasmicc::scratch<__wasmicc::value_of<It>> buffer(n / 2);
-    __wasmicc::merge_sort(first, last, buffer, comp);
+    __wasmicc::merge_sort(__wasmicc::pointer_inside(first), __wasmicc::pointer_inside(last), buffer, comp);
 }
 template <typename It>
 void stable_sort(It first, It last) { std::stable_sort(first, last, __wasmicc::less()); }
 template <typename It, typename Compare>
 void partial_sort(It first, It middle, It last, Compare comp) {
     if (first == middle) return;
-    __wasmicc::gather_smallest(first, middle, last, comp);
-    __wasmicc::drain_heap(first, middle - first, comp);
+    __wasmicc::gather_smallest(__wasmicc::pointer_inside(first), __wasmicc::pointer_inside(middle), __wasmicc::pointer_inside(last), comp);
+    __wasmicc::drain_heap(__wasmicc::pointer_inside(first), middle - first, comp);
 }
 template <typename It>
 void partial_sort(It first, It middle, It last) { std::partial_sort(first, middle, last, __wasmicc::less()); }
@@ -1147,7 +1161,7 @@ void select_nth(It first, It nth, It last, Compare &comp) {
 
 namespace std {
 template <typename It, typename Compare>
-void nth_element(It first, It nth, It last, Compare comp) { __wasmicc::select_nth(first, nth, last, comp); }
+void nth_element(It first, It nth, It last, Compare comp) { __wasmicc::select_nth(__wasmicc::pointer_inside(first), __wasmicc::pointer_inside(nth), __wasmicc::pointer_inside(last), comp); }
 template <typename It>
 void nth_element(It first, It nth, It last) { std::nth_element(first, nth, last, __wasmicc::less()); }
 

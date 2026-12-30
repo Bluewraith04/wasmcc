@@ -268,17 +268,6 @@ insert_iterator<Container> inserter(Container &c, typename Container::iterator a
 /* ---------- Steps ---------- */
 
 namespace __wasmicc {
-template <typename It, typename Diff>
-constexpr void step(It &it, Diff n, std::random_access_iterator_tag) { it += n; }
-template <typename It, typename Diff>
-constexpr void step(It &it, Diff n, std::bidirectional_iterator_tag) {
-    for (; n > 0; --n) ++it;
-    for (; n < 0; ++n) --it;
-}
-template <typename It, typename Diff>
-constexpr void step(It &it, Diff n, std::input_iterator_tag) {
-    for (; n > 0; --n) ++it;
-}
 template <typename Diff, typename It>
 constexpr Diff count_steps(It from, It to, std::random_access_iterator_tag) { return to - from; }
 template <typename Diff, typename It>
@@ -291,9 +280,15 @@ constexpr Diff count_steps(It from, It to, std::input_iterator_tag) {
 
 namespace std {
 template <typename It, typename Distance>
-constexpr void advance(It &it, Distance n) {
-    __wasmicc::step(it, static_cast<typename iterator_traits<It>::difference_type>(n),
-                    typename iterator_traits<It>::iterator_category());
+constexpr void advance(It &it, Distance distance) {
+    using Tag = typename iterator_traits<It>::iterator_category;
+    auto n = static_cast<typename iterator_traits<It>::difference_type>(distance);
+    if constexpr (is_convertible<Tag, random_access_iterator_tag>::value) {
+        it += n;
+    } else {
+        for (; n > 0; --n) ++it;
+        if constexpr (is_convertible<Tag, bidirectional_iterator_tag>::value) for (; n < 0; ++n) --it;
+    }
 }
 template <typename It>
 constexpr typename iterator_traits<It>::difference_type distance(It from, It to) {

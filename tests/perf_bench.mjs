@@ -4,6 +4,54 @@ import { spawnSync } from "node:child_process";
 import { performance } from "node:perf_hooks";
 import { EXE_EXT } from "../scripts/paths.mjs";
 
+/** Repeats the work natively as measure() does, and prints the time of one run and its result. */
+const NATIVE_MAIN = `
+#ifdef NATIVE_BENCH
+static unsigned once(void) { return (unsigned)bench_run(); }
+static double round_ms(double least, unsigned *result) {
+    unsigned (*volatile run)(void) = once;
+    clock_t start = clock();
+    double ms = 0;
+    int count = 0;
+    do {
+        *result = run();
+        count++;
+        ms = (double)(clock() - start) * 1000.0 / (double)CLOCKS_PER_SEC;
+    } while (ms < least);
+    return ms / count;
+}
+int main(void) {
+    unsigned result = 0;
+    double best;
+    round_ms(200, &result);
+    best = round_ms(100, &result);
+    for (int i = 0; i < 4; i++) {
+        double ms = round_ms(100, &result);
+        if (ms < best) best = ms;
+    }
+    printf("%.5f %u\\n", best, result);
+    return 0;
+}
+#endif
+`;
+
+/** Runs work for 0.2 s to warm up, then in five rounds of 0.1 s; returns its result and the time of one run in the fastest round. */
+function measure(work) {
+    let result = 0;
+    const round = (least) => {
+        const start = performance.now();
+        let count = 0, ms = 0;
+        do {
+            result = work();
+            count++;
+            ms = performance.now() - start;
+        } while (ms < least);
+        return ms / count;
+    };
+    round(200);
+    return { ms: Math.min(...Array.from({ length: 5 }, () => round(100))), result };
+}
+
 const WORKLOADS = [
     {
         name: "int_numeric",
@@ -39,17 +87,6 @@ WASMICC_EXPORT("bench_run")
 uint32_t bench_run(void) {
     return sieve_sum();
 }
-
-#ifdef NATIVE_BENCH
-int main(void) {
-    clock_t t0 = clock();
-    volatile uint32_t r = bench_run();
-    clock_t t1 = clock();
-    double ms = (double)(t1 - t0) * 1000.0 / (double)CLOCKS_PER_SEC;
-    printf("%.3f %u\\n", ms > 0.1 ? ms : 0.1, (unsigned)r);
-    return 0;
-}
-#endif
 `,
     },
     {
@@ -83,17 +120,6 @@ int bench_run(void) {
     }
     return total;
 }
-
-#ifdef NATIVE_BENCH
-int main(void) {
-    clock_t t0 = clock();
-    volatile int r = bench_run();
-    clock_t t1 = clock();
-    double ms = (double)(t1 - t0) * 1000.0 / (double)CLOCKS_PER_SEC;
-    printf("%.3f %d\\n", ms > 0.1 ? ms : 0.1, r);
-    return 0;
-}
-#endif
 `,
     },
     {
@@ -128,17 +154,6 @@ int bench_run(void) {
     }
     return sum;
 }
-
-#ifdef NATIVE_BENCH
-int main(void) {
-    clock_t t0 = clock();
-    volatile int r = bench_run();
-    clock_t t1 = clock();
-    double ms = (double)(t1 - t0) * 1000.0 / (double)CLOCKS_PER_SEC;
-    printf("%.3f %d\\n", ms > 0.1 ? ms : 0.1, r);
-    return 0;
-}
-#endif
 `,
     },
     {
@@ -169,17 +184,6 @@ int bench_run(void) {
     }
     return acc;
 }
-
-#ifdef NATIVE_BENCH
-int main(void) {
-    clock_t t0 = clock();
-    volatile int r = bench_run();
-    clock_t t1 = clock();
-    double ms = (double)(t1 - t0) * 1000.0 / (double)CLOCKS_PER_SEC;
-    printf("%.3f %d\\n", ms > 0.1 ? ms : 0.1, r);
-    return 0;
-}
-#endif
 `,
     },
 ];
@@ -246,17 +250,6 @@ int bench_run(void) {
     }
     return sum;
 }
-
-#ifdef NATIVE_BENCH
-int main(void) {
-    clock_t t0 = clock();
-    volatile int r = bench_run();
-    clock_t t1 = clock();
-    double ms = (double)(t1 - t0) * 1000.0 / (double)CLOCKS_PER_SEC;
-    printf("%.3f %d\\n", ms > 0.1 ? ms : 0.1, r);
-    return 0;
-}
-#endif
 `,
         },
     ];
@@ -266,7 +259,7 @@ int main(void) {
         const cPath = path.join(outDir, `${wl.name}.c`);
         const wPath = path.join(outDir, `${wl.name}.wasm`);
         const exePath = path.join(outDir, `${wl.name}_native${EXE_EXT}`);
-        fs.writeFileSync(cPath, wl.code, "utf8");
+        fs.writeFileSync(cPath, wl.code + NATIVE_MAIN, "utf8");
 
         const compW = spawnSync(
             WASMICC,
@@ -279,7 +272,7 @@ int main(void) {
         }
         const compN = spawnSync(
             "zig",
-            ["cc", "-O2", "-DNATIVE_BENCH", cPath, "-o", exePath],
+            ["cc", "-O2", "-mcpu=baseline", "-DNATIVE_BENCH", cPath, "-o", exePath],
             { encoding: "utf8" }
         );
         if (compN.status !== 0) {
@@ -293,35 +286,17 @@ int main(void) {
                 wasmicc_exit: (code) => { throw new Error(`exit(${code})`); },
             },
         });
-        // Warmup + 3 timed runs
-        instance.exports.bench_run();
-        const wTimes = [];
-        let wRes = 0;
-        for (let i = 0; i < 3; i++) {
-            const t0 = performance.now();
-            wRes = instance.exports.bench_run();
-            wTimes.push(performance.now() - t0);
-        }
-        wTimes.sort((a, b) => a - b);
-        const wMs = wTimes[1];
-
-        const nTimes = [];
-        let nRes = 0;
-        for (let i = 0; i < 3; i++) {
-            const runN = spawnSync(exePath, [], { encoding: "utf8" });
-            const parts = runN.stdout.trim().split(/\s+/);
-            nTimes.push(parseFloat(parts[0] || "1"));
-            nRes = parseInt(parts[1] || "0", 10);
-        }
-        nTimes.sort((a, b) => a - b);
-        const nMs = nTimes[1];
+        const { ms: wMs, result: wRes } = measure(instance.exports.bench_run);
+        const runN = spawnSync(exePath, [], { encoding: "utf8" });
+        const [nMs, nRes] = runN.stdout.trim().split(/\s+/).map(Number);
+        if (runN.status !== 0 || !(nMs > 0)) { fail(`perf_bench ${wl.name}: the native program failed: ${runN.stderr}`); continue; }
 
         if ((wRes | 0) !== (nRes | 0)) {
             fail(`perf_bench ${wl.name} result mismatch: wasm=${wRes} native=${nRes}`);
         }
-        const ratio = wMs / Math.max(nMs, 0.1);
+        const ratio = wMs / nMs;
         ratios.push(ratio);
-        console.log(`[perf] ${wl.name}: wasmicc=${wMs.toFixed(2)}ms, native-O2=${nMs.toFixed(2)}ms, ratio=${ratio.toFixed(2)}x`);
+        console.log(`[perf] ${wl.name}: wasmicc=${wMs.toFixed(3)}ms, native-O2=${nMs.toFixed(3)}ms, ratio=${ratio.toFixed(2)}x`);
     }
 
     if (ratios.length > 0) {
