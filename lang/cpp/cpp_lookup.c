@@ -706,6 +706,22 @@ static void insert_template_in(cx_parser *p, cx_scope *s, cx_template_def *td)
                 cur->has_body = 1;
                 return;
             }
+            if (td->kind == CXTMPL_VAR && cur->kind == CXTMPL_VAR) {
+                if (cx_is_extern_template(p, td) && !td->has_body) return;
+                if (cx_is_extern_template(p, cur) && !cur->has_body) {
+                    merge_tmpl_defaults(td, cur);
+                    cur->params = td->params;
+                    cur->param_count = td->param_count;
+                    cur->spec_start = td->spec_start;
+                    cur->spec_end = td->spec_end;
+                    cur->decl_start = td->decl_start;
+                    cur->decl_end = td->decl_end;
+                    cur->def_scope = td->def_scope;
+                    cur->has_body = td->has_body;
+                    cx_define_waiting_vars(p, cur);
+                    return;
+                }
+            }
         }
     }
     if (s->template_count == s->template_cap) {

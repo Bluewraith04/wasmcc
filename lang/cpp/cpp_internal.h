@@ -332,6 +332,9 @@ typedef struct cx_parser {
     wasmicc_cx_sym **used_syms;  /* functions and globals that kept code refers to */
     size_t used_sym_count;
     size_t used_sym_cap;
+    struct cx_explicit_inst *explicit_insts; /* what "template class Box<int>;" and the like ask for */
+    size_t explicit_inst_count;
+    size_t explicit_inst_cap;
     int alloc_fns_declared;
     wasmicc_cx_sym *sym_atexit;
     cx_temp_item *full_temps;
@@ -496,6 +499,13 @@ typedef struct cx_fn_body {
     const cx_inst_frame *user;        /* what was being read where the function is used first */
     wasmicc_span used_at;
 } cx_fn_body;
+
+/* One explicit instantiation: of a whole class, else of one function or variable. */
+typedef struct cx_explicit_inst {
+    wasmicc_cx_type *rec;
+    wasmicc_cx_sym *sym;
+    wasmicc_span span;
+} cx_explicit_inst;
 
 /* Parser state put back when an instantiation ends. */
 typedef struct cx_inst_ctx {
@@ -1062,6 +1072,9 @@ void cx_enter_place(cx_parser *p, cx_namespace *ns, wasmicc_cx_type *rec);
 int cx_enter_qualifier(cx_parser *p, size_t end, cx_namespace **out_ns, wasmicc_cx_type **out_rec);
 int cx_define_special_outside(cx_parser *p);
 int cx_define_member_outside(cx_parser *p, cx_decl_specs *ds, cx_declarator *decl);
+void cx_define_waiting_vars(cx_parser *p, cx_template_def *td);
+int cx_is_extern_template(const cx_parser *p, const cx_template_def *td);
+int cx_find_special_outside(cx_parser *p, wasmicc_cx_type **out_rec, cx_declarator *decl, wasmicc_cx_sym **out);
 int cx_find_outside_name(const cx_parser *p, size_t start, cx_outside_name *out);
 cx_template_def *cx_find_qualifier_template(
     cx_parser *p, size_t start, size_t end, const cx_tparam *params, size_t pcnt, int any,

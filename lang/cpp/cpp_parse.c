@@ -8848,7 +8848,9 @@ void cx_parse_top_decl(cx_parser *p, wasmicc_cx_tu *tu, size_t *tu_cap)
         parse_static_assert(p);
         return;
     }
-    if (cx_at_kw(p, WASMICC_CPPKW_TEMPLATE)) {
+    if (cx_at_kw(p, WASMICC_CPPKW_TEMPLATE) ||
+        (cx_at_kw(p, WASMICC_CPPKW_EXTERN) && cx_peek_n(p, 1u)->kind == WASMICC_TOK_KEYWORD &&
+         cx_peek_n(p, 1u)->subkind == WASMICC_CPPKW_TEMPLATE)) {
         cx_parse_template_decl(p, tu, tu_cap);
         return;
     }

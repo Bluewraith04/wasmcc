@@ -402,6 +402,7 @@ C files. The language and standard library checks pass.
 - single inheritance, virtual functions, abstract classes, pointers to members;
 - `using Base::member` in a class, and inherited constructors (`using Base::Base`);
 - function and class templates, specialisation, variadic templates, fold expressions, deduction guides;
+- explicit instantiation (`template class Box<int>;`) and `extern template`, so template code can stay in one `.cpp` file;
 - lambdas, also in constant expressions and as function pointers, range-based `for`, `if constexpr`, and structured bindings of arrays, members and tuple-like classes;
 - class template arguments deduced from constructors and guides; `auto &`, `auto &&` and `decltype(auto)` results;
 - `constexpr` functions and variables of any literal type, with loops, objects, arrays, pointers and
@@ -839,11 +840,11 @@ bindings crate over the four groups.
 
 | File | Size (gzip) |
 | --- | --- |
-| `wasmicc.wasm` (C) | 61.9 KB (170,925 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 367.1 KB (1,378,939 bytes raw) |
+| `wasmicc.wasm` (C) | 62.8 KB (170,021 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 368.6 KB (1,382,587 bytes raw) |
 | `libc` pack | 48.7 KB |
 | environment headers pack | 3.8 KB |
-| `stl-rt` pack (C++ only) | 0.8 KB |
+| `stl-rt` pack (C++ only) | 1.7 KB |
 | `wasmicc_host.mjs` | 6.3 KB |
 | `wasmicc_embed.mjs` | 5.3 KB |
 | power pack (optional) | 17.5 KB |
@@ -852,6 +853,10 @@ The base download for C is about 126 KB gzipped.
 
 Program sizes: an empty program is 53 bytes. A hello world with `puts` is 5,845 bytes; one that
 calls `printf` is about 17.7 KB, because `printf` always includes the floating-point formatter.
+
+C++ program sizes: an empty program is 80 bytes, and a hello world with `std::cout` is 11,012 bytes.
+Template code that is not used is not in the program, and code that several files make from the same
+template is there once.
 
 Compile speed, with the browser build: loading the compiler takes under 5 ms; a 300-line program
 compiles in 4–10 ms; `stb_image.h` takes 220–285 ms; throughput is about 41,000–52,000 lines per

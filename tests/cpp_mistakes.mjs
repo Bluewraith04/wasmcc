@@ -24,6 +24,17 @@ export const CPP_MISTAKES = [
     { code: "@}\nint main() { return 0; }\n", message: "this '}' closes nothing", fix: "remove '}'" },
     { code: "int main() {\n    @else return 1;\n    return 0;\n}\n", message: "'else' without an 'if' before it" },
     { code: "template <typename T@ T same(T v) { return v; }\nint main() { return same(0); }\n", message: "expected '>' after the template parameters", fix: "insert '>'" },
+    // ---------------------------------------------------------------- Explicit instantiation
+    { code: "template int @twice<int>(int);\nint main() { return 0; }\n", message: "no template named 'twice' matches this instantiation" },
+    { code: "template <typename T> T twice(T v) { return v + v; }\ntemplate int @twice<int>(char);\nint main() { return 0; }\n", message: "no template named 'twice' matches this instantiation" },
+    { code: "template <typename T> T twice(T v);\ntemplate int @twice<int>(int);\nint main() { return 0; }\n", message: "'twice' has no definition to instantiate", fix: "define it in this file" },
+    { code: "template <typename T> T twice(T v) { return v + v; }\ntemplate int twice<int>(int);\ntemplate int @twice<int>(int);\nint main() { return 0; }\n", message: "'twice' is already instantiated", fix: "remove this line" },
+    { code: "struct Plain { int x; };\ntemplate struct @Plain;\nint main() { return 0; }\n", message: "this names no class template with its arguments" },
+    { code: "template <typename T> struct Box { T v; };\ntemplate struct Box<int>;\ntemplate struct @Box<int>;\nint main() { return 0; }\n", message: "'Box<int>' is already instantiated", fix: "remove this line" },
+    { code: "template <typename T> struct Box { T v; T get() { return v; } };\ntemplate int Box<int>::@take();\nint main() { return 0; }\n", message: "no template named 'take' matches this instantiation" },
+    { code: "template <typename T> struct Box { Box(T); };\ntemplate <typename T> Box<T>::Box(T) {}\ntemplate Box<int>::@Box(int, int);\nint main() { return 0; }\n", message: "'Box<int>' declares no such function" },
+    { code: "template <typename T> T limit = T(3);\ntemplate int @limit<char>;\nint main() { return 0; }\n", message: "'limit' is already declared with type 'char'" },
+    { code: "template <typename T> struct Box { T v; };\ntemplate struct Box<int>@\nint main() { return 0; }\n", message: "expected ';' after the instantiation", fix: "insert ';'" },
     // ---------------------------------------------------------------- Names
     { code: "int main() {\n    return @total;\n}\n", message: "use of undeclared identifier 'total'" },
     { code: "int main() {\n    int total = 0;\n    return @totl;\n}\n", message: "use of undeclared identifier 'totl'", fix: "did you mean 'total'?" },

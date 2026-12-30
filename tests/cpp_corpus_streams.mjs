@@ -5422,4 +5422,132 @@ int main() {
 }
 `,
     }),
+    tut({
+        id: "t_explicit_instantiation", title: "T351: Explicit instantiation and extern templates in several files",
+        files: {
+            "stack.h": c`#pragma once
+#include <cstddef>
+namespace box {
+template <typename T, std::size_t N = 4>
+class Stack {
+public:
+    Stack();
+    explicit Stack(T first);
+    ~Stack();
+    void push(const T& v);
+    T pop();
+    std::size_t size() const;
+    const T& operator[](std::size_t i) const;
+    explicit operator bool() const;
+    static int made;
+    struct Mark {
+        std::size_t at;
+        std::size_t next() const;
+    };
+    Mark mark() const;
+    template <typename U> U top_as() const;
+private:
+    T items[N];
+    std::size_t count = 0;
+};
+template <typename T> T twice(T v);
+template <typename T> T twice(T v, int times);
+template <typename T> T biggest(const T* v, int n);
+template <typename T> struct Pair {
+    T a, b;
+    T sum() const;
+    T diff() const;
+    Pair& swap();
+    Pair(T x, T y);
+    ~Pair();
+    static T zero;
+};
+extern template class Stack<int>;
+extern template class Stack<double, 2>;
+extern template int twice<int>(int);
+extern template int twice(int, int);
+}
+extern template double box::biggest<double>(const double*, int);
+template <typename T> extern const T unit;
+`,
+            "stack.cpp": c`#include "stack.h"
+#include <cstdio>
+#include <vector>
+namespace box {
+template <typename T, std::size_t N> int Stack<T, N>::made = 0;
+template <typename T, std::size_t N> Stack<T, N>::Stack() { ++made; }
+template <typename T, std::size_t N> Stack<T, N>::Stack(T first) : Stack() { push(first); }
+template <typename T, std::size_t N> Stack<T, N>::~Stack() { std::printf("~%d\n", (int)count); }
+template <typename T, std::size_t N> void Stack<T, N>::push(const T& v) { if (count < N) items[count++] = v; }
+template <typename T, std::size_t N> T Stack<T, N>::pop() { return items[--count]; }
+template <typename T, std::size_t N> std::size_t Stack<T, N>::size() const { return count; }
+template <typename T, std::size_t N> const T& Stack<T, N>::operator[](std::size_t i) const { return items[i]; }
+template <typename T, std::size_t N> Stack<T, N>::operator bool() const { return count > 0; }
+template <typename T, std::size_t N> std::size_t Stack<T, N>::Mark::next() const { return at + 1; }
+template <typename T, std::size_t N> typename Stack<T, N>::Mark Stack<T, N>::mark() const { return {count}; }
+template <typename T, std::size_t N> template <typename U> U Stack<T, N>::top_as() const { return (U)items[count - 1]; }
+template <typename T> T twice(T v) { return v + v; }
+template <typename T> T twice(T v, int times) { while (times-- > 0) v = twice(v); return v; }
+template <typename T> T biggest(const T* v, int n) { T m = v[0]; for (int i = 1; i < n; ++i) if (v[i] > m) m = v[i]; return m; }
+template <typename T> T Pair<T>::sum() const { return a + b; }
+template <typename T> T Pair<T>::diff() const { return a - b; }
+template <typename T> Pair<T>& Pair<T>::swap() { T t = a; a = b; b = t; return *this; }
+template <typename T> Pair<T>::Pair(T x, T y) : a(x), b(y) {}
+template <typename T> Pair<T>::~Pair() { std::printf("pair gone\n"); }
+template <typename T> T Pair<T>::zero = T(7);
+
+template class Stack<int>;
+template class Stack<double, 2>;
+template char Stack<int>::top_as<char>() const;
+template int twice<int>(int);
+template int twice(int, int);
+template double twice<>(double);
+template long Pair<long>::sum() const;
+template long Pair<long>::diff() const;
+template Pair<long>& Pair<long>::swap();
+template Pair<long>::Pair(long, long);
+template Pair<long>::~Pair();
+template long Pair<long>::zero;
+}
+template double box::biggest<double>(const double*, int);
+template <typename T> extern const T unit = T(1);
+template const int unit<int>;
+template class std::vector<short>;
+class Hidden { class Secret {}; };
+template <typename T> struct Any { int size() { return sizeof(T); } };
+template struct Any<Hidden::Secret>;
+`,
+        },
+        code: c`#include "stack.h"
+#include <cstdio>
+template <typename T> extern const T ratio;
+template <typename T> extern const T ratio = T(6);
+static int early() { return ratio<int> * 10; }
+template <typename T> constexpr int width = sizeof(T);
+template const int width<short>;
+struct Maker {
+    int got;
+    template <typename U> Maker(U v);
+};
+template <typename U> Maker::Maker(U v) : got((int)v) {}
+template Maker::Maker(double);
+int main() {
+    box::Stack<int> s(5);
+    s.push(66);
+    std::printf("%d %d %c %d\n", (int)s.size(), s[0], s.top_as<char>(), (int)s.mark().next());
+    std::printf("%d %d\n", s.pop(), s ? 1 : 0);
+    box::Stack<double, 2> d;
+    d.push(1.5);
+    d.push(2.5);
+    d.push(3.5);
+    std::printf("%.1f %d %d %d\n", d.pop(), (int)d.size(), box::Stack<int>::made, box::Stack<double, 2>::made);
+    double v[3] = {1.0, 9.5, 3.0};
+    std::printf("%d %d %.1f %.1f\n", box::twice(4), box::twice(3, 3), box::twice(1.25), box::biggest(v, 3));
+    box::Pair<long> p(9, 4);
+    std::printf("%ld %ld %ld %ld\n", p.sum(), p.diff(), p.swap().diff(), box::Pair<long>::zero);
+    std::printf("%d\n", unit<int>);
+    std::printf("%d %d %d\n", early(), width<short>, Maker(8.5).got);
+}
+`,
+    }),
 ];

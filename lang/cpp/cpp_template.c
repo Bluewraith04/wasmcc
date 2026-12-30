@@ -1501,10 +1501,52 @@ static void declare_used_syms(cx_parser *p)
     }
 }
 
+/* Says whether a function or static member that waits for its first use has a definition here. */
+static int has_definition(const wasmicc_cx_sym *sym)
+{
+    const cx_fn_body *b = sym != NULL ? (const cx_fn_body *)sym->fn_body : NULL;
+    return b != NULL && (b->has_body || b->done) && !b->is_copy && b->inherited == NULL && !sym->is_deleted;
+}
+
+/* Marks every member that rec and its member classes define as used. */
+static void use_all_members(cx_parser *p, wasmicc_cx_type *rec, wasmicc_span sp)
+{
+    const cx_scope *scope;
+    size_t i;
+    if (!cx_require_class(p, rec, sp) || rec->cls == NULL) return;
+    for (i = 0u; i < rec->cls->member_count; ++i) {
+        const wasmicc_cx_member *m = &rec->cls->members[i];
+        if (m->kind != WASMICC_CXMEM_TEMPLATE && has_definition(m->sym)) use_sym(p, m->sym);
+    }
+    scope = (const cx_scope *)rec->cls->scope;
+    for (i = 0u; scope != NULL && i < scope->tag_count; ++i) {
+        wasmicc_cx_type *inner = (wasmicc_cx_type *)scope->tags[i].type;
+        if (inner != rec && inner->cls != NULL && inner->unqual_self == NULL && inner->is_complete && !inner->cls->is_lambda) use_all_members(p, inner, sp);
+    }
+}
+
+/* Keeps what the explicit instantiations of this file ask for. */
+static void use_explicit_insts(cx_parser *p)
+{
+    size_t i;
+    for (i = 0u; i < p->explicit_inst_count; ++i) {
+        const cx_explicit_inst *e = &p->explicit_insts[i];
+        if (e->rec != NULL) {
+            use_all_members(p, e->rec, e->span);
+            continue;
+        }
+        use_sym(p, e->sym);
+        if (!e->sym->is_declared) {
+            cx_error_with(p, e->span, "'%1' has no definition to instantiate", "define it in this file", e->sym->name, NULL, NULL);
+        }
+    }
+}
+
 /* Parses the body of every template function the program refers to, until no more are found. */
 void cx_complete_used_fns(cx_parser *p, const wasmicc_cx_tu *tu)
 {
     size_t di = 0u, si = 0u;
+    use_explicit_insts(p);
     while (di < tu->decl_count || si < p->init_stmt_count) {
         if (di < tu->decl_count) {
             const wasmicc_cx_decl *d = tu->decls[di++];
@@ -1517,41 +1559,20 @@ void cx_complete_used_fns(cx_parser *p, const wasmicc_cx_tu *tu)
     declare_used_syms(p);
 }
 
-wasmicc_cx_sym *cx_instantiate_var_template(
-    cx_parser *p, cx_template_def *td, const wasmicc_cx_targ_desc *args, size_t acnt, wasmicc_span sp)
+/* Reads the declaration of td for args and defines sym by it, unless it only says "extern". */
+static void define_var_inst(
+    cx_parser *p, cx_template_def *td, const wasmicc_cx_targ_desc *args, size_t acnt, wasmicc_cx_sym *sym, wasmicc_span sp)
 {
-    const cx_tmpl_inst *known;
     cx_inst_ctx ctx;
     cx_decl_specs ds;
     cx_declarator decl;
-    wasmicc_cx_sym *sym;
-    wasmicc_cx_mangle_targ *margs;
-    size_t fm_cnt = 0u, acnt_init;
-    const wasmicc_cx_class_info *home;
+    size_t acnt_init;
     wasmicc_cx_expr **init_args;
     cx_init_form form;
-    const cx_tmpl_spec *spec;
     cx_inst_frame frame;
     wasmicc_cx_targ_desc *ded;
-    int score;
-
-    td = cx_tmpl_canon(td);
-    if (td == NULL || td->kind != CXTMPL_VAR) return NULL;
-    known = find_inst(td, args, acnt);
-    if (known != NULL) return known->func_sym;
-    spec = find_spec(p, td, args, acnt, &ded, &score, sp);
-    home = td->enclosing_class != NULL ? td->enclosing_class->cls : NULL;
-
-    sym = (wasmicc_cx_sym *)wasmicc_arena_calloc(p->arena, 1u, sizeof(wasmicc_cx_sym));
-    flatten_mangle_targs(p->arena, args, acnt, &margs, &fm_cnt);
-    sym->name = td->name;
-    sym->mangled_name = wasmicc_cx_mangle_func_tmpl(
-        p->arena, home != NULL ? home->ns_parts : td->ns_parts, home != NULL ? home->ns_count : td->ns_count, td->name, NULL,
-        margs, fm_cnt);
-    sym->type = wasmicc_cx_type_prim(WASMICC_CX_BOOL);
-    sym->kind = WASMICC_CXSYM_GLOBAL;
-    sym->span = td->span;
-    sym->is_inline = 1;
+    int score, has_init;
+    const cx_tmpl_spec *spec = find_spec(p, td, args, acnt, &ded, &score, sp);
 
     frame.rec = td->enclosing_class;
     frame.name = td->name;
@@ -1574,7 +1595,7 @@ wasmicc_cx_sym *cx_instantiate_var_template(
             p->pos = spec->pat_end;
             p->pending_gt = 0;
         }
-        (void)cx_parse_init_clause(p, &init_args, &acnt_init, &form);
+        has_init = cx_parse_init_clause(p, &init_args, &acnt_init, &form);
         decl.type = cx_complete_decl_type(p, &ds, decl.type, &init_args, &acnt_init, &form, sp);
         if (decl.type != NULL) sym->type = decl.type;
         cx_set_align(p, sym, &ds);
@@ -1582,9 +1603,50 @@ wasmicc_cx_sym *cx_instantiate_var_template(
         if (ds.is_constexpr && !wasmicc_cx_type_is_ref(sym->type) && !sym->type->is_const) {
             sym->type = wasmicc_cx_type_qual(p->arena, sym->type, 1, 0);
         }
-        cx_define_global(p, sym, init_args, acnt_init, form, sp);
+        if (has_init || !ds.is_extern) {
+            sym->is_defined = 1;
+            sym->is_inline = 1;
+            cx_define_global(p, sym, init_args, acnt_init, form, sp);
+        }
     }
     (void)cx_inst_leave(p, &ctx);
+}
+
+/* Defines the variables made from td while it was only declared. */
+void cx_define_waiting_vars(cx_parser *p, cx_template_def *td)
+{
+    size_t i;
+    for (i = 0u; i < td->inst_count; ++i) {
+        const cx_tmpl_inst inst = td->insts[i];
+        if (inst.func_sym != NULL && !inst.func_sym->is_defined) define_var_inst(p, td, inst.args, inst.arg_count, inst.func_sym, inst.func_sym->span);
+    }
+}
+
+wasmicc_cx_sym *cx_instantiate_var_template(
+    cx_parser *p, cx_template_def *td, const wasmicc_cx_targ_desc *args, size_t acnt, wasmicc_span sp)
+{
+    const cx_tmpl_inst *known;
+    wasmicc_cx_sym *sym;
+    wasmicc_cx_mangle_targ *margs;
+    size_t fm_cnt = 0u;
+    const wasmicc_cx_class_info *home;
+
+    td = cx_tmpl_canon(td);
+    if (td == NULL || td->kind != CXTMPL_VAR) return NULL;
+    known = find_inst(td, args, acnt);
+    if (known != NULL) return known->func_sym;
+    home = td->enclosing_class != NULL ? td->enclosing_class->cls : NULL;
+
+    sym = (wasmicc_cx_sym *)wasmicc_arena_calloc(p->arena, 1u, sizeof(wasmicc_cx_sym));
+    flatten_mangle_targs(p->arena, args, acnt, &margs, &fm_cnt);
+    sym->name = td->name;
+    sym->mangled_name = wasmicc_cx_mangle_func_tmpl(
+        p->arena, home != NULL ? home->ns_parts : td->ns_parts, home != NULL ? home->ns_count : td->ns_count, td->name, NULL,
+        margs, fm_cnt);
+    sym->type = wasmicc_cx_type_prim(WASMICC_CX_BOOL);
+    sym->kind = WASMICC_CXSYM_GLOBAL;
+    sym->span = td->span;
+    define_var_inst(p, td, args, acnt, sym, sp);
     add_inst(p, td, args, acnt)->func_sym = sym;
     return sym;
 }
@@ -2476,8 +2538,148 @@ static void parse_template_decl_ex(
     cx_restore_place(p, &place);
 }
 
+/* The member of rec that an explicit instantiation declares, or NULL. */
+static wasmicc_cx_sym *find_declared_member(cx_parser *p, wasmicc_cx_type *rec, const cx_declarator *decl, int is_const, int rq, wasmicc_span sp)
+{
+    size_t i;
+    if (!cx_require_class(p, rec, sp)) return NULL;
+    for (i = 0u; i < rec->cls->member_count; ++i) {
+        const wasmicc_cx_member *m = &rec->cls->members[i];
+        if (m->name == NULL || strcmp(m->name, decl->name) != 0) continue;
+        if (m->kind == WASMICC_CXMEM_STATIC_VAR && decl->type->kind != WASMICC_CX_FUNC) return m->sym;
+        if (m->kind == WASMICC_CXMEM_METHOD && m->is_const_method == is_const && m->ref_qual == rq &&
+            wasmicc_cx_type_equal_unqual(m->type, decl->type)) return m->sym;
+    }
+    return NULL;
+}
+
+/* Finds what "R name<args>(params)", "T name<args>" or a member named like that stands for, or NULL. */
+static wasmicc_cx_sym *find_explicit_target(cx_parser *p, const cx_declarator *decl, int is_const, int rq, wasmicc_span sp)
+{
+    wasmicc_cx_targ_desc *args = NULL;
+    size_t cnt = 0u;
+    cx_template_def *list = decl->qual_rec != NULL
+        ? cx_lookup_template_in_scope_rec((cx_scope *)decl->qual_rec->cls->scope, decl->name, 0)
+        : decl->qual_ns != NULL ? cx_lookup_template_in(decl->qual_ns->scope, decl->name) : cx_lookup_template(p, decl->name);
+    if (list == NULL) {
+        return decl->qual_rec != NULL && decl->qual_rec->tmpl_def != NULL && decl->targs_at == 0u
+            ? find_declared_member(p, decl->qual_rec, decl, is_const, rq, sp) : NULL;
+    }
+    if (decl->targs_at != 0u) {
+        const size_t end = p->pos;
+        const int end_gt = p->pending_gt;
+        p->pos = decl->targs_at;
+        p->pending_gt = 0;
+        (void)cx_parse_tmpl_arg_list(p, list->next_overload == NULL ? list : NULL, &args, &cnt, sp);
+        p->pos = end;
+        p->pending_gt = end_gt;
+    }
+    if (list->kind == CXTMPL_VAR && decl->targs_at != 0u) return cx_instantiate_var_template(p, list, args, cnt, sp);
+    if (list->kind != CXTMPL_FUNC || decl->type->kind != WASMICC_CX_FUNC) return NULL;
+    list = match_explicit_spec(p, list, decl->type, &args, &cnt, sp);
+    return list != NULL ? cx_declare_func_template(p, list, args, cnt, sp) : NULL;
+}
+
+/* Finds the constructor that a constructor template of rec gives for the type of decl, or NULL. */
+static wasmicc_cx_sym *find_ctor_template(cx_parser *p, const wasmicc_cx_type *rec, const cx_declarator *decl, wasmicc_span sp)
+{
+    size_t i;
+    if (decl->type == NULL || rec->cls == NULL) return NULL;
+    for (i = 0u; i < rec->cls->member_count; ++i) {
+        cx_template_def *td = (cx_template_def *)rec->cls->members[i].tmpl_def;
+        wasmicc_cx_targ_desc *args = NULL;
+        size_t cnt = 0u;
+        if (rec->cls->members[i].kind != WASMICC_CXMEM_TEMPLATE || td == NULL || !td->is_ctor) continue;
+        td = match_explicit_spec(p, td, decl->type, &args, &cnt, sp);
+        if (td != NULL) return cx_declare_func_template(p, td, args, cnt, sp);
+    }
+    return NULL;
+}
+
+/* Keeps what an explicit instantiation asks for; a second one of the same is an error. */
+static void add_explicit_inst(cx_parser *p, const cx_explicit_inst *e)
+{
+    size_t i;
+    for (i = 0u; i < p->explicit_inst_count; ++i) {
+        const cx_explicit_inst *old = &p->explicit_insts[i];
+        if (old->rec != e->rec || old->sym != e->sym) continue;
+        cx_error_with(p, e->span, "'%1' is already instantiated", "remove this line", e->rec != NULL ? cx_type_text(p, e->rec) : e->sym->name, NULL, NULL);
+        return;
+    }
+    p->explicit_insts = (cx_explicit_inst *)wasmicc_arena_grow(
+        p->arena, p->explicit_insts, p->explicit_inst_count, &p->explicit_inst_cap, sizeof(*e), 4u);
+    p->explicit_insts[p->explicit_inst_count++] = *e;
+}
+
+/* Parses "template class Box<int>;", "template int twice<int>(int);" and the same after "extern", which asks for nothing. */
+static void parse_explicit_inst(cx_parser *p, int is_extern)
+{
+    cx_explicit_inst e;
+    cx_declarator decl;
+    wasmicc_cx_type *home;
+    memset(&e, 0, sizeof(e));
+    e.span = cx_peek(p)->span;
+    p->holds_access = 1; /* it may name private types */
+    if (cx_match_kw(p, WASMICC_CPPKW_STRUCT) || cx_match_kw(p, WASMICC_CPPKW_CLASS) || cx_match_kw(p, WASMICC_CPPKW_UNION)) {
+        const wasmicc_cx_type *ty;
+        cx_skip_class_head_attrs(p);
+        e.span = cx_peek(p)->span;
+        ty = cx_parse_typename(p);
+        if (ty != NULL && ty->unqual_self != NULL) ty = ty->unqual_self;
+        if (ty != NULL && ty->cls != NULL && ty->tmpl_def != NULL) e.rec = (wasmicc_cx_type *)ty;
+        else if (p->panic == 0) cx_error_at(p, e.span, "this names no class template with its arguments", NULL);
+    } else if (cx_find_special_outside(p, &home, &decl, &e.sym)) {
+        if (e.sym == NULL) e.sym = find_ctor_template(p, home, &decl, decl.span);
+        if (e.sym == NULL) cx_error_types(p, decl.span, "'%1' declares no such function", NULL, home, NULL);
+        e.span = decl.span;
+    } else {
+        cx_decl_specs ds;
+        cx_place place;
+        int is_const = 0, rq;
+        cx_save_place(p, &place);
+        cx_parse_decl_specs(p, &ds);
+        p->names_friend = 1;
+        (void)cx_parse_declarator(p, ds.type, 0, &decl);
+        p->names_friend = 0;
+        rq = decl.ref_qual;
+        if (decl.type != NULL && decl.type->kind == WASMICC_CX_FUNC) {
+            if (decl.type->is_const) {
+                is_const = 1;
+                decl.type = wasmicc_cx_type_unqual(p->arena, decl.type);
+            }
+            for (;;) {
+                if (cx_match_kw(p, WASMICC_CPPKW_CONST)) is_const = 1;
+                else if (cx_match_punct(p, WASMICC_CPPPUNCT_ANDAND)) rq = 2;
+                else if (cx_match_punct(p, WASMICC_CPPPUNCT_AMP)) rq = 1;
+                else if (cx_match_kw(p, WASMICC_CPPKW_NOEXCEPT)) {
+                    if (cx_at_punct(p, WASMICC_CPPPUNCT_LPAREN)) cx_skip_balanced_parens(p);
+                } else break;
+            }
+        }
+        if (decl.name != NULL && decl.type != NULL) {
+            e.span = decl.span;
+            e.sym = find_explicit_target(p, &decl, is_const, rq, decl.span);
+            if (e.sym == NULL) cx_error_with(p, decl.span, "no template named '%1' matches this instantiation", NULL, decl.name, NULL, NULL);
+            else if (e.sym->kind == WASMICC_CXSYM_GLOBAL && !ds.is_auto && !cx_check_variable_type(p, e.sym->type, &decl)) e.sym = NULL;
+        } else {
+            cx_error_at(p, e.span, "expected a class, function or variable to instantiate", NULL);
+        }
+        cx_restore_place(p, &place);
+    }
+    cx_expect_punct(p, WASMICC_CPPPUNCT_SEMI, "expected ';' after the instantiation", "insert ';'");
+    p->holds_access = 0;
+    p->held = NULL;
+    if (!is_extern && (e.rec != NULL || e.sym != NULL)) add_explicit_inst(p, &e);
+}
+
 void cx_parse_template_decl(cx_parser *p, wasmicc_cx_tu *tu, size_t *tu_cap)
 {
+    const int is_extern = cx_match_kw(p, WASMICC_CPPKW_EXTERN);
+    if (is_extern || !cx_punct_at(p, p->pos + 1u, WASMICC_CPPPUNCT_LT)) {
+        cx_advance(p); /* 'template' */
+        parse_explicit_inst(p, is_extern);
+        return;
+    }
     parse_template_decl_ex(p, tu, tu_cap, NULL, WASMICC_CXACC_PUBLIC);
 }
 

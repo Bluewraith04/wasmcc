@@ -398,7 +398,7 @@ static int same_tokens(
     return 1;
 }
 
-static int is_extern_template(const cx_parser *p, const cx_template_def *td)
+int cx_is_extern_template(const cx_parser *p, const cx_template_def *td)
 {
     size_t k;
     for (k = td->decl_start; k < td->decl_end; ++k) if (is_kw(&p->toks[k], WASMICC_CPPKW_EXTERN)) return 1;
@@ -461,7 +461,7 @@ int cx_check_template_again(cx_parser *p, const cx_scope *s, const cx_template_d
             return report_again(p, td, "'%1' is already declared here");
         }
         if (td->kind == CXTMPL_VAR) {
-            return is_extern_template(p, old) || is_extern_template(p, td) ? 1 : report_again(p, td, "'%1' is already defined");
+            return cx_is_extern_template(p, old) || cx_is_extern_template(p, td) ? 1 : report_again(p, td, "'%1' is already defined");
         }
         for (; td->has_body && old != NULL; old = old->next_overload) {
             if (old->has_body && old->param_count == td->param_count &&

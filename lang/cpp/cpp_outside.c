@@ -236,8 +236,8 @@ static void finish_member_fn(cx_parser *p, wasmicc_cx_type *rec, wasmicc_cx_memb
     }
 }
 
-/* Parses a constructor, destructor or conversion function of rec from its unqualified name. */
-static void parse_special_member(cx_parser *p, wasmicc_cx_type *rec, int is_constexpr)
+/* Parses the unqualified name and parameters of a constructor, destructor or conversion function; gives the member of rec or NULL. */
+static wasmicc_cx_member *parse_special_name(cx_parser *p, wasmicc_cx_type *rec, cx_declarator *out)
 {
     const wasmicc_cx_type *void_ty = wasmicc_cx_type_prim(WASMICC_CX_VOID);
     cx_declarator decl;
@@ -263,14 +263,13 @@ static void parse_special_member(cx_parser *p, wasmicc_cx_type *rec, int is_cons
         parse_fn_quals(p, &is_const, &rq);
         m = cx_match_class_ctor_decl(rec, decl.type);
     }
-    if (m != NULL && m->sym != NULL && is_constexpr) m->sym->is_constexpr = 1;
-    finish_member_fn(p, rec, m, &decl);
+    *out = decl;
+    return m;
 }
 
-/* Parses "C::C(...)", "C::~C()" or "C::operator T()", which have no return type; 0 when none is here. */
-int cx_define_special_outside(cx_parser *p)
+/* Enters the class of "C::C(...)", "C::~C()" or "C::operator T()", which have no return type; NULL when none is here. */
+static wasmicc_cx_type *enter_special_outside(cx_parser *p, cx_place *saved, int *out_constexpr)
 {
-    cx_place saved;
     cx_namespace *ns = NULL;
     const wasmicc_cx_type *rec = NULL;
     size_t start = p->pos, q = p->pos, end, last;
@@ -279,22 +278,52 @@ int cx_define_special_outside(cx_parser *p)
         if (kw_at(p, q, WASMICC_CPPKW_CONSTEXPR)) is_constexpr = 1;
         q++;
     }
-    if (!scan_qualifier(p, q, &end, &last)) return 0;
+    if (!scan_qualifier(p, q, &end, &last)) return NULL;
     if (!punct_at(p, end, WASMICC_CPPPUNCT_TILDE) && !kw_at(p, end, WASMICC_CPPKW_OPERATOR) &&
         !names_ctor(p, q, end)) {
-        return 0;
+        return NULL;
     }
     p->pos = q;
     if (!cx_resolve_operator_scope(p, end, &ns, &rec) || rec == NULL) {
         p->pos = start;
         p->pending_gt = 0;
-        return 0;
+        return NULL;
     }
     p->pos = end;
     p->pending_gt = 0;
-    cx_save_place(p, &saved);
+    cx_save_place(p, saved);
     cx_enter_place(p, ns, (wasmicc_cx_type *)rec);
-    parse_special_member(p, (wasmicc_cx_type *)rec, is_constexpr);
+    *out_constexpr = is_constexpr;
+    return (wasmicc_cx_type *)rec;
+}
+
+/* Defines a constructor, destructor or conversion function outside its class; 0 when none is here. */
+int cx_define_special_outside(cx_parser *p)
+{
+    cx_place saved;
+    cx_declarator decl;
+    wasmicc_cx_member *m;
+    int is_constexpr;
+    wasmicc_cx_type *rec = enter_special_outside(p, &saved, &is_constexpr);
+    if (rec == NULL) return 0;
+    m = parse_special_name(p, rec, &decl);
+    if (m != NULL && m->sym != NULL && is_constexpr) m->sym->is_constexpr = 1;
+    finish_member_fn(p, rec, m, &decl);
+    cx_restore_place(p, &saved);
+    return 1;
+}
+
+/* Reads such a name without defining it; out gets the function, or NULL when the class has no such one. */
+int cx_find_special_outside(cx_parser *p, wasmicc_cx_type **out_rec, cx_declarator *decl, wasmicc_cx_sym **out)
+{
+    cx_place saved;
+    const wasmicc_cx_member *m;
+    int is_constexpr;
+    wasmicc_cx_type *rec = enter_special_outside(p, &saved, &is_constexpr);
+    if (rec == NULL) return 0;
+    *out_rec = rec;
+    m = parse_special_name(p, rec, decl);
+    *out = m != NULL ? m->sym : NULL;
     cx_restore_place(p, &saved);
     return 1;
 }
