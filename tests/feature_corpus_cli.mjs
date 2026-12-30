@@ -24,6 +24,11 @@ export const CLI_FEATURES = [
         files: { "other.c": "int other(void) { return 7; }\n" },
         check: exists("out.wasm"),
     }),
+    ...[["-Wl,-z,stack-size=1048576"], ["-z", "stack-size=0x100000"]].map((args, i) => flag(`stack_size_${i}`, `${args.join(" ")} sets the size of the stack`, [...args, "{SRC}", "-I", "runtime/env", "-o", "{OUT}"], {
+        code: "#include <wasm_mem.h>\n#include <string.h>\nstatic int first = 5;\nstatic int deep(int n) {\n    volatile char a[100000];\n    a[0] = (char)n;\n    a[99999] = 1;\n    return n == 0 ? 0 : deep(n - 1) + a[0] - n + a[99999] - 1;\n}\n" +
+            "int main(void) {\n    if (wasm_mem_stack_low() != 0u || wasm_mem_stack_high() != 1048576u) return 1;\n    if ((uintptr_t)&first < 1048576u || wasm_mem_heap_base() < wasm_mem_data_end()) return 2;\n    return deep(8) + first - 5;\n}\n",
+        check: exists("out.wasm"),
+    })),
     flag("include_dir", "-I adds an include directory", ["-I", "{DIR}/inc", "{SRC}", "-o", "{OUT}"], {
         code: "#include \"inc.h\"\nint main(void) { return INC_VALUE - 3; }\n",
         files: { "inc/inc.h": "#define INC_VALUE 3\n" },

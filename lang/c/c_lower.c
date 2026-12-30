@@ -753,6 +753,10 @@ static int lower_lvalue(wasmicc_c_lower_ctx *ctx, const wasmicc_c_expr *e)
                 wasmicc_ir_emit(ctx->mod, ctx->cur_fn, WASMICC_OP_DATA_END);
                 return 1;
             }
+            if (strcmp(e->as.ident.sym->name, "__stack_high") == 0) {
+                wasmicc_ir_emit(ctx->mod, ctx->cur_fn, WASMICC_OP_STACK_HIGH);
+                return 1;
+            }
         }
         if (m == NULL) return 0;
         if (e->as.ident.sym->kind == WASMICC_CSYM_FUNC) {
@@ -929,6 +933,10 @@ static void lower_expr(wasmicc_c_lower_ctx *ctx, const wasmicc_c_expr *e)
             }
             if (strcmp(e->as.ident.sym->name, "__data_end") == 0) {
                 wasmicc_ir_emit(ctx->mod, ctx->cur_fn, WASMICC_OP_DATA_END);
+                break;
+            }
+            if (strcmp(e->as.ident.sym->name, "__stack_high") == 0) {
+                wasmicc_ir_emit(ctx->mod, ctx->cur_fn, WASMICC_OP_STACK_HIGH);
                 break;
             }
         }
@@ -3088,7 +3096,8 @@ int wasmicc_c_lower(
             uint32_t addr;
             int is_ext;
             if (d->sym->is_extern && d->sym->name != NULL &&
-                (strcmp(d->sym->name, "__heap_base") == 0 || strcmp(d->sym->name, "__data_end") == 0)) {
+                (strcmp(d->sym->name, "__heap_base") == 0 || strcmp(d->sym->name, "__data_end") == 0 ||
+                 strcmp(d->sym->name, "__stack_high") == 0)) {
                 continue;
             }
             is_ext = d->sym->is_extern && d->init == NULL;

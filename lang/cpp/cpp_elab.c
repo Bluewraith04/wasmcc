@@ -652,6 +652,15 @@ static wasmicc_c_expr *build_expr(elab_ctx *ec, const wasmicc_cx_expr *e)
         res->as.mem_op.src = elab_expr(ec, e->as.mem_op.src);
         res->as.mem_op.len = elab_expr(ec, e->as.mem_op.len);
         return res;
+    case WASMICC_CXEXPR_BUILTIN_MEM_SIZE:
+        res = wasmicc_c_new_expr(arena, WASMICC_CEXPR_BUILTIN_MEM_SIZE, e->span);
+        res->type = cty;
+        return res;
+    case WASMICC_CXEXPR_BUILTIN_MEM_GROW:
+        res = wasmicc_c_new_expr(arena, WASMICC_CEXPR_BUILTIN_MEM_GROW, e->span);
+        res->type = cty;
+        res->as.unary.operand = elab_expr(ec, e->as.mem_op.len);
+        return res;
     case WASMICC_CXEXPR_BUILTIN_TRAP:
         res = wasmicc_c_new_expr(arena, WASMICC_CEXPR_BUILTIN_TRAP, e->span);
         res->type = cty;

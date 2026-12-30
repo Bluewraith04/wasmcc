@@ -12,6 +12,9 @@ extern "C" {
 
 extern uint8_t __data_end[];
 extern uint8_t __heap_base[];
+#ifdef __WASMICC__
+extern uint8_t __stack_high[];
+#endif
 
 static inline uint32_t wasm_mem_pages(void)
 {
@@ -35,17 +38,13 @@ static inline uintptr_t wasm_mem_heap_base(void)
 
 static inline uintptr_t wasm_mem_stack_low(void)
 {
-#ifdef __WASMICC__
-    return (uintptr_t)49152u;
-#else
     return (uintptr_t)0u;
-#endif
 }
 
 static inline uintptr_t wasm_mem_stack_high(void)
 {
 #ifdef __WASMICC__
-    return (uintptr_t)65536u;
+    return (uintptr_t)__stack_high;
 #else
     return (uintptr_t)__heap_base;
 #endif

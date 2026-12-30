@@ -305,6 +305,24 @@ static int wasmicc_is_ignored_flag(const char *arg)
     return 0;
 }
 
+/** Reads the N of "stack-size=N", decimal or 0x...; 0 when it is not a multiple of 16 from 16 to 1 GB. */
+static uint32_t wasmicc_read_stack_size(const char *text)
+{
+    const uint32_t most = 1024u * 1024u * 1024u;
+    const uint32_t base = text[0] == '0' && (text[1] == 'x' || text[1] == 'X') ? 16u : 10u;
+    uint32_t n = 0u;
+    if (base == 16u) text += 2;
+    for (; *text != '\0' && *text != ','; ++text) {
+        const char c = (char)(*text | 0x20);
+        uint32_t digit = 16u;
+        if (*text >= '0' && *text <= '9') digit = (uint32_t)(*text - '0');
+        else if (c >= 'a' && c <= 'f') digit = (uint32_t)(c - 'a') + 10u;
+        if (digit >= base || n > most / base) return 0u;
+        n = n * base + digit;
+    }
+    return n <= most && n % 16u == 0u ? n : 0u;
+}
+
 /** Path with its extension replaced (or appended) by ext. */
 static const char *wasmicc_replace_ext(wasmicc_arena *arena, const char *path, const char *ext)
 {
@@ -411,6 +429,7 @@ int wasmicc_driver_run(
     int trap_signed_overflow = 0;
     int simd128 = 0;
     uint32_t max_errors = 0u;
+    uint32_t stack_size = 0u; /* 0 is the usual size */
     uint32_t max_steps = WASMICC_DIAG_DEFAULT_MAX_STEPS;
     int verbose = 0;
     int dump_macros = 0;
@@ -473,6 +492,22 @@ int wasmicc_driver_run(
                 : "usage: wasmicc [options] file...\n");
             wasmicc_arena_destroy(&arena);
             return 0;
+        }
+        if (strncmp(arg, "-Wl,", 4) == 0 || (strcmp(arg, "-z") == 0 && i + 1 < argc)) {
+            const char *text = arg[1] == 'z' ? argv[i + 1] : arg;
+            const char *size = strstr(text, "stack-size=");
+            if (size != NULL) {
+                stack_size = wasmicc_read_stack_size(size + 11);
+                if (stack_size == 0u) {
+                    wasmicc_write_str(host, 1, "wasmicc: error: the stack size must be a multiple of 16, at most 1073741824: '");
+                    wasmicc_write_str(host, 1, size);
+                    wasmicc_write_str(host, 1, "'\n");
+                    wasmicc_arena_destroy(&arena);
+                    return 1;
+                }
+                if (arg[1] == 'z') ++i;
+                continue;
+            }
         }
         if (strcmp(arg, "-E") == 0) {
             preprocess_only = 1;
@@ -946,6 +981,7 @@ int wasmicc_driver_run(
         ok = wasmicc_link(
             &arena, links.items, links.count, &linked_mod, readable_name,
             host != NULL ? host->write : NULL, host != NULL ? host->user_data : NULL);
+        if (stack_size != 0u) linked_mod.data_base = stack_size;
         if (ok && !wasmicc_wasm_emit(&arena, &linked_mod, &wasm_bytes, &wasm_len)) {
             wasmicc_write_str(host, 1, "wasmicc: error: there is not enough memory for the output file\n");
             ok = 0;

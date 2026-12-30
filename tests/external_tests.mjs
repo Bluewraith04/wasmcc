@@ -70,6 +70,7 @@ async function check(t, i) {
     if (!isCpp && t.std) args.push(`-std=${t.std.replace("iso9899:1999", "c99").replace("iso9899:2011", "c11").replace("iso9899:2017", "c17").replace("iso9899:1990", "c90")}`);
     if (t.kind === "run" || t.kind === "link") args.push(...(isCpp ? ["-lstl_rt"] : []), "-lc");
     else args.push("-c");
+    if (!isCpp) args.push("-Wl,-z,stack-size=8388608"); // GCC's programs expect the usual 8 MB
     args.push("-o", out);
     const c = await run(isCpp ? WASMICCPP : WASMICC, args, { timeout: LIMIT_MS });
     const res = { ...t };

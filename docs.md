@@ -132,7 +132,7 @@ source files -> preprocessor -> C or C++ frontend -> lowering -> WebAssembly wri
   measurements.
 - Locals whose address is never taken live in WebAssembly locals. Everything else lives on a stack
   in linear memory, which grows down toward address 0, so a stack overflow traps instead of
-  corrupting data.
+  corrupting data. It has 64 KB; `-Wl,-z,stack-size=N` changes that.
 - The linker drops every function and piece of data nothing uses.
 - The C compiler contains no C++ code. `wasmicc++` adds the C++ frontend on top of the same core.
 
@@ -303,6 +303,7 @@ that names the flag. Exit status is 0 on success and non-zero on any error.
 | `-g`, `-g0` ... `-g3` | Debug info and safety checks (`-g0` turns them off). See [section 11](#11-debugging). |
 | `-ftrapv`, `-fsanitize=signed-integer-overflow` | Trap on signed integer overflow. |
 | `-msimd128`, `-mno-simd128` | Allow or forbid SIMD instructions (needed for `wasm_simd.h`). |
+| `-Wl,-z,stack-size=N`, `-z stack-size=N` | Size of the stack in bytes, as with Clang: a multiple of 16, at most 1 GB. Default: 65536. |
 | `-l NAME`, `-L DIR` | Link a library, add a library directory. |
 | `-nostdlib`, `-nodefaultlibs`, `-nolibc` | Do not link the C library by default. |
 | `--sysroot DIR` | Use this directory for system headers and libraries. |

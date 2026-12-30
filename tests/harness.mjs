@@ -161,6 +161,10 @@ checkDiag("cpp_refusal", ["{FILE}", "-o", path.join(OUT_DIR, "d4.wasm")], "int m
 checkDiag("complex_err", ["{FILE}", "-o", path.join(OUT_DIR, "d5.wasm")], "_Complex double z;\n", "diag_complex.c", ":1:1: error: _Complex types are not supported");
 checkDiag("asm_err", ["{FILE}", "-o", path.join(OUT_DIR, "d6.wasm")], "void f(void) { asm(\"nop\"); }\n", "diag_asm.c", ":1:16: error: inline assembly is not supported");
 
+for (const [i, size] of ["", "0", "8", "1000", "12k", "0x", "1073741840", "99999999999999999999"].entries()) {
+    checkDiag(`stack_size_${i}`, [`-Wl,-z,stack-size=${size}`, "{FILE}", "-o", path.join(OUT_DIR, "d7.wasm")], "int f(void) { return 0; }\n", "diag_stack.c", `wasmicc: error: the stack size must be a multiple of 16, at most 1073741824: 'stack-size=${size}'`);
+}
+
 // 2b. wasmicc-specific documented D-03 check: sizeof(long double) == 8 (FR-CDEC-02)
 {
     const cPath = path.join(OUT_DIR, "d03_ldbl.c");

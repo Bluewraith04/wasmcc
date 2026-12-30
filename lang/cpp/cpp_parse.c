@@ -5458,6 +5458,21 @@ static wasmicc_cx_expr *parse_primary(cx_parser *p)
             e->type = wasmicc_cx_type_prim(WASMICC_CX_VOID);
             return e;
         }
+        if (strcmp(t->text, "__builtin_wasm_memory_size") == 0 || strcmp(t->text, "__builtin_wasm_memory_grow") == 0) {
+            const int grows = strcmp(t->text, "__builtin_wasm_memory_grow") == 0;
+            wasmicc_cx_expr *e = cx_alloc_expr(
+                p, grows ? WASMICC_CXEXPR_BUILTIN_MEM_GROW : WASMICC_CXEXPR_BUILTIN_MEM_SIZE, t->span);
+            e->type = wasmicc_cx_type_prim(WASMICC_CX_ULONG);
+            cx_advance(p);
+            cx_expect_punct(p, WASMICC_CPPPUNCT_LPAREN, "expected '('", "insert '('");
+            (void)cx_parse_assign(p); /* the memory, always 0 */
+            if (grows) {
+                cx_expect_punct(p, WASMICC_CPPPUNCT_COMMA, "expected ','", "insert ','");
+                e->as.mem_op.len = cx_convert_arg(p, e->type, cx_parse_assign(p));
+            }
+            cx_expect_punct(p, WASMICC_CPPPUNCT_RPAREN, "expected ')'", "insert ')'");
+            return e;
+        }
         if (strcmp(t->text, "__builtin_addressof") == 0) { /* & without an overloaded operator */
             wasmicc_cx_expr *obj;
             cx_advance(p);

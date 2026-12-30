@@ -291,6 +291,24 @@ int main() {
 `,
     }),
     tut({
+        id: "t_wasm_memory",
+        title: "T366: the size of the memory, and growing it",
+        code: c`#include <cstdio>
+#include <type_traits>
+template <typename T> T grow(T pages) { return __builtin_wasm_memory_grow(0, pages); }
+int main() {
+    auto before = __builtin_wasm_memory_size(0);
+    static_assert(std::is_same<decltype(before), unsigned long>::value, "");
+    std::printf("%d", grow(2) == (int)before);
+    std::printf(" %d", grow<short>(1) == (short)(before + 2));
+    std::printf(" %d", (int)(__builtin_wasm_memory_size(0) - before));
+    char *page = (char *)((before + 1) * 65536);
+    page[65535] = 7;
+    std::printf(" %d\\n", page[0] + page[65535]);
+}
+`,
+    }),
+    tut({
         id: "t_two_phase_names",
         title: "T361: names in templates are looked up where the template stands; jumps unwind objects",
         code: c`#include <cstdio>

@@ -182,7 +182,8 @@ typedef enum wasmicc_ir_op_kind {
     WASMICC_OP_SIMD_MEM,
     WASMICC_OP_SIMD_LANE,
     WASMICC_OP_SIMD_MEM_LANE,
-    WASMICC_OP_SIMD_CONST16
+    WASMICC_OP_SIMD_CONST16,
+    WASMICC_OP_STACK_HIGH /* last, so that the numbers in object files stay */
 } wasmicc_ir_op_kind;
 
 typedef struct wasmicc_ir_br_table {

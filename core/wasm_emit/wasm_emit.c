@@ -181,6 +181,7 @@ static void emit_func_body(
     const uint32_t *indirect_type_idx,
     const uint32_t *data_obj_addr,
     const uint32_t *func_table_slot,
+    uint32_t stack_high,
     uint32_t data_end,
     uint32_t heap_base,
     int debug_info,
@@ -285,6 +286,10 @@ static void emit_func_body(
         case WASMICC_OP_MEMORY_GROW:
             buf_u8(&code, 0x40u);
             buf_u8(&code, 0x00u);
+            break;
+        case WASMICC_OP_STACK_HIGH:
+            buf_u8(&code, 0x41u);
+            buf_sleb128_i32(&code, (int32_t)stack_high);
             break;
         case WASMICC_OP_DATA_END:
             buf_u8(&code, 0x41u);
@@ -622,6 +627,7 @@ int wasmicc_wasm_emit(
             }
             total_est += obj->size;
         }
+        if ((uint64_t)mod->data_base + total_est > 0xffff0000u - 16u) return 0;
         if (total_est > 0u) {
             flat_data = (uint8_t *)wasmicc_arena_calloc(arena, total_est, 1u);
             if (flat_data == NULL) return 0;
@@ -864,7 +870,7 @@ int wasmicc_wasm_emit(
         buf_section(&out, 5u, &sec);
     }
 
-    /* 6. Global section ($__stack_pointer = 65536, mutable i32) */
+    /* 6. Global section ($__stack_pointer starts where the data does, mutable i32) */
     {
         wasmicc_byte_buf sec;
         buf_init(&sec, arena, 16u);
@@ -872,7 +878,7 @@ int wasmicc_wasm_emit(
         buf_u8(&sec, 0x7fu);
         buf_u8(&sec, 0x01u);
         buf_u8(&sec, 0x41u);
-        buf_sleb128_i32(&sec, 65536);
+        buf_sleb128_i32(&sec, (int32_t)mod->data_base);
         buf_u8(&sec, 0x0bu);
         buf_section(&out, 6u, &sec);
     }
@@ -929,7 +935,7 @@ int wasmicc_wasm_emit(
             if (!mod->funcs[i]->is_import) {
                 emit_func_body(
                     arena, mod->funcs[i], func_idx_map, indirect_type_idx,
-                    data_obj_addr, func_table_slot, data_end, heap_base, mod->debug_info, &sec);
+                    data_obj_addr, func_table_slot, mod->data_base, data_end, heap_base, mod->debug_info, &sec);
             }
         }
         buf_section(&out, 10u, &sec);
