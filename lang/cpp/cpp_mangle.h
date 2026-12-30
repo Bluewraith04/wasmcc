@@ -69,4 +69,10 @@ const char *wasmicc_cx_mangle_method_tmpl(
     size_t targ_count
 );
 
+/* The operator, such as "+", that a two-letter code in a linked name stands for; NULL when there is none. */
+const char *wasmicc_cx_op_of_code(const char *code);
+
+/* What the program calls the function or variable with this linked name; other names come back as they are. */
+const char *wasmicc_cx_demangle(wasmicc_arena *arena, const char *name);
+
 #endif /* WASMICC_CPP_MANGLE_H */

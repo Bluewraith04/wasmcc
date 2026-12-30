@@ -503,6 +503,21 @@ export class wasmicc_exit_signal extends Error {
     }
 }
 
+/**
+ * The functions of the program that were running when it trapped, the innermost first. Only programs
+ * built with -g have names; for others the list is empty.
+ */
+export function trapCalls(err) {
+    const names = [];
+    for (const line of String(err?.stack ?? "").split("\n")) {
+        const m = line.match(/^\s*at (.+) \(wasm:\/\/.*wasm-function\[\d+\]/) // Chrome, Node
+            ?? line.match(/^<\?>\.wasm-function\[(.*)\]@/)                    // Safari
+            ?? line.match(/^(.+)@.*wasm-function\[\d+\]/);                    // Firefox
+        if (m && !/^(wasm-function\[)?\d*\]?$/.test(m[1])) names.push(m[1]);
+    }
+    return names;
+}
+
 /** Calls main like a C runtime: runs atexit handlers and flushes stdio on return; returns the exit status. */
 export function runMain(instance) {
     const ex = instance.exports;

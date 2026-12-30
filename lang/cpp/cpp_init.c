@@ -951,7 +951,7 @@ static void init_class(
     } else if (acnt == 0u && ci->has_user_ctor && listed &&
                init_from_list_ctor(p, out, obj, args, 0u, allow_explicit, sp)) {
         return;
-    } else if (acnt > 0u || ci->has_user_ctor || cx_lacks_default_ctor(uty)) {
+    } else if (acnt > 0u || ci->has_user_ctor || cx_lacks_default_ctor(p, uty)) {
         for (k = 0u; k < acnt; ++k) if (cx_type_is_dependent(args[k]->type)) return;
         if (acnt == 0u) cx_error_types(p, sp, "'%1' has no constructor without arguments", NULL, uty, NULL);
         else if (acnt == 1u && form == CXINIT_COPY && args[0]->type != NULL) cx_error_convert(p, uty, args[0], args[0]->span);
@@ -993,7 +993,7 @@ void cx_init_object(
         return;
     }
     if (cx_is_aggregate_ty(ty) && cx_type_is_plain(ty) && !captures_array(ty, args, acnt) &&
-        (form == CXINIT_LIST || form == CXINIT_COPY_LIST || (form == CXINIT_DIRECT && acnt == 0u && !cx_lacks_default_ctor(ty))) &&
+        (form == CXINIT_LIST || form == CXINIT_COPY_LIST || (form == CXINIT_DIRECT && acnt == 0u && !cx_lacks_default_ctor(p, ty))) &&
         !(acnt == 1u && (is_same_array(ty, args[0]->type) || is_string_for(args[0], ty) ||
                          (cx_type_is_record(ty) && cx_type_is_record(args[0]->type) && cx_can_convert(p, args[0], ty))))) {
         append_init(p, out, obj, plain_list(p, ty, args, acnt, sp), sp);

@@ -122,8 +122,9 @@ static const char *const std_names[][2] = {
     { "St14basic_iostreamIcSt11char_traitsIcEE", "Sd" }
 };
 
-/* Replaces what was written since mark by the reference to an earlier s; returns 0 when s is new. */
-static int refer(shortener *z, const char *s, size_t n, size_t mark)
+/* Replaces what was written since mark by the reference to an earlier s; returns 0 when s is new. The pieces
+   inside a name in std with an abbreviation, those after the first ones, were never written. */
+static int refer(shortener *z, const char *s, size_t n, size_t mark, size_t first)
 {
     static const char digits[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
     size_t i;
@@ -131,6 +132,7 @@ static int refer(shortener *z, const char *s, size_t n, size_t mark)
         if (strlen(std_names[i][0]) == n && memcmp(std_names[i][0], s, n) == 0) {
             z->out.len = mark;
             mb_str(&z->out, std_names[i][1], 2u);
+            z->cnt = first;
             return 1;
         }
     }
@@ -146,9 +148,9 @@ static int refer(shortener *z, const char *s, size_t n, size_t mark)
     return 0;
 }
 
-static void refer_or_keep(shortener *z, const char *s, size_t n, size_t mark)
+static void refer_or_keep(shortener *z, const char *s, size_t n, size_t mark, size_t first)
 {
-    if (refer(z, s, n, mark)) return;
+    if (refer(z, s, n, mark, first)) return;
     if (z->cnt == z->cap) {
         size_t nc = z->cap == 0u ? 16u : z->cap * 2u;
         name_piece *ns = (name_piece *)wasmicc_arena_alloc(z->out.arena, nc * sizeof(name_piece));
@@ -199,11 +201,13 @@ static void shorten_part(shortener *z)
     }
     copy(z, 2u);
     if (s[0] == 'c' && s[1] == 'v') shorten_type(z);
+    if (s[0] == 'l' && s[1] == 'i') shorten_part(z); /* the suffix of a literal operator */
 }
 
 /* Shortens a name with its scope; the last part of a type can be referred to later, that of a function cannot. */
 static void shorten_name(shortener *z, int is_type)
 {
+    const size_t first = z->cnt;
     size_t outer = z->out.len, mark, start;
     int nested = z->s[z->pos] == 'N', last;
     if (nested) copy(z, 1u);
@@ -215,13 +219,13 @@ static void shorten_name(shortener *z, int is_type)
         shorten_part(z);
         last = !nested || z->s[z->pos] == 'E';
         if (z->s[z->pos] == 'I') {
-            refer_or_keep(z, z->s + start, z->pos - start, mark);
+            refer_or_keep(z, z->s + start, z->pos - start, mark, first);
             shorten_targs(z);
             last = !nested || z->s[z->pos] == 'E';
         }
         if (last && !is_type) break;
         if (last) mark = outer;
-        refer_or_keep(z, z->s + start, z->pos - start, mark);
+        refer_or_keep(z, z->s + start, z->pos - start, mark, first);
     } while (!last);
     if (!nested) return;
     /* a type that was seen before is only its reference */
@@ -274,7 +278,7 @@ static void shorten_type(shortener *z)
         copy(z, 1u);
         return;
     }
-    refer_or_keep(z, z->s + start, z->pos - start, mark);
+    refer_or_keep(z, z->s + start, z->pos - start, mark, z->cnt);
 }
 
 /* Writes repeated parts of a full name as references, as the ABI asks. */
@@ -293,57 +297,46 @@ static const char *shorten(const mangle_buf *full)
 
 /* ---------- Full names ---------- */
 
+/* The operators with their codes; unary is the code for one operand where that differs. */
+static const struct { const char *op, *code, *unary; } op_codes[] = {
+    { "+", "pl", "ps" }, { "-", "mi", "ng" }, { "*", "ml", "de" }, { "&", "an", "ad" },
+    { "/", "dv", NULL }, { "%", "rm", NULL }, { "^", "eo", NULL }, { "|", "or", NULL },
+    { "~", "co", NULL }, { "!", "nt", NULL }, { "=", "aS", NULL }, { "+=", "pL", NULL },
+    { "-=", "mI", NULL }, { "*=", "mL", NULL }, { "/=", "dV", NULL }, { "%=", "rM", NULL },
+    { "&=", "aN", NULL }, { "|=", "oR", NULL }, { "^=", "eO", NULL }, { "<<", "ls", NULL },
+    { ">>", "rs", NULL }, { "<<=", "lS", NULL }, { ">>=", "rS", NULL }, { "==", "eq", NULL },
+    { "!=", "ne", NULL }, { "<", "lt", NULL }, { "<=", "le", NULL }, { ">", "gt", NULL },
+    { ">=", "ge", NULL }, { "&&", "aa", NULL }, { "||", "oo", NULL }, { "++", "pp", NULL },
+    { "--", "mm", NULL }, { ",", "cm", NULL }, { "->", "pt", NULL }, { "->*", "pm", NULL },
+    { "[]", "ix", NULL }, { "()", "cl", NULL }, { " new", "nw", NULL }, { " new[]", "na", NULL },
+    { " delete", "dl", NULL }, { " delete[]", "da", NULL }
+};
+
+const char *wasmicc_cx_op_of_code(const char *code)
+{
+    size_t i;
+    for (i = 0u; i < sizeof(op_codes) / sizeof(op_codes[0]); ++i) {
+        if (strncmp(op_codes[i].code, code, 2u) == 0) return op_codes[i].op;
+        if (op_codes[i].unary != NULL && strncmp(op_codes[i].unary, code, 2u) == 0) return op_codes[i].op;
+    }
+    return NULL;
+}
+
 static void mb_op_or_name(mangle_buf *b, const char *name, const wasmicc_cx_type *func_type, int arity_offset)
 {
+    size_t i;
     if (name != NULL && strncmp(name, "operator", 8) == 0) {
         const char *op = name + 8;
         int is_unary = (func_type != NULL && func_type->param_count == (size_t)arity_offset);
         if (strcmp(op, "$conv") == 0 && func_type != NULL && func_type->ret != NULL) {
             mb_str(b, "cv", 2u); mangle_type(b, func_type->ret, 1); return;
         }
-        if (strcmp(op, "+") == 0) { mb_str(b, is_unary ? "ps" : "pl", 2u); return; }
-        if (strcmp(op, "-") == 0) { mb_str(b, is_unary ? "ng" : "mi", 2u); return; }
-        if (strcmp(op, "*") == 0) { mb_str(b, is_unary ? "de" : "ml", 2u); return; }
-        if (strcmp(op, "&") == 0) { mb_str(b, is_unary ? "ad" : "an", 2u); return; }
-        if (strcmp(op, "/") == 0) { mb_str(b, "dv", 2u); return; }
-        if (strcmp(op, "%") == 0) { mb_str(b, "rm", 2u); return; }
-        if (strcmp(op, "^") == 0) { mb_str(b, "eo", 2u); return; }
-        if (strcmp(op, "|") == 0) { mb_str(b, "or", 2u); return; }
-        if (strcmp(op, "~") == 0) { mb_str(b, "co", 2u); return; }
-        if (strcmp(op, "!") == 0) { mb_str(b, "nt", 2u); return; }
-        if (strcmp(op, "=") == 0) { mb_str(b, "aS", 2u); return; }
-        if (strcmp(op, "+=") == 0) { mb_str(b, "pL", 2u); return; }
-        if (strcmp(op, "-=") == 0) { mb_str(b, "mI", 2u); return; }
-        if (strcmp(op, "*=") == 0) { mb_str(b, "mL", 2u); return; }
-        if (strcmp(op, "/=") == 0) { mb_str(b, "dV", 2u); return; }
-        if (strcmp(op, "%=") == 0) { mb_str(b, "rM", 2u); return; }
-        if (strcmp(op, "&=") == 0) { mb_str(b, "aN", 2u); return; }
-        if (strcmp(op, "|=") == 0) { mb_str(b, "oR", 2u); return; }
-        if (strcmp(op, "^=") == 0) { mb_str(b, "eO", 2u); return; }
-        if (strcmp(op, "<<") == 0) { mb_str(b, "ls", 2u); return; }
-        if (strcmp(op, ">>") == 0) { mb_str(b, "rs", 2u); return; }
-        if (strcmp(op, "<<=") == 0) { mb_str(b, "lS", 2u); return; }
-        if (strcmp(op, ">>=") == 0) { mb_str(b, "rS", 2u); return; }
-        if (strcmp(op, "==") == 0) { mb_str(b, "eq", 2u); return; }
-        if (strcmp(op, "!=") == 0) { mb_str(b, "ne", 2u); return; }
-        if (strcmp(op, "<") == 0) { mb_str(b, "lt", 2u); return; }
-        if (strcmp(op, "<=") == 0) { mb_str(b, "le", 2u); return; }
-        if (strcmp(op, ">") == 0) { mb_str(b, "gt", 2u); return; }
-        if (strcmp(op, ">=") == 0) { mb_str(b, "ge", 2u); return; }
-        if (strcmp(op, "&&") == 0) { mb_str(b, "aa", 2u); return; }
-        if (strcmp(op, "||") == 0) { mb_str(b, "oo", 2u); return; }
-        if (strcmp(op, "++") == 0) { mb_str(b, "pp", 2u); return; }
-        if (strcmp(op, "--") == 0) { mb_str(b, "mm", 2u); return; }
-        if (strcmp(op, ",") == 0) { mb_str(b, "cm", 2u); return; }
-        if (strcmp(op, "->") == 0) { mb_str(b, "pt", 2u); return; }
-        if (strcmp(op, "->*") == 0) { mb_str(b, "pm", 2u); return; }
-        if (strcmp(op, "[]") == 0) { mb_str(b, "ix", 2u); return; }
-        if (strcmp(op, "()") == 0) { mb_str(b, "cl", 2u); return; }
         if (op[0] == '"') { mb_str(b, "li", 2u); mb_source_name(b, op + 2); return; }
-        if (strcmp(op, " new") == 0) { mb_str(b, "nw", 2u); return; }
-        if (strcmp(op, " new[]") == 0) { mb_str(b, "na", 2u); return; }
-        if (strcmp(op, " delete") == 0) { mb_str(b, "dl", 2u); return; }
-        if (strcmp(op, " delete[]") == 0) { mb_str(b, "da", 2u); return; }
+        for (i = 0u; i < sizeof(op_codes) / sizeof(op_codes[0]); ++i) {
+            if (strcmp(op, op_codes[i].op) != 0) continue;
+            mb_str(b, is_unary && op_codes[i].unary != NULL ? op_codes[i].unary : op_codes[i].code, 2u);
+            return;
+        }
     }
     mb_source_name(b, name);
 }

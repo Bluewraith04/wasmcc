@@ -3,6 +3,7 @@
 #include "cpp_elab.h"
 #include "cpp_headers.h"
 #include "cpp_lex_tables.h"
+#include "cpp_mangle.h"
 #include "cpp_parse.h"
 #include "cpp_unsupported.h"
 #include "ir/ir.h"
@@ -102,7 +103,8 @@ static const wasmicc_frontend wasmicc_cpp_frontend_desc = {
     wasmicc_cpp_extensions,
     sizeof(wasmicc_cpp_extensions) / sizeof(wasmicc_cpp_extensions[0]),
     wasmicc_cpp_compile,
-    wasmicc_cpp_compile_to_ir
+    wasmicc_cpp_compile_to_ir,
+    wasmicc_cx_demangle
 };
 
 const wasmicc_frontend *wasmicc_cpp_frontend(void)

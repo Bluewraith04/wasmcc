@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { wasmiccCreateHost, runMain } from "../platform/host_abi/wasmicc_host.mjs";
+import { wasmiccCreateHost, runMain, trapCalls } from "../platform/host_abi/wasmicc_host.mjs";
 
 async function instantiateBytes(bytes) {
     const mod = await WebAssembly.compile(bytes);
@@ -37,7 +37,7 @@ async function runHosted(bytes, stdin) {
         return { out, err, rc: runMain(instance), get text() { return out + err; } };
     } catch (e) {
         if (!(e instanceof WebAssembly.RuntimeError)) throw e;
-        return { trapped: true, get text() { return out + err; } };
+        return { trapped: true, calls: trapCalls(e), get text() { return out + err; } };
     }
 }
 
@@ -388,7 +388,113 @@ WASMICC_EXPORT("through_pointer") int through_pointer(int x) {
     }
 }
 
+const READABLE_NAMES_CPP = `#include <map>
+#include <string>
+#include <vector>
+struct Shape {
+    int n = 0;
+    Shape(int v) : n(v) {}
+    template <class T> Shape(T *v) : n(int(*v)) {}
+    ~Shape() { n = 0; }
+    virtual int area() const { return n; }
+    int &operator[](int) { return n; }
+    Shape operator-() const { return Shape(-n); }
+    explicit operator bool() const { return n != 0; }
+    int once() && { return n; }
+    static int count(Shape *const *all, const int (&list)[3]) { return list[0] + (all != nullptr); }
+};
+struct Square : Shape { using Shape::Shape; };
+namespace app {
+enum class Mode { off, on };
+struct Key { int k; bool operator<(const Key &o) const { return k < o.k; } };
+int run(std::map<Key, std::vector<std::string>> &m, int (*f)(double, char), Mode mode) { return int(m.size()) + f(1, 'a') + int(mode); }
+template <class T, int N> struct Grid { T cell[N]; T sum(T start) { for (T c : cell) start += c; return start; } };
+template <class... A> int many(A...) { return int(sizeof...(A)); }
+template <Mode M, bool B, char C> int pick() { return int(M) + B + C; }
+}
+int member(int (Shape::*f)() const, int Shape::*d, Shape &s) { return (s.*f)() + s.*d; }
+long long operator""_km(unsigned long long v) { return (long long)v * 1000; }
+int call(double d, char c) { return int(d) + c; }
+int vary(const char *f, ...) { return f[0]; }
+extern "C" int plain(int x) { return x; }
+int main() {
+    double half = 1.5;
+    Shape a(2), b(&half), *list[1] = {&a};
+    Square q(3);
+    const int three[3] = {1, 2, 3};
+    std::map<app::Key, std::vector<std::string>> m;
+    app::Grid<int, 4> g{{1, 2, 3, 4}};
+    auto twice = [](int x) { return 2 * x; };
+    int r = (-a).area() + a[0] + bool(b) + Shape(1).once() + Shape::count(list, three) + q.n + twice(1);
+    r += app::run(m, call, app::Mode::on) + g.sum(1) + app::many(1, 'c') + app::many() + app::pick<app::Mode::on, true, 'a'>();
+    return r + member(&Shape::area, &Shape::n, a) + int(5_km) + vary("a", 1) + plain(1);
+}
+`;
+
+const READABLE_NAMES = [
+    "main", "plain", "Shape::Shape(int)", "Shape::Shape<double>(double *)", "Square::Square(int)", "Shape::~Shape()", "Shape::area() const",
+    "Shape::operator[](int)", "Shape::operator-() const", "Shape::operator bool() const", "Shape::once() &&",
+    "Shape::count(Shape *const *, const int (&)[3])", "lambda::operator()(int) const",
+    "app::run(std::map<app::Key, std::vector<std::string>> &, int (*)(double, char), app::Mode)", "app::Grid<int, 4>::sum(int)",
+    "app::many<int, char>(int, char)", "app::many<>()", "app::pick<(app::Mode)1, true, 'a'>()",
+    "member(int (Shape::*)() const, int Shape::*, Shape &)", 'operator""_km(unsigned long long)', "call(double, char)", "vary(const char *, ...)",
+];
+
+/** The function names in a module's name section. */
+function functionNames(mod) {
+    const bytes = new Uint8Array(WebAssembly.Module.customSections(mod, "name")[0]);
+    let at = 1;
+    const num = () => {
+        let v = 0, shift = 0, b;
+        do { b = bytes[at++]; v |= (b & 127) << shift; shift += 7; } while (b & 128);
+        return v;
+    };
+    num();
+    return Array.from({ length: num() }, () => {
+        num();
+        const len = num();
+        at += len;
+        return new TextDecoder().decode(bytes.subarray(at - len, at));
+    });
+}
+
+/** Checks the names in the debug data, in the calls of a trap and in the linker's errors. */
+async function checkReadableNames({ WASMICCPP, OUT_DIR, fail }) {
+    const build = (id, code, flags) => {
+        const src = path.join(OUT_DIR, `dbg_${id}.cpp`), out = path.join(OUT_DIR, `dbg_${id}.wasm`);
+        fs.writeFileSync(src, code, "utf8");
+        const r = spawnSync(WASMICCPP, [...flags, src, "--sysroot", path.resolve("build/dist/sysroot"), "-lstl_rt", "-lc", "-o", out], { encoding: "utf8" });
+        return { ...r, src, out };
+    };
+    const names = build("names", READABLE_NAMES_CPP, ["-g"]);
+    if (names.status !== 0) { fail(`dbg_names compile failed:\n${names.stderr}`); return; }
+    const got = functionNames(new WebAssembly.Module(fs.readFileSync(names.out)));
+    for (const name of READABLE_NAMES) if (!got.includes(name)) fail(`dbg_names: no function is called ${name}`);
+    for (const name of got) if (name.startsWith("_Z")) fail(`dbg_names: ${name} is not readable`);
+
+    const code = `struct Node { int value; Node *next; int last() const { return next->value; } };
+namespace app { template <class T> int read(const T &t) { return t.last(); } }
+int main() { Node n{1, nullptr}; return app::read(n); }
+`;
+    for (const [flags, want] of [[["-g"], "Node::last() const | app::read<Node>(const Node &) | main"], [[], ""]]) {
+        const r = build(`calls${flags.join("")}`, code.replace("return next->value", flags.length ? "return next->value" : "__builtin_trap(); return 0"), flags);
+        if (r.status !== 0) { fail(`dbg_calls compile failed:\n${r.stderr}`); continue; }
+        const calls = (await runHosted(fs.readFileSync(r.out))).calls?.join(" | ") ?? "no trap";
+        if (calls !== want) fail(`dbg_calls ${flags.join("")}: expected "${want}", got "${calls}"`);
+    }
+
+    const missing = build("missing", `struct Shape { int area() const; static int count; };
+namespace app { int run(const Shape &); }
+int main() { Shape s; return s.area() + Shape::count + app::run(s); }
+`, []);
+    for (const name of ["Shape::area() const", "Shape::count", "app::run(const Shape &)"]) {
+        const want = `unresolved symbol '${name}' referenced by `;
+        if (missing.status === 0 || !missing.stderr.includes(want)) fail(`dbg_missing: expected "${want}", got:\n${missing.stderr}`);
+    }
+}
+
 export async function runDebugTests({ WASMICC, WASMICCPP, OUT_DIR, FEATURES, fail }) {
+    await checkReadableNames({ WASMICCPP, OUT_DIR, fail });
     await checkContainerIndexes({ WASMICCPP, OUT_DIR, fail });
     await checkDequeAt({ WASMICCPP, OUT_DIR, fail });
     await checkMapAt("map", { WASMICCPP, OUT_DIR, fail });

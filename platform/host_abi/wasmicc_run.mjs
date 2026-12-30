@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import fs from "node:fs";
 import path from "node:path";
-import { wasmiccCreateHost, validateModuleImports, runMain } from "./wasmicc_host.mjs";
+import { wasmiccCreateHost, validateModuleImports, runMain, trapCalls } from "./wasmicc_host.mjs";
 
 function parseArgs(argv) {
     let kvPath = ".wasmicc_kv.json";
@@ -98,5 +98,6 @@ async function main() {
 
 main().catch((err) => {
     console.error(`wasmicc_run: error: ${err && err.message ? err.message : String(err)}`);
+    for (const name of trapCalls(err)) console.error(`    in ${name}`);
     process.exit(1);
 });

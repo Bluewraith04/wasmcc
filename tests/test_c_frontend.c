@@ -436,7 +436,7 @@ static void test_weak_and_init_linking(const char *out_path)
 
     inputs[0].mod = &obj_a; inputs[0].filename = "a.o"; inputs[0].is_library = 0;
     inputs[1].mod = &obj_b; inputs[1].filename = "b.o"; inputs[1].is_library = 0;
-    TEST_ASSERT(wasmicc_link(&arena, inputs, 2u, &linked, NULL, NULL) == 1);
+    TEST_ASSERT(wasmicc_link(&arena, inputs, 2u, &linked, NULL, NULL, NULL) == 1);
     TEST_ASSERT(wasmicc_wasm_emit(&arena, &linked, &wasm_bytes, &wasm_len) == 1);
     if (out_path != NULL && wasm_bytes != NULL) {
         FILE *f = fopen(out_path, "wb");

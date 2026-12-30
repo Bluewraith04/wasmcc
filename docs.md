@@ -797,11 +797,15 @@ bindings crate over the four groups.
   there is a likely one (for example a missing `;` on the right line). The compiler recovers and
   reports up to 20 errors by default. In C++ one mistake normally gives one error, which names your
   types, such as `cannot convert 'int' to 'P'` or `expected ';' after the class`.
-- **`-g`** adds a `name` section and debug records, and makes the program trap with a source
-  location on: null pointer use, out-of-bounds access to arrays of known size, stack overflow,
+- **`-g`** adds a `name` section and debug records, and makes the program trap on: null pointer use, out-of-bounds access to arrays of known size, stack overflow,
   and use of a stack variable after its function returned. Debug `malloc` traps on invalid and
   double `free`. In C++, `[]` on `vector`, `string`, `array` and `span` checks the index and prints,
   for example, `vector []: index 7 out of range for size 5` before the trap.
+- **Names of C++ functions** are written as in the program, for example `Shape::area() const` or
+  `std::vector<int>::push_back(const int &)`, in the `name` section, the debug records and the linker's
+  errors (`unresolved symbol 'Shape::area() const'`). After a trap in a program built with `-g`,
+  `wasmicc_run.mjs` and the playground list the functions that were running, the innermost first;
+  `trapCalls(err)` in `wasmicc_host.mjs` gives the same list to other hosts.
 - **`-ftrapv`** traps on signed integer overflow.
 - Without these flags none of the checks are in the output.
 - With `-g`, the playground's Memory tab shows the size of memory, the stack pointer after the
@@ -826,7 +830,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 61.9 KB (170,925 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 362.3 KB (1,369,150 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 365.4 KB (1,374,577 bytes raw) |
 | `libc` pack | 48.7 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |

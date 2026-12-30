@@ -79,7 +79,8 @@ static const wasmicc_frontend wasmicc_c_frontend_desc = {
     wasmicc_c_extensions,
     sizeof(wasmicc_c_extensions) / sizeof(wasmicc_c_extensions[0]),
     wasmicc_c_compile,
-    wasmicc_c_compile_to_ir
+    wasmicc_c_compile_to_ir,
+    NULL
 };
 
 const wasmicc_frontend *wasmicc_c_frontend(void)

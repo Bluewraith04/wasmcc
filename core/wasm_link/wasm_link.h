@@ -18,6 +18,7 @@ int wasmicc_link(
     const wasmicc_link_input *inputs,
     size_t input_count,
     wasmicc_ir_module *out_mod,
+    wasmicc_readable_name_fn readable_name, /* for messages and debug data; may be NULL */
     wasmicc_write_fn err_write,
     void *err_user_data
 );

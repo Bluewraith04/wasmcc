@@ -981,8 +981,8 @@ wasmicc_cx_member *cx_inherited_from_tmpl(
 void cx_write_inherited_ctor(cx_parser *p, const cx_fn_body *b);
 void cx_inherit_ctors(cx_parser *p, wasmicc_cx_type *rec, wasmicc_span sp);
 void cx_drop_hidden_members(wasmicc_cx_class_info *ci);
-int cx_lacks_default_ctor(const wasmicc_cx_type *t);
-int cx_parts_lack_default_ctor(const wasmicc_cx_type *t);
+int cx_lacks_default_ctor(cx_parser *p, const wasmicc_cx_type *t);
+int cx_parts_lack_default_ctor(cx_parser *p, const wasmicc_cx_type *t);
 void cx_ensure_implicit_ctor(cx_parser *p, wasmicc_cx_type *rec, wasmicc_span sp);
 int cx_type_needs_copy_move_ctor(const wasmicc_cx_type *ty, int is_move);
 

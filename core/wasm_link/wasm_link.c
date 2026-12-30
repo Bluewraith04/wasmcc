@@ -120,11 +120,17 @@ static int wasmicc_link_needs_finish(const wasmicc_link_input *inputs, size_t in
     return 0;
 }
 
+static const char *shown_name(wasmicc_arena *arena, wasmicc_readable_name_fn readable_name, const char *name)
+{
+    return readable_name != NULL ? readable_name(arena, name) : name;
+}
+
 int wasmicc_link(
     wasmicc_arena *arena,
     const wasmicc_link_input *inputs,
     size_t input_count,
     wasmicc_ir_module *out_mod,
+    wasmicc_readable_name_fn readable_name,
     wasmicc_write_fn err_write,
     void *err_user_data
 )
@@ -198,7 +204,7 @@ int wasmicc_link(
                     const char *pf = inputs[prev->mod_idx].filename != NULL
                         ? inputs[prev->mod_idx].filename : "<input>";
                     link_err_str(err_write, err_user_data, "wasmicc: error: duplicate symbol '");
-                    link_err_str(err_write, err_user_data, fn->name);
+                    link_err_str(err_write, err_user_data, shown_name(arena, readable_name, fn->name));
                     link_err_str(err_write, err_user_data, "' defined in ");
                     link_err_str(err_write, err_user_data, pf);
                     link_err_str(err_write, err_user_data, " and ");
@@ -245,7 +251,7 @@ int wasmicc_link(
                     const char *pf = inputs[prev->mod_idx].filename != NULL
                         ? inputs[prev->mod_idx].filename : "<input>";
                     link_err_str(err_write, err_user_data, "wasmicc: error: duplicate symbol '");
-                    link_err_str(err_write, err_user_data, obj->name);
+                    link_err_str(err_write, err_user_data, shown_name(arena, readable_name, obj->name));
                     link_err_str(err_write, err_user_data, "' defined in ");
                     link_err_str(err_write, err_user_data, pf);
                     link_err_str(err_write, err_user_data, " and ");
@@ -525,7 +531,7 @@ int wasmicc_link(
         for (i = 0u; i < unres_count; ++i) {
             size_t j;
             link_err_str(err_write, err_user_data, "wasmicc: error: unresolved symbol '");
-            link_err_str(err_write, err_user_data, unres[i].name);
+            link_err_str(err_write, err_user_data, shown_name(arena, readable_name, unres[i].name));
             link_err_str(err_write, err_user_data, "' referenced by ");
             for (j = 0u; j < unres[i].ref_count; ++j) {
                 if (j > 0u) link_err_str(err_write, err_user_data, ", ");
@@ -696,5 +702,9 @@ int wasmicc_link(
         }
     }
 
+    if (out_mod->debug_info && readable_name != NULL) {
+        for (i = 0u; i < out_mod->func_count; ++i) out_mod->funcs[i]->name = readable_name(arena, out_mod->funcs[i]->name);
+        for (i = 0u; i < out_mod->data_obj_count; ++i) out_mod->data_objs[i].name = readable_name(arena, out_mod->data_objs[i].name);
+    }
     return 1;
 }

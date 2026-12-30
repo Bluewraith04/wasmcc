@@ -5290,4 +5290,38 @@ int main() {
 }
 `,
     }),
+    tut({
+        id: "t_constructor_templates_and_defaults",
+        title: "T348 classes whose base or member has a constructor template, with and without a default",
+        code: c`#include <cstdio>
+struct Needs {
+    int n;
+    Needs(int v) : n(v) {}
+    template <class T> Needs(T *v) : n(int(*v)) {}
+    virtual int twice() const { return 2 * n; }
+};
+struct Inherits : Needs { using Needs::Needs; };
+struct Holds { Needs part; virtual int f() const { return part.n; } Holds(int v) : part(v) {} };
+struct Unused { Needs part; virtual int f() const { return part.n; } };
+struct Optional {
+    int n;
+    template <class T = int> Optional(T v = 7) : n(int(v)) {}
+};
+struct Pack {
+    int n;
+    template <class... A> Pack(A...) : n(int(sizeof...(A))) {}
+};
+struct Below : Optional { Pack p; int extra = 1; };
+template <class T> struct Box { T part; Box() : part(3) {} };
+int main() {
+    double half = 2.5;
+    Inherits a(3), b(&half);
+    std::printf("%d %d\\n", a.twice(), b.twice());
+    std::printf("%d %d\\n", Holds(4).f(), Box<Needs>().part.n);
+    Below c;
+    Optional d[2];
+    std::printf("%d %d %d %d\\n", c.n, c.p.n, c.extra, d[1].n);
+}
+`,
+    }),
 ];

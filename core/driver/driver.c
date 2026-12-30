@@ -938,16 +938,16 @@ int wasmicc_driver_run(
         const char *out_w = output_path != NULL ? output_path : "a.out";
         int ok;
 
-        if (link_count == 1u) {
-            /* Single-TU fast path: still run linker to strip dead code/data and check unresolved! */
-            ok = wasmicc_link(
-                &arena, link_inputs, link_count, &linked_mod,
-                host != NULL ? host->write : NULL, host != NULL ? host->user_data : NULL);
-        } else {
-            ok = wasmicc_link(
-                &arena, link_inputs, link_count, &linked_mod,
-                host != NULL ? host->write : NULL, host != NULL ? host->user_data : NULL);
+        wasmicc_readable_name_fn readable_name = NULL;
+        size_t f;
+
+        for (f = 0u; f < frontend_count; ++f) {
+            if (frontends[f] != NULL && frontends[f]->readable_name != NULL) readable_name = frontends[f]->readable_name;
         }
+        /* One file is linked too: that strips dead code and data and finds unresolved names. */
+        ok = wasmicc_link(
+            &arena, link_inputs, link_count, &linked_mod, readable_name,
+            host != NULL ? host->write : NULL, host != NULL ? host->user_data : NULL);
         if (!ok || !wasmicc_wasm_emit(&arena, &linked_mod, &wasm_bytes, &wasm_len)) {
             wasmicc_arena_destroy(&arena);
             return 1;

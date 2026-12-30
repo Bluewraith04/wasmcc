@@ -98,6 +98,8 @@ export const CPP_MISTAKES = [
     { code: "class P { protected: int x = 1; };\nint main() { return P().@x; }\n", message: "'x' is protected in 'P'" },
     { code: "class P { void f() {} };\nint main() { P().@f(); }\n", message: "'f' is private in 'P'" },
     { code: "struct P { P(int) {} };\nint main() { P @p; return 0; }\n", message: "'P' has no constructor without arguments" },
+    { code: "struct P { template <class T> P(T) {} };\nint main() { P @p; return 0; }\n", message: "'P' has no constructor without arguments" },
+    { code: "struct P { template <class T> P(T) {} };\nstruct Q { P p; };\nint main() { Q @q; return 0; }\n", message: "'Q' has no constructor without arguments" },
     { code: "struct P { P(int) {} };\nint main() { P @p(1, 2); return 0; }\n", message: "no constructor of 'P' takes (int, int)", notes: ["1:12: note: 'P(int)' needs 1 argument, not 2"] },
     { code: "struct P { P() = default; P(const P &) = delete; };\nint main() { P a; P @b = a; return 0; }\n", message: "this constructor of 'P' is deleted" },
     { code: "struct P { int x; void set() const { @x = 1; } };\nint main() { P().set(); }\n", message: "'x' cannot be changed in a const member function" },

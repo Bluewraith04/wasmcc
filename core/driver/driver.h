@@ -66,6 +66,7 @@ typedef struct wasmicc_frontend {
     size_t extension_count;
     int (*compile)(const wasmicc_compile_req *req, uint8_t **out_bytes, size_t *out_len);
     int (*compile_to_ir)(const wasmicc_compile_req *req, wasmicc_ir_module *out_mod);
+    wasmicc_readable_name_fn readable_name; /* NULL when linked names are already what the program says */
 } wasmicc_frontend;
 
 int wasmicc_driver_run(

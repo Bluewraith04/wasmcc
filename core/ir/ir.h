@@ -275,6 +275,9 @@ typedef struct wasmicc_ir_func {
     size_t op_cap;
 } wasmicc_ir_func;
 
+/* Gives the name that the program uses for a linked name, for messages and debug data. */
+typedef const char *(*wasmicc_readable_name_fn)(wasmicc_arena *arena, const char *linked_name);
+
 typedef struct wasmicc_ir_debug_ext {
     uint8_t kind;
     const char *name;

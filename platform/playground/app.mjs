@@ -86,7 +86,7 @@ async function compileProject() {
 
 let stopCurrent = () => {};
 
-/** Runs a compiled program; resolves to { status, stopped?, trap?, ms, memory?, sp? }. */
+/** Runs a compiled program; resolves to { status, stopped?, trap?, calls?, ms, memory?, sp? }. */
 async function runProgram(wasmBytes, out) {
     stopCurrent();
     const mod = await WebAssembly.compile(wasmBytes);
@@ -150,7 +150,7 @@ async function runProgram(wasmBytes, out) {
             else if (data.type === "stdin-none") out.noInput();
             else if (data.type === "resize") size = [data.w, data.h];
             else if (data.type === "exit") finish({ status: data.status, stopped: data.stopped, ms: data.ms, memory: data.memory, sp: data.sp });
-            else if (data.type === "trap") finish({ status: null, trap: data.message, ms: data.ms, memory: data.memory, sp: data.sp });
+            else if (data.type === "trap") finish({ status: null, trap: data.message, calls: data.calls, ms: data.ms, memory: data.memory, sp: data.sp });
         };
         worker.onerror = (e) => finish({ status: null, trap: e.message || "the runner failed to start" });
         // wasmicc: the program reads stdin through the host's stdin callback (in the worker).
@@ -444,7 +444,7 @@ async function runOnce() {
     const r = await runProgram(res.wasm, out);
     const runItem = `run ${r.ms !== undefined ? Math.round(r.ms) : "—"} ms`;
     const exitItem = r.trap ? "trapped" : r.stopped ? "stopped" : `exit ${r.status}`;
-    out.done(r.trap ? `trapped: ${r.trap}` : r.stopped ? "stopped" : `exited with code ${r.status}`);
+    out.done(r.trap ? [`trapped: ${r.trap}`, ...(r.calls ?? []).map((name) => `    in ${name}`)].join("\n") : r.stopped ? "stopped" : `exited with code ${r.status}`);
     if (r.memory) renderMemoryView($("memory"), { bytes: r.memory, sp: r.sp });
     setStatus([compileItem, runItem, `out.wasm ${kb(res.wasm.length)}`, exitItem]);
 }

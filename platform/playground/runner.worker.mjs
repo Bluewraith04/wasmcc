@@ -6,8 +6,8 @@
 //               { type: "stop" }                                   ends a frame loop
 // Messages out: stdout, stderr, stdin-wait (the program is waiting for a line), resize { w, h },
 //               frames (a frame loop started),
-//               exit { status, stopped?, ms, memory?, sp? }, trap { message, ms, memory?, sp? }
-import { wasmiccCreateHost, runMain, startFrameLoop } from "../wasmicc/wasmicc_host.mjs";
+//               exit { status, stopped?, ms, memory?, sp? }, trap { message, calls, ms, memory?, sp? }
+import { wasmiccCreateHost, runMain, startFrameLoop, trapCalls } from "../wasmicc/wasmicc_host.mjs";
 
 const OUTPUT_LIMIT = 1 << 20; // stop forwarding output after 1 MiB so the page stays responsive
 
@@ -76,12 +76,12 @@ async function run({ wasm, stdinUrl, runId, wantMemory, canvas }) {
         self.postMessage({ type: "frames" });
         const result = await loop.done;
         if (result.error) {
-            self.postMessage({ type: "trap", message: String(result.error.message || result.error), ms, ...snapshot(instance, wantMemory) });
+            self.postMessage({ type: "trap", message: String(result.error.message || result.error), calls: trapCalls(result.error), ms, ...snapshot(instance, wantMemory) });
         } else {
             self.postMessage({ type: "exit", status: result.stopped ? null : result.status, stopped: result.stopped, ms, ...snapshot(instance, wantMemory) });
         }
     } catch (err) {
-        self.postMessage({ type: "trap", message: String(err?.message || err), ms: performance.now() - t0, ...snapshot(instance, wantMemory) });
+        self.postMessage({ type: "trap", message: String(err?.message || err), calls: trapCalls(err), ms: performance.now() - t0, ...snapshot(instance, wantMemory) });
     }
 }
 

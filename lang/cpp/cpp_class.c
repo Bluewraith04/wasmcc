@@ -926,8 +926,17 @@ void cx_emit_ctor_prologue(
     }
 }
 
+/* Says whether the template member m gives a constructor that can be called without arguments. */
+static int tmpl_ctor_takes_none(cx_parser *p, const wasmicc_cx_member *m)
+{
+    cx_template_def *td = m->kind == WASMICC_CXMEM_TEMPLATE ? (cx_template_def *)m->tmpl_def : NULL;
+    wasmicc_cx_targ_desc *ded = NULL;
+    size_t cnt = 0u;
+    return td != NULL && td->is_ctor && cx_deduce_func_template(p, td, NULL, 0u, NULL, 0u, &ded, &cnt, NULL, td->span);
+}
+
 /* Says whether an object of type t cannot be made without arguments. */
-int cx_lacks_default_ctor(const wasmicc_cx_type *t)
+int cx_lacks_default_ctor(cx_parser *p, const wasmicc_cx_type *t)
 {
     const wasmicc_cx_class_info *ci;
     size_t i;
@@ -938,29 +947,29 @@ int cx_lacks_default_ctor(const wasmicc_cx_type *t)
     if (!ci->has_user_ctor && ci->def_ctor_sym != NULL) return 0;
     for (i = 0u; i < ci->member_count; ++i) {
         const wasmicc_cx_member *m = &ci->members[i];
-        if (m->kind == WASMICC_CXMEM_TEMPLATE && m->tmpl_def != NULL && ((cx_template_def *)m->tmpl_def)->is_ctor) return 0;
         if (m->kind != WASMICC_CXMEM_CTOR || m->type == NULL) continue;
         if (m->type->param_count == 0u ||
             (m->sym != NULL && m->sym->default_args != NULL && m->sym->default_args[0] != NULL)) {
             return m->is_deleted;
         }
     }
-    return ci->has_user_ctor || cx_parts_lack_default_ctor(t);
+    for (i = 0u; i < ci->member_count; ++i) if (tmpl_ctor_takes_none(p, &ci->members[i])) return 0;
+    return ci->has_user_ctor || cx_parts_lack_default_ctor(p, t);
 }
 
 /* Says whether a base or member of t cannot be made without arguments. */
-int cx_parts_lack_default_ctor(const wasmicc_cx_type *t)
+int cx_parts_lack_default_ctor(cx_parser *p, const wasmicc_cx_type *t)
 {
     const wasmicc_cx_class_info *ci = t->cls;
     size_t i;
-    if (ci->base_class != NULL && cx_lacks_default_ctor(ci->base_class)) return 1;
+    if (ci->base_class != NULL && cx_lacks_default_ctor(p, ci->base_class)) return 1;
     for (i = 0u; i < ci->member_count; ++i) {
         const wasmicc_cx_member *m = &ci->members[i];
         const wasmicc_cx_type *u;
         if (!cx_is_own_field(t, m) || m->default_init != NULL) continue;
         u = union_holding(t, m);
-        if (u == NULL ? cx_lacks_default_ctor(m->type) || cx_needs_value(m->type)
-                      : !union_has_default(u) && (cx_lacks_default_ctor(m->type) || !cx_default_is_trivial(m->type))) {
+        if (u == NULL ? cx_lacks_default_ctor(p, m->type) || cx_needs_value(m->type)
+                      : !union_has_default(u) && (cx_lacks_default_ctor(p, m->type) || !cx_default_is_trivial(m->type))) {
             return 1;
         }
     }
@@ -988,7 +997,7 @@ void cx_ensure_implicit_ctor(cx_parser *p, wasmicc_cx_type *rec, wasmicc_span sp
     } else if (ci->def_ctor_sym != NULL) {
         return;
     }
-    if (cx_parts_lack_default_ctor(rec)) {
+    if (cx_parts_lack_default_ctor(p, rec)) {
         if (def_user_ctor != NULL) def_user_ctor->is_deleted = 1;
         return;
     }
