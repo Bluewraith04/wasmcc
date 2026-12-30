@@ -379,13 +379,15 @@ static int is_record(const wasmicc_cx_type *t)
 static wasmicc_c_stmt *elab_list_init(elab_ctx *ec, const wasmicc_cx_expr *dest, const wasmicc_cx_expr *list)
 {
     wasmicc_c_expr *lit = wasmicc_c_new_expr(ec->arena, WASMICC_CEXPR_COMPOUND_LIT, list->span);
-    wasmicc_c_expr *copy = wasmicc_c_new_expr(ec->arena, WASMICC_CEXPR_BUILTIN_MEM_COPY, list->span);
+    const int is_zero = list->as.init_list.item_count == 0u; /* a large object of zeros does not fit on the stack */
+    wasmicc_c_expr *copy = wasmicc_c_new_expr(
+        ec->arena, is_zero ? WASMICC_CEXPR_BUILTIN_MEM_FILL : WASMICC_CEXPR_BUILTIN_MEM_COPY, list->span);
     lit->as.compound_lit.init = elab_expr(ec, list);
     lit->type = lit->as.compound_lit.init->type;
     lit->as.compound_lit.target_type = lit->type;
     copy->type = wasmicc_c_type_prim(WASMICC_CTYPE_VOID);
     copy->as.mem_op.dst = address_of(ec, elab_expr(ec, dest), list->span);
-    copy->as.mem_op.src = lit;
+    copy->as.mem_op.src = is_zero ? wasmicc_c_build_int(ec->arena, 0, wasmicc_c_type_prim(WASMICC_CTYPE_INT), list->span) : lit;
     copy->as.mem_op.len = wasmicc_c_build_int(
         ec->arena, (int64_t)lit->type->size, wasmicc_c_type_prim(WASMICC_CTYPE_INT), list->span);
     return expr_stmt(ec, copy, list->span);
@@ -860,7 +862,7 @@ int wasmicc_cx_elaborate(
         cd->import_module = sd->import_module;
         cd->import_name = sd->import_name;
         cd->is_noreturn = sd->sym != NULL && sd->sym->is_noreturn;
-        cd->is_init = sd->is_init;
+        cd->is_init = sd->is_init || (sd->sym != NULL && sd->sym->is_startup && sd->body != NULL);
         if (sd->kind == WASMICC_CXDECL_FUNC) {
             const wasmicc_cx_type *ret = sd->sym != NULL && sd->sym->type != NULL ? sd->sym->type->ret : NULL;
             size_t slot = sd->body != NULL && is_record(ret) ? 1u : 0u, k;

@@ -30,22 +30,51 @@ static void link_err_str(wasmicc_write_fn w, void *ud, const char *s)
     }
 }
 
-static wasmicc_sym_def *find_sym_def(
-    wasmicc_sym_def *defs,
-    size_t def_count,
-    const char *name,
-    int is_func
-)
+typedef struct wasmicc_sym_table {
+    wasmicc_sym_def *defs;
+    size_t count;
+    size_t cap;
+    uint32_t *slots; /* two for each place in defs: the number of a definition from 1, or 0; found by its name */
+} wasmicc_sym_table;
+
+/* The slot that holds the definition of name or is free for it. */
+static uint32_t *sym_def_slot(const wasmicc_sym_table *t, const char *name, int is_func)
 {
-    size_t i;
-    if (name == NULL) return NULL;
-    for (i = 0u; i < def_count; ++i) {
-        if (defs[i].is_func == is_func && defs[i].name != NULL &&
-            strcmp(defs[i].name, name) == 0) {
-            return &defs[i];
-        }
+    uint32_t hash = 2166136261u + (uint32_t)is_func;
+    const char *c;
+    size_t at;
+    for (c = name; *c != '\0'; ++c) hash = (hash ^ (uint8_t)*c) * 16777619u;
+    for (at = hash; ; ++at) {
+        uint32_t *slot = &t->slots[at & (t->cap * 2u - 1u)];
+        if (*slot == 0u) return slot;
+        if (t->defs[*slot - 1u].is_func == is_func && strcmp(t->defs[*slot - 1u].name, name) == 0) return slot;
     }
-    return NULL;
+}
+
+static wasmicc_sym_def *find_sym_def(const wasmicc_sym_table *t, const char *name, int is_func)
+{
+    const uint32_t n = name != NULL && t->cap != 0u ? *sym_def_slot(t, name, is_func) : 0u;
+    return n != 0u ? &t->defs[n - 1u] : NULL;
+}
+
+/* Adds a definition whose name the table does not have yet; 0 when there is no memory. */
+static int add_sym_def(wasmicc_arena *arena, wasmicc_sym_table *t, const wasmicc_sym_def *def)
+{
+    if (t->count == t->cap) {
+        const size_t nc = t->cap == 0u ? 32u : t->cap * 2u;
+        wasmicc_sym_def *nd = (wasmicc_sym_def *)wasmicc_arena_alloc(arena, nc * sizeof(wasmicc_sym_def));
+        uint32_t *slots = (uint32_t *)wasmicc_arena_calloc(arena, nc * 2u, sizeof(uint32_t));
+        size_t i;
+        if (nd == NULL || slots == NULL) return 0;
+        if (t->count > 0u) memcpy(nd, t->defs, t->count * sizeof(wasmicc_sym_def));
+        t->defs = nd;
+        t->cap = nc;
+        t->slots = slots;
+        for (i = 0u; i < t->count; ++i) *sym_def_slot(t, nd[i].name, nd[i].is_func) = (uint32_t)i + 1u;
+    }
+    t->defs[t->count++] = *def;
+    *sym_def_slot(t, def->name, def->is_func) = (uint32_t)t->count;
+    return 1;
 }
 
 static void record_unresolved(
@@ -146,9 +175,7 @@ int wasmicc_link(
     void *err_user_data
 )
 {
-    wasmicc_sym_def *defs = NULL;
-    size_t def_count = 0u;
-    size_t def_cap = 0u;
+    wasmicc_sym_table syms = { NULL, 0u, 0u, NULL };
     int has_error = 0;
     int has_main = 0;
     int finish_pending = 0;
@@ -187,9 +214,9 @@ int wasmicc_link(
 
         for (i = 0u; i < mod->func_count; ++i) {
             const wasmicc_ir_func *fn = mod->funcs[i];
-            wasmicc_sym_def *prev;
+            wasmicc_sym_def *prev, def;
             if (fn->is_extern || fn->is_static || fn->name == NULL) continue;
-            prev = find_sym_def(defs, def_count, fn->name, 1);
+            prev = find_sym_def(&syms, fn->name, 1);
             if (prev != NULL && inputs[m].is_library) continue; /* user (or earlier library) definition wins */
             if (prev != NULL && fn->is_import) {
                 /* The same host import declared in two files is not a conflict. */
@@ -225,28 +252,20 @@ int wasmicc_link(
                     continue;
                 }
             }
-            if (def_count == def_cap) {
-                size_t nc = def_cap == 0u ? 32u : def_cap * 2u;
-                wasmicc_sym_def *nd = (wasmicc_sym_def *)wasmicc_arena_alloc(
-                    arena, nc * sizeof(wasmicc_sym_def));
-                if (nd == NULL) return 0;
-                if (def_count > 0u) memcpy(nd, defs, def_count * sizeof(wasmicc_sym_def));
-                defs = nd;
-                def_cap = nc;
-            }
-            defs[def_count].name = fn->name;
-            defs[def_count].mod_idx = m;
-            defs[def_count].item_idx = (uint32_t)i;
-            defs[def_count].is_func = 1;
-            defs[def_count].is_weak = fn->is_weak;
-            def_count++;
+            memset(&def, 0, sizeof(def));
+            def.name = fn->name;
+            def.mod_idx = m;
+            def.item_idx = (uint32_t)i;
+            def.is_func = 1;
+            def.is_weak = fn->is_weak;
+            if (!add_sym_def(arena, &syms, &def)) return 0;
         }
 
         for (i = 0u; i < mod->data_obj_count; ++i) {
             const wasmicc_ir_data_obj *obj = &mod->data_objs[i];
-            wasmicc_sym_def *prev;
+            wasmicc_sym_def *prev, def;
             if (obj->is_extern || obj->is_static || obj->name == NULL) continue;
-            prev = find_sym_def(defs, def_count, obj->name, 0);
+            prev = find_sym_def(&syms, obj->name, 0);
             if (prev != NULL && inputs[m].is_library) continue;
             if (prev != NULL) {
                 if (prev->is_weak && !obj->is_weak) {
@@ -272,21 +291,13 @@ int wasmicc_link(
                     continue;
                 }
             }
-            if (def_count == def_cap) {
-                size_t nc = def_cap == 0u ? 32u : def_cap * 2u;
-                wasmicc_sym_def *nd = (wasmicc_sym_def *)wasmicc_arena_alloc(
-                    arena, nc * sizeof(wasmicc_sym_def));
-                if (nd == NULL) return 0;
-                if (def_count > 0u) memcpy(nd, defs, def_count * sizeof(wasmicc_sym_def));
-                defs = nd;
-                def_cap = nc;
-            }
-            defs[def_count].name = obj->name;
-            defs[def_count].mod_idx = m;
-            defs[def_count].item_idx = (uint32_t)i;
-            defs[def_count].is_func = 0;
-            defs[def_count].is_weak = obj->is_weak;
-            def_count++;
+            memset(&def, 0, sizeof(def));
+            def.name = obj->name;
+            def.mod_idx = m;
+            def.item_idx = (uint32_t)i;
+            def.is_func = 0;
+            def.is_weak = obj->is_weak;
+            if (!add_sym_def(arena, &syms, &def)) return 0;
         }
     }
     if (has_error) {
@@ -331,7 +342,7 @@ int wasmicc_link(
             const wasmicc_ir_func *fn = mod->funcs[i];
             if (!fn->is_extern && !fn->is_import && fn->export_name != NULL) {
                 if (fn->is_weak && fn->name != NULL) {
-                    const wasmicc_sym_def *d = find_sym_def(defs, def_count, fn->name, 1);
+                    const wasmicc_sym_def *d = find_sym_def(&syms, fn->name, 1);
                     if (d != NULL && (d->mod_idx != m || d->item_idx != (uint32_t)i)) continue;
                 }
                 /* libc's exit hook is rooted later, only if the program uses stdio or atexit. */
@@ -406,7 +417,7 @@ int wasmicc_link(
                         if (fid >= mod->func_count) continue;
                         tfn = mod->funcs[fid];
                         if (tfn->is_extern || tfn->is_weak) {
-                            const wasmicc_sym_def *d = find_sym_def(defs, def_count, tfn->name, 1);
+                            const wasmicc_sym_def *d = find_sym_def(&syms, tfn->name, 1);
                             if (d == NULL) {
                                 record_unresolved(arena, &unres, &unres_count, &unres_cap, tfn->name, cur_file);
                                 continue;
@@ -438,7 +449,7 @@ int wasmicc_link(
                         if (did >= mod->data_obj_count) continue;
                         dobj = &mod->data_objs[did];
                         if (dobj->is_extern || dobj->is_weak) {
-                            const wasmicc_sym_def *d = find_sym_def(defs, def_count, dobj->name, 0);
+                            const wasmicc_sym_def *d = find_sym_def(&syms, dobj->name, 0);
                             if (d == NULL) {
                                 record_unresolved(arena, &unres, &unres_count, &unres_cap, dobj->name, cur_file);
                                 continue;
@@ -473,7 +484,7 @@ int wasmicc_link(
                             if (fid >= mod->func_count) continue;
                             tfn = mod->funcs[fid];
                             if (tfn->is_extern || tfn->is_weak) {
-                                const wasmicc_sym_def *d = find_sym_def(defs, def_count, tfn->name, 1);
+                                const wasmicc_sym_def *d = find_sym_def(&syms, tfn->name, 1);
                                 if (d == NULL) {
                                     record_unresolved(arena, &unres, &unres_count, &unres_cap, tfn->name, cur_file);
                                     continue;
@@ -505,7 +516,7 @@ int wasmicc_link(
                             if (did >= mod->data_obj_count) continue;
                             dobj = &mod->data_objs[did];
                             if (dobj->is_extern || dobj->is_weak) {
-                                const wasmicc_sym_def *d = find_sym_def(defs, def_count, dobj->name, 0);
+                                const wasmicc_sym_def *d = find_sym_def(&syms, dobj->name, 0);
                                 if (d == NULL) {
                                     record_unresolved(arena, &unres, &unres_count, &unres_cap, dobj->name, cur_file);
                                     continue;
@@ -624,7 +635,7 @@ int wasmicc_link(
                 if (rel->kind == WASMICC_RELOC_FUNC) {
                     const wasmicc_ir_func *tfn = mod->funcs[rel->target_id];
                     if (tfn->is_extern || tfn->is_weak) {
-                        const wasmicc_sym_def *d = find_sym_def(defs, def_count, tfn->name, 1);
+                        const wasmicc_sym_def *d = find_sym_def(&syms, tfn->name, 1);
                         new_tid = func_remap[d->mod_idx][d->item_idx];
                     } else {
                         new_tid = func_remap[m][rel->target_id];
@@ -632,7 +643,7 @@ int wasmicc_link(
                 } else {
                     const wasmicc_ir_data_obj *dobj = &mod->data_objs[rel->target_id];
                     if (dobj->is_extern || dobj->is_weak) {
-                        const wasmicc_sym_def *d = find_sym_def(defs, def_count, dobj->name, 0);
+                        const wasmicc_sym_def *d = find_sym_def(&syms, dobj->name, 0);
                         new_tid = data_remap[d->mod_idx][d->item_idx];
                     } else {
                         new_tid = data_remap[m][rel->target_id];
@@ -669,7 +680,7 @@ int wasmicc_link(
                         uint32_t fid = op->imm.u32;
                         const wasmicc_ir_func *tfn = mod->funcs[fid];
                         if (tfn->is_extern || tfn->is_weak) {
-                            const wasmicc_sym_def *d = find_sym_def(defs, def_count, tfn->name, 1);
+                            const wasmicc_sym_def *d = find_sym_def(&syms, tfn->name, 1);
                             op->imm.u32 = func_remap[d->mod_idx][d->item_idx];
                         } else {
                             op->imm.u32 = func_remap[m][fid];
@@ -678,7 +689,7 @@ int wasmicc_link(
                         uint32_t did = op->imm.u32;
                         const wasmicc_ir_data_obj *dobj = &mod->data_objs[did];
                         if (dobj->is_extern || dobj->is_weak) {
-                            const wasmicc_sym_def *d = find_sym_def(defs, def_count, dobj->name, 0);
+                            const wasmicc_sym_def *d = find_sym_def(&syms, dobj->name, 0);
                             op->imm.u32 = data_remap[d->mod_idx][d->item_idx];
                         } else {
                             op->imm.u32 = data_remap[m][did];

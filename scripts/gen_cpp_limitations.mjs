@@ -9,11 +9,12 @@ import { CPP_EXAMPLES } from "../tests/cpp_corpus_examples.mjs";
 import { CPP_DSA } from "../tests/cpp_corpus_dsa.mjs";
 import { CPP_NUMERIC } from "../tests/cpp_corpus_numeric.mjs";
 import { CPP_STREAMS } from "../tests/cpp_corpus_streams.mjs";
+import { CPP_SUITES } from "../tests/cpp_corpus_suites.mjs";
 import { ROOT } from "./paths.mjs";
 
 const HEADERS_DIR = path.join(ROOT, "lang", "cpp", "headers");
 const OUT_MD = path.join(ROOT, "build", "dist", "cpp_limitations.md");
-const ALL_CPP = [...CPP_FEATURES, ...CPP_TUTORIAL, ...CPP_EXAMPLES, ...CPP_DSA, ...CPP_NUMERIC, ...CPP_STREAMS, ...CPP_NEGATIVE];
+const ALL_CPP = [...CPP_FEATURES, ...CPP_TUTORIAL, ...CPP_EXAMPLES, ...CPP_DSA, ...CPP_NUMERIC, ...CPP_STREAMS, ...CPP_SUITES, ...CPP_NEGATIVE];
 
 const cell = (s) => String(s || "").replace(/\|/g, "\\|").replace(/\n/g, " ");
 const count = (st) => ALL_CPP.filter((t) => t.status === st).length;

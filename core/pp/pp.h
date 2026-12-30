@@ -12,6 +12,7 @@
 #define WASMICC_PP_MAX_INCLUDE_DEPTH 64u
 #define WASMICC_PP_MAX_MACRO_DEPTH 64u
 #define WASMICC_PP_MAX_IF_DEPTH 128u
+#define WASMICC_PP_MAX_PACK_DEPTH 64u
 
 typedef const char *(*wasmicc_pp_extra_header_fn)(const char *name, size_t *out_len);
 /* The message for a header that was not found, with a likely fix or NULL. */
@@ -44,6 +45,17 @@ typedef struct wasmicc_pp {
     wasmicc_macro *macros;
     size_t macro_count;
     size_t macro_cap;
+
+    wasmicc_macro *pushed; /* what #pragma push_macro saved */
+    size_t pushed_count;
+    size_t pushed_cap;
+
+    uint8_t pack; /* what #pragma pack set, or 0 */
+    uint8_t pack_stack[WASMICC_PP_MAX_PACK_DEPTH];
+    const char *pack_names[WASMICC_PP_MAX_PACK_DEPTH];
+    size_t pack_depth;
+    struct wasmicc_tok_buf *out; /* the tokens written so far; the first pack_marked know their pack */
+    size_t pack_marked;
 
     wasmicc_file_id *once_files;
     size_t once_count;

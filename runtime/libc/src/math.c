@@ -42,6 +42,12 @@ int __wasmicc_fpclassify(double x)
     return FP_NORMAL;
 }
 
+int __wasmicc_fpclassifyf(float x)
+{
+    if (x != 0.0f && __builtin_fabsf(x) < 1.17549435e-38f) return FP_SUBNORMAL;
+    return __wasmicc_fpclassify((double)x);
+}
+
 /* ---------- Exact operations (single wasm instructions) ---------- */
 
 double fabs(double x) { return __builtin_fabs(x); }
@@ -283,7 +289,7 @@ double remquo(double x, double y, int *quo)
         double s = ldexp(ay, k);
         if (r >= s) { r -= s; q |= 1 << k; }
     }
-    if (r > 0.5 * ay || (r == 0.5 * ay && (q & 1))) { r -= ay; q++; }
+    if (r > ay - r || (r == ay - r && (q & 1))) { r -= ay; q++; }
     if (quo != NULL) *quo = neg_q ? -(q & 7) : (q & 7);
     return __wasmicc_signbit(x) ? -r : r;
 }
@@ -306,9 +312,10 @@ double cbrt(double x)
     if (ax == 0.0 || !__wasmicc_isfinite(ax)) return x;
     y = frexp(ax, &e);
     while (e % 3 != 0) { y *= 2.0; e--; }
-    y = ldexp(0.6 + 0.4 * y, e / 3);
+    ax = y;
+    y = 0.6 + 0.4 * y;
     for (i = 0; i < 8; ++i) y = y - (y * y * y - ax) / (3.0 * y * y);
-    return __builtin_copysign(y, x);
+    return __builtin_copysign(ldexp(y, e / 3), x);
 }
 WASMICC_F_L_1(cbrt)
 
@@ -335,6 +342,7 @@ static double expm1_small(double r)
 {
     double sum = 0.0, term = 1.0;
     int i;
+    if (r == 0.0) return r; /* keeps the sign of zero */
     for (i = 1; i <= 20; ++i) {
         term *= r / (double)i;
         sum += term;
@@ -400,6 +408,7 @@ double log1p(double x)
 {
     if (x == -1.0) return -1.0 / 0.0;
     if (x < -1.0 || __wasmicc_isnan(x)) return (x - x) / (x - x);
+    if (__wasmicc_isinf(x) || __builtin_fabs(x) < 1e-17) return x;
     if (x > -0.29289 && x < 0.41421) return log1p_core(x);
     {
         double u = 1.0 + x;
@@ -447,7 +456,11 @@ double pow(double x, double y)
         while (n > 0) { if (n & 1) r *= base; base *= base; n >>= 1; }
         return y < 0.0 ? 1.0 / r : r;
     }
-    if (x == 0.0) return y < 0.0 ? 1.0 / 0.0 : 0.0;
+    if (x == 0.0 || __wasmicc_isinf(x)) {
+        const double r = (x == 0.0) == (y < 0.0) ? 1.0 / 0.0 : 0.0;
+        const int is_odd = iy == y && !__wasmicc_isinf(y) && __builtin_fabs(__builtin_trunc(iy * 0.5) * 2.0 - iy) == 1.0;
+        return is_odd ? __builtin_copysign(r, x) : r;
+    }
     if (__wasmicc_isinf(y)) {
         double ax = __builtin_fabs(x);
         if (ax == 1.0) return 1.0;
@@ -483,6 +496,7 @@ static double poly_sin(double x)
 {
     double x2 = x * x, sum = 0.0, term = x;
     int i;
+    if (x == 0.0) return x; /* keeps the sign of zero */
     for (i = 1; i <= 25; i += 2) {
         sum += term;
         term *= -x2 / (double)((i + 1) * (i + 2));
@@ -501,9 +515,66 @@ static double poly_cos(double x)
     return sum;
 }
 
+/* 2 / pi, 32 bits in each word: enough for the largest double. */
+static const uint32_t two_over_pi[39] = {
+    0xa2f9836eu, 0x4e441529u, 0xfc2757d1u, 0xf534ddc0u, 0xdb629599u, 0x3c439041u,
+    0xfe5163abu, 0xdebbc561u, 0xb7246e3au, 0x424dd2e0u, 0x06492eeau, 0x09d1921cu,
+    0xfe1deb1cu, 0xb129a73eu, 0xe88235f5u, 0x2ebb4484u, 0xe99c7026u, 0xb45f7e41u,
+    0x3991d639u, 0x835339f4u, 0x9c845f8bu, 0xbdf9283bu, 0x1ff897ffu, 0xde05980fu,
+    0xef2f118bu, 0x5a0a6d1fu, 0x6d367ecfu, 0x27cb09b7u, 0x4f463f66u, 0x9e5fea2du,
+    0x7527bac7u, 0xebe5f17bu, 0x3d0739f7u, 0x8a5292eau, 0x6bfb5fb1u, 0x1f8d5d08u,
+    0x56033046u, 0xfc7b6babu, 0xf0cfbc20u
+};
+
+/* The 64 bits of a number that start at bit at. */
+static uint64_t bits_from(const uint32_t *limbs, int at)
+{
+    const int i = at / 32, shift = at % 32;
+    const uint64_t low = limbs[i] | ((uint64_t)limbs[i + 1] << 32);
+    return shift == 0 ? low : (low >> shift) | ((uint64_t)limbs[i + 2] << (64 - shift));
+}
+
+/* Reduces a large angle: multiplies it by the part of 2 / pi that decides the quarter turn and the rest. */
+static void reduce_large(double x, int *quad, double *r)
+{
+    const uint64_t bits = f64_to_bits(x), m = (bits & 0xfffffffffffffULL) | (1ULL << 52);
+    const int e = (int)((bits >> 52) & 0x7ffu) - 1075, first = e >= 34 ? (e - 2) / 32 : 0, point = 192 - (e - 32 * first);
+    const uint32_t part[2] = { (uint32_t)m, (uint32_t)(m >> 32) };
+    uint32_t product[9] = { 0 };
+    uint64_t high, low;
+    double rest;
+    int i, j, q;
+    for (i = 0; i < 2; ++i) {
+        uint64_t carry = 0u;
+        for (j = 0; j < 6; ++j) {
+            carry += (uint64_t)part[i] * two_over_pi[first + 5 - j] + product[i + j];
+            product[i + j] = (uint32_t)carry;
+            carry >>= 32;
+        }
+        product[i + 6] = (uint32_t)carry;
+    }
+    q = (int)((product[point / 32] | ((uint64_t)product[point / 32 + 1] << 32)) >> (point % 32)) & 3;
+    high = bits_from(product, point - 64);
+    low = bits_from(product, point - 128);
+    if ((high >> 63) != 0u) { /* nearer to the next quarter turn */
+        low = ~low + 1u;
+        high = ~high + (low == 0u ? 1u : 0u);
+        q++;
+        rest = -((double)high * 0x1p-64 + (double)low * 0x1p-128);
+    } else {
+        rest = (double)high * 0x1p-64 + (double)low * 0x1p-128;
+    }
+    *quad = (x < 0.0 ? -q : q) & 3;
+    *r = (x < 0.0 ? -rest : rest) * M_PI_2;
+}
+
 static void reduce_trig(double x, int *quad, double *r)
 {
     double k = __builtin_rint(x * M_2_PI);
+    if (__builtin_fabs(x) > 1e6) {
+        reduce_large(x, quad, r);
+        return;
+    }
     *quad = (int)((long long)k & 3LL);
     *r = ((x - k * PIO2_1) - k * PIO2_1T) - k * PIO2_2T;
 }
@@ -614,6 +685,11 @@ WASMICC_F_L_1(acos)
 double sinh(double x)
 {
     double ax = __builtin_fabs(x), e;
+    if (x == 0.0) return x;
+    if (ax > 700.0) { /* e to the x may not fit where half of it does */
+        e = exp(0.5 * ax);
+        return __builtin_copysign(0.5 * e * e, x);
+    }
     if (ax < 0.5) {
         double x2 = x * x, sum = 0.0, term = x;
         int i;
@@ -627,8 +703,8 @@ WASMICC_F_L_1(sinh)
 
 double cosh(double x)
 {
-    double e = exp(__builtin_fabs(x));
-    return 0.5 * (e + 1.0 / e);
+    double ax = __builtin_fabs(x), e = exp(ax > 700.0 ? 0.5 * ax : ax);
+    return ax > 700.0 ? 0.5 * e * e : 0.5 * (e + 1.0 / e);
 }
 WASMICC_F_L_1(cosh)
 
@@ -673,7 +749,7 @@ WASMICC_F_L_1(atanh)
 double erf(double x)
 {
     double ax = __builtin_fabs(x);
-    if (__wasmicc_isnan(x)) return x;
+    if (__wasmicc_isnan(x) || x == 0.0) return x;
     if (ax < 2.5) {
         /* Maclaurin series: erf x = 2/sqrt(pi) * sum (-1)^n x^(2n+1) / (n! (2n+1)) */
         double x2 = x * x, term = x, sum = 0.0;
@@ -695,7 +771,7 @@ double erfc(double x)
     double ax = __builtin_fabs(x), f;
     int k;
     if (__wasmicc_isnan(x)) return x;
-    if (x < 0.5) return 1.0 - erf(x);
+    if (x < 1.0) return 1.0 - erf(x);
     if (ax > 27.0) return 0.0;
     /* Continued fraction: erfc x = exp(-x^2)/sqrt(pi) * 1/(x + (1/2)/(x + 1/(x + (3/2)/(x + ...)))) */
     f = ax;
@@ -729,7 +805,8 @@ double tgamma(double x)
     a = lanczos_c[0];
     t = x + 7.5;
     for (i = 1; i < 9; ++i) a += lanczos_c[i] / (x + (double)i);
-    return 2.5066282746310005024 * pow(t, x + 0.5) * exp(-t) * a;
+    t = pow(t, 0.5 * (x + 0.5)) * exp(-0.5 * t); /* half of the power, which fits when the result does */
+    return 2.5066282746310005024 * t * a * t;
 }
 WASMICC_F_L_1(tgamma)
 
@@ -740,6 +817,8 @@ double lgamma(double x)
     if (__wasmicc_isnan(x)) return x;
     if (x <= 0.0 && __builtin_trunc(x) == x) return 1.0 / 0.0;
     if (x == 1.0 || x == 2.0) return 0.0;
+    if (__wasmicc_isinf(x)) return x;
+    if (__builtin_fabs(x) < 1e-17) return -log(__builtin_fabs(x));
     if (x < 0.5) return log(M_PI / __builtin_fabs(sin(M_PI * x))) - lgamma(1.0 - x);
     if (x < 15.0) return log(__builtin_fabs(tgamma(x)));
     x -= 1.0;

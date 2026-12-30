@@ -459,7 +459,7 @@ const wasmicc_cx_type *wasmicc_cx_type_promote(const wasmicc_cx_type *ty)
 {
     if (ty == NULL) return wasmicc_cx_type_prim(WASMICC_CX_INT);
     if (ty->kind == WASMICC_CX_ENUM && ty->enum_underlying != NULL) {
-        return wasmicc_cx_type_promote(ty->enum_underlying);
+        return ty->enum_promoted != NULL ? ty->enum_promoted : wasmicc_cx_type_promote(ty->enum_underlying);
     }
     if (ty->kind == WASMICC_CX_BOOL || ty->kind == WASMICC_CX_CHAR ||
         ty->kind == WASMICC_CX_SCHAR || ty->kind == WASMICC_CX_UCHAR ||

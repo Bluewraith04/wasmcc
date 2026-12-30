@@ -51,6 +51,8 @@ typedef struct wasmicc_cx_sym {
     int is_noreturn;
     int is_missing; /* stands for a name that nothing declares, which was reported */
     int is_constexpr;
+    int is_startup; /* a function that runs before main */
+    size_t declared_at; /* the token that was next then */
     int is_member_func;
     int is_const_method;
     int ref_qual; /* 0=none, 1=&, 2=&& */
@@ -65,6 +67,8 @@ typedef struct wasmicc_cx_sym {
     int has_const_int;
     int64_t const_int_val;
     const wasmicc_cx_const_data *const_data; /* the value of a constexpr object, when it is known */
+    const wasmicc_cx_const_data *start_data; /* the value of a const object that is known before the program starts */
+    int is_list_array; /* holds the values of an initializer list with static storage */
     struct wasmicc_cx_sym *static_copy; /* holds a local constant for the functions inside its own, else NULL */
     const struct wasmicc_cx_decl *constexpr_decl;
     int64_t enum_val;
@@ -139,6 +143,7 @@ struct wasmicc_cx_expr {
     union {
         struct {
             int64_t val;
+            int is_open; /* a member pointer whose class is not laid out yet; its value is set when that class ends */
         } int_lit;
         struct {
             double val;

@@ -364,7 +364,8 @@ The full list, with notes, is in `tests/feature_corpus_c.mjs`, `tests/feature_co
 - **C99:** designated initializers, compound literals, flexible array members, bitfields (Clang
   layout), structs passed and returned by value, K&R definitions, `goto` (any control flow),
   `switch`, varargs, hex float literals, universal character names, UTF-8 identifiers, `inline`,
-  `restrict`.
+  `restrict`, digraphs. An enum without negative values is unsigned, as with Clang. The value of a static
+  variable must be a constant; a struct or the variables of one file may not need more than 4 GB.
 - **Variable length arrays:** one-dimensional VLAs and VLA parameters (`int a[n]`). Only the first
   dimension may be a runtime value; `int a[n][m]` is rejected with an error.
 - **C11/C17:** `_Static_assert`, `_Generic`, `_Alignas`/`_Alignof`, `_Noreturn`, anonymous structs
@@ -376,9 +377,13 @@ The full list, with notes, is in `tests/feature_corpus_c.mjs`, `tests/feature_co
   initializers, `__VA_OPT__`, `#elifdef`/`#elifndef`, `#warning`.
 - **Preprocessor:** the C standard's macro examples (6.10.3.5) give the same result as Clang.
   `#if` uses `intmax_t`/`uintmax_t` arithmetic. `#line` changes `__LINE__` and `__FILE__`.
-  `_Pragma` is accepted; pragmas other than `#pragma once` are ignored. Clang's wasm32 predefined
+  `#pragma once`, `pack` (with `push`, `pop` and names), `push_macro` and `pop_macro` work, also as
+  `_Pragma`; other pragmas are ignored. The GNU forms `args...` and `, ## __VA_ARGS__` work. Clang's wasm32 predefined
   macros are defined (`__wasm__`, `__wasm32__`, `__ILP32__`, `__SIZE_TYPE__`, `__INT_MAX__`, ...),
   plus `__WASMICC__`.
+- **Attributes:** `packed`, `aligned`, `constructor`, `noreturn` and `weak` work. Attributes that would change
+  what the program means and are not supported (`vector_size`, `mode`, `alias`, `cleanup`, `destructor` and others)
+  are an error; the rest are ignored. Bit-fields in a packed struct are an error.
 - **Builtins:** `__builtin_offsetof`, `__builtin_nan`/`inf`/`huge_val`, and
   `__builtin_sqrt`/`floor`/`ceil`/`trunc`/`rint`/`nearbyint`/`fabs`/`copysign` (and `f` forms),
   which become single WebAssembly instructions.
@@ -615,9 +620,8 @@ Missing on purpose: processes, signals, threads, sockets. `getenv` returns `NULL
   `sqrt`, `floor`, `ceil`, `trunc`, `fabs`, `fmod`, `remainder`, `remquo`, `rint`, `round`,
   `nextafter`, `ilogb`, `logb` and `scalbn` are exact. `exp`, `log`, `pow`, the trigonometric
   and hyperbolic functions, `erf` and the gamma functions are accurate to about 12 significant
-  digits, not to the last bit. `sinh` of an infinity or of a number above 710, `log1p` and `lgamma` of
-  infinity, and `pow` of infinity with a fraction give NaN instead of an infinity, and `sin`, `tan`, `sinh`,
-  `expm1`, `log1p` and `erf` of -0 give +0.
+  digits, not to the last bit, also for very large angles. Infinities, NaN and -0 give the values that C99 asks for.
+  `fma` rounds the product before the sum.
 - **inttypes.h:** all `PRI*` and `SCN*` macros. **wchar.h:** the common `wcs*` and `wmem*`
   functions, `wcstol`, `wcstod`, `btowc`, `wctob`, `mbsinit`.
 - **time.h:** `time()` and `clock()` read the host's wall clock and monotonic clock.

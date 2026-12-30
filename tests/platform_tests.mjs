@@ -87,6 +87,14 @@ export async function runPlatformTests() {
     if (!after.ok) fail(`the compiler does not work after a crash:\n${after.stderr}`);
     console.log("  [platform] deeply nested program: PASSED");
 
+    // A program that needs more memory than a page can have does so too
+    const big = "char a[4294000000u] = { 1 };\nint main(void) { return a[0]; }\n";
+    const full = await compiler.compile({ files: { "/big.c": big }, args: ["/big.c", "-o", "/big.wasm"] }).then(() => "no error", (e) => e.message);
+    if (full !== "there is not enough memory to compile this program") fail(`program that is too big: ${full}`);
+    const next = await compiler.compile({ files: { "/a.c": "int main(void) { return 0; }\n" }, args: ["/a.c", "-o", "/a.wasm"] });
+    if (!next.ok) fail(`the compiler does not work after memory was out:\n${next.stderr}`);
+    console.log("  [platform] program that needs too much memory: PASSED");
+
     // 3. Frame callbacks: sys_on_frame + startFrameLoop, stopping by NULL and by exit()
     const frameSrc = (end) => `#include <stdio.h>\n#include <stdlib.h>\n#include <wasm_sys.h>\nstatic int n;\n` +
         `static void frame(double ms) { (void)ms; printf("frame %d\\n", ++n); if (n == 3) { ${end} } }\n` +

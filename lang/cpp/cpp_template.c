@@ -170,6 +170,12 @@ void cx_inst_enter(
     ctx->pack_elem_cursor = p->pack_elem_cursor;
     ctx->in_outside = p->in_outside;
     ctx->holds_access = p->holds_access;
+    ctx->in_static_list = p->in_static_list;
+    ctx->sig_td = p->sig_td;
+    p->sig_td = NULL;
+    ctx->static_arrays = p->static_arrays;
+    p->in_static_list = 0;
+    p->static_arrays = NULL;
     p->holds_access = 0;
     p->in_outside = CXOUT_NONE;
     if (ns != NULL) p->cur_ns = ns;
@@ -189,6 +195,9 @@ void cx_inst_enter(
 /* Puts everything back; returns 1 when a soft error was recorded. */
 int cx_inst_leave(cx_parser *p, const cx_inst_ctx *ctx)
 {
+    p->in_static_list = ctx->in_static_list;
+    p->sig_td = ctx->sig_td;
+    p->static_arrays = ctx->static_arrays;
     p->cur_ns = ctx->cur_ns;
     p->in_extern_c = ctx->in_extern_c;
     p->cur_ret_type = ctx->cur_ret_type;
@@ -714,17 +723,18 @@ int cx_parse_tmpl_arg_list(
 
 /* ---------- Classes, aliases and variables ---------- */
 
-static cx_tmpl_inst *add_inst(cx_parser *p, cx_template_def *td, const wasmicc_cx_targ_desc *args, size_t acnt)
+static cx_tmpl_inst *add_args(
+    cx_parser *p, cx_tmpl_inst **list, size_t *cnt, size_t *cap, const wasmicc_cx_targ_desc *args, size_t acnt)
 {
     cx_tmpl_inst *slot;
-    if (td->inst_count == td->inst_cap) {
-        size_t nc = td->inst_cap == 0u ? 8u : td->inst_cap * 2u;
+    if (*cnt == *cap) {
+        size_t nc = *cap == 0u ? 8u : *cap * 2u;
         cx_tmpl_inst *ni = (cx_tmpl_inst *)wasmicc_arena_alloc(p->arena, nc * sizeof(cx_tmpl_inst));
-        if (td->inst_count > 0u) memcpy(ni, td->insts, td->inst_count * sizeof(cx_tmpl_inst));
-        td->insts = ni;
-        td->inst_cap = nc;
+        if (*cnt > 0u) memcpy(ni, *list, *cnt * sizeof(cx_tmpl_inst));
+        *list = ni;
+        *cap = nc;
     }
-    slot = &td->insts[td->inst_count++];
+    slot = &(*list)[(*cnt)++];
     memset(slot, 0, sizeof(*slot));
     if (acnt > 0u) {
         slot->args = (wasmicc_cx_targ_desc *)wasmicc_arena_alloc(p->arena, acnt * sizeof(wasmicc_cx_targ_desc));
@@ -732,6 +742,31 @@ static cx_tmpl_inst *add_inst(cx_parser *p, cx_template_def *td, const wasmicc_c
     }
     slot->arg_count = acnt;
     return slot;
+}
+
+static cx_tmpl_inst *add_inst(cx_parser *p, cx_template_def *td, const wasmicc_cx_targ_desc *args, size_t acnt)
+{
+    return add_args(p, &td->insts, &td->inst_count, &td->inst_cap, args, acnt);
+}
+
+/* Notes that args do not fit the declaration of td, so that the same call does not try them again and again. */
+static void add_misfit(cx_parser *p, cx_template_def *td, const wasmicc_cx_targ_desc *args, size_t acnt)
+{
+    if (p->deduce_depth == 0u) return;
+    if (td->misfit_epoch != p->deduce_epoch) td->misfit_count = 0u;
+    td->misfit_epoch = p->deduce_epoch;
+    (void)add_args(p, &td->misfits, &td->misfit_count, &td->misfit_cap, args, acnt);
+}
+
+/* Says whether the current call has found already that args do not fit td. */
+static int is_misfit(const cx_parser *p, const cx_template_def *td, const wasmicc_cx_targ_desc *args, size_t acnt)
+{
+    size_t i;
+    if (p->deduce_depth == 0u || td->misfit_epoch != p->deduce_epoch) return 0;
+    for (i = 0u; i < td->misfit_count; ++i) {
+        if (cx_targs_equal(td->misfits[i].args, td->misfits[i].arg_count, args, acnt)) return 1;
+    }
+    return 0;
 }
 
 static const cx_tmpl_inst *find_inst(const cx_template_def *td, const wasmicc_cx_targ_desc *args, size_t acnt)
@@ -844,8 +879,12 @@ static void instantiate_body(cx_parser *p, wasmicc_cx_type *rec, wasmicc_span sp
     size_t acnt = rec->tmpl_arg_count;
     int best_score;
     wasmicc_cx_targ_desc *best_ded;
-    const cx_tmpl_spec *best = find_spec(p, td, args, acnt, &best_ded, &best_score, sp);
+    const cx_tmpl_spec *best;
     cx_inst_ctx ctx;
+    if (rec->cls->is_matching) return; /* a specialisation needs the class that it is matched against */
+    rec->cls->is_matching = 1;
+    best = find_spec(p, td, args, acnt, &best_ded, &best_score, sp);
+    rec->cls->is_matching = 0;
 
     if (best == NULL ? !td->has_body && td->spec_end <= td->spec_start : !best->has_body) return;
     if (!rec->cls->is_pending) return; /* matching the specialisations needed it */
@@ -975,6 +1014,7 @@ void cx_parse_tmpl_signature(
     int is_const_m = 0, rq = 0, end_gt, failed;
     size_t end;
     cx_inst_enter(p, &ctx, td->def_ns, td->enclosing_class, p->soft_mode);
+    p->sig_td = td;
     p->pos = td->decl_start;
     memset(ds, 0, sizeof(*ds));
     ds->type = wasmicc_cx_type_prim(WASMICC_CX_VOID);
@@ -1084,6 +1124,7 @@ wasmicc_cx_sym *cx_declare_func_template(
     if (td == NULL) return NULL;
     known = find_inst(td, args, acnt);
     if (known != NULL) return known->func_sym;
+    if (is_misfit(p, td, args, acnt)) return NULL;
 
     rec = (wasmicc_cx_type *)td->enclosing_class;
     b = cx_new_fn_body(p);
@@ -1097,7 +1138,10 @@ wasmicc_cx_sym *cx_declare_func_template(
     b->has_body = td->is_generic_lambda || cx_at_punct(p, WASMICC_CPPPUNCT_LBRACE) ||
                   (td->is_ctor && cx_at_punct(p, WASMICC_CPPPUNCT_COLON));
     if (cx_match_punct(p, WASMICC_CPPPUNCT_ASSIGN)) is_deleted = cx_at_kw(p, WASMICC_CPPKW_DELETE);
-    if (cx_inst_leave(p, &ctx) || decl.type == NULL || decl.type->kind != WASMICC_CX_FUNC) return NULL;
+    if (cx_inst_leave(p, &ctx) || decl.type == NULL || decl.type->kind != WASMICC_CX_FUNC) {
+        add_misfit(p, td, args, acnt);
+        return NULL;
+    }
     u_fty = decl.type;
     c_fty = u_fty;
     if (rec != NULL && !ds.is_static) {

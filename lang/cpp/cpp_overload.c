@@ -11,6 +11,7 @@ typedef struct cx_ics {
     int to_list;             /* a braced list becomes a std::initializer_list, which beats all other types */
     wasmicc_cx_sym *user_fn;
     int user_is_ctor;
+    int by_explicit;         /* only an explicit constructor takes the braced list, which is worse than any other */
 } cx_ics;
 
 #define ICS_EXACT CX_ICS_EXACT
@@ -112,7 +113,7 @@ static void add_tmpl_cands(
     keep_tmpls(p, set, list, skip, 0);
     set->exp_targs = exp_targs;
     set->exp_cnt = exp_cnt;
-    p->deduce_depth++;
+    if (p->deduce_depth++ == 0u) p->deduce_epoch++;
     for (td = list; td != NULL; td = td->next_overload) {
         wasmicc_cx_targ_desc *ded = NULL;
         size_t ded_cnt = 0u;
@@ -157,6 +158,7 @@ static int cmp_ics(cx_parser *p, const cx_ics *a, const wasmicc_cx_type *da, con
         const int c = cmp_bases(p, a, da, b, db);
         if (c != 0) return c;
     }
+    if (a->rank == ICS_USER && a->by_explicit != b->by_explicit) return a->by_explicit - b->by_explicit;
     if (a->rank == ICS_USER && a->user_fn != b->user_fn) return 0;
     if (a->sub != b->sub && (da == NULL || db == NULL || wasmicc_cx_type_is_ref(da) == wasmicc_cx_type_is_ref(db))) {
         return a->sub < b->sub ? -1 : 1;
@@ -691,13 +693,13 @@ void cx_add_default_args(
 
 wasmicc_cx_member *cx_select_class_ctor_ex(
     cx_parser *p, const wasmicc_cx_type *rec, wasmicc_cx_expr ***io_args, size_t *io_acnt,
-    int allow_explicit, wasmicc_span sp)
+    int allow_explicit, int std_only, wasmicc_span sp)
 {
     const call_cand *best;
     call_set set = { NULL, 0u, 0u, NULL, NULL, 0u };
     int ambiguous = 0;
     if (rec == NULL || rec->cls == NULL) return NULL;
-    rate_ctors(p, &set, rec, *io_args, *io_acnt, allow_explicit, 0, sp);
+    rate_ctors(p, &set, rec, *io_args, *io_acnt, allow_explicit, std_only, sp);
     best = pick_cand(p, &set, *io_acnt, &ambiguous);
     if (best == NULL || best->ctor == NULL) return NULL;
     if (ambiguous && cx_error_call(p, sp, "more than one constructor of '%1' fits these arguments equally well", cx_type_text(p, rec), NULL, NULL)) {
@@ -713,7 +715,7 @@ wasmicc_cx_member *cx_select_class_ctor_ex(
 wasmicc_cx_member *cx_select_class_ctor(
     cx_parser *p, const wasmicc_cx_type *rec, wasmicc_cx_expr ***io_args, size_t *io_acnt, wasmicc_span sp)
 {
-    return cx_select_class_ctor_ex(p, rec, io_args, io_acnt, 1, sp);
+    return cx_select_class_ctor_ex(p, rec, io_args, io_acnt, 1, 0, sp);
 }
 
 static wasmicc_cx_expr *encode_memptr_func(
@@ -850,7 +852,23 @@ wasmicc_cx_expr *cx_coerce_overload_for_target(
             }
         }
     }
+    if (target_ty != NULL && target_ty->kind == WASMICC_CX_MEMPTR && pick == NULL) {
+        fty = target_ty->pointee;
+        if (fty != NULL && fty->unqual_self != NULL) fty = fty->unqual_self;
+    }
     if (pick == NULL) pick = pick_tmpl_for_target(p, e, fty);
+    if (pick != NULL && pick->is_member_func && (target_ty == NULL || target_ty->kind == WASMICC_CX_MEMPTR)) {
+        const wasmicc_cx_type *mt = target_ty;
+        cx_use_fn(p, pick, e->span);
+        if (mt == NULL) {
+            const wasmicc_cx_type *own = pick->type;
+            const wasmicc_cx_type *plain = wasmicc_cx_type_func(
+                p->arena, own->ret, own->params + 1, own->param_count - 1u, own->is_variadic);
+            if (pick->is_const_method) plain = wasmicc_cx_type_const_fn(p->arena, plain);
+            mt = wasmicc_cx_type_memptr(p->arena, own->params[0]->pointee, plain);
+        }
+        return encode_memptr_func(p, pick, mt, e->span);
+    }
     if (pick == NULL && e->as.overload_set.count > 0u) pick = e->as.overload_set.syms[0];
     if (pick == NULL) {
         cx_error_always(p, e->span, "cannot tell which function template instance is meant", NULL);
@@ -905,6 +923,14 @@ wasmicc_cx_expr *cx_bind_ref_arg(
         (wasmicc_cx_type_is_scalar(rhs->type) || rhs->type->kind == WASMICC_CX_ARRAY) &&
         !wasmicc_cx_type_equal_unqual(rhs->type, pt)) { /* binds to a new value of the other type */
         rhs = cx_make_cast(p, wasmicc_cx_type_unqual(p->arena, pt), cx_decay(p, rhs), sp);
+    }
+    if (rhs->kind == WASMICC_CXEXPR_MEMBER && !rhs->is_xvalue && !rhs->as.member.is_arrow && !cx_is_bits(rhs) &&
+        !cx_is_lvalue_expr(rhs) && cx_type_is_record(rhs->as.member.base->type) &&
+        (ref_ty->kind == WASMICC_CX_RREF || pt->is_const)) { /* a part of a temporary, not a copy of it */
+        wasmicc_cx_expr *part = cx_alloc_expr(p, WASMICC_CXEXPR_MEMBER, rhs->span);
+        *part = *rhs;
+        part->as.member.base = cx_object_of_rvalue(p, rhs->as.member.base, sp);
+        rhs = cx_make_xvalue_wrap(p, part, sp);
     }
     if (ref_ty->kind == WASMICC_CX_RREF || (rhs->is_xvalue && pt->is_const)) {
         if (rhs->is_xvalue && rhs->kind == WASMICC_CXEXPR_UNARY && rhs->as.unary.op == WASMICC_CUNOP_DEREF) {
@@ -1040,7 +1066,7 @@ static void eval_std_ics(
         }
         if (cx_type_is_record(st) && cx_type_is_record(dt) && cx_is_derived(p, st, dt)) {
             out->rank = ICS_CONV;
-            out->sub = 0;
+            out->sub = (dst->pointee != NULL && holds_const(dst->pointee) && !st_const) ? 1 : 0;
             return;
         }
         return;
@@ -1071,7 +1097,7 @@ static void eval_std_ics(
         if (cx_type_is_record(st) && cx_type_is_record(dt) &&
             cx_is_derived(p, st, dt)) {
             out->rank = ICS_CONV;
-            out->sub = st_lval ? 0 : 1;
+            out->sub = st_lval ? (st_const ? 0 : 1) : 2;
             return;
         }
         out->by_const_ref = 1;
@@ -1109,7 +1135,9 @@ static void eval_std_ics(
             }
             if (cx_type_is_record(st->pointee) && cx_type_is_record(dt->pointee) &&
                 cx_is_derived(p, st->pointee, dt->pointee)) {
-                out->rank = ICS_CONV; out->sub = 0; return;
+                out->rank = ICS_CONV;
+                out->sub = (!holds_const(st->pointee) && holds_const(dt->pointee)) ? 1 : 0;
+                return;
             }
             if (dt->pointee->kind == WASMICC_CX_VOID && st->pointee->kind != WASMICC_CX_FUNC) {
                 out->rank = ICS_CONV;
@@ -1147,10 +1175,15 @@ static void eval_std_ics(
     if ((st->kind == WASMICC_CX_BOOL || st->kind == WASMICC_CX_CHAR ||
          st->kind == WASMICC_CX_SCHAR || st->kind == WASMICC_CX_UCHAR ||
          st->kind == WASMICC_CX_WCHAR || st->kind == WASMICC_CX_CHAR16 ||
-         st->kind == WASMICC_CX_SHORT || st->kind == WASMICC_CX_USHORT ||
-         (st->kind == WASMICC_CX_ENUM && !st->is_scoped_enum)) &&
+         st->kind == WASMICC_CX_SHORT || st->kind == WASMICC_CX_USHORT) &&
         dt->kind == WASMICC_CX_INT) {
         out->rank = ICS_PROMO; out->sub = 0; return;
+    }
+    if (st->kind == WASMICC_CX_ENUM && !st->is_scoped_enum && dt->kind != WASMICC_CX_ENUM) {
+        const int is_own = st->is_fixed_enum && dt->kind == st->enum_underlying->kind;
+        if (is_own || dt->kind == wasmicc_cx_type_promote(st)->kind) {
+            out->rank = ICS_PROMO; out->sub = is_own ? 0 : 1; return; /* its own type is the better one */
+        }
     }
     if ((st->kind == WASMICC_CX_FLOAT && dt->kind == WASMICC_CX_DOUBLE) ||
         (st->kind == WASMICC_CX_CHAR32 && dt->kind == WASMICC_CX_UINT)) {
@@ -1207,15 +1240,16 @@ static int list_fits_aggregate(cx_parser *p, const wasmicc_cx_type *ty, wasmicc_
 }
 
 /* Says whether a list of values can initialise a class or an array of type ty. */
-static int list_fits(cx_parser *p, const wasmicc_cx_type *ty, wasmicc_cx_expr **v, size_t cnt, wasmicc_span sp)
+static int list_fits(
+    cx_parser *p, const wasmicc_cx_type *ty, wasmicc_cx_expr **v, size_t cnt, int allow_explicit, wasmicc_span sp)
 {
     const wasmicc_cx_type *elem = NULL;
     int ambiguous = 0;
     if (ty->kind == WASMICC_CX_ARRAY || ty->cls == NULL || !ty->cls->has_user_ctor) {
         return list_fits_aggregate(p, ty, v, cnt);
     }
-    return cx_find_list_ctor(p, ty, v, cnt, 1, &elem, sp) != NULL ||
-           pick_ctor(p, ty, v, cnt, 1, 0, &ambiguous, sp) != NULL;
+    return cx_find_list_ctor(p, ty, v, cnt, allow_explicit, &elem, sp) != NULL ||
+           pick_ctor(p, ty, v, cnt, allow_explicit, 0, &ambiguous, sp) != NULL;
 }
 
 /* Says whether dst can take the result of a conversion function that returns ret. */
@@ -1237,6 +1271,7 @@ static void eval_expr_ics(cx_parser *p, wasmicc_cx_expr *arg, const wasmicc_cx_t
     out->by_const_ref = dst != NULL && dst->kind == WASMICC_CX_LREF;
     out->user_fn = NULL;
     out->user_is_ctor = 0;
+    out->by_explicit = 0;
     if (arg == NULL || dst == NULL) return;
     cx_complete_class(p, arg->type, arg->span);
     if (arg->type == NULL || !wasmicc_cx_type_equal_unqual(arg->type, dt)) cx_complete_class(p, dt, arg->span);
@@ -1263,7 +1298,11 @@ static void eval_expr_ics(cx_parser *p, wasmicc_cx_expr *arg, const wasmicc_cx_t
         if (dt->unqual_self != NULL) dt = dt->unqual_self;
         if (cx_type_is_record(dt) || dt->kind == WASMICC_CX_ARRAY) {
             if (cnt == 1u && v[0]->type != NULL && wasmicc_cx_type_equal_unqual(v[0]->type, dt)) out->rank = ICS_EXACT;
-            else if (list_fits(p, dt, v, cnt, arg->span)) out->rank = dt->kind == WASMICC_CX_ARRAY ? ICS_EXACT : ICS_USER;
+            else if (list_fits(p, dt, v, cnt, 0, arg->span)) out->rank = dt->kind == WASMICC_CX_ARRAY ? ICS_EXACT : ICS_USER;
+            else if (dt->cls != NULL && dt->cls->has_user_ctor && list_fits(p, dt, v, cnt, 1, arg->span)) {
+                out->rank = ICS_USER;
+                out->by_explicit = 1;
+            }
             return;
         }
         if (arg->as.braced_init.elem_count == 1u) {
@@ -1371,6 +1410,9 @@ wasmicc_cx_expr *cx_apply_conv_op(
         : cx_bind_ref_arg(p, wasmicc_cx_type_lref(p->arena, wasmicc_cx_type_qual(p->arena, obj->type, 1, 0)), obj, sp);
     if (!wasmicc_cx_type_equal_unqual(conv_sym->type->params[0]->pointee, obj->type)) {
         aa[0] = cx_make_cast(p, conv_sym->type->params[0], aa[0], sp); /* a function of a base class */
+    }
+    if (conv_sym->is_virtual && conv_sym->vslot >= 0) {
+        return cx_finish_call(p, cx_emit_virtual_call_expr(p, conv_sym->vslot, conv_sym->type, aa, 1u, sp));
     }
     return cx_finish_call(p, cx_make_call_expr(p, conv_sym, aa, 1u, sp));
 }

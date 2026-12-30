@@ -946,7 +946,11 @@ int wasmicc_driver_run(
         ok = wasmicc_link(
             &arena, links.items, links.count, &linked_mod, readable_name,
             host != NULL ? host->write : NULL, host != NULL ? host->user_data : NULL);
-        if (!ok || !wasmicc_wasm_emit(&arena, &linked_mod, &wasm_bytes, &wasm_len)) {
+        if (ok && !wasmicc_wasm_emit(&arena, &linked_mod, &wasm_bytes, &wasm_len)) {
+            wasmicc_write_str(host, 1, "wasmicc: error: there is not enough memory for the output file\n");
+            ok = 0;
+        }
+        if (!ok) {
             wasmicc_arena_destroy(&arena);
             return 1;
         }

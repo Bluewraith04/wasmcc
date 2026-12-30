@@ -2,6 +2,7 @@
 #define WASMICC_CPP_COMPLEX
 #include <cmath>
 #include <istream>
+#include <limits>
 #include <ostream>
 #include <sstream>
 #include <type_traits>
@@ -227,7 +228,14 @@ template <typename T> complex<T> sqrt(const complex<T> &z) {
         if (re > 0) return complex<T>(re, std::isnan(im) ? im : std::copysign(T(0), im));
         return complex<T>(std::isnan(im) ? im : T(0), std::copysign(re, im));
     }
-    return polar(std::sqrt(abs(z)), arg(z) / T(2));
+    if (std::isnan(re) || std::isnan(im)) return complex<T>(T(NAN), T(NAN));
+    if (re == 0 && im == 0) return complex<T>(T(0), im);
+    const T most = std::fmax(std::fabs(re), std::fabs(im));
+    if (most > numeric_limits<T>::max() / T(4)) return sqrt(z / T(16)) * T(4);
+    if (most < numeric_limits<T>::min() / numeric_limits<T>::epsilon()) return sqrt(z * T(1ull << 60)) / T(1ull << 30);
+    const T root = std::sqrt((std::fabs(re) + abs(z)) / T(2));
+    if (re >= 0) return complex<T>(root, im / (T(2) * root));
+    return complex<T>(std::fabs(im) / (T(2) * root), std::copysign(root, im));
 }
 
 template <typename T> complex<T> exp(const complex<T> &z) {
@@ -314,9 +322,11 @@ template <typename T> complex<T> tanh(const complex<T> &z) {
     const T re = z.real(), im = z.imag();
     if (std::isinf(re)) return complex<T>(std::copysign(T(1), re), std::isfinite(im) ? std::copysign(T(0), std::sin(T(2) * im)) : T(0));
     if (std::isnan(re) && im == 0) return z;
-    const T below = std::cosh(T(2) * re) + std::cos(T(2) * im), above = std::sinh(T(2) * re);
-    if (std::isinf(above) && std::isinf(below)) return complex<T>(above > 0 ? T(1) : T(-1), im > 0 ? T(0) : T(-0.0));
-    return complex<T>(above / below, std::sin(T(2) * im) / below);
+    if (std::fabs(re) > T(22) && std::isfinite(im)) {
+        return complex<T>(std::copysign(T(1), re), T(4) * std::sin(im) * std::cos(im) * std::exp(T(-2) * std::fabs(re)));
+    }
+    const T side = std::tan(im), up = T(1) + side * side, s = std::sinh(re), c = std::sqrt(T(1) + s * s), below = T(1) + up * s * s;
+    return complex<T>(up * c * s / below, side / below);
 }
 
 template <typename T> complex<T> acos(const complex<T> &z) {

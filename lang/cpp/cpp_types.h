@@ -71,6 +71,9 @@ struct wasmicc_cx_class_info {
     int lacks_base; /* it has more base classes than the one that is kept, which was reported */
     int is_broken;  /* a member has an error, so uses of the class may seem wrong */
     int is_pending; /* made from a template whose body was not read for it yet */
+    int is_matching; /* a specialisation is being chosen for it */
+    int is_finished; /* all its members are known, so facts holds */
+    uint64_t facts;  /* two bits for each cx_fact: known, and its value */
     const char **ns_parts;
     size_t ns_count;
     wasmicc_cx_member *members;
@@ -176,6 +179,7 @@ struct wasmicc_cx_type {
     const char *tag;
     const char *mangled_tag;
     const wasmicc_cx_type *enum_underlying;
+    const wasmicc_cx_type *enum_promoted; /* what it becomes in arithmetic, when that is not what its type becomes */
     int is_scoped_enum;
     int is_fixed_enum; /* the underlying type is written down, or the enum is scoped */
     const char **enum_names;

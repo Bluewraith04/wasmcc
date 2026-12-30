@@ -624,7 +624,8 @@ int wasmicc_wasm_emit(
         }
         if (total_est > 0u) {
             flat_data = (uint8_t *)wasmicc_arena_calloc(arena, total_est, 1u);
-            if (flat_data != NULL) {
+            if (flat_data == NULL) return 0;
+            {
                 for (i = 0u; i < mod->data_obj_count; ++i) {
                     const wasmicc_ir_data_obj *obj = &mod->data_objs[i];
                     if (obj->is_extern || obj->bytes == NULL || obj->size == 0u) continue;

@@ -39,6 +39,7 @@ typedef struct wasmicc_c_field {
     int is_bitfield;
     int is_anon;
     int is_promoted;
+    uint8_t max_align; /* what "packed" or #pragma pack limits the alignment to, or 0 */
     uint8_t bit_width;
     uint8_t bit_offset;
 } wasmicc_c_field;
@@ -59,7 +60,8 @@ struct wasmicc_c_type {
     size_t param_count;
     int is_variadic;
     int is_schar;      /* char written as 'signed char' (same layout, distinct in _Generic) */
-    int pointee_const; /* pointer to const-qualified type (only _Generic looks at it) */
+    int pointee_const; /* pointer to, or array of, a const-qualified type (only _Generic looks at it) */
+    int is_unproto;    /* function declared with (), so nothing is known of its parameters */
 };
 
 const wasmicc_c_type *wasmicc_c_type_prim(wasmicc_c_type_kind kind);
@@ -75,6 +77,11 @@ wasmicc_c_type *wasmicc_c_type_func(
     int is_variadic
 );
 
+/* Limits the alignment of a member; returns 0 for a bit-field, which cannot be packed yet. */
+int wasmicc_c_field_limit(wasmicc_c_field *f, uint32_t max_align);
+
+/* Says whether a struct of these fields fits in memory. */
+int wasmicc_c_fields_fit(const wasmicc_c_field *fields, size_t count);
 void wasmicc_c_type_layout_struct_arena(
     wasmicc_arena *arena, wasmicc_c_type *ty, wasmicc_c_field *fields, size_t count);
 void wasmicc_c_type_layout_union_arena(

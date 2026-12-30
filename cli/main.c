@@ -1,5 +1,6 @@
 #define _CRT_SECURE_NO_WARNINGS
 #include "driver/driver.h"
+#include "source/arena.h"
 #include "c_frontend.h"
 #if WASMICC_WITH_CPP
 #include "cpp_frontend.h"
@@ -134,6 +135,13 @@ static const char *wasmicc_cli_find_sysroot(const char *argv0, char *buf, size_t
     return NULL;
 }
 
+/* Ends the compiler when memory is out. */
+static void stop_when_full(void)
+{
+    fputs("wasmicc: error: there is not enough memory to compile this program\n", stderr);
+    exit(1);
+}
+
 int main(int argc, char **argv)
 {
     wasmicc_cli_ctx ctx;
@@ -148,6 +156,7 @@ int main(int argc, char **argv)
 #endif
     int rc;
 
+    wasmicc_arena_when_full(stop_when_full);
     ctx.bufs = NULL;
     host.write = wasmicc_cli_write;
     host.read_file = wasmicc_cli_read_file;

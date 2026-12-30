@@ -58,6 +58,7 @@ private:
             inline_text local;
         };
         explicit storage(const A &a) : A(a) { local.twice_size = 0; }
+        explicit storage(A &&a) : A(std::move(a)) { local.twice_size = 0; }
     };
     static_assert(sizeof(heap_text) >= sizeof(inline_text), "a short string must fit into the object");
 

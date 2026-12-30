@@ -105,7 +105,13 @@ static const wasmicc_punct_entry wasmicc_c_punctuators[] = {
     {";", WASMICC_CPUNCT_SEMI},
     {"=", WASMICC_CPUNCT_ASSIGN},
     {",", WASMICC_CPUNCT_COMMA},
-    {"#", WASMICC_CPUNCT_HASH}
+    {"#", WASMICC_CPUNCT_HASH},
+    {"<:", WASMICC_CPUNCT_LBRACKET},
+    {":>", WASMICC_CPUNCT_RBRACKET},
+    {"<%", WASMICC_CPUNCT_LBRACE},
+    {"%>", WASMICC_CPUNCT_RBRACE},
+    {"%:", WASMICC_CPUNCT_HASH},
+    {"%:%:", WASMICC_CPUNCT_HASHHASH}
 };
 
 static const wasmicc_lex_tables wasmicc_c_tables = {

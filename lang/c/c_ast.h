@@ -16,7 +16,8 @@
  *   nodes; lowering converts from each operand's type to what the operator or context needs.
  * - Symbols: name, type and kind are required. is_static and is_extern give linkage; explicit_align
  *   raises alignment; addr_taken puts a local or parameter in memory (set by '&' and array decay);
- *   vla_len_expr gives the length of a variable-length array. local_index is the parser's own and is
+ *   vla_len_expr gives the length of a variable-length array, and vla_outer the one its storage lies
+ *   under; on a parameter vla_len_expr is only evaluated, on entry to the function. local_index is the parser's own and is
  *   not read by lowering.
  * - Locals are introduced by WASMICC_CSTMT_VAR_DECL before use; parameters by wasmicc_c_decl.params.
  *   Symbol names are the names in the output (no mangling is done here); a function or global needs a
@@ -47,6 +48,7 @@ typedef struct wasmicc_c_sym {
     wasmicc_c_sym_kind kind;
     int is_static;
     int is_extern;
+    int is_startup; /* a function that runs before main */
     int is_weak;
     int is_noreturn; /* a call to this function never comes back */
     int is_internal; /* made by the compiler, so no warning names it */
@@ -58,7 +60,7 @@ typedef struct wasmicc_c_sym {
     uint32_t local_index;
     int64_t enum_val;
     wasmicc_c_expr *vla_len_expr;
-    uint32_t vla_size_local;
+    const struct wasmicc_c_sym *vla_outer; /* the variable-length array declared last before this one, still in scope */
     wasmicc_span span;
 } wasmicc_c_sym;
 

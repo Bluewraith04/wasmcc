@@ -282,6 +282,58 @@ void cx_check_capture_params(cx_parser *p, const cx_captures *caps, size_t lpare
     }
 }
 
+/* Says whether every token of the call at k, behind its name, is a literal, so that it can be resolved at once. */
+static int is_literal_call(const cx_parser *p, size_t k)
+{
+    if (!cx_punct_at(p, ++k, WASMICC_CPPPUNCT_LPAREN)) return 0;
+    for (++k; !cx_punct_at(p, k, WASMICC_CPPPUNCT_RPAREN); ++k) {
+        const wasmicc_tok_kind kind = p->toks[k].kind;
+        if (kind == WASMICC_TOK_EOF || kind == WASMICC_TOK_IDENT || kind == WASMICC_TOK_KEYWORD) return 0;
+        if (kind == WASMICC_TOK_PUNCT && !cx_punct_at(p, k, WASMICC_CPPPUNCT_COMMA)) return 0;
+    }
+    return 1;
+}
+
+/* Says whether the member called at token k of a lambda needs the object: not one that is static for certain. */
+static int needs_object(cx_parser *p, const wasmicc_cx_type *rec, size_t k)
+{
+    const char *name = p->toks[k].text;
+    const wasmicc_cx_member *m = cx_find_member_in_hierarchy(rec, name, -1, NULL, NULL);
+    wasmicc_cx_sym **fns = NULL;
+    size_t cnt = 0u, cap = 0u, i, members = 0u;
+    cx_soft_ctx soft;
+    const wasmicc_cx_expr *e;
+    int is_static;
+    if (m == NULL) return 0;
+    if (m->kind == WASMICC_CXMEM_STATIC_VAR || m->kind == WASMICC_CXMEM_TYPEDEF) return 0;
+    if (m->kind != WASMICC_CXMEM_METHOD || cx_find_class_member_template(rec, name) != NULL) return 1;
+    cx_collect_hierarchy_methods(rec, name, &fns, &cnt, &cap, p->arena);
+    for (i = 0u; i < cnt; ++i) members += fns[i]->is_member_func != 0;
+    if (members == 0u || members == cnt || !is_literal_call(p, k)) return members > 0u;
+    cx_soft_enter(p, &soft, CXSOFT_SUBST);
+    p->pos = k;
+    e = cx_parse_assign(p);
+    while (e->kind == WASMICC_CXEXPR_UNARY) e = e->as.unary.operand;
+    is_static = e->kind == WASMICC_CXEXPR_CALL && e->as.call.callee->kind == WASMICC_CXEXPR_IDENT &&
+                e->as.call.callee->as.ident.sym != NULL && !e->as.call.callee->as.ident.sym->is_member_func;
+    if (p->soft_failed) is_static = 0;
+    (void)cx_soft_leave(p, &soft);
+    return !is_static;
+}
+
+/* Gives the token after "sizeof (...)" at k, where nothing is captured, or k. */
+static size_t skip_sizeof(const cx_parser *p, size_t k)
+{
+    size_t depth = 0u, at = k + 1u;
+    if (p->toks[k].kind != WASMICC_TOK_KEYWORD || p->toks[k].subkind != WASMICC_CPPKW_SIZEOF ||
+        !cx_punct_at(p, at, WASMICC_CPPPUNCT_LPAREN)) return k;
+    for (; at < p->count; ++at) {
+        if (cx_punct_at(p, at, WASMICC_CPPPUNCT_LPAREN)) depth++;
+        if (cx_punct_at(p, at, WASMICC_CPPPUNCT_RPAREN) && --depth == 0u) return at;
+    }
+    return k;
+}
+
 /* Captures what the body between two tokens uses of the variables around it, when the lambda has a default capture. */
 void cx_add_default_captures(cx_parser *p, cx_captures *caps, size_t lparen, size_t body_start, size_t body_end)
 {
@@ -289,7 +341,7 @@ void cx_add_default_captures(cx_parser *p, cx_captures *caps, size_t lparen, siz
     size_t k;
     if (caps->mode == CXCAP_NONE) return;
     for (k = body_start + 1u; k < body_end && k < p->count; ++k) {
-        const wasmicc_tok *t = &p->toks[k];
+        const wasmicc_tok *t = &p->toks[k = skip_sizeof(p, k)];
         const cx_ppack_binding *pack;
         const wasmicc_cx_sym *sym;
         if (t->kind == WASMICC_TOK_KEYWORD && t->subkind == WASMICC_CPPKW_THIS) {
@@ -316,7 +368,7 @@ void cx_add_default_captures(cx_parser *p, cx_captures *caps, size_t lparen, siz
                         : own_field(p, t->text) != NULL) {
             add_capture(p, caps, t->text, cx_name_expr(p, t->text, t->span), is_ref);
         } else if (sym == NULL && !holds_this(caps) && class_here(p) != NULL &&
-                   cx_find_member_in_hierarchy(class_here(p), t->text, -1, NULL, NULL) != NULL) {
+                   needs_object(p, class_here(p), k)) {
             add_this(p, caps, 0, t->span);
         }
     }

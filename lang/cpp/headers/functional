@@ -487,21 +487,27 @@ namespace __wasmicc {
 /* Remembers the last place of each value in the first n elements of a pattern. */
 template <typename Pat, typename Hash, typename Pred>
 class last_places {
-    std::vector<std::ptrdiff_t> heads_; /* for each hash, the last place that has it, or -1 */
-    std::vector<std::ptrdiff_t> earlier_; /* for each place, the one before it with the same hash, or -1 */
+    struct place {
+        std::size_t hash;
+        std::ptrdiff_t earlier; /* the one before it in the same list, or -1 */
+    };
+    std::vector<std::ptrdiff_t> heads_; /* the last place of each list, or -1; the hash chooses the list */
+    std::vector<place> places_;
     Hash hash_;
 public:
-    last_places(Pat pat, std::ptrdiff_t n, const Hash &hash) : heads_(n + 1, -1), earlier_(n, -1), hash_(hash) {
+    last_places(Pat pat, std::ptrdiff_t n, const Hash &hash) : heads_(n + 1, -1), places_(n), hash_(hash) {
         for (std::ptrdiff_t k = 0; k < n; ++k) {
-            std::ptrdiff_t &head = heads_[hash_(pat[k]) % heads_.size()];
-            earlier_[k] = head;
+            places_[k].hash = hash_(pat[k]);
+            std::ptrdiff_t &head = heads_[places_[k].hash % heads_.size()];
+            places_[k].earlier = head;
             head = k;
         }
     }
     template <typename T>
     std::ptrdiff_t find(Pat pat, const T &value, const Pred &pred) const {
-        std::ptrdiff_t k = heads_[hash_(value) % heads_.size()];
-        while (k >= 0 && !pred(value, pat[k])) k = earlier_[k];
+        const std::size_t hash = hash_(value);
+        std::ptrdiff_t k = heads_[hash % heads_.size()];
+        while (k >= 0 && !(places_[k].hash == hash && pred(value, pat[k]))) k = places_[k].earlier;
         return k;
     }
 };

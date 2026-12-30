@@ -232,6 +232,21 @@ static int methods_override_match(const wasmicc_cx_member *bm, const wasmicc_cx_
     return 1;
 }
 
+/* Says whether the copy assignment that rec gets by itself overrides a function of its base class. */
+static int overrides_by_copying(const wasmicc_cx_type *rec)
+{
+    const wasmicc_cx_class_info *bci = rec->cls->base_class != NULL ? rec->cls->base_class->cls : NULL;
+    size_t k;
+    for (k = 0u; bci != NULL && k < bci->vtable_size; ++k) {
+        const wasmicc_cx_member *m = bci->vtable_members[k];
+        const wasmicc_cx_type *pt = m != NULL && m->kind == WASMICC_CXMEM_METHOD && strcmp(m->name, "operator=") == 0 &&
+                                    m->type->param_count == 1u ? m->type->params[0] : NULL;
+        if (pt != NULL && pt->kind == WASMICC_CX_LREF && pt->pointee->is_const &&
+            wasmicc_cx_type_equal_unqual(pt->pointee, rec)) return 1;
+    }
+    return 0;
+}
+
 void cx_build_class_vtable(cx_parser *p, wasmicc_cx_type *rec, int has_vt, wasmicc_span sp)
 {
     wasmicc_cx_class_info *ci = rec != NULL ? rec->cls : NULL;
@@ -239,6 +254,14 @@ void cx_build_class_vtable(cx_parser *p, wasmicc_cx_type *rec, int has_vt, wasmi
     wasmicc_cx_member **vmembers = NULL;
     size_t sz = 0u, cap = 0u, i, k;
     if (ci == NULL) return;
+    if (!ci->has_user_copy_assign && overrides_by_copying(rec)) {
+        const size_t at = ci->member_count;
+        cx_need_named_assign(p, rec, "operator=", sp);
+        if (ci->member_count > at) { /* virtual, so its body is written with the class */
+            ci->copy_assign_sym = ci->members[at].sym;
+            ci->copy_assign_sym->fn_body = NULL;
+        }
+    }
     if (ci->base_class != NULL && ci->base_class->cls != NULL && ci->base_class->cls->vtable_size > 0u) {
         const wasmicc_cx_class_info *bci = ci->base_class->cls;
         sz = bci->vtable_size;
@@ -289,7 +312,7 @@ void cx_build_class_vtable(cx_parser *p, wasmicc_cx_type *rec, int has_vt, wasmi
             entries[found_slot] = m->is_pure_virtual ? NULL : m->sym;
             vmembers[found_slot] = m;
             if (m->kind == WASMICC_CXMEM_DTOR) {
-                entries[found_slot + 1] = m->is_pure_virtual ? NULL : cx_make_deleting_dtor(p, rec, sp);
+                entries[found_slot + 1] = m->is_pure_virtual || m->is_deleted ? NULL : cx_make_deleting_dtor(p, rec, sp);
                 vmembers[found_slot + 1] = m;
             }
             has_vt = 1;
@@ -327,7 +350,7 @@ void cx_build_class_vtable(cx_parser *p, wasmicc_cx_type *rec, int has_vt, wasmi
                 vmembers[sz] = m;
                 sz++;
                 if (m->kind == WASMICC_CXMEM_DTOR) { /* the next slot destroys and frees */
-                    entries[sz] = m->is_pure_virtual ? NULL : cx_make_deleting_dtor(p, rec, sp);
+                    entries[sz] = m->is_pure_virtual || m->is_deleted ? NULL : cx_make_deleting_dtor(p, rec, sp);
                     vmembers[sz] = m;
                     sz++;
                 }
@@ -940,9 +963,11 @@ int cx_lacks_default_ctor(cx_parser *p, const wasmicc_cx_type *t)
 {
     const wasmicc_cx_class_info *ci;
     size_t i;
+    int known;
     while (t != NULL && t->kind == WASMICC_CX_ARRAY) t = t->elem;
     if (t != NULL && t->unqual_self != NULL) t = t->unqual_self;
     if (!cx_type_is_record(t) || t->cls == NULL) return 0;
+    if (cx_known_fact(t, CXFACT_NO_DEFAULT, &known)) return known;
     ci = t->cls;
     if (!ci->has_user_ctor && ci->def_ctor_sym != NULL) return 0;
     for (i = 0u; i < ci->member_count; ++i) {
@@ -954,7 +979,7 @@ int cx_lacks_default_ctor(cx_parser *p, const wasmicc_cx_type *t)
         }
     }
     for (i = 0u; i < ci->member_count; ++i) if (tmpl_ctor_takes_none(p, &ci->members[i])) return 0;
-    return ci->has_user_ctor || cx_parts_lack_default_ctor(p, t);
+    return ci->has_user_ctor || cx_keep_fact(t, CXFACT_NO_DEFAULT, cx_parts_lack_default_ctor(p, t));
 }
 
 /* Says whether a base or member of t cannot be made without arguments. */
@@ -1073,13 +1098,38 @@ void cx_ensure_implicit_ctor(cx_parser *p, wasmicc_cx_type *rec, wasmicc_span sp
     }
 }
 
+static int class_needs_ctor(const wasmicc_cx_type *ty, int is_move);
+
+/* Looks up a fact about a finished class. */
+int cx_known_fact(const wasmicc_cx_type *ty, int fact, int *out)
+{
+    const uint64_t bits = ty->cls != NULL ? ty->cls->facts >> (2 * fact) : 0u;
+    *out = (int)(bits >> 1 & 1u);
+    return (int)(bits & 1u);
+}
+
+/* Remembers a fact about a class once that cannot change any more, and returns it. */
+int cx_keep_fact(const wasmicc_cx_type *ty, int fact, int value)
+{
+    if (ty->cls != NULL && ty->cls->is_finished) ty->cls->facts |= (uint64_t)(value ? 3u : 1u) << (2 * fact);
+    return value;
+}
+
 int cx_type_needs_copy_move_ctor(const wasmicc_cx_type *ty, int is_move)
 {
-    size_t i;
+    const int fact = is_move ? CXFACT_MOVES : CXFACT_COPIES;
+    int known;
     if (ty == NULL) return 0;
     if (ty->unqual_self != NULL) ty = ty->unqual_self;
     if (ty->kind == WASMICC_CX_ARRAY) return cx_type_needs_copy_move_ctor(ty->elem, is_move);
     if ((ty->kind != WASMICC_CX_STRUCT && ty->kind != WASMICC_CX_UNION) || ty->cls == NULL) return 0;
+    if (cx_known_fact(ty, fact, &known)) return known;
+    return cx_keep_fact(ty, fact, class_needs_ctor(ty, is_move));
+}
+
+static int class_needs_ctor(const wasmicc_cx_type *ty, int is_move)
+{
+    size_t i;
     if (ty->cls->has_vtable) return 1;
     if (is_move) {
         if (ty->cls->has_user_move_ctor || ty->cls->move_ctor_sym != NULL ||
@@ -1104,13 +1154,35 @@ int cx_type_is_nontrivial(const wasmicc_cx_type *ty)
         wasmicc_cx_type_has_dtor(ty);
 }
 
-static int type_needs_copy_move_assign(const wasmicc_cx_type *ty, int is_move)
+/* Says whether a class has an operator= of its own, which its generated copy assignment then competes with. */
+static int has_own_assign(const wasmicc_cx_class_info *ci)
 {
     size_t i;
+    for (i = 0u; i < ci->member_count; ++i) {
+        const wasmicc_cx_member *m = &ci->members[i];
+        if ((m->kind == WASMICC_CXMEM_TEMPLATE || m->kind == WASMICC_CXMEM_METHOD) && m->name != NULL &&
+            strcmp(m->name, "operator=") == 0) return 1;
+    }
+    return 0;
+}
+
+static int class_needs_assign(const wasmicc_cx_type *ty, int is_move);
+
+static int type_needs_copy_move_assign(const wasmicc_cx_type *ty, int is_move)
+{
+    const int fact = is_move ? CXFACT_MOVE_ASSIGNS : CXFACT_COPY_ASSIGNS;
+    int known;
     if (ty == NULL) return 0;
     if (ty->unqual_self != NULL) ty = ty->unqual_self;
     if (ty->kind == WASMICC_CX_ARRAY) return type_needs_copy_move_assign(ty->elem, is_move);
     if ((ty->kind != WASMICC_CX_STRUCT && ty->kind != WASMICC_CX_UNION) || ty->cls == NULL) return 0;
+    if (cx_known_fact(ty, fact, &known)) return known;
+    return cx_keep_fact(ty, fact, class_needs_assign(ty, is_move));
+}
+
+static int class_needs_assign(const wasmicc_cx_type *ty, int is_move)
+{
+    size_t i;
     if (is_move) {
         if (ty->cls->has_user_move_assign || ty->cls->move_assign_sym != NULL ||
             ty->cls->has_user_copy_assign || ty->cls->copy_assign_sym != NULL) return 1;
@@ -1686,7 +1758,7 @@ void cx_ensure_implicit_special_members(cx_parser *p, wasmicc_cx_type *rec, wasm
     }
 
     /* 4. Implicit copy assignment */
-    if (!ci->has_user_copy_assign) {
+    if (!ci->has_user_copy_assign && ci->copy_assign_sym == NULL) {
         const wasmicc_cx_type *pt = wasmicc_cx_type_lref(p->arena, wasmicc_cx_type_qual(p->arena, rec, 1, 0));
         const wasmicc_cx_type *u_fty = wasmicc_cx_type_func(p->arena, ret_lref, &pt, 1u, 0);
         if (ci->has_user_move_ctor || ci->has_user_move_assign || !parts_allow(rec, CXOP_COPY_ASSIGN)) {
@@ -1704,7 +1776,7 @@ void cx_ensure_implicit_special_members(cx_parser *p, wasmicc_cx_type *rec, wasm
                 cm->kind = WASMICC_CXMEM_METHOD; cm->access = WASMICC_CXACC_PUBLIC;
                 cm->name = "operator="; cm->type = u_fty; cm->sym = msym; cm->is_deleted = 1;
             }
-        } else if (type_needs_copy_move_assign(rec, 0)) {
+        } else if (type_needs_copy_move_assign(rec, 0) || has_own_assign(ci)) {
             const wasmicc_cx_type *c_ptys[2];
             const wasmicc_cx_type *c_fty;
             wasmicc_cx_sym *msym = (wasmicc_cx_sym *)wasmicc_arena_calloc(p->arena, 1u, sizeof(wasmicc_cx_sym));
@@ -1727,7 +1799,7 @@ void cx_ensure_implicit_special_members(cx_parser *p, wasmicc_cx_type *rec, wasm
     /* 5. Implicit move assignment */
     if (!ci->has_user_move_assign && !ci->has_user_copy_ctor &&
         !ci->has_user_copy_assign && !ci->has_user_move_ctor && !ci->has_user_dtor &&
-        (type_needs_copy_move_assign(rec, 1) || !parts_allow(rec, CXOP_COPY_ASSIGN)) &&
+        (type_needs_copy_move_assign(rec, 1) || has_own_assign(ci) || !parts_allow(rec, CXOP_COPY_ASSIGN)) &&
         parts_allow(rec, CXOP_MOVE_ASSIGN)) {
         const wasmicc_cx_type *pt = wasmicc_cx_type_rref(p->arena, rec);
         const wasmicc_cx_type *u_fty = wasmicc_cx_type_func(p->arena, ret_lref, &pt, 1u, 0);

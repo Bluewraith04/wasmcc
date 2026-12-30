@@ -24,6 +24,14 @@ export const CPP_MISTAKES = [
     { code: "@}\nint main() { return 0; }\n", message: "this '}' closes nothing", fix: "remove '}'" },
     { code: "int main() {\n    @else return 1;\n    return 0;\n}\n", message: "'else' without an 'if' before it" },
     { code: "template <typename T@ T same(T v) { return v; }\nint main() { return same(0); }\n", message: "expected '>' after the template parameters", fix: "insert '>'" },
+    // ---------------------------------------------------------------- Definitions that never end, and sizes that do not fit
+    { code: "struct A {\n    int i = @(A(), 42);\n};\nA a;\nint main() { return a.i; }\n", message: "this default value needs itself" },
+    { code: "struct A;\nstruct B { B(const A &); B(B &); };\nstruct A { A(B); };\nB f(const B &b) { return @b; }\nint main() {}\n", message: "making 'B' from these values never ends" },
+    { code: "template <class T, class U = void> struct S;\ntemplate <class T> struct S<T, typename S<T>::a> {};\nS<int> @s;\nint main() {}\n", message: "'S<int>' is declared but not defined here" },
+    { code: "template <bool> struct A { typedef int type; constexpr bool operator()() const { return true; } };\ntemplate <bool, typename = int> struct F;\ntemplate <bool X> struct F<X, typename A<F<X>{}()>::type> {};\nF<true> @f;\nint main() {}\n", message: "'F<true>' is declared but not defined here" },
+    { code: "int main() { int a[][0] = {@0}; return sizeof a; }\n", message: "too many values for 'int[0][0]'" },
+    { code: "struct A { char c[4000000000u]; };\nstruct @B { A a, b; };\nint main() {}\n", message: "'B' is too large" },
+    { code: "char a[4000000000u], @b[4000000000u];\nint main() { return a[1] + b[2]; }\n", message: "the variables of this file need more than 4 GB" },
     // ---------------------------------------------------------------- Explicit instantiation
     { code: "template int @twice<int>(int);\nint main() { return 0; }\n", message: "no template named 'twice' matches this instantiation" },
     { code: "template <typename T> T twice(T v) { return v + v; }\ntemplate int @twice<int>(char);\nint main() { return 0; }\n", message: "no template named 'twice' matches this instantiation" },

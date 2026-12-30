@@ -374,6 +374,9 @@ public:
         this->setstate(state);
         return *this;
     }
+    /* A char above 127 is the character that it stands for, not a negative number. */
+    template <typename X, enable_if_t<is_same<X, char>::value && is_same<C, char>::value, int> = 0>
+    basic_istream &ignore(streamsize n, X mark) { return ignore(n, Traits::to_int_type(mark)); }
     int_type peek() {
         count_ = 0;
         int_type c = Traits::eof();
@@ -534,6 +537,10 @@ basic_istream<C, Traits> &getline(basic_istream<C, Traits> &in, basic_string<C, 
         }
         if (Traits::eq(Traits::to_char_type(c), mark)) return in;
         s.push_back(Traits::to_char_type(c));
+        if (s.size() == s.max_size()) {
+            in.setstate(ios_base::failbit);
+            return in;
+        }
     }
 }
 template <typename C, typename Traits, typename Alloc>

@@ -5,7 +5,15 @@
 #include <string.h>
 
 #define WASMICC_ARENA_DEFAULT_BLOCK_SIZE 4096u
+#define WASMICC_ARENA_MAX_BLOCK_SIZE (1024u * 1024u)
 #define WASMICC_ARENA_ALIGN 8u
+
+static void (*stop_when_full)(void);
+
+void wasmicc_arena_when_full(void (*stop)(void))
+{
+    stop_when_full = stop;
+}
 
 static size_t wasmicc_align_up(size_t n, size_t align)
 {
@@ -80,7 +88,11 @@ void *wasmicc_arena_alloc(wasmicc_arena *arena, size_t size)
         }
         block = wasmicc_arena_new_block(new_cap);
         if (block == NULL) {
+            if (stop_when_full != NULL) stop_when_full();
             return NULL;
+        }
+        if (arena->default_block_size < WASMICC_ARENA_MAX_BLOCK_SIZE) {
+            arena->default_block_size *= 2u; /* large programs need few blocks */
         }
         if (arena->head == NULL) {
             arena->head = block;

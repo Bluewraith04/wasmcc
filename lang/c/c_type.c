@@ -10,7 +10,7 @@ static uint32_t wasmicc_align_up_u32(uint32_t v, uint32_t align)
     return (v + align - 1u) & ~(align - 1u);
 }
 
-#define PRIM_TYPE(k, sz, al) { (k), (sz), (al), NULL, NULL, 0u, NULL, NULL, 0u, 1, NULL, NULL, 0u, 0, 0, 0 }
+#define PRIM_TYPE(k, sz, al) { (k), (sz), (al), NULL, NULL, 0u, NULL, NULL, 0u, 1, NULL, NULL, 0u, 0, 0, 0, 0 }
 
 static const wasmicc_c_type wasmicc_prim_void   = PRIM_TYPE(WASMICC_CTYPE_VOID,   0u, 1u);
 static const wasmicc_c_type wasmicc_prim_bool   = PRIM_TYPE(WASMICC_CTYPE_BOOL,   1u, 1u);
@@ -185,10 +185,24 @@ static void wasmicc_c_promote_anon_fields(
     ty->field_count = out_idx;
 }
 
+int wasmicc_c_field_limit(wasmicc_c_field *f, uint32_t max_align)
+{
+    if (max_align != 0u && (f->max_align == 0u || max_align < f->max_align)) f->max_align = (uint8_t)max_align;
+    return !f->is_bitfield || f->max_align == 0u || f->type == NULL || f->type->align <= f->max_align;
+}
+
+int wasmicc_c_fields_fit(const wasmicc_c_field *fields, size_t count)
+{
+    uint64_t sum = 0u;
+    size_t i;
+    for (i = 0u; i < count; ++i) sum += fields[i].type != NULL && !fields[i].is_bitfield ? fields[i].type->size : 0u;
+    return sum <= UINT32_MAX;
+}
+
 void wasmicc_c_type_layout_struct_arena(
     wasmicc_arena *arena, wasmicc_c_type *ty, wasmicc_c_field *fields, size_t count)
 {
-    uint32_t bit_cursor = 0u;
+    uint64_t bit_cursor = 0u;
     uint32_t max_align = 1u;
     size_t i;
 
@@ -199,6 +213,7 @@ void wasmicc_c_type_layout_struct_arena(
         uint32_t al = fields[i].type != NULL && fields[i].type->align > 0u
             ? fields[i].type->align : 1u;
         uint32_t sz = fields[i].type != NULL ? fields[i].type->size : 0u;
+        if (fields[i].max_align != 0u && al > fields[i].max_align) al = fields[i].max_align;
         if (fields[i].explicit_align > al) {
             al = fields[i].explicit_align;
         }
@@ -206,16 +221,16 @@ void wasmicc_c_type_layout_struct_arena(
             uint32_t unit_bits = (sz > 0u ? sz : 4u) * 8u;
             uint32_t align_bits = al * 8u;
             if (fields[i].bit_width == 0u) {
-                uint32_t byte_off = wasmicc_align_up_u32((bit_cursor + 7u) / 8u, al);
+                uint32_t byte_off = wasmicc_align_up_u32((uint32_t)((bit_cursor + 7u) / 8u), al);
                 fields[i].offset = byte_off;
                 fields[i].bit_offset = 0u;
-                bit_cursor = byte_off * 8u;
+                bit_cursor = (uint64_t)byte_off * 8u;
             } else {
-                uint32_t rem = bit_cursor % unit_bits;
+                uint32_t rem = (uint32_t)(bit_cursor % unit_bits);
                 if (rem + fields[i].bit_width > unit_bits) {
                     bit_cursor = ((bit_cursor + align_bits - 1u) / align_bits) * align_bits;
                 }
-                fields[i].offset = (bit_cursor / unit_bits) * (sz > 0u ? sz : 4u);
+                fields[i].offset = (uint32_t)(bit_cursor / unit_bits) * (sz > 0u ? sz : 4u);
                 fields[i].bit_offset = (uint8_t)(bit_cursor % unit_bits);
                 bit_cursor += fields[i].bit_width;
                 if (al > max_align) {
@@ -223,9 +238,9 @@ void wasmicc_c_type_layout_struct_arena(
                 }
             }
         } else {
-            uint32_t byte_off = wasmicc_align_up_u32((bit_cursor + 7u) / 8u, al);
+            uint32_t byte_off = wasmicc_align_up_u32((uint32_t)((bit_cursor + 7u) / 8u), al);
             fields[i].offset = byte_off;
-            bit_cursor = (byte_off + sz) * 8u;
+            bit_cursor = ((uint64_t)byte_off + sz) * 8u;
             if (al > max_align) {
                 max_align = al;
             }
@@ -233,7 +248,7 @@ void wasmicc_c_type_layout_struct_arena(
     }
     wasmicc_c_promote_anon_fields(arena, ty, fields, count);
     ty->align = max_align;
-    ty->size = wasmicc_align_up_u32((bit_cursor + 7u) / 8u, max_align);
+    ty->size = wasmicc_align_up_u32((uint32_t)((bit_cursor + 7u) / 8u), max_align);
     ty->is_complete = 1;
 }
 
@@ -251,6 +266,7 @@ void wasmicc_c_type_layout_union_arena(
         uint32_t al = fields[i].type != NULL && fields[i].type->align > 0u
             ? fields[i].type->align : 1u;
         uint32_t sz = fields[i].type != NULL ? fields[i].type->size : 0u;
+        if (fields[i].max_align != 0u && al > fields[i].max_align) al = fields[i].max_align;
         if (fields[i].explicit_align > al) {
             al = fields[i].explicit_align;
         }
@@ -376,7 +392,7 @@ int wasmicc_c_type_is_scalar(const wasmicc_c_type *ty)
 }
 
 static const wasmicc_c_type wasmicc_prim_schar =
-    { WASMICC_CTYPE_CHAR, 1u, 1u, NULL, NULL, 0u, NULL, NULL, 0u, 1, NULL, NULL, 0u, 0, 1, 0 };
+    { WASMICC_CTYPE_CHAR, 1u, 1u, NULL, NULL, 0u, NULL, NULL, 0u, 1, NULL, NULL, 0u, 0, 1, 0, 0 };
 
 /** 'signed char': laid out and computed like char, distinct only in _Generic. */
 const wasmicc_c_type *wasmicc_c_type_schar(void)
@@ -411,7 +427,7 @@ int wasmicc_c_type_equal(const wasmicc_c_type *a, const wasmicc_c_type *b)
         return a->array_len == b->array_len && wasmicc_c_type_equal(a->elem, b->elem);
     case WASMICC_CTYPE_STRUCT:
     case WASMICC_CTYPE_UNION:
-        return a == b;
+        return a->fields != NULL && a->fields == b->fields; /* a typedef may align it differently */
     case WASMICC_CTYPE_FUNC:
         if (a->param_count != b->param_count || a->is_variadic != b->is_variadic ||
             !wasmicc_c_type_equal(a->ret, b->ret)) {

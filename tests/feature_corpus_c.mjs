@@ -1,5 +1,7 @@
 // C feature corpus for tests/feature_tests.mjs. Each program prints its results and returns 0.
 // Programs avoid unspecified behavior so wasmicc and Clang must print the same text.
+import { C_SUITE_FEATURES } from "./feature_corpus_c_suites.mjs";
+
 const c = String.raw;
 
 const C99 = "C99 language";
@@ -1551,4 +1553,5 @@ int main(void) {
         code: c`int main(void) { __asm__("nop"); return 0; }
 `,
     },
+    ...C_SUITE_FEATURES,
 ];

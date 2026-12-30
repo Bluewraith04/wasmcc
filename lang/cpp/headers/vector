@@ -629,6 +629,7 @@ private:
         size_type size = 0;
         size_type words = 0; /* allocated */
         explicit storage(const word_allocator &a) : word_allocator(a) {}
+        explicit storage(word_allocator &&a) : word_allocator(std::move(a)) {}
     };
     storage my_;
 
@@ -707,7 +708,7 @@ public:
         start("vector constructor", v.my_.size);
         copy_from(v);
     }
-    vector(vector &&v) noexcept : my_(v.alloc()) { steal(v); }
+    vector(vector &&v) noexcept : my_(std::move(v.alloc())) { steal(v); }
     vector(vector &&v, const A &a) : my_(word_allocator(a)) {
         if (alloc() == v.alloc()) {
             steal(v);

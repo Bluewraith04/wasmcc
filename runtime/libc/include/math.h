@@ -46,12 +46,14 @@ int __wasmicc_isinf(double x);
 int __wasmicc_isfinite(double x);
 int __wasmicc_signbit(double x);
 int __wasmicc_fpclassify(double x);
+int __wasmicc_fpclassifyf(float x);
 
 #define isnan(x)       __wasmicc_isnan((double)(x))
 #define isinf(x)       __wasmicc_isinf((double)(x))
 #define isfinite(x)    __wasmicc_isfinite((double)(x))
 #define signbit(x)     __wasmicc_signbit((double)(x))
-#define fpclassify(x)  __wasmicc_fpclassify((double)(x))
+#define fpclassify(x) \
+    (sizeof(x) == sizeof(float) ? __wasmicc_fpclassifyf((float)(x)) : __wasmicc_fpclassify((double)(x)))
 #define isnormal(x)    (fpclassify(x) == FP_NORMAL)
 
 #define isunordered(x, y)    (isnan(x) || isnan(y))

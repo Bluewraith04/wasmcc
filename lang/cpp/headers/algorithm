@@ -642,15 +642,24 @@ constexpr It max_element(It first, It last, Compare comp) {
 }
 template <typename It>
 constexpr It max_element(It first, It last) { return std::max_element(first, last, __wasmicc::less()); }
-/* Gives the first of the smallest elements and the last of the largest ones. */
+/* Gives the first of the smallest elements and the last of the largest ones; takes two at a time to compare less. */
 template <typename It, typename Compare>
 constexpr pair<It, It> minmax_element(It first, It last, Compare comp) {
     It low = first, high = first;
-    if (first != last) {
-        while (++first != last) {
-            if (comp(*first, *low)) low = first;
-            else if (!comp(*first, *high)) high = first;
+    if (first == last || ++first == last) return pair<It, It>(low, high);
+    if (comp(*first, *low)) low = first;
+    else high = first;
+    while (++first != last) {
+        It small = first, large = first;
+        if (++first == last) {
+            if (comp(*small, *low)) low = small;
+            else if (!comp(*large, *high)) high = large;
+            break;
         }
+        if (comp(*first, *small)) small = first;
+        else large = first;
+        if (comp(*small, *low)) low = small;
+        if (!comp(*large, *high)) high = large;
     }
     return pair<It, It>(low, high);
 }

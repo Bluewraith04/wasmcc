@@ -34,6 +34,9 @@ void wasmicc_c_mark_addr_taken(wasmicc_c_expr *e);
 /* Array to pointer conversion: an array-typed expression becomes a pointer to its first element. */
 wasmicc_c_expr *wasmicc_c_decay(wasmicc_arena *arena, wasmicc_c_expr *e);
 
+/* Integer promotion of a bit-field value (C11 6.3.1.1): int, or unsigned when it needs all 32 bits. */
+wasmicc_c_expr *wasmicc_c_promote_bitfield(wasmicc_arena *arena, wasmicc_c_expr *e);
+
 /* Literals and names. */
 wasmicc_c_expr *wasmicc_c_build_int(wasmicc_arena *arena, int64_t val, const wasmicc_c_type *type, wasmicc_span span);
 wasmicc_c_expr *wasmicc_c_build_float(wasmicc_arena *arena, double val, const wasmicc_c_type *type, wasmicc_span span);
@@ -66,11 +69,22 @@ wasmicc_c_expr *wasmicc_c_build_member(
 wasmicc_c_expr *wasmicc_c_build_stmt_expr(
     wasmicc_arena *arena, wasmicc_c_stmt **stmts, size_t stmt_count, wasmicc_c_expr *result, wasmicc_span span);
 
+/* A constant value: an integer (or a plain number used as an address), or a floating value. */
+typedef struct wasmicc_c_const {
+    int is_float;
+    int64_t i;
+    double f;
+} wasmicc_c_const;
+
 /*
- * Integer constant evaluation (array bounds, case labels, enumerators, static assertions, bit-field
- * widths). Returns 1 and sets *out when e is a constant; 0 otherwise. Values are computed in int64_t
- * without regard to the expression's type: casts and unsigned operations are not narrowed.
+ * Constant evaluation by the rules of the expression types: every step is done in, and cut to, the type
+ * C gives it. Returns 1 and sets *out when e is an arithmetic constant; 0 otherwise. Addresses are not
+ * arithmetic constants.
  */
+int wasmicc_c_eval_const(const wasmicc_c_expr *e, wasmicc_c_const *out);
+/* The same for an integer constant (array bounds, case labels, enumerators, bit-field widths). */
 int wasmicc_c_eval_int(const wasmicc_c_expr *e, int64_t *out);
+/* Converts c from type from to type to; 0 when to is not arithmetic or a pointer. */
+int wasmicc_c_const_convert(wasmicc_c_const *c, const wasmicc_c_type *from, const wasmicc_c_type *to);
 
 #endif /* WASMICC_C_BUILD_H */

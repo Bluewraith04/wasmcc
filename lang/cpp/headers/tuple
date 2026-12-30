@@ -35,43 +35,67 @@ struct tuple_allocated {};
 struct tuple_copied {};
 
 struct tuple_start {
-    static constexpr std::size_t count = 0;
     constexpr tuple_start() noexcept {}
     template <typename... Args>
     constexpr explicit tuple_start(tuple_values, Args &&...) noexcept {}
     template <typename... Args>
     constexpr explicit tuple_start(tuple_allocated, Args &&...) noexcept {}
 };
-template <typename Before, typename T>
+template <std::size_t I, typename Before, typename T>
 struct tuple_level : Before {
-    static constexpr std::size_t count = Before::count + 1;
     T value;
 
     constexpr tuple_level() : Before(), value() {}
     template <typename... Args>
     constexpr explicit tuple_level(tuple_values tag, Args &&...args)
-        : Before(tag, std::forward<Args>(args)...), value(__wasmicc::nth<Before::count>(std::forward<Args>(args)...)) {}
+        : Before(tag, std::forward<Args>(args)...), value(__wasmicc::nth<I>(std::forward<Args>(args)...)) {}
     template <typename A>
     constexpr explicit tuple_level(tuple_allocated tag, const A &a) : Before(tag, a), value(__wasmicc::make_with<T>(a)) {}
     template <typename A, typename First, typename... Args>
     constexpr explicit tuple_level(tuple_allocated tag, const A &a, First &&first, Args &&...args)
         : Before(tag, a, std::forward<First>(first), std::forward<Args>(args)...),
           value(__wasmicc::make_with<T>(
-              a, __wasmicc::nth<Before::count>(std::forward<First>(first), std::forward<Args>(args)...))) {}
+              a, __wasmicc::nth<I>(std::forward<First>(first), std::forward<Args>(args)...))) {}
 };
 
-/* The level of element I, and the type of that element. */
+/* The class with the levels of all elements. */
 template <std::size_t I, typename Before, typename... T>
-struct tuple_at {
+struct tuple_rows { using last = Before; };
+template <std::size_t I, typename Before, typename T, typename... Rest>
+struct tuple_rows<I, Before, T, Rest...> : tuple_rows<I + 1, tuple_level<I, Before, T>, Rest...> {};
+template <std::size_t I, typename Before, typename A, typename B, typename C, typename D, typename... Rest>
+struct tuple_rows<I, Before, A, B, C, D, Rest...>
+    : tuple_rows<I + 4, tuple_level<I + 3, tuple_level<I + 2, tuple_level<I + 1, tuple_level<I, Before, A>, B>, C>, D>, Rest...> {};
+
+/* The value of element I: the compiler finds the level among the base classes. */
+template <std::size_t I, typename Before, typename T>
+constexpr T &value_at(tuple_level<I, Before, T> &level) noexcept { return level.value; }
+template <std::size_t I, typename Before, typename T>
+constexpr const T &value_at(const tuple_level<I, Before, T> &level) noexcept { return level.value; }
+
+/* The same levels without values, for the types of the elements. */
+template <typename T>
+struct only { using type = T; };
+struct type_start {};
+template <std::size_t I, typename Before, typename T>
+struct type_level : Before {};
+template <std::size_t I, typename Before, typename... T>
+struct type_rows { using last = Before; };
+template <std::size_t I, typename Before, typename T, typename... Rest>
+struct type_rows<I, Before, T, Rest...> : type_rows<I + 1, type_level<I, Before, T>, Rest...> {};
+template <std::size_t I, typename Before, typename A, typename B, typename C, typename D, typename... Rest>
+struct type_rows<I, Before, A, B, C, D, Rest...>
+    : type_rows<I + 4, type_level<I + 3, type_level<I + 2, type_level<I + 1, type_level<I, Before, A>, B>, C>, D>, Rest...> {};
+template <std::size_t I, typename Before, typename T>
+only<T> listed_at(const type_level<I, Before, T> *);
+
+template <bool Exists, std::size_t I, typename... T>
+struct element_at {
     static_assert(I != I, "the index is out of range for this tuple");
 };
-template <typename Before, typename T, typename... Rest>
-struct tuple_at<0, Before, T, Rest...> {
-    using level = tuple_level<Before, T>;
-    using element = T;
-};
-template <std::size_t I, typename Before, typename T, typename... Rest>
-struct tuple_at<I, Before, T, Rest...> : tuple_at<I - 1, tuple_level<Before, T>, Rest...> {};
+template <std::size_t I, typename... T>
+struct element_at<true, I, T...>
+    : decltype(__wasmicc::listed_at<I>(static_cast<const typename type_rows<0, type_start, T...>::last *>(nullptr))) {};
 
 struct tuple_access {
     template <typename Tuple>
@@ -137,19 +161,17 @@ namespace std {
 template <typename... T>
 struct tuple_size<tuple<T...>> : integral_constant<size_t, sizeof...(T)> {};
 template <size_t I, typename... T>
-struct tuple_element<I, tuple<T...>> { using type = typename __wasmicc::tuple_at<I, __wasmicc::tuple_start, T...>::element; };
+struct tuple_element<I, tuple<T...>> { using type = typename __wasmicc::element_at<(I < sizeof...(T)), I, T...>::type; };
 
 /* ---------- Element access ---------- */
 
 template <size_t I, typename... T>
 constexpr tuple_element_t<I, tuple<T...>> &get(tuple<T...> &t) noexcept {
-    using level = typename __wasmicc::tuple_at<I, __wasmicc::tuple_start, T...>::level;
-    return static_cast<level &>(__wasmicc::tuple_access::parts(t)).value;
+    return __wasmicc::value_at<I>(__wasmicc::tuple_access::parts(t));
 }
 template <size_t I, typename... T>
 constexpr const tuple_element_t<I, tuple<T...>> &get(const tuple<T...> &t) noexcept {
-    using level = typename __wasmicc::tuple_at<I, __wasmicc::tuple_start, T...>::level;
-    return static_cast<const level &>(__wasmicc::tuple_access::parts(t)).value;
+    return __wasmicc::value_at<I>(__wasmicc::tuple_access::parts(t));
 }
 template <size_t I, typename... T>
 constexpr tuple_element_t<I, tuple<T...>> &&get(tuple<T...> &&t) noexcept {
@@ -177,7 +199,7 @@ class tuple {
     using indices = index_sequence_for<T...>;
     friend struct __wasmicc::tuple_access;
 
-    typename __wasmicc::tuple_at<sizeof...(T) - 1, __wasmicc::tuple_start, T...>::level parts_;
+    typename __wasmicc::tuple_rows<0, __wasmicc::tuple_start, T...>::last parts_;
 
     template <typename Other, size_t... I>
     constexpr tuple(__wasmicc::tuple_copied, Other &&other, index_sequence<I...>)

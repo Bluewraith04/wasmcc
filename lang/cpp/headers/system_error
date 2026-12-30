@@ -2,6 +2,7 @@
 #define WASMICC_CPP_SYSTEM_ERROR
 #include <__wasmicc_errc>
 #include <iosfwd>
+#include <new>
 #include <string>
 #include <type_traits>
 
@@ -130,6 +131,14 @@ inline const char *error_text(int value) {
     }
 }
 
+/* An object that is never destroyed, so that it can be used while the program ends. */
+template <typename T>
+const T &lasting() noexcept {
+    alignas(T) static unsigned char place[sizeof(T)];
+    static const T *const it = ::new (static_cast<void *>(place)) T();
+    return *it;
+}
+
 struct generic_errors : std::error_category {
     const char *name() const noexcept override { return "generic"; }
     std::string message(int value) const override { return error_text(value); }
@@ -138,8 +147,7 @@ struct generic_errors : std::error_category {
 
 namespace std {
 inline const error_category &generic_category() noexcept {
-    static const __wasmicc::generic_errors it{};
-    return it;
+    return __wasmicc::lasting<__wasmicc::generic_errors>();
 }
 
 /* ---------- error_condition: what went wrong, in portable terms ---------- */
@@ -179,8 +187,7 @@ struct system_errors : generic_errors {
 
 namespace std {
 inline const error_category &system_category() noexcept {
-    static const __wasmicc::system_errors it{};
-    return it;
+    return __wasmicc::lasting<__wasmicc::system_errors>();
 }
 
 /* ---------- error_code: the number that one part of a system gave ---------- */

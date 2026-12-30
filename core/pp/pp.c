@@ -9,6 +9,7 @@ struct wasmicc_macro {
     const char *name;
     int is_func;
     int is_variadic;
+    const char *va_name; /* what the body calls the variable arguments */
     const char **params;
     size_t param_count;
     const wasmicc_tok *body;
@@ -50,6 +51,9 @@ static int wasmicc_tok_is_punct(const wasmicc_tok *tok, const char *s)
         return 0;
     }
     slen = strlen(s);
+    if (s[0] == '#' && tok->text_len == slen * 2u) {
+        return memcmp(tok->text, "%:%:", tok->text_len) == 0; /* the other spelling of # and ## */
+    }
     return tok->text_len == slen && memcmp(tok->text, s, slen) == 0;
 }
 
@@ -344,7 +348,7 @@ static int wasmicc_macro_find_param(const wasmicc_macro *m, const wasmicc_tok *t
             return (int)i;
         }
     }
-    if (m->is_variadic && wasmicc_tok_is_ident_str(tok, "__VA_ARGS__")) {
+    if (m->is_variadic && wasmicc_tok_is_ident_str(tok, m->va_name)) {
         return (int)m->param_count;
     }
     return -1;
@@ -427,6 +431,9 @@ static wasmicc_tok wasmicc_pp_paste(
     n = wasmicc_lex_buffer(
         pp->arena, pp->diags, span.file_id, joined, total, pp->opts.tables, &lexed);
     if (n > 0u && lexed[0].kind != WASMICC_TOK_EOF) {
+        if (lexed[0].text_len != total && pp->diags != NULL) {
+            wasmicc_diag_add(pp->diags, WASMICC_DIAG_ERROR, span, "'##' does not join these two into one valid token", NULL);
+        }
         res = lexed[0];
         res.flags = lhs->flags;
         res.span = span;
@@ -598,13 +605,20 @@ static int wasmicc_pp_expand_func_macro(
             if (p_idx >= 0) {
                 const wasmicc_tok *ap = (size_t)p_idx < arg_cap ? arg_ptrs[p_idx] : NULL;
                 size_t al = (size_t)p_idx < arg_cap ? arg_lens[p_idx] : 0u;
-                if (al > 0u && ap != NULL) {
-                    rhs_tok = ap[0];
-                    body_out.items[body_out.count - 1u] = wasmicc_pp_paste(
-                        pp, &body_out.items[body_out.count - 1u], &rhs_tok, call_span);
+                /* The GNU form ', ## __VA_ARGS__' drops the comma when there are no arguments. */
+                const int after_comma = m->is_variadic && (size_t)p_idx == m->param_count &&
+                    wasmicc_tok_is_punct(bt - 1, ",");
+                if (after_comma && al == 0u) {
+                    body_out.count--;
+                } else if (al > 0u && ap != NULL) {
+                    size_t k = 0u;
+                    if (!after_comma) {
+                        rhs_tok = ap[k++];
+                        body_out.items[body_out.count - 1u] = wasmicc_pp_paste(
+                            pp, &body_out.items[body_out.count - 1u], &rhs_tok, call_span);
+                    }
                     {
-                        size_t k;
-                        for (k = 1u; k < al; ++k) {
+                        for (; k < al; ++k) {
                             wasmicc_tok extra = ap[k];
                             extra.span = call_span;
                             wasmicc_tok_buf_push(&body_out, &extra);
@@ -675,6 +689,131 @@ static int wasmicc_pp_expand_func_macro(
     return 1;
 }
 
+/* Marks the tokens written since the last #pragma pack with what it set. */
+static void wasmicc_pp_mark_pack(wasmicc_pp *pp)
+{
+    for (; pp->out != NULL && pp->pack_marked < pp->out->count; ++pp->pack_marked) {
+        pp->out->items[pp->pack_marked].pack = pp->pack;
+    }
+}
+
+/* Carries out #pragma pack(n), pack(), pack(push, name, n) and pack(pop, name, n), where each part is optional. */
+static void wasmicc_pp_pack_pragma(wasmicc_pp *pp, const wasmicc_tok *toks, size_t count)
+{
+    const int is_push = count > 2u && wasmicc_tok_is_ident_str(&toks[2], "push");
+    const int is_pop = count > 2u && wasmicc_tok_is_ident_str(&toks[2], "pop");
+    const char *name = NULL, *wrong = NULL;
+    size_t i = 2u, k;
+    int value = -1;
+    if (count < 3u || !wasmicc_tok_is_punct(&toks[1], "(")) {
+        wrong = "expected '(' after '#pragma pack'";
+    } else {
+        if (is_push || is_pop) i++;
+        for (; i < count && !wasmicc_tok_is_punct(&toks[i], ")"); ++i) {
+            if (i > 2u && wasmicc_tok_is_punct(&toks[i], ",")) continue;
+            if ((is_push || is_pop) && toks[i].kind == WASMICC_TOK_IDENT) {
+                name = wasmicc_arena_strndup(pp->arena, toks[i].text, toks[i].text_len);
+                continue;
+            }
+            for (value = 0, k = 0u; toks[i].kind == WASMICC_TOK_INT_LIT && k < toks[i].text_len && value < 100; ++k) {
+                value = value * 10 + (toks[i].text[k] - '0');
+            }
+            if (value != 1 && value != 2 && value != 4 && value != 8 && value != 16) {
+                wrong = "'#pragma pack' needs 1, 2, 4, 8 or 16";
+                break;
+            }
+        }
+        if (!is_push && !is_pop && value < 0) value = 0;
+    }
+    if (is_push && pp->pack_depth == WASMICC_PP_MAX_PACK_DEPTH) wrong = "too many '#pragma pack(push)' without a pop";
+    if (wrong != NULL) {
+        if (pp->diags != NULL) wasmicc_diag_add(pp->diags, WASMICC_DIAG_ERROR, toks[0].span, wrong, NULL);
+        return;
+    }
+    wasmicc_pp_mark_pack(pp);
+    if (is_push) {
+        pp->pack_names[pp->pack_depth] = name;
+        pp->pack_stack[pp->pack_depth++] = pp->pack;
+    } else if (is_pop) {
+        for (k = pp->pack_depth; k > 0u && name != NULL &&
+             (pp->pack_names[k - 1u] == NULL || strcmp(pp->pack_names[k - 1u], name) != 0); --k) {}
+        if (k > 0u) {
+            pp->pack_depth = k - 1u;
+            pp->pack = pp->pack_stack[k - 1u];
+        } else if (pp->diags != NULL) {
+            wasmicc_diag_add(pp->diags, WASMICC_DIAG_WARNING, toks[0].span, "'#pragma pack(pop)' without a push", NULL);
+        }
+    }
+    if (value >= 0) pp->pack = (uint8_t)value;
+}
+
+/* Carries out the pragmas push_macro("name"), pop_macro("name") and pack; others are ignored. */
+static void wasmicc_pp_pragma(wasmicc_pp *pp, const wasmicc_tok *toks, size_t count)
+{
+    const int is_push = count > 0u && wasmicc_tok_is_ident_str(&toks[0], "push_macro");
+    const char *name;
+    size_t len, i;
+    wasmicc_macro *m;
+    if (count > 0u && wasmicc_tok_is_ident_str(&toks[0], "pack")) {
+        wasmicc_pp_pack_pragma(pp, toks, count);
+        return;
+    }
+    if (!is_push && !(count > 0u && wasmicc_tok_is_ident_str(&toks[0], "pop_macro"))) return;
+    if (count < 4u || !wasmicc_tok_is_punct(&toks[1], "(") || toks[2].kind != WASMICC_TOK_STR_LIT ||
+        toks[2].text_len < 2u || toks[2].text[0] != '"' || !wasmicc_tok_is_punct(&toks[3], ")")) {
+        if (pp->diags != NULL) {
+            wasmicc_diag_add(pp->diags, WASMICC_DIAG_ERROR, toks[0].span, "this pragma needs a macro name in quotes",
+                is_push ? "write push_macro(\"NAME\")" : "write pop_macro(\"NAME\")");
+        }
+        return;
+    }
+    len = toks[2].text_len - 2u;
+    name = wasmicc_arena_strndup(pp->arena, toks[2].text + 1, len);
+    m = wasmicc_pp_find_macro(pp, name, len);
+    if (is_push) {
+        wasmicc_macro *saved;
+        pp->pushed = (wasmicc_macro *)wasmicc_arena_grow(
+            pp->arena, pp->pushed, pp->pushed_count, &pp->pushed_cap, sizeof(wasmicc_macro), 8u);
+        saved = &pp->pushed[pp->pushed_count++];
+        memset(saved, 0, sizeof(*saved)); /* not defined now is kept too */
+        if (m != NULL) *saved = *m;
+        saved->name = name;
+        return;
+    }
+    for (i = pp->pushed_count; i > 0u && strcmp(pp->pushed[i - 1u].name, name) != 0; --i) {}
+    if (i == 0u) {
+        if (pp->diags != NULL) {
+            wasmicc_diag_add(pp->diags, WASMICC_DIAG_WARNING, toks[0].span, "pop_macro without a push_macro of this name", NULL);
+        }
+        return;
+    }
+    if (m != NULL) m->defined = 0;
+    if (pp->pushed[i - 1u].defined) {
+        m = wasmicc_pp_alloc_macro(pp, name, len);
+        if (m != NULL) *m = pp->pushed[i - 1u];
+    }
+    pp->pushed_count--;
+    for (--i; i < pp->pushed_count; ++i) pp->pushed[i] = pp->pushed[i + 1u];
+}
+
+/* Carries out _Pragma("..."), whose string holds what would follow #pragma. */
+static void wasmicc_pp_pragma_string(wasmicc_pp *pp, const wasmicc_tok *str)
+{
+    char *text = (char *)wasmicc_arena_alloc(pp->arena, (size_t)str->text_len + 1u);
+    size_t i = 0u, n = 0u, count;
+    wasmicc_tok *toks = NULL;
+    if (text == NULL || str->kind != WASMICC_TOK_STR_LIT) return;
+    while (i < str->text_len && str->text[i] != '"') i++;
+    for (++i; i + 1u < str->text_len; ++i) {
+        if (str->text[i] == '\\' && (str->text[i + 1u] == '"' || str->text[i + 1u] == '\\')) i++;
+        text[n++] = str->text[i];
+    }
+    text[n] = '\0';
+    count = wasmicc_lex_buffer(pp->arena, NULL, str->span.file_id, text, n, pp->opts.tables, &toks);
+    for (i = 0u; i < count; ++i) toks[i].span = str->span;
+    wasmicc_pp_pragma(pp, toks, count);
+}
+
 static int wasmicc_pp_expand_range(
     wasmicc_pp *pp,
     const wasmicc_tok *in,
@@ -702,10 +841,11 @@ static int wasmicc_pp_expand_range(
         if (tok->kind == WASMICC_TOK_IDENT) {
             if (wasmicc_tok_is_ident_str(tok, "_Pragma") &&
                 i + 1u < in_count && wasmicc_tok_is_punct(&in[i + 1u], "(")) {
-                /* _Pragma("...") is the operator form of #pragma; like unknown #pragma lines it is dropped. */
+                /* _Pragma("...") is the operator form of #pragma. */
                 size_t j = i + 2u;
                 while (j < in_count && !wasmicc_tok_is_punct(&in[j], ")")) j++;
                 if (j < in_count) {
+                    if (j == i + 3u) wasmicc_pp_pragma_string(pp, &in[i + 2u]);
                     i = j + 1u;
                     continue;
                 }
@@ -1466,6 +1606,7 @@ static void wasmicc_pp_handle_define(
     size_t param_cap = 0u;
     int is_func = 0;
     int is_variadic = 0;
+    const char *va_name = "__VA_ARGS__";
 
     if (count == 0u || line[0].kind != WASMICC_TOK_IDENT) {
         return;
@@ -1480,6 +1621,14 @@ static void wasmicc_pp_handle_define(
             if (wasmicc_tok_is_punct(&line[pos], "...")) {
                 is_variadic = 1;
                 pos++;
+                break;
+            }
+            if (line[pos].kind == WASMICC_TOK_IDENT && pos + 1u < count &&
+                wasmicc_tok_is_punct(&line[pos + 1u], "...")) {
+                /* The GNU form 'args...' names the variable arguments. */
+                va_name = wasmicc_arena_strndup(pp->arena, line[pos].text, line[pos].text_len);
+                is_variadic = 1;
+                pos += 2u;
                 break;
             }
             if (line[pos].kind == WASMICC_TOK_IDENT) {
@@ -1517,6 +1666,7 @@ static void wasmicc_pp_handle_define(
     }
     m->is_func = is_func;
     m->is_variadic = is_variadic;
+    m->va_name = va_name;
     m->params = params;
     m->param_count = param_count;
     if (pos < count) {
@@ -1899,6 +2049,7 @@ static int wasmicc_pp_process_file_internal(
                     if (rest_count > 0u && wasmicc_tok_is_ident_str(&rest[0], "once")) {
                         wasmicc_pp_mark_once(pp, file_id);
                     }
+                    wasmicc_pp_pragma(pp, rest, rest_count);
                 } else if (wasmicc_tok_is_ident_str(dir, "error") || wasmicc_tok_is_ident_str(dir, "warning")) {
                     if (pp->diags != NULL) {
                         int is_warn = wasmicc_tok_is_ident_str(dir, "warning");
@@ -2014,6 +2165,8 @@ int wasmicc_pp_process_file(
     out.items = NULL;
     out.count = 0u;
     out.cap = 0u;
+    pp->out = &out;
+    pp->pack_marked = 0u;
 
     ok = 1;
     if (pp->prelude_file != WASMICC_FILE_INVALID) {
@@ -2028,6 +2181,8 @@ int wasmicc_pp_process_file(
     eof_tok.text = "";
     eof_tok.text_len = 0u;
     wasmicc_tok_buf_push(&out, &eof_tok);
+    wasmicc_pp_mark_pack(pp);
+    pp->out = NULL;
 
     *out_tokens = out.items;
     *out_count = out.count;
@@ -2085,7 +2240,9 @@ void wasmicc_pp_dump_macros(const wasmicc_pp *pp, wasmicc_write_fn write_fn, voi
                 write_fn(user_data, 0, m->params[k], strlen(m->params[k]));
             }
             if (m->is_variadic) {
-                write_fn(user_data, 0, m->param_count > 0u ? ",..." : "...", m->param_count > 0u ? 4u : 3u);
+                if (m->param_count > 0u) write_fn(user_data, 0, ",", 1u);
+                if (strcmp(m->va_name, "__VA_ARGS__") != 0) write_fn(user_data, 0, m->va_name, strlen(m->va_name));
+                write_fn(user_data, 0, "...", 3u);
             }
             write_fn(user_data, 0, ")", 1u);
         }

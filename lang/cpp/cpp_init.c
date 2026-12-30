@@ -330,14 +330,23 @@ int cx_has_default_init(const wasmicc_cx_type *t)
     return is_class_type(t) && (t->cls->has_user_ctor || t->cls->def_ctor_sym != NULL);
 }
 
+static int class_is_plain(const wasmicc_cx_type *t);
+
 /* Says whether values of type t can be stored without running constructors. */
 int cx_type_is_plain(const wasmicc_cx_type *t)
 {
-    size_t i;
+    int known;
     while (t != NULL && t->kind == WASMICC_CX_ARRAY) t = t->elem;
     if (!cx_type_is_record(t)) return 1;
     if (t->unqual_self != NULL) t = t->unqual_self;
     if (t->cls == NULL) return 1;
+    if (cx_known_fact(t, CXFACT_PLAIN, &known)) return known;
+    return cx_keep_fact(t, CXFACT_PLAIN, class_is_plain(t));
+}
+
+static int class_is_plain(const wasmicc_cx_type *t)
+{
+    size_t i;
     if (t->cls->has_user_ctor || t->cls->has_vtable || cx_type_is_nontrivial(t)) return 0;
     if (t->cls->base_class != NULL && !cx_type_is_plain(t->cls->base_class)) return 0;
     for (i = 0u; i < t->cls->member_count; ++i) {
@@ -369,15 +378,6 @@ typedef struct int_range {
 static int_range range_of(const wasmicc_cx_type *ty)
 {
     int_range r;
-    size_t i;
-    if (ty->kind == WASMICC_CX_ENUM && !ty->is_fixed_enum) {
-        r.bits = 32u;
-        r.is_signed = 0;
-        for (i = 0u; i < ty->enum_count; ++i) {
-            if (ty->enum_vals[i] < 0) r.is_signed = 1;
-        }
-        return r;
-    }
     if (ty->kind == WASMICC_CX_ENUM) ty = ty->enum_underlying;
     r.bits = ty->kind == WASMICC_CX_BOOL ? 1u : ty->c_type->size * 8u;
     r.is_signed = wasmicc_cx_type_is_signed(ty);
@@ -432,7 +432,7 @@ static int narrows(cx_parser *p, const wasmicc_cx_type *ty, const wasmicc_cx_exp
     bits = cx_bitfield_of(e);
     if (bits != NULL && bits->bit_width < from.bits) from.bits = bits->bit_width;
     if (from.is_signed == to.is_signed ? from.bits <= to.bits : to.is_signed && from.bits < to.bits) return 0;
-    if (st->kind == WASMICC_CX_ENUM && !st->is_fixed_enum && ty->kind == WASMICC_CX_INT) return 0; /* a promotion */
+    if (st->kind == WASMICC_CX_ENUM && !st->is_fixed_enum && ty->kind == wasmicc_cx_type_promote(st)->kind) return 0;
     return cx_eval_number(e, &val, &real) != 1 || !range_holds(to, val, wasmicc_cx_type_is_signed(st));
 }
 
@@ -734,7 +734,15 @@ const wasmicc_cx_type *cx_complete_array(
     if (acnt == 1u && is_string_for(args[0], ty)) {
         n = args[0]->type->array_len;
     } else {
-        for (; next < acnt; ++n) skip_part(p, ty->elem, args, acnt, &next);
+        while (next < acnt) {
+            const size_t at = next;
+            skip_part(p, ty->elem, args, acnt, &next);
+            if (next == at) {
+                cx_error_types(p, args[at]->span, "too many values for '%1'", NULL, ty, NULL);
+                break;
+            }
+            n++;
+        }
     }
     return wasmicc_cx_type_array(p->arena, ty->elem, (uint32_t)n);
 }
@@ -894,7 +902,25 @@ static int has_own_default_ctor(const wasmicc_cx_class_info *ci)
     return 0;
 }
 
+static void init_class_inside(
+    cx_parser *p, const cx_stmt_list *out, wasmicc_cx_expr *obj,
+    wasmicc_cx_expr **args, size_t acnt, cx_init_form form, wasmicc_span sp);
+
+/* Initialises a class object, and reports one that needs another of its kind first, without end. */
 static void init_class(
+    cx_parser *p, const cx_stmt_list *out, wasmicc_cx_expr *obj,
+    wasmicc_cx_expr **args, size_t acnt, cx_init_form form, wasmicc_span sp)
+{
+    if (p->init_depth >= CX_INIT_DEPTH_MAX) {
+        cx_error_types(p, sp, "making '%1' from these values never ends", NULL, obj->type, NULL);
+        return;
+    }
+    p->init_depth++;
+    init_class_inside(p, out, obj, args, acnt, form, sp);
+    p->init_depth--;
+}
+
+static void init_class_inside(
     cx_parser *p, const cx_stmt_list *out, wasmicc_cx_expr *obj,
     wasmicc_cx_expr **args, size_t acnt, cx_init_form form, wasmicc_span sp)
 {
@@ -932,7 +958,9 @@ static void init_class(
         if (next < acnt) cx_error_types(p, args[next]->span, "too many values for '%1'", NULL, uty, NULL);
         return;
     }
-    cm = cx_select_class_ctor_ex(p, ty, &args, &acnt, allow_explicit, sp);
+    /* "T a = b" converts b once, so the constructor must take b as it is */
+    cm = cx_select_class_ctor_ex(
+        p, ty, &args, &acnt, allow_explicit, form == CXINIT_COPY && acnt == 1u && !from_same && is_class_type(args[0]->type), sp);
     if (from_same && form == CXINIT_COPY && (cm == NULL || cm->type == NULL || cm->type->param_count == 0u ||
                                              wasmicc_cx_type_equal_unqual(wasmicc_cx_type_strip_ref(cm->type->params[0]), uty))) {
         cx_warn_sliced(p, uty, args[0]);
@@ -1176,6 +1204,9 @@ wasmicc_cx_expr *cx_init_static(
     ty = wasmicc_cx_type_unqual(p->arena, sym->type);
     if (is_int_or_enum(ty) && cx_eval_int(cx_make_cast(p, ty, e->as.binary.rhs, sp), &val)) {
         e->as.binary.rhs = cx_int_lit(p, val, ty, sp);
+    } else if ((ty->kind == WASMICC_CX_PTR || ty->kind == WASMICC_CX_NULLPTR || ty->kind == WASMICC_CX_MEMPTR) &&
+               cx_eval_int(e->as.binary.rhs, &val)) { /* null, or the place of a member */
+        e->as.binary.rhs = cx_make_cast(p, ty, cx_int_lit(p, val, wasmicc_cx_type_prim(WASMICC_CX_INT), sp), sp);
     } else if (ty->kind == WASMICC_CX_BOOL || !cx_is_static_init_const(e->as.binary.rhs)) {
         return NULL;
     }
@@ -1222,6 +1253,13 @@ wasmicc_cx_expr *cx_list_value(cx_parser *p, const wasmicc_cx_expr *list, wasmic
     return none;
 }
 
+static int is_in_function(const cx_parser *p)
+{
+    const cx_scope *s = p->scope;
+    while (s != NULL && s->kind != CXSCOPE_FUNC) s = s->parent;
+    return s != NULL;
+}
+
 /* Works out a declared type that depends on the initialiser: auto, T without arguments or T[]. */
 static const wasmicc_cx_type *deduce_decl_type(
     cx_parser *p, const cx_decl_specs *ds, const wasmicc_cx_type *ty,
@@ -1250,7 +1288,9 @@ static const wasmicc_cx_type *deduce_decl_type(
         list->as.braced_init.elems = args;
         list->as.braced_init.elem_count = *io_acnt;
         args = (wasmicc_cx_expr **)wasmicc_arena_alloc(p->arena, sizeof(wasmicc_cx_expr *));
+        p->in_static_list = ds->is_static || !is_in_function(p);
         args[0] = cx_list_value(p, list, sp);
+        p->in_static_list = 0;
         *io_args = args;
         *io_acnt = 1u;
         *io_form = CXINIT_COPY;
@@ -1310,6 +1350,12 @@ wasmicc_cx_expr *cx_record_constant(
     return cx_int_lit(p, sym->const_int_val, wasmicc_cx_type_unqual(p->arena, sym->type), sp);
 }
 
+static void name_static_array(cx_parser *p, wasmicc_cx_sym *sym, wasmicc_cx_expr *init, wasmicc_span sp)
+{
+    sym->mangled_name = cx_fmt_temp_name(p, "__wasmicc_list_", p->temp_counter++);
+    cx_add_static_object(p, sym, init, sp);
+}
+
 /* Makes constant data into the list of values of an object of type ty; NULL when static data cannot hold it. */
 static wasmicc_cx_expr *data_list(cx_parser *p, const wasmicc_cx_type *ty, const wasmicc_cx_const_data *d, wasmicc_span sp)
 {
@@ -1327,6 +1373,11 @@ static wasmicc_cx_expr *data_list(cx_parser *p, const wasmicc_cx_type *ty, const
             const wasmicc_cx_const_ref *ref = &d->refs[r++];
             it->target_type = ptr;
             if (ref->sym != NULL) {
+                if (ref->sym->is_list_array && ref->sym->kind != WASMICC_CXSYM_GLOBAL) {
+                    wasmicc_cx_expr *values = data_list(p, ref->sym->type, ref->sym->const_data, sp);
+                    if (values == NULL) return NULL;
+                    name_static_array(p, (wasmicc_cx_sym *)ref->sym, values, sp);
+                }
                 if (ref->sym->kind != WASMICC_CXSYM_FUNC && ref->sym->kind != WASMICC_CXSYM_GLOBAL) return NULL;
                 it->value = cx_ident_of(p, (wasmicc_cx_sym *)ref->sym, sp);
                 it->is_address = 1;
@@ -1351,16 +1402,35 @@ static wasmicc_cx_expr *data_list(cx_parser *p, const wasmicc_cx_type *ty, const
     return il;
 }
 
+/* Gives the arrays behind the lists of a static object static storage, and destroys them at exit. */
+static void settle_lists(cx_parser *p, const cx_stmt_list *out, wasmicc_span sp)
+{
+    cx_static_array *a = p->static_arrays;
+    p->static_arrays = NULL;
+    for (; a != NULL; a = a->next) {
+        if (a->sym->kind != WASMICC_CXSYM_GLOBAL) name_static_array(p, a->sym, NULL, sp);
+        a->decl->kind = WASMICC_CXSTMT_EMPTY;
+        cx_register_exit_dtor(p, out, a->sym, sp);
+    }
+}
+
 /* Turns the code that initialises a static object into data when its value is constant. */
 static void settle_static(
     cx_parser *p, wasmicc_cx_sym *sym, wasmicc_cx_expr **io_init, const cx_stmt_list *out, size_t mark, wasmicc_span sp)
 {
     const wasmicc_cx_const_data *d = sym->const_data;
     wasmicc_cx_expr *il;
-    if (*out->cnt == 0u || p->full_temp_count != mark) return;
-    if (d == NULL) d = cx_eval_data(p, sym, *io_init, *out->stmts, *out->cnt);
+    if (*out->cnt == 0u) {
+        if (d == NULL && !sym->has_const_int && sym->type->is_const && *io_init != NULL) {
+            sym->start_data = cx_eval_data(p, sym, *io_init, NULL, 0u, 1);
+        }
+        return;
+    }
+    if (p->full_temp_count != mark) return;
+    if (d == NULL) d = cx_eval_data(p, sym, *io_init, *out->stmts, *out->cnt, 1);
     il = d != NULL ? data_list(p, sym->type, d, sp) : NULL;
     if (il == NULL) return;
+    if (sym->type->is_const) sym->start_data = d;
     *io_init = il;
     *out->cnt = 0u;
 }
@@ -1400,13 +1470,16 @@ void cx_init_local_static(
     body.stmts = &stmts;
     body.cnt = &cnt;
     body.cap = &cap;
+    p->in_static_list = cx_holds_list(sym->type);
     init = cx_init_static(p, &body, sym, args, acnt, form, sp);
+    p->in_static_list = 0;
     init = cx_record_constant(p, sym, init, &body, 0u, sp);
     settle_static(p, sym, &init, &body, mark, sp);
+    settle_lists(p, &body, sp);
     sym->mangled_name = cx_fmt_temp_name(p, "__wasmicc_lstat_", p->temp_counter++);
     cx_add_static_object(p, sym, init, sp); /* not a C local: lambdas and local classes inside can use it */
-    if (cnt == 0u && !wasmicc_cx_type_has_dtor(sym->type)) return;
     cx_register_exit_dtor(p, &body, sym, sp);
+    if (cnt == 0u) return;
     cx_finish_temps(p, mark, &body, 0u, sp);
     guard = cx_new_local(p, "_guard_", wasmicc_cx_type_prim(WASMICC_CX_CHAR));
     guard->is_static = 1;
@@ -1472,9 +1545,12 @@ void cx_define_global(
     out.stmts = &blk->as.block.stmts;
     out.cnt = &blk->as.block.count;
     out.cap = &cap;
+    p->in_static_list = cx_holds_list(sym->type);
     d->init = cx_init_static(p, &out, sym, args, acnt, form, sp);
+    p->in_static_list = 0;
     d->init = cx_record_constant(p, sym, d->init, &out, 0u, sp);
     settle_static(p, sym, &d->init, &out, mark, sp);
+    settle_lists(p, &out, sp);
     cx_register_exit_dtor(p, &out, sym, sp);
     cx_finish_temps(p, mark, &out, 0u, sp);
     if (blk->as.block.count == 0u) return;
@@ -1601,6 +1677,7 @@ wasmicc_cx_expr *cx_build_initializer_list_expr(
     cx_stmt_list out;
     wasmicc_cx_sym *list = cx_new_local(p, "_il_o", list_ty);
     const wasmicc_cx_type *saved_class = p->cur_class;
+    const int is_static = p->in_static_list;
     out.stmts = &stmts;
     out.cnt = &cnt;
     out.cap = &cap;
@@ -1608,12 +1685,23 @@ wasmicc_cx_expr *cx_build_initializer_list_expr(
         const wasmicc_cx_type *arr_ty = wasmicc_cx_type_array(p->arena, elem_ty, (uint32_t)ecnt);
         wasmicc_cx_sym *arr = cx_new_local(p, "_il_a", arr_ty);
         append(p, &out, cx_var_decl(p, arr, NULL, sp));
-        if (cx_type_is_record(elem_ty) || elem_ty->kind == WASMICC_CX_ARRAY) {
+        if (is_static) {
+            cx_static_array *node = (cx_static_array *)wasmicc_arena_alloc(p->arena, sizeof(cx_static_array));
+            arr->is_list_array = 1;
+            node->sym = arr;
+            node->decl = stmts[0];
+            node->next = p->static_arrays;
+            p->static_arrays = node;
+        }
+        if (is_static || cx_type_is_record(elem_ty) || elem_ty->kind == WASMICC_CX_ARRAY) {
+            p->in_static_list = is_static && cx_holds_list(elem_ty);
             for (k = 0u; k < ecnt; ++k) {
                 wasmicc_cx_expr *v = elems[k];
+                if (wasmicc_cx_type_is_scalar(elem_ty)) cx_check_narrowing(p, elem_ty, v);
                 cx_init_object(p, &out, element_at(p, cx_ident_of(p, arr, sp), k, sp), &v, 1u, CXINIT_COPY, v->span);
             }
-            if (wasmicc_cx_type_has_dtor(arr_ty)) own_temp(p, arr, stmts[0], sp);
+            p->in_static_list = is_static;
+            if (!is_static && wasmicc_cx_type_has_dtor(arr_ty)) own_temp(p, arr, stmts[0], sp);
         } else {
             wasmicc_cx_expr *il = empty_list(p, arr_ty, sp);
             wasmicc_cx_init_item *items = (wasmicc_cx_init_item *)wasmicc_arena_calloc(

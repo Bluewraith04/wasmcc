@@ -121,10 +121,16 @@ struct cx_template_def {
     int is_outside; /* the definition of a member template, written outside the class */
     cx_template_def *outside; /* such definitions, kept by the first member of that name */
     cx_template_def *guides; /* the deduction guides of a class template */
+    struct cx_tmpl_sig *sigs; /* what deduction reads from the declaration, for each list of explicit arguments */
+    cx_tmpl_inst *misfits;    /* arguments that do not fit the declaration */
+    size_t misfit_count;
+    size_t misfit_cap;
+    size_t misfit_epoch;      /* the call that they were found for */
 };
 
 #define CX_INST_DEPTH_MAX 256u
 #define CX_INST_CHAIN_MAX 1024u /* like Clang's limit */
+#define CX_INIT_DEPTH_MAX 200u
 #define CX_NESTING_MAX 800u     /* fits in the stack that browsers give */
 #define CX_ATEXIT_NAME "__wasmicc_atexit" /* the linked name of atexit in C++, which has no limit */
 
@@ -187,6 +193,7 @@ typedef enum cx_init_form {
 
 /* Where to parse a default argument or default member initialiser again. */
 typedef struct cx_deferred {
+    int is_open; /* it is being parsed */
     size_t pos;
     struct cx_scope *scope;
     cx_namespace *ns;
@@ -213,14 +220,63 @@ typedef struct cx_started_var {
 } cx_started_var;
 
 /* A label or goto of a function. */
+/* Facts about a class that depend on all classes inside it. */
+typedef enum cx_fact {
+    CXFACT_COPIES = 0,       /* copying runs code */
+    CXFACT_MOVES,            /* moving runs code */
+    CXFACT_COPY_ASSIGNS,     /* copy assignment runs code */
+    CXFACT_MOVE_ASSIGNS,     /* move assignment runs code */
+    CXFACT_PLAIN_DEFAULT,    /* making one without arguments runs no code */
+    CXFACT_PLAIN,            /* it can be stored without running constructors */
+    CXFACT_NO_DEFAULT,       /* it cannot be made without arguments */
+    CXFACT_DESTRUCTIBLE,
+    CXFACT_PLAIN_DESTROY,    /* destroying it runs no code */
+    CXFACT_TRIVIALLY_COPYABLE,
+    CXFACT_STANDARD_LAYOUT,
+    CXFACT_LITERAL,
+    CXFACT_CONSTEXPR_CTOR,
+    CXFACT_UNIQUE_BYTES,
+    CXFACT_PARTS_DIE,        /* its destructor can destroy its base class and members */
+    CXFACT_HOLDS_LIST,       /* an aggregate with an initializer list inside */
+    CXFACT_PLAIN_COPY        /* the first of four, one for each cx_special_op */
+} cx_fact;
+
+/* An array behind an initializer list with static storage, and its declaration. */
+typedef struct cx_static_array {
+    wasmicc_cx_sym *sym;
+    wasmicc_cx_stmt *decl;
+    struct cx_static_array *next;
+} cx_static_array;
+
 typedef struct cx_jump_point {
+    size_t *alive;         /* how many objects each scope from here to the function had to destroy */
+    wasmicc_cx_stmt *jump; /* the block of a goto, which gets the destructors once its label is known */
     const char *name;
     size_t pos;
     const struct cx_scope *scope;
     wasmicc_span span;
 } cx_jump_point;
 
+/* A member pointer &rec::name that was read before the end of class rec. */
+typedef struct cx_open_offset {
+    wasmicc_cx_expr *expr;
+    const wasmicc_cx_type *rec;
+    const char *name;
+    struct cx_open_offset *next;
+} cx_open_offset;
+
+typedef enum cx_name_list { CXNAMES_SYMS, CXNAMES_TAGS, CXNAMES_TEMPLATES, CXNAMES_COUNT } cx_name_list;
+
+/* Finds the entries of a long list by name; an entry counts from 1, and 0 means none. */
+typedef struct cx_name_index {
+    uint32_t *slots;  /* the newest entry with each name */
+    size_t slot_count; /* a power of two */
+    uint32_t *before; /* for each entry, the one before it with the same name */
+    size_t before_cap;
+} cx_name_index;
+
 typedef struct cx_scope {
+    cx_name_index *index[CXNAMES_COUNT]; /* NULL while a list is short */
     cx_scope_kind kind;
     int is_tparams; /* holds the arguments of a template */
     const wasmicc_cx_type *class_scope;
@@ -242,9 +298,6 @@ typedef struct cx_scope {
     cx_dtor_var *dtor_vars;
     size_t dtor_count;
     size_t dtor_cap;
-    const char **labels;
-    size_t label_count;
-    size_t label_cap;
     int64_t *cases; /* the values that the switch of this scope has */
     size_t case_count;
     size_t case_cap;
@@ -345,6 +398,10 @@ typedef struct cx_parser {
     size_t explicit_inst_cap;
     int alloc_fns_declared;
     wasmicc_cx_sym *sym_atexit;
+    int in_static_list; /* initializer lists made now belong to an object with static storage */
+    cx_static_array *static_arrays; /* the arrays behind those lists */
+    cx_open_offset *open_offsets;
+    size_t open_offset_count; /* made so far */
     cx_temp_item *full_temps;
     size_t full_temp_count;
     size_t full_temp_cap;
@@ -360,6 +417,9 @@ typedef struct cx_parser {
     size_t inst_depth;
     size_t inst_chain;   /* the chain of the body being read */
     size_t deduce_depth; /* deductions waiting for an inner one */
+    size_t deduce_epoch; /* counts the outermost ones */
+    const cx_template_def *sig_td; /* the function template whose declaration is being read, which cannot name itself */
+    size_t init_depth;   /* objects being initialised inside each other */
     size_t nesting;      /* the blocks, statements and expressions being read, in all templates together */
     int is_too_deep;     /* one of these was reported, so later errors would only follow from it */
     cx_eval_stop eval_stop; /* from the last expression that had to be constant */
@@ -401,6 +461,9 @@ typedef struct cx_attrs {
     const char *import_module;
     const char *import_name;
     int is_noreturn;
+    int is_constructor; /* runs before main */
+    int is_packed;
+    uint32_t align;     /* from aligned(n), or 0 */
 } cx_attrs;
 
 typedef struct cx_decl_specs {
@@ -537,6 +600,9 @@ typedef struct cx_inst_ctx {
     int pack_elem_cursor;
     cx_outside_kind in_outside;
     int holds_access;
+    int in_static_list;
+    cx_static_array *static_arrays;
+    const cx_template_def *sig_td;
 } cx_inst_ctx;
 
 /* Array length index of a bound that uses template parameters but cannot be deduced. */
@@ -722,6 +788,9 @@ void cx_check_operator_template(cx_parser *p, const char *name, size_t name_at, 
 int cx_check_template_again(cx_parser *p, const cx_scope *s, const cx_template_def *td);
 
 /* cpp_lookup.c */
+cx_template_def *cx_visible_tmpls(cx_parser *p, cx_template_def *list);
+const wasmicc_cx_member *cx_find_plain_member(
+    const wasmicc_cx_type *rec, const char *name, const wasmicc_cx_type **out_owner, wasmicc_cx_access *out_access);
 void cx_push_scope_kind(cx_parser *p, cx_scope_kind kind);
 void cx_push_scope(cx_parser *p);
 void cx_pop_scope(cx_parser *p);
@@ -829,7 +898,7 @@ int cx_range_names_tparam(const cx_parser *p, size_t start, size_t end);
 /* cpp_constexpr.c */
 const wasmicc_cx_const_data *cx_eval_data(
     cx_parser *p, wasmicc_cx_sym *sym, const wasmicc_cx_expr *init,
-    wasmicc_cx_stmt *const *stmts, size_t stmt_count);
+    wasmicc_cx_stmt *const *stmts, size_t stmt_count, int is_start);
 int cx_eval_object(
     cx_parser *p, wasmicc_cx_sym *sym, const wasmicc_cx_expr *init,
     wasmicc_cx_stmt *const *stmts, size_t stmt_count);
@@ -851,7 +920,7 @@ void cx_error_no_ctor(
     cx_parser *p, const wasmicc_cx_type *rec, wasmicc_cx_expr *const *args, size_t acnt, int allow_explicit, wasmicc_span sp);
 wasmicc_cx_member *cx_select_class_ctor_ex(
     cx_parser *p, const wasmicc_cx_type *rec, wasmicc_cx_expr ***io_args, size_t *io_acnt,
-    int allow_explicit, wasmicc_span sp);
+    int allow_explicit, int std_only, wasmicc_span sp);
 wasmicc_cx_member *cx_find_list_ctor(
     cx_parser *p, const wasmicc_cx_type *rec, wasmicc_cx_expr **args, size_t acnt,
     int allow_explicit, const wasmicc_cx_type **out_elem, wasmicc_span sp);
@@ -987,6 +1056,8 @@ int cx_type_strict_equal(const wasmicc_cx_type *a, const wasmicc_cx_type *b);
 int cx_is_trivially_destructible_ty(const wasmicc_cx_type *t);
 int cx_is_own_field(const wasmicc_cx_type *t, const wasmicc_cx_member *m);
 int cx_default_is_trivial(const wasmicc_cx_type *t);
+int cx_known_fact(const wasmicc_cx_type *ty, int fact, int *out);
+int cx_keep_fact(const wasmicc_cx_type *ty, int fact, int value);
 int cx_is_trivially_copyable_ty(const wasmicc_cx_type *t);
 wasmicc_cx_member *cx_add_class_member(cx_parser *p, wasmicc_cx_class_info *ci);
 wasmicc_cx_expr *cx_emit_vptr_store_expr(
@@ -1033,6 +1104,8 @@ int cx_type_is_nontrivial(const wasmicc_cx_type *ty);
 int cx_is_bits(const wasmicc_cx_expr *place);
 int cx_check_pointee_size(cx_parser *p, const wasmicc_cx_type *t, wasmicc_span sp);
 wasmicc_cx_expr *cx_make_xvalue_wrap(cx_parser *p, wasmicc_cx_expr *lval, wasmicc_span sp);
+wasmicc_cx_expr *cx_object_of_rvalue(cx_parser *p, wasmicc_cx_expr *e, wasmicc_span sp);
+int cx_holds_list(const wasmicc_cx_type *ty);
 void cx_ensure_implicit_special_members(cx_parser *p, wasmicc_cx_type *rec, wasmicc_span sp);
 wasmicc_cx_member *cx_match_class_ctor_decl(const wasmicc_cx_type *rec, const wasmicc_cx_type *fty);
 wasmicc_cx_member *cx_match_class_method_decl(

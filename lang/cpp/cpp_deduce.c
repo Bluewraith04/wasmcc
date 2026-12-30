@@ -816,16 +816,55 @@ static int unify_call_arg(cx_unify *u, const wasmicc_cx_type *pat, const wasmicc
     return unify_param(u, pat, arg->type, cx_is_lvalue_expr(arg));
 }
 
+/* What deduction reads from the declaration of a function template. */
+typedef struct cx_tmpl_sig {
+    const wasmicc_cx_targ_desc *args; /* the explicit arguments */
+    size_t arg_count;
+    size_t epoch; /* the call that this holds for when the declaration did not fit, else 0 */
+    cx_declarator decl;
+    struct cx_tmpl_sig *next;
+} cx_tmpl_sig;
+
+/* Reads the declaration of td with these explicit arguments and unknown others, once for each list of them. */
+static const cx_declarator *read_signature(
+    cx_parser *p, cx_template_def *td, wasmicc_cx_targ_desc *ded, const wasmicc_cx_targ_desc *exp, size_t exp_cnt, wasmicc_span sp)
+{
+    cx_soft_ctx soft;
+    cx_decl_specs ds;
+    cx_tmpl_sig *sig;
+    int is_plain = 1, failed;
+    size_t k;
+    td = cx_tmpl_canon(td);
+    for (k = 0u; k < exp_cnt; ++k) is_plain &= !cx_targ_is_dependent(&exp[k]);
+    for (sig = is_plain ? td->sigs : NULL; sig != NULL; sig = sig->next) {
+        if (sig->epoch != 0u && (p->deduce_depth == 0u || sig->epoch != p->deduce_epoch)) continue;
+        if (cx_targs_equal(sig->args, sig->arg_count, exp, exp_cnt)) return &sig->decl;
+    }
+    sig = (cx_tmpl_sig *)wasmicc_arena_calloc(p->arena, 1u, sizeof(cx_tmpl_sig));
+    cx_soft_enter(p, &soft, CXSOFT_PLACEHOLDER);
+    (void)cx_push_placeholder_scope(p, td, td->params, td->param_count, ded, exp_cnt, sp);
+    cx_parse_tmpl_signature(p, td, &ds, &sig->decl, NULL, NULL);
+    failed = cx_soft_leave(p, &soft) || sig->decl.type == NULL || sig->decl.type->kind != WASMICC_CX_FUNC;
+    if (is_plain && (!failed || p->deduce_depth > 0u)) {
+        wasmicc_cx_targ_desc *kept = (wasmicc_cx_targ_desc *)wasmicc_arena_alloc(p->arena, (exp_cnt + 1u) * sizeof(*kept));
+        if (exp_cnt > 0u) memcpy(kept, exp, exp_cnt * sizeof(*kept));
+        sig->args = kept;
+        sig->arg_count = exp_cnt;
+        sig->epoch = failed ? p->deduce_epoch : 0u;
+        sig->next = td->sigs;
+        td->sigs = sig;
+    }
+    return &sig->decl;
+}
+
 int cx_deduce_func_template(
     cx_parser *p, cx_template_def *td,
     const wasmicc_cx_targ_desc *exp_args, size_t exp_cnt,
     wasmicc_cx_expr *const *raw_args, size_t raw_acnt,
     wasmicc_cx_targ_desc **out_args, size_t *out_cnt, cx_deduce_fail *why, wasmicc_span sp)
 {
-    cx_soft_ctx soft;
     cx_unify u;
-    cx_decl_specs ds;
-    cx_declarator decl;
+    const cx_declarator *decl;
     int *is_exp;
     size_t k, fixed, req = 0u;
     int has_pack, ok = 1;
@@ -842,33 +881,30 @@ int cx_deduce_func_template(
         return 0;
     }
 
-    cx_soft_enter(p, &soft, CXSOFT_PLACEHOLDER);
-    (void)cx_push_placeholder_scope(p, td, td->params, td->param_count, u.ded, exp_cnt, sp);
-    cx_parse_tmpl_signature(p, td, &ds, &decl, NULL, NULL);
-    (void)cx_soft_leave(p, &soft);
-    if (decl.type == NULL || decl.type->kind != WASMICC_CX_FUNC) return 0;
+    decl = read_signature(p, td, u.ded, exp_args, exp_cnt, sp);
+    if (decl->type == NULL || decl->type->kind != WASMICC_CX_FUNC) return 0;
 
-    has_pack = decl.pack_param_idx >= 0 && (size_t)decl.pack_param_idx < decl.type->param_count;
-    fixed = has_pack ? (size_t)decl.pack_param_idx : decl.type->param_count;
+    has_pack = decl->pack_param_idx >= 0 && (size_t)decl->pack_param_idx < decl->type->param_count;
+    fixed = has_pack ? (size_t)decl->pack_param_idx : decl->type->param_count;
     for (k = 0u; k < fixed; ++k) {
-        if (decl.default_args == NULL || decl.default_args[k] == NULL) req = k + 1u;
+        if (decl->default_args == NULL || decl->default_args[k] == NULL) req = k + 1u;
     }
-    if (raw_acnt < req || (!has_pack && !decl.type->is_variadic && raw_acnt > fixed)) {
+    if (raw_acnt < req || (!has_pack && !decl->type->is_variadic && raw_acnt > fixed)) {
         if (why != NULL) {
             why->kind = CXFAIL_COUNT;
             why->low = req;
             why->high = fixed;
-            why->is_open = has_pack || decl.type->is_variadic;
+            why->is_open = has_pack || decl->type->is_variadic;
         }
         return 0;
     }
 
     for (k = 0u; ok && k < raw_acnt && k < fixed; ++k) {
-        ok = unify_call_arg(&u, decl.type->params[k], raw_args[k]);
+        ok = unify_call_arg(&u, decl->type->params[k], raw_args[k]);
         if (!ok && why != NULL && why->kind != CXFAIL_CLASH) {
             why->kind = CXFAIL_ARG;
             why->at = k;
-            why->first = decl.type->params[k];
+            why->first = decl->type->params[k];
         }
     }
     if (ok && has_pack) {
@@ -878,7 +914,7 @@ int cx_deduce_func_template(
             p->arena, n + 1u, sizeof(wasmicc_cx_targ_desc));
         int *lvals = (int *)wasmicc_arena_calloc(p->arena, n + 1u, sizeof(int));
         memset(&pat, 0, sizeof(pat));
-        pat.type = decl.type->params[fixed];
+        pat.type = decl->type->params[fixed];
         pat.tparam_idx = -1;
         for (k = 0u; k < n; ++k) {
             const wasmicc_cx_expr *a = raw_args[fixed + k];

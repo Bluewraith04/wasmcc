@@ -1,4 +1,5 @@
 #include "driver/driver.h"
+#include "source/arena.h"
 #include "c_frontend.h"
 #if WASMICC_WITH_CPP
 #include "cpp_frontend.h"
@@ -204,6 +205,25 @@ static void embed_on_diag(
     g_diag_cnt++;
 }
 
+static int g_memory_is_full;
+
+/* Ends the compiler when memory is out; the page then asks wasmicc_memory_is_full. */
+static void stop_when_full(void)
+{
+    g_memory_is_full = 1;
+#if defined(__wasm__)
+    __builtin_trap();
+#else
+    abort();
+#endif
+}
+
+WASMICC_EXPORT("wasmicc_memory_is_full")
+int wasmicc_memory_is_full(void)
+{
+    return g_memory_is_full;
+}
+
 WASMICC_EXPORT("wasmicc_alloc")
 void *wasmicc_alloc(size_t n)
 {
@@ -338,6 +358,7 @@ int compile(const char *argv_nul_sep, size_t argv_len)
 #if WASMICC_WITH_CPP
     frontends[1] = wasmicc_cpp_frontend();
 #endif
+    wasmicc_arena_when_full(stop_when_full);
     rc = wasmicc_driver_run(&host, frontends, nfe, argc, argv);
     (void)append_buf(&g_diag_buf, &g_diag_len, &g_diag_cap, "]", 1u);
     return rc;

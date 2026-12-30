@@ -28,6 +28,7 @@ import { CPP_EXAMPLES } from "./cpp_corpus_examples.mjs";
 import { CPP_DSA } from "./cpp_corpus_dsa.mjs";
 import { CPP_NUMERIC } from "./cpp_corpus_numeric.mjs";
 import { CPP_STREAMS } from "./cpp_corpus_streams.mjs";
+import { CPP_SUITES } from "./cpp_corpus_suites.mjs";
 import { CLI_FEATURES } from "./feature_corpus_cli.mjs";
 import { WASMICC, WASMICCPP } from "../scripts/paths.mjs";
 
@@ -259,7 +260,7 @@ export async function runFeatureTests({ fail, filter = null, cppStage = null } =
         const { buildPacks } = await import("../scripts/build_packs.mjs");
         buildPacks();
     }
-    const cppChecks = [...CPP_FEATURES, ...CPP_NEGATIVE, ...CPP_TUTORIAL, ...CPP_EXAMPLES, ...CPP_DSA, ...CPP_NUMERIC, ...CPP_STREAMS];
+    const cppChecks = [...CPP_FEATURES, ...CPP_NEGATIVE, ...CPP_TUTORIAL, ...CPP_EXAMPLES, ...CPP_DSA, ...CPP_NUMERIC, ...CPP_STREAMS, ...CPP_SUITES];
     for (const tc of cppChecks) {
         if (!Number.isInteger(tc.stage)) fail(`C++ check '${tc.id}' has no stage, so --cpp-stage would skip it`);
     }

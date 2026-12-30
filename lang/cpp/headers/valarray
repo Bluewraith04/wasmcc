@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstddef>
 #include <initializer_list>
+#include <memory>
 #include <utility>
 
 namespace std {
@@ -39,13 +40,13 @@ class valarray {
     T *data_ = nullptr;
     size_t size_ = 0;
 
-    void make(size_t n) {
-        data_ = n > 0 ? new T[n]() : nullptr;
+    void take_room(size_t n) {
+        data_ = n > 0 ? allocator<T>().allocate(n) : nullptr;
         size_ = n;
     }
     template <typename Places> void copy_from(const T *data, const Places &at) {
-        make(at.size());
-        for (size_t i = 0; i < size_; ++i) data_[i] = data[at[i]];
+        take_room(at.size());
+        for (size_t i = 0; i < size_; ++i) ::new (static_cast<void *>(data_ + i)) T(data[at[i]]);
     }
     template <typename Part> valarray &assign_part(const Part &part) {
         valarray v(part);
@@ -64,10 +65,13 @@ public:
     using value_type = T;
 
     valarray() {}
-    explicit valarray(size_t n) { make(n); }
+    explicit valarray(size_t n) {
+        take_room(n);
+        for (size_t i = 0; i < n; ++i) ::new (static_cast<void *>(data_ + i)) T();
+    }
     valarray(const T &v, size_t n) {
-        make(n);
-        *this = v;
+        take_room(n);
+        for (size_t i = 0; i < n; ++i) ::new (static_cast<void *>(data_ + i)) T(v);
     }
     valarray(const T *from, size_t n) { copy_from(from, __wasmicc::slice_places{ slice(0, n, 1) }); }
     valarray(const valarray &o) : valarray(o.data_, o.size_) {}
@@ -77,7 +81,10 @@ public:
     valarray(const gslice_array<T> &part) { copy_from(part.data_, part.at_); }
     valarray(const mask_array<T> &part) { copy_from(part.data_, part.at_); }
     valarray(const indirect_array<T> &part) { copy_from(part.data_, part.at_); }
-    ~valarray() { delete[] data_; }
+    ~valarray() {
+        for (size_t i = size_; i > 0; --i) data_[i - 1].~T();
+        if (data_ != nullptr) allocator<T>().deallocate(data_, size_);
+    }
 
     valarray &operator=(const valarray &o) {
         if (this == &o) return *this;

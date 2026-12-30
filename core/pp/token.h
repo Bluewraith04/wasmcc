@@ -30,6 +30,7 @@ typedef struct wasmicc_tok {
     wasmicc_tok_kind kind;
     uint16_t subkind;
     uint8_t flags;
+    uint8_t pack; /* the largest member alignment that #pragma pack allows here, or 0 */
     wasmicc_span span;
     wasmicc_span macro_def_span;
     const char *text;

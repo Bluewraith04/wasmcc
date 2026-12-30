@@ -48,7 +48,8 @@ export async function verifyPack(pack, manifestEntry) {
 }
 
 /** What to say when the compiler itself failed; its instance cannot be used again. */
-function crashText(err) {
+function crashText(err, instance) {
+    if (instance && instance.exports.wasmicc_memory_is_full()) return "there is not enough memory to compile this program";
     const text = err && err.message ? err.message : String(err);
     return err instanceof RangeError || /stack/i.test(text)
         ? "the compiler ran out of stack space: the program is nested too deeply"
@@ -130,7 +131,7 @@ function createInProcessEngine(mod) {
                 return compileWith(instance, userFiles, args);
             } catch (err) {
                 inst = null;
-                throw new Error(crashText(err));
+                throw new Error(crashText(err, instance));
             }
         },
         terminate() {},
@@ -190,8 +191,9 @@ self.onmessage = async (e) => {
             self.postMessage({ id: m.id, ok: true, res: { ok: rc === 0, rc, wasm, diags, stderr } }, [wasm.buffer]);
         }
     } catch (err) {
+        const used = inst;
         if (m.type === "compile") inst = null;
-        self.postMessage({ id: m.id, ok: false, error: m.type === "compile" ? crashText(err) : String(err && err.message ? err.message : err) });
+        self.postMessage({ id: m.id, ok: false, error: m.type === "compile" ? crashText(err, used) : String(err && err.message ? err.message : err) });
     }
 };`;
     const url = URL.createObjectURL(new Blob([workerSrc], { type: "text/javascript" }));

@@ -19,6 +19,7 @@ typedef struct wasmicc_c_tag_node {
 typedef struct wasmicc_c_scope {
     wasmicc_c_sym_node *syms;
     wasmicc_c_tag_node *tags;
+    const wasmicc_c_sym *vla; /* the variable-length array declared last that is still in scope */
     struct wasmicc_c_scope *parent;
 } wasmicc_c_scope;
 
@@ -26,6 +27,7 @@ typedef struct wasmicc_c_attrs {
     const char *export_name;
     const char *import_module;
     const char *import_name;
+    int is_constructor;
 } wasmicc_c_attrs;
 
 typedef struct wasmicc_c_parser {
@@ -51,6 +53,14 @@ typedef struct wasmicc_c_parser {
     int suffix_depth; /* > 0 while parsing inner array dimensions */
     int last_spec_const; /* last specifier list contained 'const' */
     int last_spec_auto;  /* C23 auto with no type specifier */
+    wasmicc_c_attrs *decl_attrs; /* where the attributes among the specifiers of a declaration go, else NULL */
+    const wasmicc_c_type *switch_type; /* what the case values of the switch around are converted to */
+    uint32_t attr_align;         /* from aligned(n), until a declaration takes it */
+    int attr_packed;
+    wasmicc_c_expr *param_len; /* the length in the array parameter being parsed */
+    wasmicc_c_decl **decls;
+    size_t decl_count;
+    size_t decl_cap;
 } wasmicc_c_parser;
 
 /* ---------- Token helpers ---------- */
@@ -211,6 +221,7 @@ static void push_scope(wasmicc_c_parser *p)
     wasmicc_c_scope *s = (wasmicc_c_scope *)wasmicc_arena_calloc(p->arena, 1u, sizeof(wasmicc_c_scope));
     if (s != NULL) {
         s->parent = p->scope;
+        s->vla = p->scope != NULL ? p->scope->vla : NULL;
         p->scope = s;
     }
 }
@@ -367,6 +378,41 @@ static wasmicc_c_sym *lookup_sym_local(const wasmicc_c_parser *p, const char *na
     return NULL;
 }
 
+/* Finds name among the file-scope declarations. */
+static wasmicc_c_sym *lookup_sym_file(const wasmicc_c_parser *p, const char *name)
+{
+    const wasmicc_c_scope *s = p->scope;
+    const wasmicc_c_sym_node *n;
+    while (s != NULL && s->parent != NULL) s = s->parent;
+    for (n = s != NULL ? s->syms : NULL; n != NULL; n = n->next) {
+        if (n->sym != NULL && n->sym->name != NULL && strcmp(n->sym->name, name) == 0) return n->sym;
+    }
+    return NULL;
+}
+
+/* Makes sym visible in the current scope. */
+static void link_sym(wasmicc_c_parser *p, wasmicc_c_sym *sym)
+{
+    wasmicc_c_sym_node *node = (wasmicc_c_sym_node *)wasmicc_arena_alloc(p->arena, sizeof(wasmicc_c_sym_node));
+    if (sym == NULL || node == NULL) return;
+    node->sym = sym;
+    node->next = p->scope->syms;
+    p->scope->syms = node;
+}
+
+/* Adds a new file-scope declaration to the result. */
+static wasmicc_c_decl *add_decl(wasmicc_c_parser *p, wasmicc_c_decl_kind kind, wasmicc_c_sym *sym, wasmicc_span span)
+{
+    wasmicc_c_decl *d = (wasmicc_c_decl *)wasmicc_arena_calloc(p->arena, 1u, sizeof(wasmicc_c_decl));
+    d->kind = kind;
+    d->sym = sym;
+    d->span = span;
+    p->decls = (wasmicc_c_decl **)wasmicc_arena_grow(
+        p->arena, p->decls, p->decl_count, &p->decl_cap, sizeof(wasmicc_c_decl *), 16u);
+    p->decls[p->decl_count++] = d;
+    return d;
+}
+
 static wasmicc_c_sym *insert_sym(
     wasmicc_c_parser *p,
     const char *name,
@@ -424,14 +470,14 @@ static wasmicc_c_type *lookup_tag(const wasmicc_c_parser *p, const char *name)
     return NULL;
 }
 
-static void insert_tag(wasmicc_c_parser *p, const char *name, wasmicc_c_type *ty)
+static void insert_tag(wasmicc_c_parser *p, const char *name, const wasmicc_c_type *ty)
 {
     wasmicc_c_tag_node *n = (wasmicc_c_tag_node *)wasmicc_arena_alloc(p->arena, sizeof(wasmicc_c_tag_node));
     if (n == NULL) {
         return;
     }
     n->name = name;
-    n->type = ty;
+    n->type = (wasmicc_c_type *)ty; /* only structs and unions are completed later */
     n->next = p->scope->tags;
     p->scope->tags = n;
 }
@@ -538,8 +584,68 @@ static char *unquote_str(wasmicc_arena *arena, const wasmicc_tok *t)
     return wasmicc_arena_strndup(arena, t->text + 1u, t->text_len - 2u);
 }
 
+static wasmicc_c_expr *parse_assign(wasmicc_c_parser *p);
+
+/* Says whether an attribute's name, without the __ around it, is name. */
+static int attr_is(const wasmicc_tok *t, const char *name)
+{
+    size_t len = t->text_len;
+    const char *s = t->text;
+    if (t->kind != WASMICC_TOK_IDENT && t->kind != WASMICC_TOK_KEYWORD) return 0;
+    if (len > 4u && strncmp(s, "__", 2) == 0 && strncmp(s + len - 2u, "__", 2) == 0) {
+        s += 2;
+        len -= 4u;
+    }
+    return strlen(name) == len && strncmp(s, name, len) == 0;
+}
+
+/* Reports an attribute that changes what the program means and is not supported; others may be ignored. */
+static void check_attribute(wasmicc_c_parser *p, const wasmicc_tok *t)
+{
+    static const char *const names[] = {
+        "vector_size", "ext_vector_type", "mode", "scalar_storage_order", "alias", "weakref", "ifunc",
+        "cleanup", "destructor", "transparent_union", "naked"
+    };
+    size_t i;
+    for (i = 0u; i < sizeof(names) / sizeof(names[0]); ++i) {
+        if (attr_is(t, names[i])) {
+            static const char start[] = "unsupported attribute: ";
+            const size_t len = strlen(names[i]);
+            char *msg = (char *)wasmicc_arena_alloc(p->arena, sizeof(start) + len);
+            memcpy(msg, start, sizeof(start) - 1u);
+            memcpy(msg + sizeof(start) - 1u, names[i], len + 1u);
+            error_at(p, t->span, msg, NULL);
+        }
+    }
+}
+
+/* Reads the argument of aligned(n); aligned alone asks for the largest useful alignment. */
+static void parse_aligned(wasmicc_c_parser *p)
+{
+    int64_t n = 16;
+    if (at_punct(p, WASMICC_CPUNCT_LPAREN)) {
+        const wasmicc_tok *at = peek_at(p, 1u);
+        advance(p);
+        if (!wasmicc_c_eval_int(parse_assign(p), &n) || n <= 0 || n > 65536 || (n & (n - 1)) != 0) {
+            error_at(p, at->span, "the alignment must be a power of two", NULL);
+            n = 1;
+        }
+        match_punct(p, WASMICC_CPUNCT_RPAREN);
+    }
+    if ((uint32_t)n > p->attr_align) p->attr_align = (uint32_t)n;
+}
+
+/* The larger of align and what the attributes read so far ask for, which are used up. */
+static uint32_t take_attr_align(wasmicc_c_parser *p, uint32_t align)
+{
+    const uint32_t a = p->attr_align;
+    p->attr_align = 0u;
+    return a > align ? a : align;
+}
+
 static void parse_attributes(wasmicc_c_parser *p, wasmicc_c_attrs *attrs)
 {
+    if (attrs == NULL) attrs = p->decl_attrs;
     for (;;) {
         if (peek(p)->kind == WASMICC_TOK_IDENT && strcmp(peek(p)->text, "__attribute__") == 0) {
             advance(p);
@@ -555,6 +661,15 @@ static void parse_attributes(wasmicc_c_parser *p, wasmicc_c_attrs *attrs)
                     (strcmp(attr_name->text, "weak") == 0 || strcmp(attr_name->text, "__weak__") == 0)) {
                     p->cur_is_weak = 1;
                 }
+                if (attr_is(attr_name, "noreturn")) p->cur_is_noreturn = 1;
+                if (attr_is(attr_name, "packed")) p->attr_packed = 1;
+                if (attr_is(attr_name, "constructor") && attrs != NULL) attrs->is_constructor = 1;
+                if (attr_is(attr_name, "aligned")) {
+                    parse_aligned(p);
+                    match_punct(p, WASMICC_CPUNCT_COMMA);
+                    continue;
+                }
+                check_attribute(p, attr_name);
                 if (match_punct(p, WASMICC_CPUNCT_LPAREN)) {
                     const wasmicc_tok *arg = peek(p);
                     if (attrs != NULL && attr_name->kind == WASMICC_TOK_IDENT && arg->kind == WASMICC_TOK_STR_LIT) {
@@ -566,8 +681,13 @@ static void parse_attributes(wasmicc_c_parser *p, wasmicc_c_attrs *attrs)
                             attrs->import_name = unquote_str(p->arena, arg);
                         }
                     }
-                    while (!at_eof(p) && !at_punct(p, WASMICC_CPUNCT_RPAREN)) {
-                        advance(p);
+                    {
+                        int depth = 0;
+                        while (!at_eof(p) && (depth > 0 || !at_punct(p, WASMICC_CPUNCT_RPAREN))) {
+                            if (at_punct(p, WASMICC_CPUNCT_LPAREN)) depth++;
+                            if (at_punct(p, WASMICC_CPUNCT_RPAREN)) depth--;
+                            advance(p);
+                        }
                     }
                     match_punct(p, WASMICC_CPUNCT_RPAREN);
                 }
@@ -634,17 +754,36 @@ static const wasmicc_c_type *parse_struct_or_union(wasmicc_c_parser *p, int is_u
 {
     const char *tag = NULL;
     wasmicc_c_type *ty = NULL;
+    const uint32_t outer_align = p->attr_align;
+    const int outer_packed = p->attr_packed;
+    uint32_t align, pack;
+    int packed;
 
+    p->attr_align = 0u;
+    p->attr_packed = 0;
     parse_attributes(p, NULL);
+    align = take_attr_align(p, 0u);
+    packed = p->attr_packed;
+    p->attr_packed = 0;
+    p->attr_align = outer_align;
     if (peek(p)->kind == WASMICC_TOK_IDENT) {
-        tag = advance(p)->text;
+        const wasmicc_tok *id = advance(p);
+        const wasmicc_c_type *here;
+        tag = id->text;
+        here = at_punct(p, WASMICC_CPUNCT_LBRACE) ? lookup_tag_local(p, tag) : lookup_tag(p, tag);
+        if (here != NULL && here->kind != (is_union ? WASMICC_CTYPE_UNION : WASMICC_CTYPE_STRUCT)) {
+            error_at(p, id->span, "this name is already a different kind of type (struct, union or enum)", NULL);
+            tag = NULL;
+        }
         ty = lookup_tag(p, tag);
     }
 
+    pack = peek(p)->pack;
     if (match_punct(p, WASMICC_CPUNCT_LBRACE)) {
         wasmicc_c_field *fields = NULL;
         size_t fcount = 0u;
         size_t fcap = 0u;
+        size_t i;
 
         ty = (tag != NULL) ? lookup_tag_local(p, tag) : NULL;
         if (ty == NULL) {
@@ -658,7 +797,10 @@ static const wasmicc_c_type *parse_struct_or_union(wasmicc_c_parser *p, int is_u
             size_t before = p->pos;
             const wasmicc_c_type *base;
             uint32_t field_align;
+            int field_packed;
 
+            p->attr_align = 0u;
+            p->attr_packed = 0;
             parse_attributes(p, NULL);
             if (match_kw(p, WASMICC_CKW_STATIC_ASSERT) || match_kw(p, WASMICC_CKW_C23_STATIC_ASSERT)) {
                 parse_static_assert(p);
@@ -668,7 +810,9 @@ static const wasmicc_c_type *parse_struct_or_union(wasmicc_c_parser *p, int is_u
                 continue;
             }
             base = parse_type_specifiers(p, NULL, NULL, NULL);
-            field_align = p->cur_explicit_align;
+            parse_attributes(p, NULL);
+            field_align = take_attr_align(p, p->cur_explicit_align);
+            field_packed = p->attr_packed;
             if (base == NULL) {
                 advance(p);
                 continue;
@@ -726,6 +870,10 @@ static const wasmicc_c_type *parse_struct_or_union(wasmicc_c_parser *p, int is_u
                     fields[fcount].is_bitfield = 1;
                     fields[fcount].bit_width = (uint8_t)bw;
                 }
+                p->attr_packed = field_packed;
+                parse_attributes(p, NULL);
+                fields[fcount].explicit_align = take_attr_align(p, field_align);
+                if (p->attr_packed) fields[fcount].max_align = 1u;
                 fcount++;
                 if (!match_punct(p, WASMICC_CPUNCT_COMMA)) {
                     break;
@@ -740,21 +888,56 @@ static const wasmicc_c_type *parse_struct_or_union(wasmicc_c_parser *p, int is_u
             }
         }
         expect_punct(p, WASMICC_CPUNCT_RBRACE, "expected '}'", "insert '}'");
+        p->attr_align = align;
+        p->attr_packed = packed;
+        parse_attributes(p, NULL);
+        align = take_attr_align(p, 0u);
+        for (i = 0u; i < fcount; ++i) {
+            if (!wasmicc_c_field_limit(&fields[i], p->attr_packed ? 1u : pack)) {
+                error_at(p, peek(p)->span, "bit-fields in a packed struct are not supported", NULL);
+                break;
+            }
+        }
+        p->attr_align = outer_align;
+        p->attr_packed = outer_packed;
         if (is_union) {
             wasmicc_c_type_layout_union_arena(p->arena, ty, fields, fcount);
         } else {
+            if (!wasmicc_c_fields_fit(fields, fcount)) {
+                error_at(p, peek(p)->span, "struct is too large", NULL);
+                fcount = 0u;
+            }
             wasmicc_c_type_layout_struct_arena(p->arena, ty, fields, fcount);
+        }
+        if (align > ty->align) {
+            ty->align = align;
+            ty->size = (ty->size + align - 1u) & ~(align - 1u);
         }
         return ty;
     }
 
-    if (ty == NULL) {
+    /* 'struct s;' alone declares a new type in this scope. */
+    if (ty == NULL || (at_punct(p, WASMICC_CPUNCT_SEMI) && lookup_tag_local(p, tag) == NULL)) {
         ty = is_union ? wasmicc_c_type_union(p->arena, tag) : wasmicc_c_type_struct(p->arena, tag);
         if (tag != NULL) {
             insert_tag(p, tag, ty);
         }
     }
     return ty;
+}
+
+/* The type of an enum with values from least (0 or below) to most; like Clang, unsigned if none is negative. */
+static const wasmicc_c_type *enum_type(int64_t least, int64_t most)
+{
+    if (least == 0 && most <= UINT32_MAX) return wasmicc_c_type_prim(WASMICC_CTYPE_UINT);
+    if (least >= INT32_MIN && most <= INT32_MAX) return wasmicc_c_type_prim(WASMICC_CTYPE_INT);
+    return wasmicc_c_type_prim(WASMICC_CTYPE_LLONG);
+}
+
+/* The type of an enum constant: int when the value fits. */
+static const wasmicc_c_type *enum_const_type(int64_t v)
+{
+    return v >= INT32_MIN && v <= INT32_MAX ? wasmicc_c_type_prim(WASMICC_CTYPE_INT) : enum_type(v < 0 ? v : 0, v);
 }
 
 static const wasmicc_c_type *parse_type_specifiers(
@@ -786,6 +969,10 @@ static const wasmicc_c_type *parse_type_specifiers(
             continue;
         }
         t = peek(p);
+        if (t->kind == WASMICC_TOK_IDENT && strcmp(t->text, "__attribute__") == 0) {
+            parse_attributes(p, NULL);
+            continue;
+        }
         if (t->kind == WASMICC_TOK_KEYWORD) {
             switch (t->subkind) {
             case WASMICC_CKW_STATIC:
@@ -902,11 +1089,22 @@ static const wasmicc_c_type *parse_type_specifiers(
                 saw_any = 1;
                 continue;
             case WASMICC_CKW_ENUM: {
-                int64_t next_val = 0;
+                int64_t next_val = 0, least = 0, most = 0;
+                const char *tag = NULL;
+                const wasmicc_c_type *known = NULL;
                 advance(p);
+                parse_attributes(p, NULL);
                 if (peek(p)->kind == WASMICC_TOK_IDENT) {
-                    advance(p);
+                    const wasmicc_tok *id = advance(p);
+                    tag = id->text;
+                    known = at_punct(p, WASMICC_CPUNCT_LBRACE) ? lookup_tag_local(p, tag) : lookup_tag(p, tag);
+                    if (known != NULL && !wasmicc_c_type_is_int(known)) {
+                        error_at(p, id->span, "this name is already a different kind of type (struct, union or enum)", NULL);
+                        tag = NULL;
+                        known = NULL;
+                    }
                 }
+                user_ty = known;
                 if (match_punct(p, WASMICC_CPUNCT_LBRACE)) {
                     while (!at_eof(p) && !at_punct(p, WASMICC_CPUNCT_RBRACE)) {
                         const wasmicc_tok *ename = peek(p);
@@ -931,7 +1129,10 @@ static const wasmicc_c_type *parse_type_specifiers(
                             );
                             if (esym != NULL) {
                                 esym->enum_val = next_val;
+                                esym->type = enum_const_type(next_val);
                             }
+                            if (next_val < least) least = next_val;
+                            if (next_val > most) most = next_val;
                             next_val++;
                         } else {
                             advance(p);
@@ -941,8 +1142,10 @@ static const wasmicc_c_type *parse_type_specifiers(
                         }
                     }
                     expect_punct(p, WASMICC_CPUNCT_RBRACE, "expected '}'", "insert '}'");
+                    user_ty = enum_type(least, most);
+                    if (tag != NULL) insert_tag(p, tag, user_ty);
                 }
-                user_ty = wasmicc_c_type_prim(WASMICC_CTYPE_INT);
+                if (user_ty == NULL) user_ty = enum_type(least, most);
                 saw_any = 1;
                 continue;
             }
@@ -991,6 +1194,26 @@ static const wasmicc_c_type *parse_type_specifiers(
     return wasmicc_c_type_prim(WASMICC_CTYPE_INT);
 }
 
+/* Says whether working out e could do more than give a value. */
+static int has_effect(const wasmicc_c_expr *e)
+{
+    if (e == NULL) return 0;
+    switch (e->kind) {
+    case WASMICC_CEXPR_UNARY:
+        return e->as.unary.op >= WASMICC_CUNOP_PRE_INC || has_effect(e->as.unary.operand);
+    case WASMICC_CEXPR_BINARY:
+        return (e->as.binary.op >= WASMICC_CBIN_ASSIGN && e->as.binary.op <= WASMICC_CBIN_OR_ASSIGN) ||
+               has_effect(e->as.binary.lhs) || has_effect(e->as.binary.rhs);
+    case WASMICC_CEXPR_TERNARY:
+        return has_effect(e->as.ternary.cond) || has_effect(e->as.ternary.then_expr) || has_effect(e->as.ternary.else_expr);
+    case WASMICC_CEXPR_CAST: return has_effect(e->as.cast.expr);
+    case WASMICC_CEXPR_CALL: return 1;
+    case WASMICC_CEXPR_INDEX: return has_effect(e->as.index_op.base) || has_effect(e->as.index_op.index);
+    case WASMICC_CEXPR_MEMBER: return has_effect(e->as.member.base);
+    default: return 0;
+    }
+}
+
 static const wasmicc_c_type *parse_type_suffix(
     wasmicc_c_parser *p,
     const wasmicc_c_type *base,
@@ -999,6 +1222,7 @@ static const wasmicc_c_type *parse_type_suffix(
     wasmicc_c_expr **out_vla
 )
 {
+    const wasmicc_tok *lbracket = peek(p);
     if (match_punct(p, WASMICC_CPUNCT_LBRACKET)) {
         uint32_t len = 0u;
         while (match_kw(p, WASMICC_CKW_STATIC) ||
@@ -1015,6 +1239,7 @@ static const wasmicc_c_type *parse_type_suffix(
                 len = (uint32_t)val;
             } else if (p->param_depth > 0 && p->suffix_depth == 0) {
                 len = 0u; /* f(int n, int a[n]): the parameter becomes a plain pointer */
+                p->param_len = has_effect(sz_expr) ? sz_expr : NULL;
             } else if (out_vla != NULL && *out_vla == NULL && p->scope != NULL && p->scope->parent != NULL) {
                 *out_vla = sz_expr;
             } else if (p->suffix_depth > 0 && p->scope != NULL && p->scope->parent != NULL) {
@@ -1028,6 +1253,10 @@ static const wasmicc_c_type *parse_type_suffix(
         p->suffix_depth++;
         base = parse_type_suffix(p, base, NULL, NULL, NULL);
         p->suffix_depth--;
+        if (base != NULL && (uint64_t)base->size * len > UINT32_MAX) {
+            error_at(p, lbracket->span, "array is too large", NULL);
+            len = 1u;
+        }
         return wasmicc_c_type_array(p->arena, base, len);
     }
 
@@ -1037,12 +1266,14 @@ static const wasmicc_c_type *parse_type_suffix(
         size_t pcount = 0u;
         size_t pcap = 0u;
         int is_variadic = 0;
+        int is_empty;
         int saved_suffix = p->suffix_depth;
 
         /* Earlier parameters are visible in later ones (int n, int a[n]). */
         p->suffix_depth = 0;
         p->param_depth++;
         push_scope(p);
+        is_empty = at_punct(p, WASMICC_CPUNCT_RPAREN);
         if (at_kw(p, WASMICC_CKW_VOID) && peek_at(p, 1u)->kind == WASMICC_TOK_PUNCT &&
             peek_at(p, 1u)->subkind == WASMICC_CPUNCT_RPAREN) {
             advance(p);
@@ -1057,6 +1288,8 @@ static const wasmicc_c_type *parse_type_suffix(
                     const wasmicc_c_type *pty;
                     const char *pname = NULL;
                     wasmicc_span pspan;
+                    p->param_len = NULL;
+                    parse_attributes(p, NULL);
                     if (!is_type_start(p) && peek(p)->kind == WASMICC_TOK_IDENT) {
                         const wasmicc_tok *id = advance(p);
                         pname = id->text;
@@ -1067,7 +1300,10 @@ static const wasmicc_c_type *parse_type_suffix(
                         pty = parse_declarator(p, pbase, &pname, &pspan, NULL, NULL);
                         if (pty != NULL && pty->kind == WASMICC_CTYPE_ARRAY) {
                             pty = wasmicc_c_type_ptr(p->arena, pty->elem);
+                        } else if (pty != NULL && pty->kind == WASMICC_CTYPE_FUNC) {
+                            pty = wasmicc_c_type_ptr(p->arena, pty);
                         }
+                        parse_attributes(p, NULL);
                     }
                     if (pcount == pcap) {
                         size_t nc = pcap == 0u ? 8u : pcap * 2u;
@@ -1095,6 +1331,7 @@ static const wasmicc_c_type *parse_type_suffix(
                             ps->type = pty;
                             ps->kind = WASMICC_CSYM_PARAM;
                             ps->span = pspan;
+                            ps->vla_len_expr = p->param_len;
                             if (pname != NULL) {
                                 wasmicc_c_sym_node *pn = (wasmicc_c_sym_node *)wasmicc_arena_alloc(
                                     p->arena, sizeof(wasmicc_c_sym_node));
@@ -1123,7 +1360,11 @@ static const wasmicc_c_type *parse_type_suffix(
         expect_punct(p, WASMICC_CPUNCT_RPAREN, "expected ')'", "insert ')'");
         if (out_params != NULL) *out_params = psyms;
         if (out_param_count != NULL) *out_param_count = pcount;
-        return wasmicc_c_type_func(p->arena, base, ptypes, pcount, is_variadic);
+        {
+            wasmicc_c_type *fty = wasmicc_c_type_func(p->arena, base, ptypes, pcount, is_variadic);
+            fty->is_unproto = is_empty && !p->c23_keywords;
+            return fty;
+        }
     }
 
     return base;
@@ -1186,7 +1427,14 @@ static const wasmicc_c_type *parse_declarator_vla(
         *out_span = peek(p)->span;
     }
 
-    return parse_type_suffix(p, base, out_params, out_param_count, out_vla);
+    base = parse_type_suffix(p, base, out_params, out_param_count, out_vla);
+    if (pointee_const && base != NULL && base->kind == WASMICC_CTYPE_ARRAY) {
+        wasmicc_c_type *t = wasmicc_c_type_array(p->arena, base->elem, base->array_len);
+        t->align = base->align;
+        t->pointee_const = 1;
+        return t;
+    }
+    return base;
 }
 
 static const wasmicc_c_type *parse_declarator(
@@ -1617,7 +1865,7 @@ static wasmicc_c_expr *parse_primary(wasmicc_c_parser *p)
             clean_buf[out_k] = '\0';
             num_str = clean_buf;
         }
-        e->as.float_lit.val = strtod(num_str, NULL);
+        e->as.float_lit.val = is_f32 ? (double)strtof(num_str, NULL) : strtod(num_str, NULL);
         e->type = wasmicc_c_type_prim(is_f32 ? WASMICC_CTYPE_FLOAT : WASMICC_CTYPE_DOUBLE);
         return e;
     }
@@ -1956,7 +2204,7 @@ static wasmicc_c_expr *parse_primary(wasmicc_c_parser *p)
             advance(p);
             e->as.str_lit.bytes = fn;
             e->as.str_lit.len = strlen(fn);
-            e->type = wasmicc_c_type_ptr(p->arena, wasmicc_c_type_prim(WASMICC_CTYPE_CHAR));
+            e->type = wasmicc_c_type_array(p->arena, wasmicc_c_type_prim(WASMICC_CTYPE_CHAR), (uint32_t)strlen(fn) + 1u);
             return e;
         }
         {
@@ -1965,6 +2213,8 @@ static wasmicc_c_expr *parse_primary(wasmicc_c_parser *p)
             advance(p);
             if (sym == NULL) {
                 error_undeclared(p, t);
+            } else if (sym->kind == WASMICC_CSYM_ENUM_CONST) {
+                e->type = sym->type;
             }
             return e;
         }
@@ -1985,6 +2235,29 @@ static wasmicc_c_expr *parse_primary(wasmicc_c_parser *p)
         e->type = wasmicc_c_type_prim(WASMICC_CTYPE_INT);
         return e;
     }
+}
+
+/* The first call of a function declared with () says what its parameters are, until a definition does. */
+static void learn_params(wasmicc_c_parser *p, const wasmicc_c_expr *call)
+{
+    wasmicc_c_sym *sym = call->as.call.callee->kind == WASMICC_CEXPR_IDENT ? call->as.call.callee->as.ident.sym : NULL;
+    const size_t count = call->as.call.arg_count;
+    const wasmicc_c_type **params;
+    wasmicc_c_type *fty;
+    size_t i;
+    if (sym == NULL || sym->kind != WASMICC_CSYM_FUNC || count == 0u || sym->type == NULL ||
+        !sym->type->is_unproto || sym->type->param_count != 0u) {
+        return;
+    }
+    params = (const wasmicc_c_type **)wasmicc_arena_alloc(p->arena, count * sizeof(*params));
+    for (i = 0u; i < count; ++i) {
+        const wasmicc_c_type *at = call->as.call.args[i]->type;
+        params[i] = at != NULL && at->kind == WASMICC_CTYPE_FLOAT
+            ? wasmicc_c_type_prim(WASMICC_CTYPE_DOUBLE) : wasmicc_c_type_promote(at);
+    }
+    fty = wasmicc_c_type_func(p->arena, sym->type->ret, params, count, 0);
+    fty->is_unproto = 1;
+    sym->type = fty;
 }
 
 static wasmicc_c_expr *parse_postfix(wasmicc_c_parser *p)
@@ -2015,6 +2288,7 @@ static wasmicc_c_expr *parse_postfix(wasmicc_c_parser *p)
             }
             expect_punct(p, WASMICC_CPUNCT_RPAREN, "expected ')'", "insert ')'");
             e = wasmicc_c_build_call(p->arena, e, args, argc, t->span);
+            learn_params(p, e);
         } else if (match_punct(p, WASMICC_CPUNCT_LBRACKET)) {
             wasmicc_c_expr *idx = parse_expr(p);
             const char *err = NULL;
@@ -2045,6 +2319,31 @@ static wasmicc_c_expr *parse_postfix(wasmicc_c_parser *p)
         }
     }
     return e;
+}
+
+/* (union u)value: a union whose member of the value's type holds it. */
+static wasmicc_c_expr *build_union_cast(wasmicc_c_parser *p, const wasmicc_c_type *ty, wasmicc_c_expr *op, wasmicc_span span)
+{
+    wasmicc_c_expr *list, *lit;
+    size_t i;
+    op = decay_array(p, op);
+    for (i = 0u; i < ty->field_count && !wasmicc_c_type_equal(ty->fields[i].type, op->type); ++i) {}
+    if (i == ty->field_count) {
+        error_at(p, span, "no member of the union has the type of the value", NULL);
+        return wasmicc_c_build_cast(p->arena, ty, op, span);
+    }
+    list = alloc_expr(p, WASMICC_CEXPR_INIT_LIST, span);
+    list->type = ty;
+    list->as.init_list.items = (wasmicc_c_init_item *)wasmicc_arena_calloc(p->arena, 1u, sizeof(wasmicc_c_init_item));
+    list->as.init_list.items[0].field = &ty->fields[i];
+    list->as.init_list.items[0].target_type = ty->fields[i].type;
+    list->as.init_list.items[0].value = op;
+    list->as.init_list.item_count = 1u;
+    lit = alloc_expr(p, WASMICC_CEXPR_COMPOUND_LIT, span);
+    lit->type = ty;
+    lit->as.compound_lit.target_type = ty;
+    lit->as.compound_lit.init = list;
+    return lit;
 }
 
 static wasmicc_c_expr *parse_unary(wasmicc_c_parser *p)
@@ -2120,6 +2419,9 @@ static wasmicc_c_expr *parse_unary(wasmicc_c_parser *p)
             expect_punct(p, WASMICC_CPUNCT_RPAREN, "expected ')'", "insert ')'");
             if (!at_punct(p, WASMICC_CPUNCT_LBRACE)) {
                 wasmicc_c_expr *op = parse_unary(p);
+                if (ty != NULL && ty->kind == WASMICC_CTYPE_UNION && !wasmicc_c_type_equal(ty, op->type)) {
+                    return build_union_cast(p, ty, op, t->span);
+                }
                 return wasmicc_c_build_cast(p->arena, ty, op, t->span);
             }
         }
@@ -2303,211 +2605,209 @@ static wasmicc_c_stmt *parse_block(wasmicc_c_parser *p, int open_new_scope)
     return blk;
 }
 
+/* What an initializer list has given so far. */
+typedef struct wasmicc_c_init {
+    wasmicc_c_init_item *items;
+    size_t count;
+    size_t cap;
+    wasmicc_c_expr *next; /* a value already read that the next member takes */
+    int has_designator;
+} wasmicc_c_init;
+
 static void append_init_item(
-    wasmicc_c_parser *p,
-    wasmicc_c_init_item **items,
-    size_t *count,
-    size_t *cap,
-    uint32_t offset,
-    const wasmicc_c_field *field,
-    const wasmicc_c_type *target_type,
-    wasmicc_c_expr *value
-)
+    wasmicc_c_parser *p, wasmicc_c_init *st, uint32_t offset, const wasmicc_c_field *field,
+    const wasmicc_c_type *target_type, wasmicc_c_expr *value)
 {
-    if (*count == *cap) {
-        size_t nc = *cap == 0u ? 8u : *cap * 2u;
-        wasmicc_c_init_item *ni = (wasmicc_c_init_item *)wasmicc_arena_alloc(
-            p->arena, nc * sizeof(wasmicc_c_init_item));
-        if (ni == NULL) {
-            return;
-        }
-        if (*count > 0u) {
-            memcpy(ni, *items, *count * sizeof(wasmicc_c_init_item));
-        }
-        *items = ni;
-        *cap = nc;
-    }
-    (*items)[*count].offset = offset;
-    (*items)[*count].field = field;
-    (*items)[*count].target_type = target_type;
-    (*items)[*count].value = value;
-    (*count)++;
+    wasmicc_c_init_item *it;
+    st->items = (wasmicc_c_init_item *)wasmicc_arena_grow(
+        p->arena, st->items, st->count, &st->cap, sizeof(wasmicc_c_init_item), 8u);
+    it = &st->items[st->count++];
+    it->offset = offset;
+    it->field = field;
+    it->target_type = target_type;
+    it->value = value;
 }
 
-static void parse_init_brace(
-    wasmicc_c_parser *p,
-    const wasmicc_c_type *ty,
-    uint32_t base_offset,
-    wasmicc_c_init_item **items,
-    size_t *count,
-    size_t *cap,
-    uint32_t *out_max_len
-)
+/* Takes back what earlier values gave to an object that is now initialized as a whole. */
+static void drop_init_items(wasmicc_c_parser *p, wasmicc_c_init *st, uint32_t offset, uint32_t size)
 {
-    size_t cur_index = 0u;
-    uint32_t max_len = 0u;
+    size_t i, kept = 0u;
+    if (!st->has_designator) return;
+    for (i = 0u; i < st->count; ++i) {
+        const wasmicc_c_init_item *it = &st->items[i];
+        const uint32_t end = it->offset + (it->target_type != NULL ? it->target_type->size : 0u);
+        if (it->offset >= offset && end <= offset + size) continue;
+        if (it->offset <= offset && end >= offset + size) {
+            error_at(p, it->value->span, "replacing part of a struct given as one value is not supported", NULL);
+        }
+        st->items[kept++] = *it;
+    }
+    st->count = kept;
+}
 
-    expect_punct(p, WASMICC_CPUNCT_LBRACE, "expected '{'", "insert '{'");
-    while (!at_eof(p) && !at_punct(p, WASMICC_CPUNCT_RBRACE)) {
-        if (at_punct(p, WASMICC_CPUNCT_DOT) || at_punct(p, WASMICC_CPUNCT_LBRACKET)) {
-            const wasmicc_c_type *cur_ty = ty;
-            uint32_t cur_off = base_offset;
-            const wasmicc_c_field *cur_field = NULL;
-            int first_desig = 1;
+static int is_aggregate(const wasmicc_c_type *ty)
+{
+    return ty != NULL && (ty->kind == WASMICC_CTYPE_ARRAY || ty->kind == WASMICC_CTYPE_STRUCT || ty->kind == WASMICC_CTYPE_UNION);
+}
 
-            while (at_punct(p, WASMICC_CPUNCT_DOT) || at_punct(p, WASMICC_CPUNCT_LBRACKET)) {
-                if (match_punct(p, WASMICC_CPUNCT_DOT)) {
-                    const wasmicc_tok *id = peek(p);
-                    const wasmicc_c_field *f = NULL;
-                    if (id->kind == WASMICC_TOK_IDENT) {
-                        advance(p);
-                        if (cur_ty != NULL && (cur_ty->kind == WASMICC_CTYPE_STRUCT || cur_ty->kind == WASMICC_CTYPE_UNION)) {
-                            size_t fi;
-                            for (fi = 0u; fi < cur_ty->field_count; ++fi) {
-                                if (cur_ty->fields[fi].name != NULL &&
-                                    strcmp(cur_ty->fields[fi].name, id->text) == 0) {
-                                    f = &cur_ty->fields[fi];
-                                    if (first_desig) {
-                                        cur_index = fi;
-                                    }
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    if (f != NULL) {
-                        cur_off += f->offset;
-                        cur_field = f;
-                        cur_ty = f->type;
-                    } else {
-                        error_at(p, id->span, "unknown field in designated initializer", NULL);
-                        cur_ty = NULL;
-                    }
-                    first_desig = 0;
-                } else if (match_punct(p, WASMICC_CPUNCT_LBRACKET)) {
-                    wasmicc_c_expr *idx_expr = parse_expr(p);
-                    int64_t idx = 0;
-                    expect_punct(p, WASMICC_CPUNCT_RBRACKET, "expected ']'", "insert ']'");
-                    if (wasmicc_c_eval_int(idx_expr, &idx) && idx >= 0 &&
-                        cur_ty != NULL && cur_ty->kind == WASMICC_CTYPE_ARRAY && cur_ty->elem != NULL) {
-                        if (first_desig) {
-                            cur_index = (size_t)idx;
-                            if ((uint32_t)idx + 1u > max_len) {
-                                max_len = (uint32_t)idx + 1u;
-                            }
-                        }
-                        cur_off += (uint32_t)idx * cur_ty->elem->size;
-                        cur_field = NULL;
-                        cur_ty = cur_ty->elem;
-                    } else {
-                        error_at(p, idx_expr->span, "invalid array designator", NULL);
-                        cur_ty = NULL;
-                    }
-                    first_desig = 0;
+/* Says whether v is a string literal that fills an array of type ty. */
+static int string_fills(const wasmicc_c_type *ty, const wasmicc_c_expr *v)
+{
+    return ty != NULL && ty->kind == WASMICC_CTYPE_ARRAY && wasmicc_c_type_is_int(ty->elem) && v != NULL &&
+           v->kind == WASMICC_CEXPR_STR_LIT && v->type != NULL && v->type->kind == WASMICC_CTYPE_ARRAY &&
+           v->type->elem->size == ty->elem->size;
+}
+
+/* The first member of ty at or after i that a list without names reaches. */
+static size_t next_init_member(const wasmicc_c_type *ty, size_t i)
+{
+    if (ty->kind == WASMICC_CTYPE_ARRAY) return i;
+    while (i < ty->field_count &&
+           (ty->fields[i].is_promoted || (ty->fields[i].is_bitfield && ty->fields[i].name == NULL))) {
+        i++;
+    }
+    return i;
+}
+
+static void parse_init_object(
+    wasmicc_c_parser *p, wasmicc_c_init *st, const wasmicc_c_type *ty, uint32_t offset, const wasmicc_c_field *field);
+
+/*
+ * Reads values for the members of ty in turn: all of a list when is_braced, else what one member of the
+ * list around it takes. at_name says a designator for ty comes first. Returns the length an array needs.
+ */
+static uint32_t parse_init_members(
+    wasmicc_c_parser *p, wasmicc_c_init *st, const wasmicc_c_type *ty, uint32_t offset, int is_braced, int at_name)
+{
+    const int is_array = ty->kind == WASMICC_CTYPE_ARRAY;
+    const int is_open = is_array && ty->array_len == 0u && is_braced;
+    const size_t end = is_array ? ty->array_len : ty->field_count;
+    size_t i = next_init_member(ty, 0u);
+    uint32_t len = 0u;
+
+    for (;;) {
+        const wasmicc_tok *t = peek(p);
+        if (st->next == NULL && at_punct(p, WASMICC_CPUNCT_RBRACE)) break;
+        if (st->next == NULL && (is_braced || at_name) &&
+            (at_punct(p, WASMICC_CPUNCT_DOT) || at_punct(p, WASMICC_CPUNCT_LBRACKET))) {
+            int is_nested = 0;
+            st->has_designator = 1;
+            if (match_punct(p, WASMICC_CPUNCT_LBRACKET)) {
+                wasmicc_c_expr *index = parse_expr(p);
+                int64_t v = 0;
+                expect_punct(p, WASMICC_CPUNCT_RBRACKET, "expected ']'", "insert ']'");
+                if (!is_array || !wasmicc_c_eval_int(index, &v) || v < 0 || (!is_open && (uint64_t)v >= end)) {
+                    error_at(p, index->span, "invalid array designator", NULL);
+                    v = 0;
                 }
-            }
-            expect_punct(p, WASMICC_CPUNCT_ASSIGN, "expected '=' after designator", "insert '='");
-            if (cur_ty != NULL && at_punct(p, WASMICC_CPUNCT_LBRACE) &&
-                (cur_ty->kind == WASMICC_CTYPE_ARRAY || cur_ty->kind == WASMICC_CTYPE_STRUCT ||
-                 cur_ty->kind == WASMICC_CTYPE_UNION)) {
-                parse_init_brace(p, cur_ty, cur_off, items, count, cap, NULL);
-            } else if (cur_ty != NULL && cur_ty->kind == WASMICC_CTYPE_ARRAY &&
-                       cur_ty->elem != NULL &&
-                       (cur_ty->elem->kind == WASMICC_CTYPE_CHAR ||
-                        cur_ty->elem->kind == WASMICC_CTYPE_UCHAR ||
-                        cur_ty->elem->kind == WASMICC_CTYPE_USHORT ||
-                        cur_ty->elem->kind == WASMICC_CTYPE_UINT ||
-                        cur_ty->elem->kind == WASMICC_CTYPE_INT) &&
-                       peek(p)->kind == WASMICC_TOK_STR_LIT) {
-                wasmicc_c_expr *se = parse_primary(p);
-                append_init_item(p, items, count, cap, cur_off, cur_field, cur_ty, se);
+                i = (size_t)v;
             } else {
-                wasmicc_c_expr *v = decay_array(p, parse_assign(p));
-                append_init_item(p, items, count, cap, cur_off, cur_field, cur_ty, v);
-            }
-            cur_index++;
-        } else {
-            const wasmicc_c_type *elem_ty = NULL;
-            uint32_t elem_off = base_offset;
-            const wasmicc_c_field *elem_field = NULL;
-
-            if (ty != NULL && ty->kind == WASMICC_CTYPE_ARRAY) {
-                elem_ty = ty->elem;
-                elem_off = base_offset + (uint32_t)cur_index * (elem_ty != NULL ? elem_ty->size : 0u);
-                if ((uint32_t)cur_index + 1u > max_len) {
-                    max_len = (uint32_t)cur_index + 1u;
+                const wasmicc_tok *id = peek_at(p, 1u);
+                const char *name = id->kind == WASMICC_TOK_IDENT ? id->text : "";
+                for (i = 0u; !is_array && i < end; ++i) {
+                    const wasmicc_c_field *f = &ty->fields[i];
+                    if (f->is_promoted) continue;
+                    if (f->name != NULL && strcmp(f->name, name) == 0) break;
+                    if (f->is_anon && wasmicc_c_type_find_field(f->type, name) != NULL) {
+                        is_nested = 1; /* the name is for the struct inside */
+                        break;
+                    }
                 }
-                cur_index++;
-            } else if (ty != NULL && (ty->kind == WASMICC_CTYPE_STRUCT || ty->kind == WASMICC_CTYPE_UNION)) {
-                while (cur_index < ty->field_count &&
-                       (ty->fields[cur_index].is_promoted ||
-                        (ty->kind == WASMICC_CTYPE_STRUCT &&
-                         ty->fields[cur_index].is_bitfield && ty->fields[cur_index].name == NULL))) {
-                    cur_index++;
+                if (is_array || i >= end) {
+                    error_at(p, id->span, "unknown field in designated initializer", NULL);
+                    i = end;
                 }
-                if (cur_index < ty->field_count) {
-                    elem_field = &ty->fields[cur_index];
-                    elem_ty = elem_field->type;
-                    elem_off = base_offset + elem_field->offset;
-                    cur_index = (ty->kind == WASMICC_CTYPE_UNION) ? ty->field_count : (cur_index + 1u);
-                }
-            } else {
-                elem_ty = ty;
-                cur_index++;
-            }
-
-            if (at_punct(p, WASMICC_CPUNCT_LBRACE)) {
-                if (elem_ty != NULL && (elem_ty->kind == WASMICC_CTYPE_ARRAY ||
-                                        elem_ty->kind == WASMICC_CTYPE_STRUCT ||
-                                        elem_ty->kind == WASMICC_CTYPE_UNION)) {
-                    parse_init_brace(p, elem_ty, elem_off, items, count, cap, NULL);
-                } else {
+                if (!is_nested) {
                     advance(p);
-                    if (!at_punct(p, WASMICC_CPUNCT_RBRACE)) {
-                        wasmicc_c_expr *v = decay_array(p, parse_assign(p));
-                        append_init_item(p, items, count, cap, elem_off, elem_field, elem_ty, v);
-                    }
-                    expect_punct(p, WASMICC_CPUNCT_RBRACE, "expected '}'", "insert '}'");
+                    if (id->kind == WASMICC_TOK_IDENT) advance(p);
                 }
-            } else if (elem_ty != NULL && elem_ty->kind == WASMICC_CTYPE_ARRAY &&
-                       elem_ty->elem != NULL &&
-                       (elem_ty->elem->kind == WASMICC_CTYPE_CHAR ||
-                        elem_ty->elem->kind == WASMICC_CTYPE_UCHAR ||
-                        elem_ty->elem->kind == WASMICC_CTYPE_USHORT ||
-                        elem_ty->elem->kind == WASMICC_CTYPE_UINT ||
-                        elem_ty->elem->kind == WASMICC_CTYPE_INT) &&
-                       peek(p)->kind == WASMICC_TOK_STR_LIT) {
-                wasmicc_c_expr *se = parse_primary(p);
-                append_init_item(p, items, count, cap, elem_off, elem_field, elem_ty, se);
-            } else if (elem_ty != NULL && elem_ty->kind == WASMICC_CTYPE_ARRAY &&
-                       elem_ty->elem != NULL && elem_ty->array_len > 0u) {
-                uint32_t j;
-                for (j = 0u; j < elem_ty->array_len; ++j) {
-                    wasmicc_c_expr *v = decay_array(p, parse_assign(p));
-                    append_init_item(
-                        p, items, count, cap,
-                        elem_off + j * elem_ty->elem->size,
-                        NULL, elem_ty->elem, v);
-                    if (j + 1u < elem_ty->array_len && !match_punct(p, WASMICC_CPUNCT_COMMA)) {
-                        break;
-                    }
-                    if (at_punct(p, WASMICC_CPUNCT_RBRACE)) {
-                        break;
-                    }
-                }
+            }
+            if (at_punct(p, WASMICC_CPUNCT_DOT) || at_punct(p, WASMICC_CPUNCT_LBRACKET)) is_nested = 1;
+            else expect_punct(p, WASMICC_CPUNCT_ASSIGN, "expected '=' after designator", "insert '='");
+            if (i >= end && !is_open) {
+                parse_init_object(p, st, NULL, offset, NULL);
             } else {
-                wasmicc_c_expr *v = decay_array(p, parse_assign(p));
-                append_init_item(p, items, count, cap, elem_off, elem_field, elem_ty, v);
+                const wasmicc_c_field *f = is_array ? NULL : &ty->fields[i];
+                const wasmicc_c_type *mty = is_array ? ty->elem : f->type;
+                const uint32_t at = offset + (is_array ? (uint32_t)i * ty->elem->size : f->offset);
+                if (is_nested && is_aggregate(mty)) {
+                    parse_init_members(p, st, mty, at, 0, 1);
+                } else if (is_nested) {
+                    error_at(p, peek(p)->span, "this designator names a part of something that has none", NULL);
+                    advance(p);
+                } else {
+                    parse_init_object(p, st, mty, at, f);
+                }
+            }
+        } else if (i < end || is_open) {
+            const wasmicc_c_field *f = is_array ? NULL : &ty->fields[i];
+            const uint32_t at = offset + (is_array ? (uint32_t)i * ty->elem->size : f->offset);
+            parse_init_object(p, st, is_array ? ty->elem : f->type, at, f);
+        } else if (!is_braced) {
+            break;
+        } else {
+            const size_t count = st->count;
+            wasmicc_diag_add(p->diags, WASMICC_DIAG_WARNING, t->span, "excess elements in initializer", NULL);
+            parse_init_object(p, st, NULL, offset, NULL);
+            st->count = count;
+        }
+        at_name = 0;
+        if (i < end || is_open) i = ty->kind == WASMICC_CTYPE_UNION ? end : next_init_member(ty, i + 1u);
+        if ((uint32_t)i > len) len = (uint32_t)i;
+        if (st->next != NULL && is_open) {
+            error_at(p, t->span, "the array's elements have nothing to initialize", NULL);
+            st->next = NULL;
+        }
+        if (st->next != NULL) continue; /* the member had no room for the value */
+        if (is_braced) {
+            if (!match_punct(p, WASMICC_CPUNCT_COMMA)) break;
+        } else {
+            const wasmicc_tok *after = peek_at(p, 1u);
+            if (i >= end || !at_punct(p, WASMICC_CPUNCT_COMMA)) break;
+            if (after->kind == WASMICC_TOK_PUNCT && (after->subkind == WASMICC_CPUNCT_RBRACE ||
+                after->subkind == WASMICC_CPUNCT_DOT || after->subkind == WASMICC_CPUNCT_LBRACKET)) {
+                break;
+            }
+            advance(p);
+        }
+    }
+    return len;
+}
+
+/* Reads the value of one object at offset: a list in braces, an expression, or members one by one. */
+static void parse_init_object(
+    wasmicc_c_parser *p, wasmicc_c_init *st, const wasmicc_c_type *ty, uint32_t offset, const wasmicc_c_field *field)
+{
+    if (st->next == NULL && match_punct(p, WASMICC_CPUNCT_LBRACE)) {
+        if (is_aggregate(ty)) {
+            drop_init_items(p, st, offset, ty->size);
+            if (peek(p)->kind == WASMICC_TOK_STR_LIT && ty->kind == WASMICC_CTYPE_ARRAY) st->next = parse_assign(p);
+            if (string_fills(ty, st->next)) {
+                append_init_item(p, st, offset, field, ty, st->next);
+                st->next = NULL;
+                match_punct(p, WASMICC_CPUNCT_COMMA);
+            } else {
+                parse_init_members(p, st, ty, offset, 1, 0);
+                st->next = NULL;
+            }
+        } else {
+            while (!at_eof(p) && !at_punct(p, WASMICC_CPUNCT_RBRACE)) {
+                parse_init_object(p, st, ty, offset, field);
+                if (!match_punct(p, WASMICC_CPUNCT_COMMA)) break;
             }
         }
-        if (!match_punct(p, WASMICC_CPUNCT_COMMA)) {
-            break;
-        }
+        expect_punct(p, WASMICC_CPUNCT_RBRACE, "expected '}'", "insert '}'");
+        return;
     }
-    expect_punct(p, WASMICC_CPUNCT_RBRACE, "expected '}'", "insert '}'");
-    if (out_max_len != NULL) {
-        *out_max_len = max_len;
+    if (st->next == NULL) st->next = parse_assign(p);
+    if (is_aggregate(ty) && !string_fills(ty, st->next) &&
+        (ty->kind == WASMICC_CTYPE_ARRAY || !wasmicc_c_type_equal(ty, st->next->type))) {
+        parse_init_members(p, st, ty, offset, 0, 0);
+        return;
     }
+    if (is_aggregate(ty)) drop_init_items(p, st, offset, ty->size);
+    append_init_item(p, st, offset, field, ty, string_fills(ty, st->next) ? st->next : decay_array(p, st->next));
+    st->next = NULL;
 }
 
 static wasmicc_c_expr *parse_initializer(wasmicc_c_parser *p, const wasmicc_c_type **inout_ty)
@@ -2516,23 +2816,33 @@ static wasmicc_c_expr *parse_initializer(wasmicc_c_parser *p, const wasmicc_c_ty
     wasmicc_span span = peek(p)->span;
 
     if (at_punct(p, WASMICC_CPUNCT_LBRACE)) {
-        wasmicc_c_init_item *items = NULL;
-        size_t count = 0u;
-        size_t cap = 0u;
-        uint32_t max_len = 0u;
+        wasmicc_c_init st;
         wasmicc_c_expr *e;
 
-        parse_init_brace(p, ty, 0u, &items, &count, &cap, &max_len);
+        memset(&st, 0, sizeof(st));
         if (ty != NULL && ty->kind == WASMICC_CTYPE_ARRAY && ty->array_len == 0u) {
-            ty = wasmicc_c_type_array(p->arena, ty->elem, max_len);
+            uint32_t len;
+            advance(p);
+            if (peek(p)->kind == WASMICC_TOK_STR_LIT) st.next = parse_assign(p);
+            if (string_fills(ty, st.next)) {
+                len = st.next->type->array_len;
+                append_init_item(p, &st, 0u, NULL, ty, st.next);
+                match_punct(p, WASMICC_CPUNCT_COMMA);
+            } else {
+                len = parse_init_members(p, &st, ty, 0u, 1, 0);
+            }
+            expect_punct(p, WASMICC_CPUNCT_RBRACE, "expected '}'", "insert '}'");
+            ty = wasmicc_c_type_array(p->arena, ty->elem, len);
             if (inout_ty != NULL) {
                 *inout_ty = ty;
             }
+        } else {
+            parse_init_object(p, &st, ty, 0u, NULL);
         }
         e = alloc_expr(p, WASMICC_CEXPR_INIT_LIST, span);
         e->type = ty;
-        e->as.init_list.items = items;
-        e->as.init_list.item_count = count;
+        e->as.init_list.items = st.items;
+        e->as.init_list.item_count = st.count;
         return e;
     }
 
@@ -2560,6 +2870,17 @@ static wasmicc_c_expr *parse_initializer(wasmicc_c_parser *p, const wasmicc_c_ty
     return decay_array(p, parse_assign(p));
 }
 
+/* The type a typedef names: ty, or ty with the alignment the declaration asks for. */
+static const wasmicc_c_type *align_type(wasmicc_c_parser *p, const wasmicc_c_type *ty, uint32_t align)
+{
+    wasmicc_c_type *t;
+    if (ty == NULL || align <= ty->align) return ty;
+    t = (wasmicc_c_type *)wasmicc_arena_alloc(p->arena, sizeof(*t));
+    *t = *ty;
+    t->align = align;
+    return t;
+}
+
 static wasmicc_c_stmt *parse_local_decl(wasmicc_c_parser *p)
 {
     wasmicc_span span = peek(p)->span;
@@ -2577,14 +2898,24 @@ static wasmicc_c_stmt *parse_local_decl(wasmicc_c_parser *p)
         wasmicc_span dspan;
         wasmicc_c_expr *vla_len = NULL;
         const wasmicc_c_type *ty = parse_declarator_vla(p, base, &name, &dspan, NULL, NULL, &vla_len);
+        uint32_t align;
 
+        parse_attributes(p, NULL);
+        align = take_attr_align(p, exp_align);
         if (is_typedef) {
             if (name != NULL) {
-                insert_sym(p, name, ty, WASMICC_CSYM_TYPEDEF, 0, 0, dspan);
+                insert_sym(p, name, align_type(p, ty, align), WASMICC_CSYM_TYPEDEF, 0, 0, dspan);
             }
-        } else if (ty != NULL && ty->kind == WASMICC_CTYPE_FUNC) {
-            if (name != NULL && lookup_sym(p, name) == NULL) {
-                insert_sym(p, name, ty, WASMICC_CSYM_FUNC, is_static, is_extern, dspan);
+        } else if (name != NULL && ty != NULL && (is_extern || ty->kind == WASMICC_CTYPE_FUNC)) {
+            /* A declaration of something outside the block, even when a local hides its name here. */
+            const wasmicc_c_sym_kind kind = ty->kind == WASMICC_CTYPE_FUNC ? WASMICC_CSYM_FUNC : WASMICC_CSYM_GLOBAL;
+            wasmicc_c_sym *sym = lookup_sym_file(p, name);
+            if (sym != NULL && sym->kind == kind) {
+                if (sym->type->is_unproto && !ty->is_unproto) sym->type = ty;
+                link_sym(p, sym);
+            } else {
+                add_decl(p, kind == WASMICC_CSYM_FUNC ? WASMICC_CDECL_FUNC : WASMICC_CDECL_GLOBAL_VAR,
+                    insert_sym(p, name, ty, kind, 0, 1, dspan), dspan);
             }
         } else {
             wasmicc_c_stmt *st = alloc_stmt(p, WASMICC_CSTMT_VAR_DECL, dspan);
@@ -2594,8 +2925,12 @@ static wasmicc_c_stmt *parse_local_decl(wasmicc_c_parser *p)
                     p, name, ty, WASMICC_CSYM_LOCAL, is_static, is_extern, dspan);
                 if (st->as.var_decl.sym != NULL) {
                     st->as.var_decl.sym->vla_len_expr = vla_len;
+                    if (vla_len != NULL) {
+                        st->as.var_decl.sym->vla_outer = p->scope->vla;
+                        p->scope->vla = st->as.var_decl.sym;
+                    }
                     st->as.var_decl.sym->is_constexpr = is_ce;
-                    st->as.var_decl.sym->explicit_align = exp_align;
+                    st->as.var_decl.sym->explicit_align = align;
                 }
             }
             if (match_punct(p, WASMICC_CPUNCT_ASSIGN)) {
@@ -2634,6 +2969,7 @@ static wasmicc_c_stmt *parse_local_decl(wasmicc_c_parser *p)
         }
     }
 
+    p->attr_align = 0u;
     expect_punct(p, WASMICC_CPUNCT_SEMI, "expected ';' after declaration", "insert ';'");
     if (is_typedef || count == 0u) {
         return alloc_stmt(p, WASMICC_CSTMT_EMPTY, span);
@@ -2647,6 +2983,16 @@ static wasmicc_c_stmt *parse_local_decl(wasmicc_c_parser *p)
         blk->as.block.count = count;
         return blk;
     }
+}
+
+/* Reads the statement an if, loop or switch controls, which is a scope of its own. */
+static wasmicc_c_stmt *parse_substmt(wasmicc_c_parser *p)
+{
+    wasmicc_c_stmt *s;
+    push_scope(p);
+    s = parse_stmt(p);
+    pop_scope(p);
+    return s;
 }
 
 static wasmicc_c_stmt *parse_stmt(wasmicc_c_parser *p)
@@ -2671,32 +3017,37 @@ static wasmicc_c_stmt *parse_stmt(wasmicc_c_parser *p)
     }
     if (match_kw(p, WASMICC_CKW_IF)) {
         wasmicc_c_stmt *s = alloc_stmt(p, WASMICC_CSTMT_IF, t->span);
+        push_scope(p);
         expect_punct(p, WASMICC_CPUNCT_LPAREN, "expected '(' after 'if'", "insert '('");
         s->as.if_stmt.cond = decay_array(p, parse_expr(p));
         expect_punct(p, WASMICC_CPUNCT_RPAREN, "expected ')'", "insert ')'");
-        s->as.if_stmt.then_branch = parse_stmt(p);
+        s->as.if_stmt.then_branch = parse_substmt(p);
         if (match_kw(p, WASMICC_CKW_ELSE)) {
-            s->as.if_stmt.else_branch = parse_stmt(p);
+            s->as.if_stmt.else_branch = parse_substmt(p);
         }
+        pop_scope(p);
         return s;
     }
     if (match_kw(p, WASMICC_CKW_WHILE)) {
         wasmicc_c_stmt *s = alloc_stmt(p, WASMICC_CSTMT_WHILE, t->span);
+        push_scope(p);
         expect_punct(p, WASMICC_CPUNCT_LPAREN, "expected '(' after 'while'", "insert '('");
         s->as.while_stmt.cond = decay_array(p, parse_expr(p));
         expect_punct(p, WASMICC_CPUNCT_RPAREN, "expected ')'", "insert ')'");
         p->loop_depth++;
         p->break_depth++;
-        s->as.while_stmt.body = parse_stmt(p);
+        s->as.while_stmt.body = parse_substmt(p);
         p->break_depth--;
         p->loop_depth--;
+        pop_scope(p);
         return s;
     }
     if (match_kw(p, WASMICC_CKW_DO)) {
         wasmicc_c_stmt *s = alloc_stmt(p, WASMICC_CSTMT_DO_WHILE, t->span);
         p->loop_depth++;
         p->break_depth++;
-        s->as.while_stmt.body = parse_stmt(p);
+        push_scope(p);
+        s->as.while_stmt.body = parse_substmt(p);
         p->break_depth--;
         p->loop_depth--;
         if (!match_kw(p, WASMICC_CKW_WHILE)) {
@@ -2706,6 +3057,7 @@ static wasmicc_c_stmt *parse_stmt(wasmicc_c_parser *p)
         s->as.while_stmt.cond = decay_array(p, parse_expr(p));
         expect_punct(p, WASMICC_CPUNCT_RPAREN, "expected ')'", "insert ')'");
         expect_punct(p, WASMICC_CPUNCT_SEMI, "expected ';'", "insert ';'");
+        pop_scope(p);
         return s;
     }
     if (match_kw(p, WASMICC_CKW_FOR)) {
@@ -2730,7 +3082,7 @@ static wasmicc_c_stmt *parse_stmt(wasmicc_c_parser *p)
         expect_punct(p, WASMICC_CPUNCT_RPAREN, "expected ')'", "insert ')'");
         p->loop_depth++;
         p->break_depth++;
-        s->as.for_stmt.body = parse_stmt(p);
+        s->as.for_stmt.body = parse_substmt(p);
         p->break_depth--;
         p->loop_depth--;
         pop_scope(p);
@@ -2738,12 +3090,17 @@ static wasmicc_c_stmt *parse_stmt(wasmicc_c_parser *p)
     }
     if (match_kw(p, WASMICC_CKW_SWITCH)) {
         wasmicc_c_stmt *s = alloc_stmt(p, WASMICC_CSTMT_SWITCH, t->span);
+        const wasmicc_c_type *outer_switch = p->switch_type;
+        push_scope(p);
         expect_punct(p, WASMICC_CPUNCT_LPAREN, "expected '(' after 'switch'", "insert '('");
-        s->as.switch_stmt.expr = decay_array(p, parse_expr(p));
+        s->as.switch_stmt.expr = wasmicc_c_promote_bitfield(p->arena, decay_array(p, parse_expr(p)));
         expect_punct(p, WASMICC_CPUNCT_RPAREN, "expected ')'", "insert ')'");
         p->break_depth++;
-        s->as.switch_stmt.body = parse_stmt(p);
+        p->switch_type = wasmicc_c_type_promote(s->as.switch_stmt.expr->type);
+        s->as.switch_stmt.body = parse_substmt(p);
+        p->switch_type = outer_switch;
         p->break_depth--;
+        pop_scope(p);
         return s;
     }
     if (match_kw(p, WASMICC_CKW_CASE)) {
@@ -2752,6 +3109,11 @@ static wasmicc_c_stmt *parse_stmt(wasmicc_c_parser *p)
         int64_t v = 0;
         if (!wasmicc_c_eval_int(ce, &v)) {
             error_at(p, t->span, "case label does not reduce to an integer constant", NULL);
+        } else if (p->switch_type != NULL) {
+            wasmicc_c_const c;
+            memset(&c, 0, sizeof(c));
+            c.i = v;
+            if (wasmicc_c_const_convert(&c, ce->type, p->switch_type) && !c.is_float) v = c.i;
         }
         s->as.case_stmt.val = v;
         s->as.case_stmt.is_default = 0;
@@ -3273,6 +3635,24 @@ static void check_tu_warnings(wasmicc_diag_list *diags, const wasmicc_c_tu *tu)
     }
 }
 
+/*
+ * Ends a function whose end can be reached with a return of zero. C lets a caller that does not use the
+ * value get away with this, and main must return 0.
+ */
+static void add_last_return(wasmicc_c_parser *p, const wasmicc_c_tu *tu, const wasmicc_c_decl *d)
+{
+    wasmicc_c_stmt **stmts;
+    const wasmicc_c_type *fty = d->sym != NULL ? d->sym->type : NULL;
+    if (d->kind != WASMICC_CDECL_FUNC || d->body == NULL || fty == NULL || fty->ret == NULL ||
+        fty->ret->kind == WASMICC_CTYPE_VOID || stmt_always_returns(tu, d->body)) {
+        return;
+    }
+    stmts = (wasmicc_c_stmt **)wasmicc_arena_alloc(p->arena, (d->body->as.block.count + 1u) * sizeof(*stmts));
+    if (d->body->as.block.count > 0u) memcpy(stmts, d->body->as.block.stmts, d->body->as.block.count * sizeof(*stmts));
+    stmts[d->body->as.block.count++] = alloc_stmt(p, WASMICC_CSTMT_RETURN, d->span);
+    d->body->as.block.stmts = stmts;
+}
+
 /* ---------- Top-level declarations ---------- */
 
 int wasmicc_c_parse(
@@ -3285,9 +3665,7 @@ int wasmicc_c_parse(
 )
 {
     wasmicc_c_parser p;
-    wasmicc_c_decl **decls = NULL;
-    size_t decl_count = 0u;
-    size_t decl_cap = 0u;
+    size_t decl_index;
     int c23_kw = 1;
 
     if (arena == NULL || tokens == NULL || token_count == 0u || out_tu == NULL) {
@@ -3379,8 +3757,12 @@ int wasmicc_c_parse(
         memset(&attrs, 0, sizeof(attrs));
         p.cur_is_noreturn = 0;
         p.cur_is_weak = 0;
+        p.attr_align = 0u;
+        p.attr_packed = 0;
+        p.decl_attrs = &attrs;
         parse_attributes(&p, &attrs);
         base = parse_type_specifiers(&p, &is_static, &is_extern, &is_typedef);
+        p.decl_attrs = NULL;
         {
             int g_is_ce = p.cur_is_constexpr;
             uint32_t g_exp_align = p.cur_explicit_align;
@@ -3404,10 +3786,18 @@ int wasmicc_c_parse(
 
             ty = parse_declarator(&p, base, &name, &dspan, &params, &param_count);
             parse_attributes(&p, &attrs);
+            g_exp_align = take_attr_align(&p, g_exp_align);
 
             if (is_typedef) {
-                if (name != NULL) {
-                    insert_sym(&p, name, ty, WASMICC_CSYM_TYPEDEF, 0, 0, dspan);
+                for (;;) {
+                    if (name != NULL) {
+                        insert_sym(&p, name, align_type(&p, ty, g_exp_align), WASMICC_CSYM_TYPEDEF, 0, 0, dspan);
+                    }
+                    if (!match_punct(&p, WASMICC_CPUNCT_COMMA)) break;
+                    name = NULL;
+                    ty = parse_declarator(&p, base, &name, &dspan, NULL, NULL);
+                    parse_attributes(&p, &attrs);
+                    g_exp_align = take_attr_align(&p, p.cur_explicit_align);
                 }
                 expect_punct(&p, WASMICC_CPUNCT_SEMI, "expected ';' after typedef", "insert ';'");
                 continue;
@@ -3417,8 +3807,6 @@ int wasmicc_c_parse(
                 for (;;) {
                     wasmicc_c_expr *init_expr = NULL;
                     wasmicc_c_sym *gsym;
-                    wasmicc_c_decl *d = (wasmicc_c_decl *)wasmicc_arena_calloc(
-                        p.arena, 1u, sizeof(wasmicc_c_decl));
                     if (match_punct(&p, WASMICC_CPUNCT_ASSIGN)) {
                         init_expr = parse_initializer(&p, &ty);
                     }
@@ -3437,28 +3825,14 @@ int wasmicc_c_parse(
                             }
                         }
                     }
-                    d->kind = WASMICC_CDECL_GLOBAL_VAR;
-                    d->sym = gsym;
-                    d->span = dspan;
-                    d->init = init_expr;
-                    if (decl_count == decl_cap) {
-                        size_t nc = decl_cap == 0u ? 16u : decl_cap * 2u;
-                        wasmicc_c_decl **nd = (wasmicc_c_decl **)wasmicc_arena_alloc(
-                            p.arena, nc * sizeof(wasmicc_c_decl *));
-                        if (nd != NULL) {
-                            if (decl_count > 0u) memcpy(nd, decls, decl_count * sizeof(wasmicc_c_decl *));
-                            decls = nd;
-                            decl_cap = nc;
-                        }
-                    }
-                    if (decls != NULL) {
-                        decls[decl_count++] = d;
-                    }
+                    add_decl(&p, WASMICC_CDECL_GLOBAL_VAR, gsym, dspan)->init = init_expr;
                     if (!match_punct(&p, WASMICC_CPUNCT_COMMA)) {
                         break;
                     }
                     name = NULL;
                     ty = parse_declarator(&p, base, &name, &dspan, NULL, NULL);
+                    parse_attributes(&p, &attrs);
+                    g_exp_align = take_attr_align(&p, p.cur_explicit_align);
                 }
                 expect_punct(&p, WASMICC_CPUNCT_SEMI, "expected ';' after global declaration", "insert ';'");
                 continue;
@@ -3499,19 +3873,23 @@ int wasmicc_c_parse(
                 fsym = insert_sym(&p, name, ty, WASMICC_CSYM_FUNC, is_static, is_extern, dspan);
             }
             if (fsym != NULL && p.cur_is_weak) fsym->is_weak = 1;
+            if (fsym != NULL && attrs.is_constructor) fsym->is_startup = 1;
             if (at_punct(&p, WASMICC_CPUNCT_LBRACE)) {
-                wasmicc_c_decl *d = (wasmicc_c_decl *)wasmicc_arena_calloc(
-                    p.arena, 1u, sizeof(wasmicc_c_decl));
+                wasmicc_c_decl *d = add_decl(&p, WASMICC_CDECL_FUNC, fsym, dspan);
                 size_t i;
-                d->kind = WASMICC_CDECL_FUNC;
-                d->sym = fsym;
-                d->span = dspan;
                 d->export_name = attrs.export_name;
                 d->import_module = attrs.import_module;
                 d->import_name = attrs.import_name;
+                d->is_init = fsym != NULL && fsym->is_startup;
                 d->params = params;
                 d->param_count = param_count;
                 d->is_noreturn = g_is_nr || p.cur_is_noreturn;
+                if (ty->is_unproto) {
+                    /* What the definition says of the parameters is all there is to know. */
+                    wasmicc_c_type *known = wasmicc_c_type_func(p.arena, ty->ret, ty->params, ty->param_count, 0);
+                    ty = known;
+                }
+                if (fsym != NULL) fsym->type = ty;
 
                 p.next_local_idx = 0u;
                 p.cur_ret_type = ty->ret;
@@ -3519,59 +3897,22 @@ int wasmicc_c_parse(
                 push_scope(&p);
                 for (i = 0u; i < param_count; ++i) {
                     if (params[i] != NULL && params[i]->name != NULL) {
-                        params[i] = insert_sym(
-                            &p,
-                            params[i]->name,
-                            params[i]->type,
-                            WASMICC_CSYM_PARAM,
-                            0,
-                            0,
-                            params[i]->span
-                        );
+                        params[i]->local_index = p.next_local_idx++;
+                        link_sym(&p, params[i]);
                     }
                 }
                 d->body = parse_block(&p, 0);
                 p.cur_func_name = NULL;
                 pop_scope(&p);
-
-                if (decl_count == decl_cap) {
-                    size_t nc = decl_cap == 0u ? 16u : decl_cap * 2u;
-                    wasmicc_c_decl **nd = (wasmicc_c_decl **)wasmicc_arena_alloc(
-                        p.arena, nc * sizeof(wasmicc_c_decl *));
-                    if (nd != NULL) {
-                        if (decl_count > 0u) memcpy(nd, decls, decl_count * sizeof(wasmicc_c_decl *));
-                        decls = nd;
-                        decl_cap = nc;
-                    }
-                }
-                if (decls != NULL) {
-                    decls[decl_count++] = d;
-                }
             } else {
                 /* Function prototype (import via WASMICC_IMPORT or extern declaration). */
-                wasmicc_c_decl *d = (wasmicc_c_decl *)wasmicc_arena_calloc(
-                    p.arena, 1u, sizeof(wasmicc_c_decl));
-                d->kind = WASMICC_CDECL_FUNC;
-                d->sym = fsym;
-                d->span = dspan;
+                wasmicc_c_decl *d = add_decl(&p, WASMICC_CDECL_FUNC, fsym, dspan);
+                if (fsym != NULL && fsym->type != NULL && fsym->type->is_unproto && !ty->is_unproto) fsym->type = ty;
                 d->import_module = attrs.import_module;
                 d->import_name = attrs.import_name;
                 d->params = params;
                 d->param_count = param_count;
                 d->is_noreturn = g_is_nr || p.cur_is_noreturn;
-                if (decl_count == decl_cap) {
-                    size_t nc = decl_cap == 0u ? 16u : decl_cap * 2u;
-                    wasmicc_c_decl **nd = (wasmicc_c_decl **)wasmicc_arena_alloc(
-                        p.arena, nc * sizeof(wasmicc_c_decl *));
-                    if (nd != NULL) {
-                        if (decl_count > 0u) memcpy(nd, decls, decl_count * sizeof(wasmicc_c_decl *));
-                        decls = nd;
-                        decl_cap = nc;
-                    }
-                }
-                if (decls != NULL) {
-                    decls[decl_count++] = d;
-                }
                 while (match_punct(&p, WASMICC_CPUNCT_COMMA)) {
                     const char *next_name = NULL;
                     wasmicc_span next_span;
@@ -3579,55 +3920,19 @@ int wasmicc_c_parse(
                     size_t next_pcount = 0u;
                     const wasmicc_c_type *next_ty = parse_declarator(
                         &p, base, &next_name, &next_span, &next_params, &next_pcount);
-                    if (next_ty != NULL && next_ty->kind == WASMICC_CTYPE_FUNC) {
-                        wasmicc_c_sym *nsym = next_name != NULL
-                            ? insert_sym(&p, next_name, next_ty, WASMICC_CSYM_FUNC, is_static, is_extern, next_span)
-                            : NULL;
-                        wasmicc_c_decl *nd = (wasmicc_c_decl *)wasmicc_arena_calloc(
-                            p.arena, 1u, sizeof(wasmicc_c_decl));
-                        nd->kind = WASMICC_CDECL_FUNC;
-                        nd->sym = nsym;
-                        nd->span = next_span;
-                        nd->params = next_params;
-                        nd->param_count = next_pcount;
-                        if (decl_count == decl_cap) {
-                            size_t nc = decl_cap == 0u ? 16u : decl_cap * 2u;
-                            wasmicc_c_decl **narr = (wasmicc_c_decl **)wasmicc_arena_alloc(
-                                p.arena, nc * sizeof(wasmicc_c_decl *));
-                            if (narr != NULL) {
-                                if (decl_count > 0u) memcpy(narr, decls, decl_count * sizeof(wasmicc_c_decl *));
-                                decls = narr;
-                                decl_cap = nc;
-                            }
-                        }
-                        if (decls != NULL) decls[decl_count++] = nd;
-                    } else {
-                        wasmicc_c_expr *init_expr = NULL;
-                        wasmicc_c_sym *gsym;
-                        wasmicc_c_decl *gd = (wasmicc_c_decl *)wasmicc_arena_calloc(
-                            p.arena, 1u, sizeof(wasmicc_c_decl));
-                        if (match_punct(&p, WASMICC_CPUNCT_ASSIGN)) {
-                            init_expr = parse_initializer(&p, &next_ty);
-                        }
-                        gsym = next_name != NULL
-                            ? insert_sym(&p, next_name, next_ty, WASMICC_CSYM_GLOBAL, is_static, is_extern, next_span)
-                            : NULL;
-                        gd->kind = WASMICC_CDECL_GLOBAL_VAR;
-                        gd->sym = gsym;
-                        gd->span = next_span;
-                        gd->init = init_expr;
-                        if (decl_count == decl_cap) {
-                            size_t nc = decl_cap == 0u ? 16u : decl_cap * 2u;
-                            wasmicc_c_decl **narr = (wasmicc_c_decl **)wasmicc_arena_alloc(
-                                p.arena, nc * sizeof(wasmicc_c_decl *));
-                            if (narr != NULL) {
-                                if (decl_count > 0u) memcpy(narr, decls, decl_count * sizeof(wasmicc_c_decl *));
-                                decls = narr;
-                                decl_cap = nc;
-                            }
-                        }
-                        if (decls != NULL) decls[decl_count++] = gd;
+                    const int is_func = next_ty != NULL && next_ty->kind == WASMICC_CTYPE_FUNC;
+                    wasmicc_c_sym *nsym = NULL;
+                    wasmicc_c_expr *init_expr = NULL;
+                    if (!is_func && match_punct(&p, WASMICC_CPUNCT_ASSIGN)) init_expr = parse_initializer(&p, &next_ty);
+                    if (next_name != NULL) {
+                        nsym = insert_sym(
+                            &p, next_name, next_ty, is_func ? WASMICC_CSYM_FUNC : WASMICC_CSYM_GLOBAL,
+                            is_static, is_extern, next_span);
                     }
+                    d = add_decl(&p, is_func ? WASMICC_CDECL_FUNC : WASMICC_CDECL_GLOBAL_VAR, nsym, next_span);
+                    d->params = next_params;
+                    d->param_count = next_pcount;
+                    d->init = init_expr;
                 }
                 expect_punct(&p, WASMICC_CPUNCT_SEMI, "expected ';' after prototype", "insert ';'");
             }
@@ -3636,11 +3941,12 @@ int wasmicc_c_parse(
     }
 
     out_tu->arena = arena;
-    out_tu->decls = decls;
-    out_tu->decl_count = decl_count;
+    out_tu->decls = p.decls;
+    out_tu->decl_count = p.decl_count;
     if (diags != NULL && wasmicc_diag_error_count(diags) > 0u) {
         return 0;
     }
     check_tu_warnings(diags, out_tu);
+    for (decl_index = 0u; decl_index < p.decl_count; ++decl_index) add_last_return(&p, out_tu, p.decls[decl_index]);
     return 1;
 }

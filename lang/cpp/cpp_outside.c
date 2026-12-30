@@ -110,6 +110,7 @@ static cx_scope *rebase_class_scope(cx_parser *p, const cx_scope *s, cx_scope *b
     if (s == NULL) return base;
     copy = (cx_scope *)wasmicc_arena_alloc(p->arena, sizeof(cx_scope));
     *copy = *s;
+    memset(copy->index, 0, sizeof(copy->index)); /* s goes on using its own */
     copy->parent = rebase_class_scope(p, s->parent, base);
     return copy;
 }

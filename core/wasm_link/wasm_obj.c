@@ -27,7 +27,11 @@ static void obuf_grow(wasmicc_obj_buf *b, size_t extra)
     nc = b->cap * 2u;
     while (nc < need) nc *= 2u;
     nd = (uint8_t *)wasmicc_arena_alloc(b->arena, nc);
-    if (nd == NULL) return;
+    if (nd == NULL) { /* nothing more is written */
+        b->data = NULL;
+        b->cap = SIZE_MAX;
+        return;
+    }
     if (b->len > 0u && b->data != NULL) {
         memcpy(nd, b->data, b->len);
     }
@@ -315,7 +319,7 @@ int wasmicc_obj_write(
 
     *out_bytes = b.data;
     *out_len = b.len;
-    return 1;
+    return b.data != NULL;
 }
 
 int wasmicc_obj_read(

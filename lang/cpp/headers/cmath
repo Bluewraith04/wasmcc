@@ -165,7 +165,7 @@ inline bool isfinite(long double x) { return __wasmicc_isfinite(static_cast<doub
 inline bool signbit(float x) { return __wasmicc_signbit(static_cast<double>(x)) != 0; }
 inline bool signbit(double x) { return __wasmicc_signbit(static_cast<double>(x)) != 0; }
 inline bool signbit(long double x) { return __wasmicc_signbit(static_cast<double>(x)) != 0; }
-inline int fpclassify(float x) { return __wasmicc_fpclassify(static_cast<double>(x)); }
+inline int fpclassify(float x) { return __wasmicc_fpclassifyf(x); }
 inline bool isnormal(float x) { return fpclassify(x) == FP_NORMAL; }
 inline int fpclassify(double x) { return __wasmicc_fpclassify(static_cast<double>(x)); }
 inline bool isnormal(double x) { return fpclassify(x) == FP_NORMAL; }

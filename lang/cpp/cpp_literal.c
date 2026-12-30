@@ -118,6 +118,11 @@ static wasmicc_cx_expr *parse_int_lit(cx_parser *p, const wasmicc_tok *t, size_t
         } else {
             e->type = wasmicc_cx_type_prim(has_u ? WASMICC_CX_ULONG : WASMICC_CX_LONG);
         }
+        if (val > 0xffffffffULL && (has_u || (base != 10 && val > 0x7fffffffffffffffULL))) {
+            e->type = wasmicc_cx_type_prim(WASMICC_CX_ULLONG);
+        } else if (val > 0xffffffffULL) {
+            e->type = wasmicc_cx_type_prim(WASMICC_CX_LLONG);
+        }
     } else if (has_u) {
         e->type = wasmicc_cx_type_prim(val > 0xffffffffULL ? WASMICC_CX_ULLONG : WASMICC_CX_UINT);
     } else {

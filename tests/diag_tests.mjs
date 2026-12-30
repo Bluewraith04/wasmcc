@@ -407,7 +407,32 @@ function checkMistakes(env) {
     });
 }
 
+/** C programs that must be refused, or warned about, with exactly these messages. */
+const C_MESSAGES = [
+    { code: "struct A { char c[4000000000u]; };\nstruct B { struct A a, b; };\nint main(void) { return 0; }\n", want: ["2:28: error: struct is too large"] },
+    { code: "char a[4000000000u], b[4000000000u];\nint main(void) { return a[1] + b[2]; }\n", want: ["1:22: error: the variables of this file need more than 4 GB"] },
+    { code: "int v __attribute__((vector_size(16)));\nint main(void) { return 0; }\n", want: ["1:22: error: unsupported attribute: vector_size"] },
+    { code: "int x __attribute__((aligned(3)));\nint main(void) { return x; }\n", want: ["1:30: error: the alignment must be a power of two"] },
+    { code: "struct __attribute__((packed)) S { int a : 3; int b : 31; };\nint main(void) { return 0; }\n", want: ["1:60: error: bit-fields in a packed struct are not supported"] },
+    { code: "enum E { A };\nstruct E { int x; };\nint main(void) { return A; }\n", want: ["2:8: error: this name is already a different kind of type (struct, union or enum)"] },
+    { code: "#pragma pack(3)\nint main(void) { return 0; }\n", want: ["1:9: error: '#pragma pack' needs 1, 2, 4, 8 or 16"] },
+    { code: "#pragma pack(pop)\n#pragma pop_macro(\"X\")\nint main(void) { return 0; }\n", want: ["1:9: warning: '#pragma pack(pop)' without a push", "2:9: warning: pop_macro without a push_macro of this name"] },
+];
+
+function checkCMessages({ WASMICC, OUT_DIR, fail }) {
+    C_MESSAGES.forEach(({ code, want }, i) => {
+        const p = path.join(OUT_DIR, `diag_c_${i}.c`);
+        fs.writeFileSync(p, code, "utf8");
+        const res = spawnSync(WASMICC, ["-c", p, "-o", p.replace(/c$/, "o")], { encoding: "utf8" });
+        const lines = [...res.stderr.matchAll(/:(\d+:\d+: (?:error|warning|note): .*?)\r?$/gm)].map((l) => l[1]);
+        if (lines.join("\n") !== want.join("\n") || (res.status === 0) !== want.every((l) => l.includes(": warning: "))) {
+            fail(`diag_c_${i}: expected\n${want.join("\n")}\ngot (status ${res.status})\n${res.stderr}`);
+        }
+    });
+}
+
 export async function runDiagTests({ WASMICC, WASMICCPP, OUT_DIR, fail }) {
+    checkCMessages({ WASMICC, OUT_DIR, fail });
     checkMistakes({ WASMICCPP, OUT_DIR, fail });
     checkBacktraces({ WASMICCPP, OUT_DIR, fail });
     checkWarnings({ WASMICCPP, OUT_DIR, fail });

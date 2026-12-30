@@ -54,6 +54,7 @@ typedef struct ce_ctx {
     const wasmicc_cx_stmt *seek; /* the case label that a switch jumps to */
     ce_flow flow;
     int depth;
+    int is_start; /* finds a value for the start of the program, so any const object that has one can be read */
     uint32_t steps;
     void *spare[CE_SIZE_CLASSES]; /* memory to use again, by size; each piece starts with the next one's address */
     const cx_parser *p;           /* NULL when nobody asks why the evaluation stopped */
@@ -364,6 +365,7 @@ static uint32_t ce_static_block(ce_ctx *ctx, const wasmicc_cx_sym *sym, const wa
     }
     b = ce_new_block(ctx, ct->kind == WASMICC_CTYPE_FUNC ? 0u : ct->size);
     if (b == NULL) return 0u;
+    if (data == NULL && sym != NULL && ctx->is_start) data = sym->start_data;
     b->sym = sym;
     b->lit = lit;
     base = b->base;
@@ -947,6 +949,7 @@ static int ce_eval(ce_ctx *ctx, const wasmicc_cx_expr *e, ce_val *out)
     out->type = ce_type(e->type);
     switch (e->kind) {
     case WASMICC_CXEXPR_INT_LIT:
+        if (e->as.int_lit.is_open) return 0;
         out->i = ce_wrap(out->type, e->as.int_lit.val);
         if (ce_is_float(out->type)) out->f = (double)e->as.int_lit.val;
         return 1;
@@ -1072,8 +1075,9 @@ static int ce_var_decl(ce_ctx *ctx, const wasmicc_cx_sym *sym, const wasmicc_cx_
     uint32_t addr = sym->nrvo > 0 ? ctx->ret_addr : 0u;
     if (sym->is_static) return 0;
     if (addr == 0u) {
-        const ce_block *b = ce_new_block(ctx, ct->size);
+        ce_block *b = ce_new_block(ctx, ct->size);
         if (b == NULL) return 0;
+        if (sym->is_list_array) b->sym = sym;
         addr = b->base;
     }
     return ce_bind(ctx, sym, addr) && (init == NULL || ce_into(ctx, init, addr, ct));
@@ -1192,6 +1196,9 @@ static wasmicc_cx_const_data *ce_save(const ce_ctx *ctx, wasmicc_arena *arena, u
         at = (uint32_t)b->bytes[i] | (uint32_t)b->bytes[i + 1u] << 8 | (uint32_t)b->bytes[i + 2u] << 16 |
              (uint32_t)b->bytes[i + 3u] << 24;
         to = ce_find_block(ctx, at);
+        if (to != NULL && to->sym != NULL && to->sym->is_list_array && to->sym->const_data == NULL) {
+            ((wasmicc_cx_sym *)to->sym)->const_data = ce_save(ctx, arena, to->base);
+        }
         if (to == NULL || (to->sym != NULL ? !ce_outlives(to->sym) : to->lit == NULL)) return NULL;
         r = &d->refs[d->ref_count++];
         r->offset = (uint32_t)i;
@@ -1205,7 +1212,7 @@ static wasmicc_cx_const_data *ce_save(const ce_ctx *ctx, wasmicc_arena *arena, u
 /* Evaluates the initialiser of sym; returns NULL when its value is not constant. */
 const wasmicc_cx_const_data *cx_eval_data(
     cx_parser *p, wasmicc_cx_sym *sym, const wasmicc_cx_expr *init,
-    wasmicc_cx_stmt *const *stmts, size_t stmt_count)
+    wasmicc_cx_stmt *const *stmts, size_t stmt_count, int is_start)
 {
     const wasmicc_c_type *ct = ce_type(sym->type);
     const wasmicc_cx_const_data *data = NULL;
@@ -1213,6 +1220,7 @@ const wasmicc_cx_const_data *cx_eval_data(
     uint32_t addr;
     ce_ctx ctx;
     ce_init(&ctx, p, init != NULL ? init->span : stmt_count > 0u ? stmts[0]->span : p->toks[p->pos].span);
+    ctx.is_start = is_start;
     b = ce_new_block(&ctx, ct->size);
     if (b != NULL) {
         addr = b->base;
@@ -1232,7 +1240,7 @@ int cx_eval_object(
     cx_parser *p, wasmicc_cx_sym *sym, const wasmicc_cx_expr *init,
     wasmicc_cx_stmt *const *stmts, size_t stmt_count)
 {
-    sym->const_data = cx_eval_data(p, sym, init, stmts, stmt_count);
+    sym->const_data = cx_eval_data(p, sym, init, stmts, stmt_count, 0);
     return sym->const_data != NULL;
 }
 
@@ -1286,7 +1294,7 @@ static int eval_int(const cx_parser *p, const wasmicc_cx_expr *e, int64_t *out, 
     if (e == NULL) return 0;
     if (e->kind == WASMICC_CXEXPR_INT_LIT) {
         *out = e->as.int_lit.val;
-        return 1;
+        return !e->as.int_lit.is_open;
     }
     if (e->kind == WASMICC_CXEXPR_IDENT && e->as.ident.sym != NULL && !is_kept_scalar(e->as.ident.sym)) {
         const wasmicc_cx_sym *sym = e->as.ident.sym;

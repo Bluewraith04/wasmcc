@@ -25,16 +25,85 @@ void cx_pop_scope(cx_parser *p)
     }
 }
 
+/* ---------- The names of a scope ---------- */
+
+#define CX_SHORT_LIST 8u /* a list up to this long is searched without an index */
+
+static size_t name_count(const cx_scope *s, cx_name_list list)
+{
+    return list == CXNAMES_SYMS ? s->sym_count : list == CXNAMES_TAGS ? s->tag_count : s->template_count;
+}
+
+/* The name of entry n, which counts from 1. */
+static const char *entry_name(const cx_scope *s, cx_name_list list, size_t n)
+{
+    return list == CXNAMES_SYMS ? s->syms[n - 1u]->name : list == CXNAMES_TAGS ? s->tags[n - 1u].name : s->templates[n - 1u]->name;
+}
+
+/* The slot that holds name or is free for it. */
+static uint32_t *slot_of(const cx_scope *s, cx_name_list list, const char *name)
+{
+    const cx_name_index *ix = s->index[list];
+    const char *c;
+    uint32_t hash = 2166136261u;
+    size_t at;
+    for (c = name; *c != '\0'; ++c) hash = (hash ^ (uint8_t)*c) * 16777619u;
+    for (at = hash; ; ++at) {
+        uint32_t *slot = &ix->slots[at & (ix->slot_count - 1u)];
+        if (*slot == 0u || strcmp(entry_name(s, list, *slot), name) == 0) return slot;
+    }
+}
+
+/* The newest entry below limit with this name, or 0. */
+static size_t entry_below(const cx_scope *s, cx_name_list list, const char *name, size_t limit)
+{
+    size_t n;
+    if (s->index[list] != NULL) {
+        if (limit <= name_count(s, list)) return s->index[list]->before[limit - 1u];
+        return *slot_of(s, list, name);
+    }
+    for (n = limit - 1u; n > 0u; --n) {
+        if (entry_name(s, list, n) != NULL && strcmp(entry_name(s, list, n), name) == 0) return n;
+    }
+    return 0u;
+}
+
+/* The newest entry with this name, or 0; entry_below(..., it) gives the one before it. */
+static size_t newest_entry(const cx_scope *s, cx_name_list list, const char *name)
+{
+    return entry_below(s, list, name, name_count(s, list) + 1u);
+}
+
+/* Takes the entry that was just added into the index, which a list gets when it becomes long. */
+static void index_newest(cx_parser *p, cx_scope *s, cx_name_list list)
+{
+    const size_t cnt = name_count(s, list);
+    cx_name_index *ix = s->index[list];
+    size_t n = cnt;
+    if (cnt <= CX_SHORT_LIST) return;
+    if (ix == NULL || cnt > ix->before_cap) {
+        if (ix == NULL) ix = (cx_name_index *)wasmicc_arena_calloc(p->arena, 1u, sizeof(*ix));
+        ix->before_cap = cnt * 2u;
+        ix->before = (uint32_t *)wasmicc_arena_calloc(p->arena, ix->before_cap, sizeof(uint32_t));
+        for (ix->slot_count = 32u; ix->slot_count < ix->before_cap * 2u; ix->slot_count *= 2u) {}
+        ix->slots = (uint32_t *)wasmicc_arena_calloc(p->arena, ix->slot_count, sizeof(uint32_t));
+        s->index[list] = ix;
+        n = 1u;
+    }
+    for (; n <= cnt; ++n) {
+        const char *name = entry_name(s, list, n);
+        uint32_t *slot;
+        if (name == NULL) continue;
+        slot = slot_of(s, list, name);
+        ix->before[n - 1u] = *slot;
+        *slot = (uint32_t)n;
+    }
+}
+
 wasmicc_cx_sym *cx_lookup_sym_in(const cx_scope *s, const char *name)
 {
-    size_t i;
-    if (s == NULL || name == NULL) return NULL;
-    for (i = s->sym_count; i > 0u; --i) {
-        if (s->syms[i - 1u]->name != NULL && strcmp(s->syms[i - 1u]->name, name) == 0) {
-            return s->syms[i - 1u];
-        }
-    }
-    return NULL;
+    const size_t n = s != NULL && name != NULL ? newest_entry(s, CXNAMES_SYMS, name) : 0u;
+    return n != 0u ? s->syms[n - 1u] : NULL;
 }
 
 static wasmicc_cx_sym *lookup_sym_in_scope_rec(const cx_scope *s, const char *name, int depth)
@@ -567,6 +636,7 @@ wasmicc_cx_sym *cx_insert_sym_in(
     sym->type = ty;
     sym->kind = kind;
     sym->span = sp;
+    sym->declared_at = p->pos;
     if (s->sym_count == s->sym_cap) {
         size_t nc = s->sym_cap == 0u ? 16u : s->sym_cap * 2u;
         wasmicc_cx_sym **ns = (wasmicc_cx_sym **)wasmicc_arena_alloc(
@@ -577,6 +647,7 @@ wasmicc_cx_sym *cx_insert_sym_in(
         s->sym_cap = nc;
     }
     s->syms[s->sym_count++] = sym;
+    index_newest(p, s, CXNAMES_SYMS);
     if (kind == WASMICC_CXSYM_LOCAL) cx_note_debug_var(p, sym);
     return sym;
 }
@@ -602,6 +673,7 @@ void cx_insert_existing_sym(cx_parser *p, cx_scope *s, wasmicc_cx_sym *sym)
         s->sym_cap = nc;
     }
     s->syms[s->sym_count++] = sym;
+    index_newest(p, s, CXNAMES_SYMS);
 }
 
 /* The class or enum that name means here; a typedef or template parameter in an inner scope hides the outer ones. */
@@ -612,11 +684,8 @@ wasmicc_cx_type *cx_lookup_tag(const cx_parser *p, const char *name)
     size_t i;
     if (name == NULL) return NULL;
     for (s = p->scope; s != NULL; s = s->parent) {
-        for (i = s->tag_count; i > 0u; --i) {
-            if (s->tags[i - 1u].name != NULL && strcmp(s->tags[i - 1u].name, name) == 0) {
-                return s->tags[i - 1u].type;
-            }
-        }
+        i = newest_entry(s, CXNAMES_TAGS, name);
+        if (i != 0u) return s->tags[i - 1u].type;
         sym = cx_lookup_sym_in(s, name);
         if (sym != NULL && sym->kind == WASMICC_CXSYM_TYPEDEF) {
             if (!cx_type_is_record(sym->type) && (sym->type == NULL || sym->type->kind != WASMICC_CX_ENUM)) return NULL;
@@ -642,6 +711,7 @@ void cx_insert_tag(cx_parser *p, const char *name, wasmicc_cx_type *ty, wasmicc_
     s->tags[s->tag_count].name = name;
     s->tags[s->tag_count].type = ty;
     s->tag_count++;
+    index_newest(p, s, CXNAMES_TAGS);
     /* In C++, struct/union/enum tags are directly usable as type names if not shadowed. */
     if (cx_lookup_sym_in(s, name) == NULL) {
         cx_insert_sym(p, name, ty, WASMICC_CXSYM_TYPEDEF, sp);
@@ -666,61 +736,53 @@ static void merge_tmpl_defaults(cx_template_def *to, const cx_template_def *from
 /* Finds the template that scope s itself declares, or NULL. */
 cx_template_def *cx_lookup_template_in(const cx_scope *s, const char *name)
 {
-    size_t i;
-    if (s == NULL || name == NULL) return NULL;
-    for (i = s->template_count; i > 0u; --i) {
-        if (s->templates[i - 1u]->name != NULL && strcmp(s->templates[i - 1u]->name, name) == 0) {
-            return s->templates[i - 1u];
-        }
-    }
-    return NULL;
+    const size_t n = s != NULL && name != NULL ? newest_entry(s, CXNAMES_TEMPLATES, name) : 0u;
+    return n != 0u ? s->templates[n - 1u] : NULL;
 }
 
 static void insert_template_in(cx_parser *p, cx_scope *s, cx_template_def *td)
 {
     size_t i;
     if (s == NULL || td == NULL || td->name == NULL) return;
-    for (i = s->template_count; i > 0u; --i) {
+    for (i = newest_entry(s, CXNAMES_TEMPLATES, td->name); i > 0u; i = entry_below(s, CXNAMES_TEMPLATES, td->name, i)) {
         cx_template_def *cur = s->templates[i - 1u];
-        if (cur->name != NULL && strcmp(cur->name, td->name) == 0) {
-            if (td->kind == CXTMPL_FUNC && cur->kind == CXTMPL_FUNC) {
-                td->next_overload = cur;
-                s->templates[i - 1u] = td;
-                return;
-            }
-            if (td->kind == CXTMPL_CLASS && cur->kind == CXTMPL_CLASS && !td->has_body) {
-                merge_tmpl_defaults(cur, td);
-                return;
-            }
-            if (td->kind == CXTMPL_CLASS && cur->kind == CXTMPL_CLASS && !cur->has_body) {
+        if (td->kind == CXTMPL_FUNC && cur->kind == CXTMPL_FUNC) {
+            td->next_overload = cur;
+            s->templates[i - 1u] = td;
+            return;
+        }
+        if (td->kind == CXTMPL_CLASS && cur->kind == CXTMPL_CLASS && !td->has_body) {
+            merge_tmpl_defaults(cur, td);
+            return;
+        }
+        if (td->kind == CXTMPL_CLASS && cur->kind == CXTMPL_CLASS && !cur->has_body) {
+            merge_tmpl_defaults(td, cur);
+            cur->params = td->params;
+            cur->param_count = td->param_count;
+            cur->is_struct = td->is_struct;
+            cur->is_union = td->is_union;
+            cur->spec_start = td->spec_start;
+            cur->spec_end = td->spec_end;
+            cur->decl_start = td->decl_start;
+            cur->decl_end = td->decl_end;
+            cur->def_scope = td->def_scope;
+            cur->has_body = 1;
+            return;
+        }
+        if (td->kind == CXTMPL_VAR && cur->kind == CXTMPL_VAR) {
+            if (cx_is_extern_template(p, td) && !td->has_body) return;
+            if (cx_is_extern_template(p, cur) && !cur->has_body) {
                 merge_tmpl_defaults(td, cur);
                 cur->params = td->params;
                 cur->param_count = td->param_count;
-                cur->is_struct = td->is_struct;
-                cur->is_union = td->is_union;
                 cur->spec_start = td->spec_start;
                 cur->spec_end = td->spec_end;
                 cur->decl_start = td->decl_start;
                 cur->decl_end = td->decl_end;
                 cur->def_scope = td->def_scope;
-                cur->has_body = 1;
+                cur->has_body = td->has_body;
+                cx_define_waiting_vars(p, cur);
                 return;
-            }
-            if (td->kind == CXTMPL_VAR && cur->kind == CXTMPL_VAR) {
-                if (cx_is_extern_template(p, td) && !td->has_body) return;
-                if (cx_is_extern_template(p, cur) && !cur->has_body) {
-                    merge_tmpl_defaults(td, cur);
-                    cur->params = td->params;
-                    cur->param_count = td->param_count;
-                    cur->spec_start = td->spec_start;
-                    cur->spec_end = td->spec_end;
-                    cur->decl_start = td->decl_start;
-                    cur->decl_end = td->decl_end;
-                    cur->def_scope = td->def_scope;
-                    cur->has_body = td->has_body;
-                    cx_define_waiting_vars(p, cur);
-                    return;
-                }
             }
         }
     }
@@ -736,6 +798,7 @@ static void insert_template_in(cx_parser *p, cx_scope *s, cx_template_def *td)
         s->template_cap = nc;
     }
     s->templates[s->template_count++] = td;
+    index_newest(p, s, CXNAMES_TEMPLATES);
 }
 
 void cx_insert_template(cx_parser *p, cx_template_def *td)
@@ -774,6 +837,40 @@ void cx_tmpl_list_add(cx_parser *p, cx_template_def **list, cx_template_def *src
         copy->next_overload = *list;
         *list = copy;
     }
+}
+
+/* Says whether the code being read comes before the declaration of td; a class knows all its members, except in
+   the declaration of one. */
+static int is_declared_later(const cx_parser *p, const cx_template_def *td)
+{
+    const cx_template_def *own = cx_tmpl_canon((cx_template_def *)td), *sig = p->sig_td;
+    if (td->kind != CXTMPL_FUNC) return 0;
+    if (own == sig) return 1;
+    if (td->enclosing_class == NULL) return td->decl_start > p->pos;
+    return sig != NULL && sig->enclosing_class == td->enclosing_class && !sig->is_outside && !own->is_outside &&
+           own->decl_start > sig->decl_start;
+}
+
+/* Drops the function templates that are declared after the code being read, which a template can come back to. */
+cx_template_def *cx_visible_tmpls(cx_parser *p, cx_template_def *list)
+{
+    cx_template_def *td, *kept = NULL, **end = &kept;
+    int hidden = 0;
+    for (td = list; td != NULL; td = td->next_overload) {
+        hidden |= is_declared_later(p, td);
+    }
+    if (!hidden) return list;
+    for (td = list; td != NULL; td = td->next_overload) {
+        cx_template_def *copy;
+        if (is_declared_later(p, td)) continue;
+        copy = (cx_template_def *)wasmicc_arena_alloc(p->arena, sizeof(cx_template_def));
+        *copy = *td;
+        copy->canon = cx_tmpl_canon(td);
+        copy->next_overload = NULL;
+        *end = copy;
+        end = &copy->next_overload;
+    }
+    return kept;
 }
 
 /* Brings every meaning of ns::name into the current scope; returns 0 when there is none. */
@@ -888,6 +985,17 @@ cx_template_def *cx_find_class_member_template(const wasmicc_cx_type *rec, const
         cur = cur->cls->base_class;
     }
     return NULL;
+}
+
+/* Finds what a plain name used in rec means there; a base class that depends on a template argument is not searched. */
+const wasmicc_cx_member *cx_find_plain_member(
+    const wasmicc_cx_type *rec, const char *name, const wasmicc_cx_type **out_owner, wasmicc_cx_access *out_access)
+{
+    if (rec != NULL && rec->unqual_self != NULL) rec = rec->unqual_self;
+    if (rec != NULL && rec->cls != NULL && rec->cls->has_dependent_base && cx_find_class_member(rec, name, -1) == NULL) {
+        return NULL;
+    }
+    return cx_find_member_in_hierarchy(rec, name, -1, out_owner, out_access);
 }
 
 wasmicc_cx_member *cx_find_class_member(const wasmicc_cx_type *rec, const char *name, int kind_filter)
@@ -1185,6 +1293,7 @@ static dtor_state dtor_state_of(
     const wasmicc_cx_type *part = class_in(ci->base_class);
     dtor_state st = DTOR_USABLE;
     size_t i;
+    int known;
     for (i = 0u; !parts_only && i < ci->member_count; ++i) {
         const wasmicc_cx_member *m = &ci->members[i];
         if (m->kind != WASMICC_CXMEM_DTOR) continue;
@@ -1196,11 +1305,13 @@ static dtor_state dtor_state_of(
         }
         if (!m->is_defaulted) return DTOR_USABLE; /* checked where its body is */
     }
+    if (cx_known_fact(rec, CXFACT_PARTS_DIE, &known) && known) return DTOR_USABLE;
     if (part != NULL) st = dtor_state_of(p, rec, part, 0, out_part);
     for (i = 0u; st == DTOR_USABLE && i < ci->member_count; ++i) {
         part = cx_lives_with(rec, &ci->members[i]) ? class_in(ci->members[i].type) : NULL;
         if (part != NULL) st = dtor_state_of(p, rec, part, 0, out_part);
     }
+    (void)cx_keep_fact(rec, CXFACT_PARTS_DIE, st == DTOR_USABLE);
     return st;
 }
 
@@ -1627,17 +1738,22 @@ void cx_collect_scope_cands_rec(
 {
     size_t i;
     if (s == NULL || name == NULL || depth > 16) return;
-    for (i = s->sym_count; i > 0u; --i) {
-        wasmicc_cx_sym *sym = s->syms[i - 1u];
-        if (sym->kind == WASMICC_CXSYM_FUNC && sym->name != NULL && strcmp(sym->name, name) == 0) {
-            cx_add_cand_sym(cands, cnt, cap, arena, sym);
-        }
+    for (i = newest_entry(s, CXNAMES_SYMS, name); i > 0u; i = entry_below(s, CXNAMES_SYMS, name, i)) {
+        if (s->syms[i - 1u]->kind == WASMICC_CXSYM_FUNC) cx_add_cand_sym(cands, cnt, cap, arena, s->syms[i - 1u]);
     }
     for (i = 0u; i < s->using_ns_count; ++i) {
         if (s->using_ns[i] != NULL && s->using_ns[i]->scope != NULL) {
             cx_collect_scope_cands_rec(s->using_ns[i]->scope, name, cands, cnt, cap, arena, depth + 1);
         }
     }
+}
+
+/* Drops the functions from start on that a template, read again later, could not see where it was written. */
+static size_t drop_later(const cx_parser *p, wasmicc_cx_sym **cands, size_t start, size_t cnt)
+{
+    size_t i, kept = start;
+    for (i = start; i < cnt; ++i) if (cands[i]->declared_at <= p->pos) cands[kept++] = cands[i];
+    return kept;
 }
 
 /* Collects the functions and function templates called name in the nearest scope that has any. */
@@ -1652,7 +1768,9 @@ void cx_collect_lexical_cands(
         const wasmicc_cx_sym *non_fn = cx_lookup_sym_in(s, name);
         if (non_fn != NULL && non_fn->kind != WASMICC_CXSYM_FUNC) break;
         cx_collect_scope_cands_rec(s, name, cands, cnt, cap, p->arena, 0);
+        if (s->class_scope == NULL) *cnt = drop_later(p, *cands, before, *cnt);
         td = tmpls != NULL && s->class_scope == NULL ? cx_lookup_template_in_scope_rec(s, name, 0) : NULL;
+        if (td != NULL && td->kind == CXTMPL_FUNC) td = cx_visible_tmpls(p, td);
         if (td != NULL && td->kind == CXTMPL_FUNC) {
             cx_tmpl_list_add(p, tmpls, td);
             break;
