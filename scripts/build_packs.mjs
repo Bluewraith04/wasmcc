@@ -3,7 +3,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import crypto from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { buildWasmCompiler } from "./build_wasm.mjs";
+import { buildWasmCompiler, buildWasmCppCompiler } from "./build_wasm.mjs";
 import { WASMICC } from "./paths.mjs";
 
 const ROOT = process.cwd();
@@ -49,10 +49,10 @@ export function buildPacks() {
     fs.mkdirSync(path.join(SYSROOT_DIR, "include"), { recursive: true });
     fs.mkdirSync(path.join(SYSROOT_DIR, "lib"), { recursive: true });
 
-    // Always rebuilt (about 6 s): reusing an existing build/wasmicc.wasm let the browser compiler
-    // fall behind the sources without notice.
-    const wasmSrc = buildWasmCompiler().path;
-    fs.copyFileSync(wasmSrc, path.join(DIST_DIR, "wasmicc.wasm"));
+    // Always rebuilt: reusing an existing build/wasmicc.wasm let the browser compiler fall behind
+    // the sources without notice.
+    fs.copyFileSync(buildWasmCompiler().path, path.join(DIST_DIR, "wasmicc.wasm"));
+    fs.copyFileSync(buildWasmCppCompiler().path, path.join(DIST_DIR, "wasmicc++.wasm"));
 
     const coreInc = path.join(ROOT, "core", "headers");
     const libcInc = path.join(ROOT, "runtime", "libc", "include");

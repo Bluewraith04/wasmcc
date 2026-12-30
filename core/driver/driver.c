@@ -454,7 +454,7 @@ int wasmicc_driver_run(
         const char *arg = argv[i];
         if (strcmp(arg, "--version") == 0) {
             wasmicc_write_str(host, 0, has_cpp
-                ? "wasmicc++ " WASMICC_VERSION_STRING " (C++ support is experimental)\n"
+                ? "wasmicc++ " WASMICC_VERSION_STRING "\n"
                 : "wasmicc " WASMICC_VERSION_STRING "\n");
             wasmicc_arena_destroy(&arena);
             return 0;
@@ -462,14 +462,14 @@ int wasmicc_driver_run(
         if (strcmp(arg, "-v") == 0) {
             /* GCC: print the version and keep going. */
             wasmicc_write_str(host, 1, has_cpp
-                ? "wasmicc++ version " WASMICC_VERSION_STRING " (target wasm32, C++ support is experimental)\n"
+                ? "wasmicc++ version " WASMICC_VERSION_STRING " (target wasm32)\n"
                 : "wasmicc version " WASMICC_VERSION_STRING " (target wasm32)\n");
             verbose = 1;
             continue;
         }
         if (strcmp(arg, "--help") == 0 || strcmp(arg, "-h") == 0) {
             wasmicc_write_str(host, 0, has_cpp
-                ? "usage: wasmicc++ [options] file...\nnote: C++ support is experimental; many C++ features and library headers do not work yet\n"
+                ? "usage: wasmicc++ [options] file...\n"
                 : "usage: wasmicc [options] file...\n");
             wasmicc_arena_destroy(&arena);
             return 0;

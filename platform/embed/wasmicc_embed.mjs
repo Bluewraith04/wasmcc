@@ -245,12 +245,15 @@ async function wasmiccFetch(fetchFn, url) {
     return resp;
 }
 
+/** Loads the compiler and its packs; language "c++" takes wasmicc++.wasm, which also compiles C. */
 export async function wasmiccCreateCompiler(options = {}) {
+    const language = options.language ?? "c";
+    if (language !== "c" && language !== "c++") throw new Error(`language must be "c" or "c++", not ${JSON.stringify(language)}`);
     const fetchFn = options.fetchImpl || globalThis.fetch;
     // With no compiler and no manifest given, use the files next to this module (the npm/CDN layout).
     const useDefaults = !options.wasmBytes && !options.wasmUrl && !options.manifest && !options.manifestUrl;
     const wasmUrl = options.wasmUrl ? String(options.wasmUrl)
-        : useDefaults ? new URL("./wasmicc.wasm", import.meta.url).href : null;
+        : useDefaults ? (language === "c++" ? new URL("./wasmicc++.wasm", import.meta.url) : new URL("./wasmicc.wasm", import.meta.url)).href : null;
     const manifestUrl = options.manifestUrl ? String(options.manifestUrl)
         : useDefaults ? new URL("./packs/manifest.json", import.meta.url).href : null;
     let wasmBytes = options.wasmBytes ? new Uint8Array(options.wasmBytes) : null;
@@ -289,7 +292,7 @@ export async function wasmiccCreateCompiler(options = {}) {
     if (options.loadBase !== false && manifest && manifest.packs) {
         for (const [name, entry] of Object.entries(manifest.packs)) {
             if (entry.tier === "base") {
-                if (entry.cppOnly && !options.cpp && !(options.packs && options.packs[name])) continue;
+                if (entry.cppOnly && language !== "c++" && !(options.packs && options.packs[name])) continue;
                 await loadPack(name);
             }
         }
@@ -362,24 +365,28 @@ export function exportStandaloneHtml({ title = "wasmicc app", wasmBytes, entry =
            wasmicc_exit: (s) => { throw { wasmiccExit: s|0 }; } },
   };
   const { instance } = await WebAssembly.instantiate(bytes, imp);
-  mem = instance.exports.memory;
-  const fn = instance.exports["${entry}"] || instance.exports._start;
-  if (typeof fn === "function") {
-    try {
-      window.__wasmiccResult = fn.length >= 2 ? fn(0, 0) : fn();
-      if (instance.exports.__wasmicc_finish) instance.exports.__wasmicc_finish();
-    } catch (e) {
-      if (e && typeof e.wasmiccExit === "number") window.__wasmiccResult = e.wasmiccExit; else throw e;
+  const ex = instance.exports, table = ex.__indirect_function_table, t0 = performance.now();
+  mem = ex.memory;
+  // Calls f; false when that ended the program with exit().
+  const run = (f) => {
+    try { f(); return true; } catch (e) {
+      if (!e || typeof e.wasmiccExit !== "number") throw e;
+      window.__wasmiccResult = e.wasmiccExit;
+      return false;
     }
-  }
-  const table = instance.exports.__indirect_function_table, t0 = performance.now();
+  };
+  // Calls the frame callback once per frame; without one, runs the exit handlers and flushes stdout.
   const tick = () => {
     const f = frameIdx > 0 && table ? table.get(frameIdx) : null;
-    if (!f) return;
-    try { f(performance.now() - t0); } catch (e) { if (e && typeof e.wasmiccExit === "number") { window.__wasmiccResult = e.wasmiccExit; return; } throw e; }
-    requestAnimationFrame(tick);
+    if (!f) run(() => ex.__wasmicc_finish?.());
+    else if (run(() => f(performance.now() - t0))) requestAnimationFrame(tick);
   };
-  requestAnimationFrame(tick);
+  const fn = ex["${entry}"] || ex._start;
+  const alive = run(() => {
+    ex.__wasmicc_init?.();
+    if (typeof fn === "function") window.__wasmiccResult = fn.length >= 2 ? fn(0, 0) : fn();
+  });
+  if (alive) { if (frameIdx > 0) requestAnimationFrame(tick); else tick(); }
 })();
 </script>
 </body>

@@ -10,6 +10,7 @@ import { EXAMPLES } from "../platform/playground/examples.mjs";
 import { createZip, readZip } from "../platform/playground/zip.mjs";
 import { wasmiccCreateCompiler } from "../platform/embed/wasmicc_embed.mjs";
 import { wasmiccCreateHost, runMain, startFrameLoop } from "../platform/host_abi/wasmicc_host.mjs";
+import { isCppSource, isSource } from "../platform/playground/languages.mjs";
 import { buildSite } from "../scripts/build_site.mjs";
 import { startSiteServer } from "../scripts/serve_site.mjs";
 
@@ -97,8 +98,8 @@ export async function runPlatformTests() {
         const h = wasmiccCreateHost({ onStdout: (t) => { out += t; } });
         const i = (await WebAssembly.instantiate(r.wasm, h.importObject)).instance;
         h.bindMemory(i.exports.memory);
-        runMain(i);
-        const res = await startFrameLoop(i, h, { requestFrame: (f) => setTimeout(f, 0), afterFrame: () => i.exports.__wasmicc_finish?.() }).done;
+        runMain(i, h);
+        const res = await startFrameLoop(i, h, { requestFrame: (f) => setTimeout(f, 0) }).done;
         if (res.status !== want || !out.includes("frame 3") || out.includes("frame 4")) {
             fail(`frame loop (${end}) gave status ${res.status}, output ${JSON.stringify(out)}`);
         }
@@ -106,12 +107,43 @@ export async function runPlatformTests() {
     console.log("  [platform] frame loop (sys_on_frame, startFrameLoop): PASSED");
 
     // 4. Every example compiles
+    const cppCompiler = await wasmiccCreateCompiler({
+        language: "c++",
+        wasmUrl: pathToFileURL(path.join(ROOT, "build", "dist", "wasmicc++.wasm")).href,
+        manifestUrl: pathToFileURL(path.join(ROOT, "build", "dist", "packs", "manifest.json")).href,
+    });
+    // Global C++ objects live until the frame loop ends: by NULL, exit(), the page's stop(), or stop() inside a frame
+    const loopSrc = (end) => `#include <cstdio>\n#include <cstdlib>\n#include <vector>\n#include <wasm_sys.h>\n` +
+        `std::vector<int> seen;\nstruct Noise { ~Noise() { std::printf("gone %d", (int)seen.size()); } } noise;\n` +
+        `void frame(double) { seen.push_back(1); std::printf("frame %d\\n", (int)seen.size()); if (seen.size() == 3) { ${end} } }\n` +
+        `int main() { seen = {0}; sys_on_frame(frame); return 5; }\n`;
+    for (const [end, stopAt, want] of [["sys_on_frame(nullptr);", "", { status: 0 }], ["std::exit(7);", "", { status: 7 }],
+        ["", "between", { status: 0, stopped: true }], ["", "inside", { status: 0, stopped: true }]]) {
+        const r = await cppCompiler.compile({ files: { "/f.cpp": loopSrc(end) }, args: ["/f.cpp", "-o", "/f.wasm"] });
+        if (!r.ok) fail(`C++ frame program failed to compile:\n${r.stderr}`);
+        let out = "", loop = null, frames = 0;
+        const h = wasmiccCreateHost({ onStdout: (t) => { out += t; if (stopAt === "inside" && out.endsWith("frame 3\n")) loop.stop(); } });
+        const i = (await WebAssembly.instantiate(r.wasm, h.importObject)).instance;
+        h.bindMemory(i.exports.memory);
+        const rc = runMain(i, h);
+        loop = startFrameLoop(i, h, {
+            requestFrame: (f) => setTimeout(f, 0),
+            beforeFrame: () => { frames++; },
+            afterFrame: () => { if (stopAt === "between" && frames === 2) setTimeout(() => loop.stop(), 0); },
+        });
+        const res = await loop.done;
+        if (rc !== 5 || JSON.stringify(res) !== JSON.stringify(want) || out !== "frame 2\nframe 3\ngone 3") {
+            fail(`C++ frame loop (${end || stopAt}) gave ${rc} ${JSON.stringify(res)}, output ${JSON.stringify(out)}`);
+        }
+    }
+    console.log("  [platform] C++ objects live until the frame loop ends: PASSED");
+
     for (const ex of EXAMPLES) {
         const files = {};
         for (const [k, v] of Object.entries(ex.files)) files[`/project/${k}`] = v;
         for (const k of Object.keys(ex.fetch || {})) files[`/project/${k}`] = fs.readFileSync(path.join(ROOT, "tests", "fixtures", k), "utf8");
-        const sources = Object.keys(files).filter((k) => k.endsWith(".c"));
-        const r = await compiler.compile({ files, args: [...ex.flags.split(" "), "-I", "/project", ...sources, "-o", "/out.wasm"] });
+        const sources = Object.keys(files).filter(isSource);
+        const r = await (sources.some(isCppSource) ? cppCompiler : compiler).compile({ files, args: [...ex.flags.split(" "), "-I", "/project", ...sources, "-o", "/out.wasm"] });
         if (!r.ok) fail(`example "${ex.title}" does not compile:\n${r.stderr}`);
     }
     console.log(`  [platform] ${EXAMPLES.length} playground examples compile: PASSED`);
@@ -131,6 +163,11 @@ export async function runPlatformTests() {
         const page = await context.newPage();
         const pageErrors = [];
         page.on("pageerror", (e) => pageErrors.push(String(e)));
+        // Every request of the page and its workers, to see when the C++ compiler is loaded.
+        const requests = [];
+        const pageRequests = []; // without the requests the service worker makes to answer them
+        context.on("request", (q) => { requests.push(q.url()); if (!q.serviceWorker()) pageRequests.push(q.url()); });
+        const cppLoads = (list = requests) => list.filter((u) => /wasmicc\+\+\.wasm|stl-rt\.pack\.json/.test(u));
         // Prompts take answers from promptAnswers (first in, first out); other dialogs are accepted.
         const promptAnswers = [];
         page.on("dialog", (d) => (d.type() === "prompt" && promptAnswers.length ? d.accept(promptAnswers.shift()) : d.accept()));
@@ -153,6 +190,11 @@ export async function runPlatformTests() {
         await page.click("text=Command line");
         await page.waitForURL(/command-line\.html$/);
         if (!(await page.textContent("h1.page-title")).includes("Command line")) fail("command-line page title missing");
+        await page.click("nav[aria-label=Documentation] >> text=C++ support");
+        await page.waitForURL(/cpp-support\.html$/);
+        await page.click(".content a[href='cpp-checks.html']");
+        await page.waitForURL(/cpp-checks\.html$/);
+        if (!(await page.textContent(".content")).includes("cpp_c_headers") || (await page.locator("table.data tr").count()) < 500) fail("the page of C++ checks is incomplete");
         console.log("  [platform] docs pages and theme toggle (Chromium): PASSED");
 
         // Playground: the theme carries over; the hello example runs.
@@ -366,6 +408,52 @@ export async function runPlatformTests() {
         if ((await page.locator('#editor-tabs button[title="notes.txt"]').count()) !== 0) fail("closing a tab did not remove it");
         console.log("  [platform] IDE: folders, modules, tabs, new/rename/delete, zip download and import: PASSED");
 
+        // C++: nothing of the C++ compiler was loaded for the C projects; the first C++ project loads it, once.
+        if (cppLoads().length) fail(`the C++ compiler was loaded for C projects: ${cppLoads()}`);
+        for (const [title, text] of [["C++ classes", "total area 27.57"], ["C++ containers", "the 3"], ["C++ templates", "largest: pear"]]) {
+            await example(title);
+            r = await runAndWait();
+            if (!r.out.includes(text) || r.status !== "exited with code 0") fail(`example "${title}": ${JSON.stringify(r)}`);
+        }
+        const loads = cppLoads(pageRequests);
+        if (loads.filter((u) => u.endsWith("wasmicc++.wasm")).length !== 1 || loads.length !== 2) fail(`loads of the C++ compiler: ${loads}`);
+        // Names of the C++ library and keywords are coloured, and an error in a .cpp file is marked.
+        const keyword = await page.evaluate(() => [...document.querySelectorAll("#editor .cm-line span")].some((s) => s.textContent === "template"));
+        if (!keyword) fail("the editor does not colour C++ keywords");
+        await setSource("#include <iostream>\nint main() {\n    std::cout << missing;\n}\n");
+        r = await runAndWait();
+        if (!r.status.startsWith("compile failed: 1 error") || !(await page.textContent("#diags")).includes("main.cpp:3:18")) fail(`error in a .cpp file: ${JSON.stringify(r)}`);
+        // A project of C and C++ files: new files start with fitting text, and all of them are linked.
+        promptAnswers.push("part.cpp");
+        await page.click("#btn-new-file");
+        await page.waitForSelector('#editor-tabs button[title="part.cpp"]');
+        if (!(await page.textContent("#editor .cm-content")).includes("#include <iostream>")) fail("a new .cpp file has no starting text");
+        await setSource('#include <iostream>\n#include <string>\nextern "C" int twice(int);\nvoid part() {\n    std::string name;\n    std::cin >> name;\n    std::cout << name << " " << twice(21) << "\\n";\n}\n');
+        promptAnswers.push("util/twice.c");
+        await page.click("#btn-new-file");
+        await page.waitForSelector('#editor-tabs button[title="util/twice.c"]');
+        await setSource("int twice(int class) { return class * 2; }\n");
+        await page.click('#file-list button[title="main.cpp"]');
+        await setSource("void part();\nint main() { part(); return 4; }\n");
+        await page.click("#btn-run");
+        await waitForInput();
+        await page.keyboard.type("Ada");
+        await page.keyboard.press("Enter");
+        await page.waitForFunction(() => /exited/.test(document.getElementById("output-status").textContent), null, { timeout: 15000 });
+        r = { out: await page.textContent("#output"), status: await status() };
+        if (!r.out.includes("Ada 42") || r.status !== "exited with code 4") fail(`C and C++ project: ${JSON.stringify(r)}`);
+        // A program that overflows the compiler's stack gives an error, and the next one compiles.
+        await setSource(`int main() { return ${"(".repeat(200000)}1${")".repeat(200000)}; }\n`);
+        r = await runAndWait();
+        if (!r.status.startsWith("compile failed") || !r.out.includes("nested too deeply")) fail(`deeply nested program: ${JSON.stringify(r).slice(0, 500)}`);
+        await example("C++ classes");
+        r = await runAndWait();
+        if (!r.out.includes("total area 27.57")) fail(`C++ after a crash: ${JSON.stringify(r)}`);
+        await example("Hello world");
+        r = await runAndWait();
+        if (!r.out.includes("hello, world")) fail(`C after C++: ${JSON.stringify(r)}`);
+        console.log("  [platform] C++ examples, compiler loaded on demand, C and C++ project: PASSED");
+
         // Layout: the output moves below the editor and back; the file panel hides and shows (button and Ctrl+B).
         const layout = () => page.getAttribute("#work", "data-layout");
         const box = (sel) => page.locator(sel).boundingBox();
@@ -404,6 +492,9 @@ export async function runPlatformTests() {
         await example("Decode an image (stb_image)");
         r = await runAndWait();
         if (!r.out.includes("decoded 16 x 12")) fail(`offline stb_image run: ${JSON.stringify(r)}`);
+        await example("C++ containers");
+        r = await runAndWait();
+        if (!r.out.includes("the 3")) fail(`offline C++ run: ${JSON.stringify(r)}`);
         await context.setOffline(false);
         console.log(`  [platform] playground offline under ${BASE} (service worker): PASSED`);
 

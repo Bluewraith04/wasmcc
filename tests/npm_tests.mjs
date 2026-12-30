@@ -11,6 +11,7 @@ const PLAYWRIGHT_ENTRY = path.join(ROOT, "tests", "browser_deps", "node_modules"
 const MIME = { ".mjs": "application/javascript", ".js": "application/javascript", ".json": "application/json", ".wasm": "application/wasm", ".html": "text/html" };
 
 const HELLO = '#include <stdio.h>\nint main(void) { printf("hello %d\\n", 6 * 7); return 0; }\n';
+const HELLO_CPP = '#include <iostream>\n#include <vector>\nint main() { std::vector<int> v{2, 3, 7}; int p = 1; for (int x : v) p *= x; std::cout << "C++ " << p << "\\n"; }\n';
 const SIMD = '#include <stdio.h>\n#include <wasm_simd128.h>\nint main(void) { v128_t v = wasm_i32x4_splat(5); printf("lane %d\\n", wasm_i32x4_extract_lane(v, 2)); return 0; }\n';
 
 function fail(msg) {
@@ -29,10 +30,10 @@ const CONSUMER = `
 import { wasmiccCreateCompiler } from "wasmicc";
 import { wasmiccCreateHost, runMain } from "wasmicc/host";
 import fs from "node:fs";
-const [src, simd] = JSON.parse(process.argv[2]);
+const [src, simd, cpp] = JSON.parse(process.argv[2]);
 const cc = await wasmiccCreateCompiler();
-async function run(code, flags) {
-    const res = await cc.compile({ files: { "/main.c": code }, args: [...flags, "/main.c", "-o", "/out.wasm"] });
+async function run(code, flags, compiler = cc, file = "/main.c") {
+    const res = await compiler.compile({ files: { [file]: code }, args: [...flags, file, "-o", "/out.wasm"] });
     if (!res.ok) throw new Error(res.stderr);
     let out = "";
     const host = wasmiccCreateHost({ onStdout: (t) => { out += t; } });
@@ -44,7 +45,15 @@ async function run(code, flags) {
 const a = await run(src, []);
 fs.writeFileSync("hello.wasm", a.wasm);
 const b = await run(simd, ["-msimd128"]);
-console.log(JSON.stringify({ hello: a.out, helloRc: a.rc, simd: b.out, power: cc.hasPack("power") }));
+const cxx = await wasmiccCreateCompiler({ language: "c++" });
+const c = await run(cpp, [], cxx, "/main.cpp");
+const same = await run(src, [], cxx);
+const refused = await wasmiccCreateCompiler({ language: "rust" }).then(() => "accepted", (e) => e.message);
+const noCpp = await cc.compile({ files: { "/main.cpp": cpp }, args: ["/main.cpp", "-o", "/out.wasm"] });
+console.log(JSON.stringify({
+    hello: a.out, helloRc: a.rc, simd: b.out, power: cc.hasPack("power"), cpp: c.out, refused, noCpp: noCpp.ok, noCppText: noCpp.stderr,
+    sameC: Buffer.compare(same.wasm, a.wasm) === 0, cppPack: [cc.hasPack("stl-rt"), cxx.hasPack("stl-rt")],
+}));
 `;
 
 async function browserCheck(pkgDir, version) {
@@ -77,11 +86,13 @@ async function browserCheck(pkgDir, version) {
     try {
         const page = await browser.newPage();
         await page.goto(`http://127.0.0.1:${port}/`);
-        const out = await page.evaluate(async ({ base, src }) => {
+        const urls = [];
+        page.on("request", (q) => urls.push(q.url()));
+        const runIn = (language, file, src) => page.evaluate(async ({ base, src, language, file }) => {
             const { wasmiccCreateCompiler } = await import(`${base}dist/wasmicc_embed.mjs`);
             const { wasmiccCreateHost, runMain } = await import(`${base}dist/wasmicc_host.mjs`);
-            const cc = await wasmiccCreateCompiler();
-            const res = await cc.compile({ files: { "/main.c": src }, args: ["/main.c", "-o", "/out.wasm"] });
+            const cc = await wasmiccCreateCompiler(language ? { language } : {});
+            const res = await cc.compile({ files: { [file]: src }, args: [file, "-o", "/out.wasm"] });
             if (!res.ok) return `compile error: ${res.stderr}`;
             let text = "";
             const host = wasmiccCreateHost({ onStdout: (t) => { text += t; } });
@@ -89,9 +100,14 @@ async function browserCheck(pkgDir, version) {
             host.bindMemory(instance.exports.memory);
             runMain(instance);
             return text;
-        }, { base: `http://127.0.0.1:${port}${prefix}`, src: HELLO });
+        }, { base: `http://127.0.0.1:${port}${prefix}`, src, language, file });
+        const out = await runIn(null, "/main.c", HELLO);
         if (out !== "hello 42\n") fail(`browser zero-option compile printed ${JSON.stringify(out)}`);
+        if (urls.some((u) => /wasmicc\+\+|stl-rt/.test(u))) fail("the C compiler loads files of the C++ compiler");
         console.log("  [npm] Chromium, CDN-style sub-path, zero options: PASSED");
+        const cpp = await runIn("c++", "/main.cpp", HELLO_CPP);
+        if (cpp !== "C++ 42\n") fail(`browser C++ compile printed ${JSON.stringify(cpp)}`);
+        console.log("  [npm] Chromium, C++ program: PASSED");
     } finally {
         await browser.close();
         server.close();
@@ -107,12 +123,18 @@ export async function runNpmTests() {
     sh(`npm install --no-audit --no-fund "${tarball}"`, consumer);
 
     fs.writeFileSync(path.join(consumer, "use.mjs"), CONSUMER);
-    const r = spawnSync(process.execPath, ["use.mjs", JSON.stringify([HELLO, SIMD])], { cwd: consumer, encoding: "utf8" });
+    const r = spawnSync(process.execPath, ["use.mjs", JSON.stringify([HELLO, SIMD, HELLO_CPP])], { cwd: consumer, encoding: "utf8" });
     if (r.status !== 0) fail(`consumer script failed:\n${r.stderr}`);
     const got = JSON.parse(r.stdout.trim().split("\n").pop());
     if (got.hello !== "hello 42\n" || got.helloRc !== 0) fail(`Node zero-option compile printed ${JSON.stringify(got.hello)} rc=${got.helloRc}`);
     if (got.simd !== "lane 5\n" || !got.power) fail(`power pack on demand: printed ${JSON.stringify(got.simd)}, loaded=${got.power}`);
     console.log("  [npm] Node, installed package, zero options, power pack on demand: PASSED");
+
+    if (got.cpp !== "C++ 42\n" || String(got.cppPack) !== "false,true") fail(`language "c++": printed ${JSON.stringify(got.cpp)}, runtime pack ${got.cppPack}`);
+    if (!got.sameC) fail("the C++ compiler gives a different result for a C file");
+    if (!/language must be "c" or "c\+\+"/.test(got.refused)) fail(`an unknown language: ${got.refused}`);
+    if (got.noCpp || !got.noCppText.includes("wasmicc++")) fail(`a C++ file given to the C compiler: ${got.noCppText}`);
+    console.log("  [npm] Node, language option, C++ program: PASSED");
 
     const runOut = sh("npx --no-install wasmicc-run hello.wasm", consumer);
     if (runOut !== "hello 42\n") fail(`wasmicc-run printed ${JSON.stringify(runOut)}`);

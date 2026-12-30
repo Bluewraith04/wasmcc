@@ -3,7 +3,7 @@
 // This file is also the worked example of using wasmicc in a web page. The parts that use wasmicc
 // are marked "wasmicc:"; everything else is the editor and the page.
 //
-//   1. Create the compiler once:          wasmiccCreateCompiler()
+//   1. Create the compiler once:          wasmiccCreateCompiler({ language })
 //   2. Compile the project on every Run:  compiler.compile({ files, args })
 //   3. Run the result:                    runner.worker.mjs: wasmiccCreateHost() + runMain(), then
 //                                         startFrameLoop() for programs that draw with sys_on_frame()
@@ -17,6 +17,7 @@ import { createEditor } from "./editor.mjs";
 import { createFilesUi } from "./files.mjs";
 import { EXAMPLES } from "./examples.mjs";
 import { renderMemoryView } from "./memview.mjs";
+import { isSource, mainFile, projectLanguage } from "./languages.mjs";
 
 const $ = (id) => document.getElementById(id);
 const SETTINGS_KEY = "wasmicc-playground";
@@ -47,37 +48,49 @@ const currentFiles = () => Object.fromEntries(vfs.listFiles().map((f) => [f, vfs
 const isDirty = () => vfs.listFiles().length > 0 && filesHash(currentFiles()) !== settings.pristine;
 
 // ---------------------------------------------------------------------------------------------
-// wasmicc: the compiler. Created once and reused for every compile. With no options it loads
-// wasmicc.wasm and packs/manifest.json from next to wasmicc_embed.mjs (here ../wasmicc/).
+// wasmicc: the compilers. Each is created when a project first needs it and reused for every compile.
+// language "c" loads wasmicc.wasm; "c++" loads wasmicc++.wasm, which is larger and also compiles C. Both
+// and packs/manifest.json come from next to wasmicc_embed.mjs (here ../wasmicc/).
 // useWorker compiles in a Web Worker, so a large file does not freeze the page.
 
-let compiler = null;
-const compilerReady = (async () => {
-    const t0 = performance.now();
-    compiler = await wasmiccCreateCompiler({ useWorker: true });
-    return performance.now() - t0;
-})();
+const compilers = new Map(); // language -> promise of the compiler
+function compilerFor(language) {
+    if (!compilers.has(language)) {
+        const loading = wasmiccCreateCompiler({ language, useWorker: true });
+        compilers.set(language, loading);
+        loading.catch(() => compilers.delete(language)); // the next Run tries again
+    }
+    return compilers.get(language);
+}
+const projectFlags = () => settings.flags.trim().split(/\s+/).filter(Boolean);
+const currentLanguage = () => projectLanguage(vfs.listFiles(), projectFlags());
 
-/** Compiles every .c file of the project; returns the compiler's result plus the time taken. */
+/** Compiles every C and C++ file of the project; returns the compiler's result plus the time taken. */
 async function compileProject() {
-    await compilerReady;
+    const failed = (message) => ({ ok: false, wasm: null, ms: 0, diags: [], stderr: `wasmicc: error: ${message}\n` });
+    const language = currentLanguage();
+    let compiler;
+    try {
+        if (!compilers.has(language)) setStatus([`loading the ${language === "c++" ? "C++" : "C"} compiler…`]);
+        compiler = await compilerFor(language);
+    } catch (err) {
+        return failed(`the compiler could not be loaded: ${err.message}`);
+    }
+    setStatus(["compiling…"]);
     // wasmicc: the compiler reads files from this map instead of the disk. Paths are absolute;
     // the project lives under /project so that #include "util.h" finds its neighbours.
     const files = vfs.toVirtualFilesMap("/project");
-    const sources = vfs.listFiles().filter((f) => f.endsWith(".c")).map((f) => `/project/${f}`);
-    const flags = settings.flags.trim().split(/\s+/).filter(Boolean);
-    if (flags.some((f, i) => /^-std=(c|gnu)\+\+/.test(f) || (f === "-x" && flags[i + 1] === "c++") || f === "-xc++")) {
-        const message = "C++ is not available in the playground; wasmicc++ is experimental and command-line only";
-        return { ok: false, wasm: null, ms: 0, stderr: `wasmicc: error: ${message}\n`, diags: [{ severity: "error", file: "", line: 0, col: 0, message }] };
-    }
-    const args = [...flags, "-I", "/project", ...sources, "-o", "/out.wasm"];
+    const sources = vfs.listFiles().filter(isSource).map((f) => `/project/${f}`);
+    if (!sources.length) return failed("the project has no .c or .cpp files");
+    const args = [...projectFlags(), "-I", "/project", ...sources, "-o", "/out.wasm"];
     const t0 = performance.now();
     // wasmicc: compile() returns { ok, rc, wasm, diags, stderr }. If a source includes a power
     // pack header (wasm_simd.h, wasm_gpu.h, webgpu.h) the pack is fetched first, once.
-    const res = sources.length
-        ? await compiler.compile({ files, args })
-        : { ok: false, wasm: null, diags: [], stderr: "wasmicc: error: the project has no .c files\n" };
-    return { ...res, ms: performance.now() - t0 };
+    try {
+        return { ...(await compiler.compile({ files, args })), ms: performance.now() - t0 };
+    } catch (err) {
+        return failed(err.message);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -218,7 +231,7 @@ async function loadExample(id, { force = false } = {}) {
     stopCurrent();
     Object.assign(settings, { example: id, flags: ex.flags });
     $("flags").value = settings.flags;
-    await files.setProject(fileMap, { open: "main.c" });
+    await files.setProject(fileMap);
     setStatus(["ready"]);
 }
 
@@ -427,7 +440,6 @@ async function run({ hot = false } = {}) {
 
 async function runOnce() {
     const out = createOutput();
-    setStatus(["compiling…"]);
     const res = await compileProject();
     showDiagnostics(res.diags || []);
     const compileItem = `compile ${Math.round(res.ms)} ms`;
@@ -562,15 +574,16 @@ async function boot() {
         renderExamples();
         // Reopen the tabs from last time.
         for (const t of [...(settings.tabs || [])]) if (t !== settings.active) files.openFile(t);
-        files.openFile(vfs.readFile(settings.active) !== null ? settings.active : vfs.listFiles().find((f) => f.endsWith(".c")) || vfs.listFiles()[0]);
+        files.openFile(vfs.readFile(settings.active) !== null ? settings.active : mainFile(vfs.listFiles()));
     }
 
     if ("serviceWorker" in navigator) {
         navigator.serviceWorker.register("sw.js").catch((err) => console.warn("service worker:", err));
     }
     try {
-        const ms = await compilerReady;
-        setStatus([`compiler ready in ${Math.round(ms)} ms`, "press Ctrl+Enter to run"], vfs.backend === "opfs" ? "files saved in this browser" : "files kept in memory");
+        const t0 = performance.now();
+        await compilerFor(currentLanguage());
+        setStatus([`compiler ready in ${Math.round(performance.now() - t0)} ms`, "press Ctrl+Enter to run"], vfs.backend === "opfs" ? "files saved in this browser" : "files kept in memory");
     } catch (err) {
         setStatus([`the compiler failed to load: ${err.message}`]);
     }

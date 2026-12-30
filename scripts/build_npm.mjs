@@ -8,8 +8,8 @@ const DIST = path.join(ROOT, "build", "dist");
 const OUT = path.join(ROOT, "build", "npm");
 const PKG = path.join(OUT, "package");
 
-// The C toolchain only: C++ is experimental and stays out of the package.
-const PACKS = ["libc", "env", "power"];
+const COMPILERS = ["wasmicc.wasm", "wasmicc++.wasm"];
+const PACKS = ["libc", "env", "stl-rt", "power"];
 const JS_FILES = [
     ["platform/embed/wasmicc_embed.mjs", "wasmicc_embed.mjs"],
     ["platform/host_abi/wasmicc_host.mjs", "wasmicc_host.mjs"],
@@ -40,9 +40,9 @@ function checkVersion(manifest) {
 function npmReadme(version) {
     return `# wasmicc
 
-A C compiler that runs in the browser (or Node) and compiles C to WebAssembly. This package holds
-the compiler (\`wasmicc.wasm\`), the C library and header packs, and the JavaScript to compile and
-run programs. C++ is not included.
+A C and C++17 compiler that runs in the browser (or Node) and compiles to WebAssembly. This package
+holds the C compiler (\`wasmicc.wasm\`), the C and C++ compiler (\`wasmicc++.wasm\`), the libraries, and the
+JavaScript to compile and run programs. A page loads only the compiler it asks for.
 
 Full documentation: https://github.com/Bluewraith04/wasmicc/blob/main/docs.md
 
@@ -65,6 +65,16 @@ host.bindMemory(instance.exports.memory);
 runMain(instance);
 \`\`\`
 
+For C++, ask for the C++ compiler. It compiles C files too:
+
+\`\`\`js
+const cxx = await wasmiccCreateCompiler({ language: "c++" }); // loads wasmicc++.wasm
+const res = await cxx.compile({
+  files: { "/main.cpp": '#include <iostream>\\nint main() { std::cout << "hi\\\\n"; }\\n' },
+  args: ["/main.cpp", "-o", "/out.wasm"],
+});
+\`\`\`
+
 From a CDN, pin the full version so the compiler and packs always match:
 
 \`\`\`js
@@ -81,7 +91,7 @@ MIT
 
 export function buildNpm({ pack = true } = {}) {
     const manifestPath = path.join(DIST, "packs", "manifest.json");
-    if (!fs.existsSync(path.join(DIST, "wasmicc.wasm")) || !fs.existsSync(manifestPath)) {
+    if (!COMPILERS.every((f) => fs.existsSync(path.join(DIST, f))) || !fs.existsSync(manifestPath)) {
         throw new Error("build/dist is missing; run `node scripts/build_packs.mjs` first");
     }
     const manifest = readJson(manifestPath);
@@ -91,7 +101,7 @@ export function buildNpm({ pack = true } = {}) {
     const dist = path.join(PKG, "dist");
     fs.mkdirSync(path.join(dist, "packs"), { recursive: true });
 
-    fs.copyFileSync(path.join(DIST, "wasmicc.wasm"), path.join(dist, "wasmicc.wasm"));
+    for (const f of COMPILERS) fs.copyFileSync(path.join(DIST, f), path.join(dist, f));
     const outManifest = { ...manifest, packs: {} };
     for (const name of PACKS) {
         const entry = manifest.packs[name];
@@ -107,17 +117,18 @@ export function buildNpm({ pack = true } = {}) {
     const pkgJson = {
         name: "wasmicc",
         version,
-        description: "A C compiler that runs in the browser and compiles C to WebAssembly",
+        description: "A C and C++ compiler that runs in the browser and compiles to WebAssembly",
         license: "MIT",
         type: "module",
         repository: { type: "git", url: "git+https://github.com/Bluewraith04/wasmicc.git" },
-        keywords: ["c", "compiler", "webassembly", "wasm", "browser"],
+        keywords: ["c", "c++", "cpp", "compiler", "webassembly", "wasm", "browser"],
         exports: {
             ".": "./dist/wasmicc_embed.mjs",
             "./host": "./dist/wasmicc_host.mjs",
             "./gpu": "./dist/wasmicc_gpu.mjs",
             "./webgpu": "./dist/wasmicc_webgpu.mjs",
             "./wasmicc.wasm": "./dist/wasmicc.wasm",
+            "./wasmicc++.wasm": "./dist/wasmicc++.wasm",
             "./packs/*": "./dist/packs/*",
             "./package.json": "./package.json",
         },

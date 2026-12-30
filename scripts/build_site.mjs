@@ -1,4 +1,4 @@
-// Builds the static site in build/site: docs.md rendered as one page per section, the playground,
+// Builds the static site in build/site: docs.md rendered as one page per section, the C++ checks, the playground,
 // and the compiler files (the npm package's dist/ folder) under wasmicc/.
 // Every URL in the site is relative, so it works at a domain root or under a sub-path such as
 // https://<user>.github.io/wasmicc/.
@@ -7,16 +7,16 @@
 // for the site's components:
 //   <!-- lead -->          the next paragraph is a large lead line
 //   <!-- rows -->          the next table is shown as rows without a header
-//   <!-- cards -->         the next list is shown as cards ("`name` (experimental) — text")
+//   <!-- cards -->         the next list is shown as cards ("`name` — text")
 //   <!-- features -->      the next list is shown as a grid ("**Title.** text")
 //   <!-- pipeline -->      the next code block ("a -> b -> c") is shown as boxes
-//   <!-- experimental -->  the next code block gets a dashed border
 //   <!-- site-html: ... --> raw HTML that only the site shows
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { ROOT } from "./paths.mjs";
 import { buildNpm } from "./build_npm.mjs";
+import { cppChecks } from "./gen_cpp_limitations.mjs";
 import { highlight, escapeHtml } from "../platform/site/highlight.mjs";
 
 const OUT = path.join(ROOT, "build", "site");
@@ -28,14 +28,13 @@ function githubSlug(text) {
     return text.toLowerCase().replace(/<[^>]+>/g, "").replace(/[^\p{L}\p{N}\s_-]/gu, "").trim().replace(/\s/g, "-");
 }
 
-/** Renders inline Markdown: code spans, bold, links and the "(experimental)" badge. */
+/** Renders inline Markdown: code spans, bold and links. */
 function inline(text, ctx) {
     return text.split(/(`+[^`]*?`+)/).map((part, i) => {
         if (i % 2 === 1) return `<code>${escapeHtml(part.replace(/^`+|`+$/g, ""))}</code>`;
         let s = escapeHtml(part);
         s = s.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
         s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, label, href) => `<a href="${ctx.href(href)}">${label}</a>`);
-        s = s.replace(/\(experimental\)/g, '<span class="badge">experimental</span>');
         return s;
     }).join("");
 }
@@ -132,10 +131,9 @@ function renderBlock(block, directive, ctx) {
         case "list":
             if (directive === "cards") {
                 return `<div class="cards">${listItems(block.lines).map((it) => {
-                    const m = it.text.match(/^`([^`]+)`\s*(\(experimental\))?\s*—\s*([\s\S]*)$/);
+                    const m = it.text.match(/^`([^`]+)`\s*—\s*([\s\S]*)$/);
                     if (!m) throw new Error(`cards item must look like "\`name\` — text": ${it.text}`);
-                    const exp = Boolean(m[2]);
-                    return `<div class="card${exp ? " experimental" : ""}"><div class="name"><code>${escapeHtml(m[1])}</code>${exp ? '<span class="badge">experimental</span>' : ""}</div><span>${inline(m[3], ctx)}</span></div>`;
+                    return `<div class="card"><div class="name"><code>${escapeHtml(m[1])}</code></div><span>${inline(m[2], ctx)}</span></div>`;
                 }).join("")}</div>`;
             }
             if (directive === "features") {
@@ -154,7 +152,7 @@ function renderBlock(block, directive, ctx) {
                     return `${i ? '<span class="arrow" aria-hidden="true">→</span>' : ""}<span class="box${cls}">${escapeHtml(p)}</span>`;
                 }).join("")}</div>`;
             }
-            return `<pre class="code${directive === "experimental" ? " experimental" : ""}"><code>${highlight(block.text, block.lang)}</code></pre>`;
+            return `<pre class="code"><code>${highlight(block.text, block.lang)}</code></pre>`;
         default: return "";
     }
 }
@@ -180,7 +178,7 @@ function pageHtml({ title, pages, page, body }) {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${escapeHtml(title)}</title>
-  <meta name="description" content="wasmicc: a small C compiler that runs in the browser and compiles C to WebAssembly.">
+  <meta name="description" content="wasmicc: a small C and C++ compiler that runs in the browser and compiles to WebAssembly.">
   ${THEME_BOOT}
   <link rel="stylesheet" href="assets/site.css">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
@@ -236,10 +234,10 @@ export function renderDocs(markdown) {
         b.id = id;
         if (b.level === 2) {
             const title = b.text.replace(/^\d+\.\s*/, "");
-            const file = pages.length === 0 ? "index.html" : `${githubSlug(title)}.html`;
+            const file = pages.length === 0 ? "index.html" : `${githubSlug(title.replaceAll("C++", "cpp"))}.html`;
             pages.push({ file, title, heading: b, blocks: [], subs: [] });
         } else if (b.level === 3) {
-            pages[pages.length - 1].subs.push({ id, title: b.text.replace(/\s*\(experimental\)/, "") });
+            pages[pages.length - 1].subs.push({ id, title: b.text });
         }
         idPage.set(id, pages[pages.length - 1]);
     }
@@ -300,7 +298,7 @@ export function renderDocs(markdown) {
         }
         flush();
         page.html = pageHtml({
-            title: page.file === "index.html" ? "wasmicc — a small C compiler that runs in the browser" : `${page.title} — wasmicc`,
+            title: page.file === "index.html" ? "wasmicc — a small C and C++ compiler that runs in the browser" : `${page.title} — wasmicc`,
             pages, page, body: out.join("\n"),
         });
     }
@@ -319,7 +317,7 @@ function copyDir(src, dst, skip = () => false) {
 
 /** Builds build/site; needs build/dist from scripts/build_packs.mjs. */
 export function buildSite() {
-    const pages = renderDocs(fs.readFileSync(path.join(ROOT, "docs.md"), "utf8"));
+    const pages = renderDocs(`${fs.readFileSync(path.join(ROOT, "docs.md"), "utf8")}\n${cppChecks("##")}`);
     const { packageDir, version } = buildNpm({ pack: false });
 
     fs.rmSync(OUT, { recursive: true, force: true });

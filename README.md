@@ -1,20 +1,20 @@
 # wasmicc
 
-wasmicc is a C compiler that turns C source code into WebAssembly. It is small enough to run
-inside a web page, so C programs can be compiled and run in a browser tab with nothing installed
+wasmicc is a C and C++ compiler that turns source code into WebAssembly. It is small enough to run
+inside a web page, so programs can be compiled and run in a browser tab with nothing installed
 and no server involved. The same compiler also runs as a normal command-line program.
 
 There are two builds:
 
 - `wasmicc` compiles C (C99, C11, C17 and common C23 features).
-- `wasmicc++` also compiles C++. C++ support is experimental: the core language
-  works, but part of the C++ standard library does not work yet.
+- `wasmicc++` also compiles C++17, with its standard library. Exceptions, RTTI, and multiple and
+  virtual inheritance are not supported.
 
 ## What it does
 
-- Reads C source and writes a `.wasm` file directly. There is no LLVM, Clang or Emscripten inside.
-- Includes a small C library (stdio, stdlib, string, math and the other standard headers), a linker,
-  and headers for graphics, input, audio, time, storage and calling JavaScript.
+- Reads C or C++ source and writes a `.wasm` file directly. There is no LLVM, Clang or Emscripten inside.
+- Includes a small C library (stdio, stdlib, string, math and the other standard headers), a C++
+  standard library, a linker, and headers for graphics, input, audio, time, storage and calling JavaScript.
 - Runs in a browser through a small JavaScript wrapper, or on the command line. Both give the same
   output for the same input.
 
@@ -52,7 +52,7 @@ node platform/host_abi/wasmicc_run.mjs hello.wasm
 
 (The output folder is `build/<platform>/<arch>/release`.)
 
-To try the docs site and the in-browser playground (C only): `node scripts/serve_site.mjs --build`,
+To try the docs site and the in-browser playground: `node scripts/serve_site.mjs --build`,
 then open `http://127.0.0.1:8080/wasmicc/`.
 
 ## License

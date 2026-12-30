@@ -379,6 +379,148 @@ int main(void) {
 }
 `;
 
+const CPP_CLASSES_MAIN = String.raw`#include <cstdio>
+#include <memory>
+#include <vector>
+#include "shapes.hpp"
+
+int main() {
+    std::vector<std::unique_ptr<Shape>> shapes;
+    shapes.push_back(std::make_unique<Circle>(2.0));
+    shapes.push_back(std::make_unique<Rectangle>(3.0, 5.0));
+
+    double total = 0.0;
+    for (const auto &shape : shapes) {
+        std::printf("%s: area %.2f\n", shape->name().c_str(), shape->area());
+        total += shape->area();
+    }
+    std::printf("total area %.2f\n", total);
+}   // every shape is destroyed here, because the vector owns it
+`;
+
+const CPP_SHAPES_HPP = String.raw`#ifndef SHAPES_HPP
+#define SHAPES_HPP
+
+#include <string>
+
+/* An abstract class: each kind of shape says how to work out its area. */
+class Shape {
+public:
+    virtual ~Shape() = default;
+    virtual double area() const = 0;
+    virtual std::string name() const = 0;
+};
+
+class Circle : public Shape {
+public:
+    explicit Circle(double radius) : radius_(radius) {}
+    double area() const override;
+    std::string name() const override { return "circle"; }
+
+private:
+    double radius_;
+};
+
+class Rectangle : public Shape {
+public:
+    Rectangle(double width, double height) : width_(width), height_(height) {}
+    double area() const override;
+    std::string name() const override;
+
+private:
+    double width_, height_;
+};
+
+#endif
+`;
+
+const CPP_SHAPES_CPP = String.raw`#include "shapes.hpp"
+
+double Circle::area() const { return 3.14159265358979 * radius_ * radius_; }
+
+double Rectangle::area() const { return width_ * height_; }
+
+std::string Rectangle::name() const { return width_ == height_ ? "square" : "rectangle"; }
+`;
+
+const CPP_CONTAINERS = String.raw`#include <algorithm>
+#include <iostream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <vector>
+
+/* Counts the words of a text and prints the most common ones first. */
+int main() {
+    const std::string text = "the cat saw the dog and the dog saw a bird";
+
+    std::map<std::string, int> counts;
+    std::istringstream words(text);
+    for (std::string word; words >> word;) ++counts[word];
+
+    std::vector<std::pair<std::string, int>> sorted(counts.begin(), counts.end());
+    std::stable_sort(sorted.begin(), sorted.end(),
+                     [](const auto &a, const auto &b) { return a.second > b.second; });
+
+    for (const auto &[word, count] : sorted) std::cout << word << ' ' << count << '\n';
+}
+`;
+
+const CPP_TEMPLATES = String.raw`#include <array>
+#include <iostream>
+#include <string>
+#include <utility>
+
+/* A list of fixed capacity that works for any type. */
+template <typename T, int Capacity>
+class Bag {
+public:
+    bool add(T item) {
+        if (size_ == Capacity) return false;
+        items_[size_++] = std::move(item);
+        return true;
+    }
+    const T *begin() const { return items_.data(); }
+    const T *end() const { return begin() + size_; }
+
+private:
+    std::array<T, Capacity> items_{};
+    int size_ = 0;
+};
+
+/* Works for every container of values that can be compared with <. */
+template <typename Container>
+auto largest(const Container &items) {
+    auto best = *items.begin();
+    for (const auto &item : items)
+        if (best < item) best = item;
+    return best;
+}
+
+/* Any number of arguments: a fold expression adds them all to the bag. */
+template <typename T, int N, typename... Items>
+void add_all(Bag<T, N> &bag, Items... items) {
+    (bag.add(items), ...);
+}
+
+/* Worked out by the compiler, not by the running program. */
+constexpr long long factorial(int n) { return n < 2 ? 1 : n * factorial(n - 1); }
+static_assert(factorial(5) == 120);
+
+int main() {
+    Bag<int, 8> numbers;
+    add_all(numbers, 3, 14, 7);
+    std::cout << "largest: " << largest(numbers) << '\n';
+
+    Bag<std::string, 2> fruit;
+    add_all(fruit, "apple", "pear", "plum");   // the third one does not fit
+    std::cout << "largest: " << largest(fruit) << '\n';
+
+    constexpr long long big = factorial(20);
+    std::cout << "20! = " << big << '\n';
+}
+`;
+
 /** The examples, in the order the Examples list shows them. */
 export const EXAMPLES = [
     { id: "hello", title: "Hello world", flags: "-std=c17", files: { "main.c": HELLO } },
@@ -395,4 +537,10 @@ export const EXAMPLES = [
     },
     { id: "simd", title: "A SIMD loop", flags: "-std=c17 -msimd128", files: { "main.c": SIMD } },
     { id: "webgpu", title: "A WebGPU triangle", flags: "-std=c17 -lwebgpu", files: { "main.c": TRIANGLE } },
+    {
+        id: "cpp-classes", title: "C++ classes", flags: "-std=c++17",
+        files: { "main.cpp": CPP_CLASSES_MAIN, "shapes.hpp": CPP_SHAPES_HPP, "shapes.cpp": CPP_SHAPES_CPP },
+    },
+    { id: "cpp-containers", title: "C++ containers", flags: "-std=c++17", files: { "main.cpp": CPP_CONTAINERS } },
+    { id: "cpp-templates", title: "C++ templates", flags: "-std=c++17", files: { "main.cpp": CPP_TEMPLATES } },
 ];

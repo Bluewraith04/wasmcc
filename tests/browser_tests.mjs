@@ -3,7 +3,8 @@ import path from "node:path";
 import http from "node:http";
 import assert from "node:assert/strict";
 import { chromium } from "./browser_deps/node_modules/playwright/index.mjs";
-import { exportStandaloneHtml } from "../platform/embed/wasmicc_embed.mjs";
+import { pathToFileURL } from "node:url";
+import { exportStandaloneHtml, wasmiccCreateCompiler } from "../platform/embed/wasmicc_embed.mjs";
 import { buildPacks } from "../scripts/build_packs.mjs";
 
 const ROOT = process.cwd();
@@ -41,6 +42,32 @@ function startServer() {
         });
     });
 }
+
+const STANDALONE_CPP = `#include <cstdlib>
+#include <iostream>
+#include <numeric>
+#include <vector>
+#include <wasm_sys.h>
+
+struct Noise {
+    Noise() { std::cout << "made\\n"; }
+    ~Noise() { std::cout << "gone\\n"; }
+};
+Noise noise;
+
+void frame(double) {
+    static int count = 0;
+    std::cout << "frame " << ++count << std::endl;
+    if (count == 3) std::exit(9);
+}
+
+int main() {
+    std::vector<int> numbers;
+    for (int n; std::cin >> n;) numbers.push_back(n);
+    std::cout << "sum " << std::accumulate(numbers.begin(), numbers.end(), 0) << "\\n";
+    sys_on_frame(frame);
+}
+`;
 
 async function main() {
     buildPacks();
@@ -187,6 +214,24 @@ int run_js(void) {
         assert.equal(offRes.result, 42);
         assert.equal(offRes.px[0], 255);
         assert.ok(offRes.outText.includes("browser_abi=1"));
+
+        // A C++ program as one offline HTML file: iostreams, input, a global object's destructor, exit status
+        const cppCompiler = await wasmiccCreateCompiler({
+            language: "c++",
+            wasmBytes: fs.readFileSync(path.join(ROOT, "build", "dist", "wasmicc++.wasm")),
+            manifest: JSON.parse(fs.readFileSync(path.join(ROOT, "build", "dist", "packs", "manifest.json"), "utf8")),
+            baseUrl: pathToFileURL(path.join(ROOT, "build", "dist") + path.sep).href,
+        });
+        const cppRes = await cppCompiler.compile({ files: { "/app.cpp": STANDALONE_CPP }, args: ["/app.cpp", "-o", "/app.wasm"] });
+        assert.equal(cppRes.ok, true, cppRes.stderr);
+        const cppPage = await browser.newPage();
+        cppPage.on("pageerror", (e) => errors.push(e.message));
+        await cppPage.route("**/*", (route) => route.abort());
+        await cppPage.setContent(exportStandaloneHtml({ title: "C++ <app>", wasmBytes: cppRes.wasm, stdin: "5 7 30\n" }));
+        await cppPage.waitForFunction(() => window.__wasmiccResult === 9 && document.getElementById("out").textContent.includes("frame 3"));
+        const cppOut = await cppPage.textContent("#out");
+        assert.equal(cppOut, "made\nsum 42\nframe 1\nframe 2\nframe 3\ngone\n");
+        assert.equal(await cppPage.title(), "C++ <app>");
         assert.equal(errors.length, 0, `unexpected page errors: ${errors.join("; ")}`);
         console.log("[browser_tests] Chromium Playwright checks ALL PASSED (worker, canvas, diags, wasm_js, offline standalone HTML)");
     } finally {

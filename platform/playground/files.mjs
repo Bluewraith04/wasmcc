@@ -1,8 +1,8 @@
 // The project side of the playground: the file tree, the editor tabs, and moving files in and out
 // (new, rename, delete, import of files, folders and .zip projects, download of a file or the project).
 import { createZip, readZip } from "./zip.mjs";
+import { isCppSource, isHeader, isSource, mainFile } from "./languages.mjs";
 
-const CPP_RE = /\.(cpp|cc|cxx|hpp|hh|hxx)$/i;
 const SKIP_DIRS = new Set(["node_modules", "build", ".git"]);
 const MAX_FILE = 2 << 20; // files over 2 MiB are not imported
 
@@ -16,13 +16,14 @@ function isText(bytes) {
     return true;
 }
 
-/** Starting text for a new file: an include guard for headers, stdio for C files. */
+/** Starting text for a new file: an include guard for headers, stdio for C files, iostream for C++ files. */
 function starterText(path) {
-    if (/\.h$/i.test(path)) {
+    if (isHeader(path)) {
         const guard = basename(path).toUpperCase().replace(/[^A-Z0-9]/g, "_");
         return `#ifndef ${guard}\n#define ${guard}\n\n#endif\n`;
     }
-    return /\.c$/i.test(path) ? "#include <stdio.h>\n\n" : "";
+    if (isCppSource(path)) return "#include <iostream>\n\n";
+    return isSource(path) ? "#include <stdio.h>\n\n" : "";
 }
 
 /** Saves bytes or text as a download named name. */
@@ -192,7 +193,6 @@ export function createFilesUi(ctx) {
         if (!name) return;
         const path = vfs.normalize(folder ? `${folder}/${name}` : name);
         if (!path) return;
-        if (CPP_RE.test(path)) { ctx.status("the playground is C only; wasmicc++ is experimental and command-line only"); return; }
         if (vfs.readFile(path) !== null) { openFile(path); return; }
         await vfs.writeFile(path, starterText(path));
         settings.folders = settings.folders.filter((f) => !path.startsWith(f + "/"));
@@ -244,7 +244,7 @@ export function createFilesUi(ctx) {
         }
         if (isFolder) settings.folders = settings.folders.filter((f) => f !== path && !f.startsWith(path + "/"));
         if (inside.includes(settings.active)) {
-            const next = settings.tabs[0] || vfs.listFiles().find((f) => f.endsWith(".c"));
+            const next = settings.tabs[0] || vfs.listFiles().find(isSource);
             if (next) { openFile(next); return; }
             settings.active = "";
             editor.open("", "");
@@ -256,7 +256,7 @@ export function createFilesUi(ctx) {
 
     // ---- Replacing, importing and downloading ------------------------------------------------
 
-    /** Replaces the whole project with files ({ path: text }) and opens main.c or the first C file. */
+    /** Replaces the whole project with files ({ path: text }) and opens open, or the main file. */
     async function setProject(files, { open } = {}) {
         for (const f of vfs.listFiles()) editor.close(f);
         await vfs.clear();
@@ -266,8 +266,7 @@ export function createFilesUi(ctx) {
         settings.collapsed = [];
         problems = new Map();
         const names = vfs.listFiles();
-        const first = open && names.includes(open) ? open
-            : names.find((f) => basename(f) === "main.c") || names.find((f) => f.endsWith(".c")) || names[0];
+        const first = open && names.includes(open) ? open : mainFile(names);
         if (first) openFile(first); else { settings.active = ""; render(); }
         ctx.onReplaced?.(files);
     }

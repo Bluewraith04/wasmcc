@@ -30,7 +30,7 @@ export { EditorState, Compartment, StateEffect } from "@codemirror/state";
 export { EditorView, keymap } from "@codemirror/view";
 export { indentWithTab } from "@codemirror/commands";
 export { StreamLanguage } from "@codemirror/language";
-export { c } from "@codemirror/legacy-modes/mode/clike"; // the classic C mode: much smaller than the C++ grammar
+export { c, cpp } from "@codemirror/legacy-modes/mode/clike"; // the classic modes: much smaller than the C++ grammar
 export { HighlightStyle, syntaxHighlighting, indentUnit } from "@codemirror/language";
 export { setDiagnostics, lintGutter } from "@codemirror/lint";
 export { tags } from "@lezer/highlight";

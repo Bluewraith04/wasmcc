@@ -1,12 +1,14 @@
-// The code editor: CodeMirror 6 (vendor/codemirror.mjs) with the classic C mode, the site's colours,
+// The code editor: CodeMirror 6 (vendor/codemirror.mjs) with the classic C and C++ modes, the site's colours,
 // one editor state per open file (so each file keeps its own undo history and cursor), and
 // compiler diagnostics shown as underlines and gutter markers.
 import {
-    basicSetup, EditorState, Compartment, EditorView, keymap, indentWithTab, StreamLanguage, c,
+    basicSetup, EditorState, Compartment, EditorView, keymap, indentWithTab, StreamLanguage, c, cpp,
     HighlightStyle, syntaxHighlighting, indentUnit, setDiagnostics, lintGutter, tags,
 } from "./vendor/codemirror.mjs";
+import { isCpp, isHeader, isSource } from "./languages.mjs";
 
-const cLanguage = StreamLanguage.define(c);
+const cLanguage = StreamLanguage.define(c), cppLanguage = StreamLanguage.define(cpp);
+const languageOf = (path) => (isCpp(path) ? cppLanguage : isSource(path) || isHeader(path) ? cLanguage : []);
 
 // Colours come from the site's CSS variables, so the editor follows the light/dark theme.
 const highlightStyle = HighlightStyle.define([
@@ -41,8 +43,6 @@ const theme = EditorView.theme({
     ".cm-foldPlaceholder": { backgroundColor: "var(--surface)", border: "none", color: "var(--muted)" },
 });
 
-const isC = (path) => /\.(c|h)$/i.test(path);
-
 /**
  * Builds the editor inside root. onChange(path, text) runs after every edit; onRun() on Ctrl+Enter.
  * Returns { open, close, rename, getValue, setDiagnostics, goTo, focus, view }.
@@ -59,7 +59,7 @@ export function createEditor(root, { onChange = () => {}, onRun = () => {} } = {
         basicSetup,
         indentUnit.of("    "),
         EditorState.tabSize.of(4),
-        language.of(isC(path) ? cLanguage : []),
+        language.of(languageOf(path)),
         syntaxHighlighting(highlightStyle),
         lintGutter(),
         theme,
@@ -108,7 +108,7 @@ export function createEditor(root, { onChange = () => {}, onRun = () => {} } = {
                 states.delete(from);
                 states.set(to, s);
             }
-            if (current === to) view.dispatch({ effects: language.reconfigure(isC(to) ? cLanguage : []) });
+            if (current === to) view.dispatch({ effects: language.reconfigure(languageOf(to)) });
         },
         getValue: () => view.state.doc.toString(),
         /** Sets every file's diagnostics: Map or object of path -> [{ line, col, severity, message, fix }]. */
