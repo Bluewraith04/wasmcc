@@ -5336,16 +5336,16 @@ int main() {
 #include <vector>
 int main() {
     std::cin.exceptions(std::ios::badbit);
-    std::cout << (std::cin.exceptions() == std::ios::badbit) << (std::cout.exceptions() == std::ios::goodbit) << '\\n';
+    std::cout << (std::cin.exceptions() == std::ios::badbit) << (std::cout.exceptions() == std::ios::goodbit) << '\n';
     std::istringstream in("4 5 end");
     in.exceptions(std::istream::badbit);
     int a = 0, b = 0, c = 0;
     in >> a >> b >> c;
-    std::cout << a << b << c << in.fail() << '\\n';
+    std::cout << a << b << c << in.fail() << '\n';
     in.clear();
     in.exceptions(std::ios::failbit | std::ios::badbit);
     std::string word;
-    std::cout << bool(in >> word) << word << in.eof() << '\\n';
+    std::cout << bool(in >> word) << word << in.eof() << '\n';
     std::ostringstream first, second;
     first.exceptions(std::ios::eofbit);
     second.copyfmt(first);
@@ -5353,11 +5353,11 @@ int main() {
     std::ostringstream third(std::move(second));
     std::ostringstream fourth;
     fourth.swap(third);
-    std::cout << (fourth.exceptions() == std::ios::eofbit) << (third.exceptions() == std::ios::goodbit) << '\\n';
+    std::cout << (fourth.exceptions() == std::ios::eofbit) << (third.exceptions() == std::ios::goodbit) << '\n';
     std::string s("position");
     const std::string_view v("compare");
     s.assign(v, 3).append(v, 0, 3).insert(1, v, 6).replace(0, 1, v, 2, 2).resize(12, '.');
-    std::cout << s << ' ' << s.compare(0, 2, v, 2, 2) << ' ' << (v.compare(7, 1, v) < 0) << ' ' << std::string(v, 7, 2).size() << '\\n';
+    std::cout << s << ' ' << s.compare(0, 2, v, 2, 2) << ' ' << (v.compare(7, 1, v) < 0) << ' ' << std::string(v, 7, 2).size() << '\n';
     std::vector<bool> bits(3, true);
     bits.assign(70, false);
     bits.insert(bits.begin(), 2, true);
@@ -5365,7 +5365,60 @@ int main() {
     d.insert(d.begin() + 1, 600, 7);
     d.resize(900, 1);
     d.assign(5, 2);
-    std::cout << bits.size() << ' ' << d.size() << ' ' << d.at(4) << ' ' << std::bitset<8>(s = "x0110", 1).count() << '\\n';
+    std::cout << bits.size() << ' ' << d.size() << ' ' << d.at(4) << ' ' << std::bitset<8>(s = "x0110", 1).count() << '\n';
+}
+`,
+    }),
+    tut({
+        id: "t_deep_declarations", title: "T350: Declarations with many parts",
+        code: c`#include <cstdio>
+int cube[1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][3];
+namespace n0::n1::n2::n3::n4::n5::n6::n7::n8::n9::n10::n11::n12::n13::n14::n15::n16::n17::n18::n19 {
+int f() { return 7; }
+struct S { int v; int g(); };
+enum class E { a, b = 5 };
+template <typename T> T twice(T x) { return x + x; }
+}
+namespace other {
+namespace n0::n1::n2::n3::n4::n5::n6::n7::n8::n9::n10::n11::n12::n13::n14::n15::n16::n17::n18::n19 {
+int f() { return 8; }
+}
+}
+int n0::n1::n2::n3::n4::n5::n6::n7::n8::n9::n10::n11::n12::n13::n14::n15::n16::n17::n18::n19::S::g() { return v; }
+struct Many { int a0 = 0, a1 = 1, a2 = 2, a3 = 3, a4 = 4, a5 = 5, a6 = 6, a7 = 7, a8 = 8, a9 = 9, a10 = 10, a11 = 11, a12 = 12, a13 = 13, a14 = 14, a15 = 15, a16 = 16, a17 = 17, a18 = 18, a19 = 19, a20 = 20, a21 = 21, a22 = 22, a23 = 23, a24 = 24, a25 = 25, a26 = 26, a27 = 27, a28 = 28, a29 = 29, a30 = 30, a31 = 31, a32 = 32, a33 = 33, a34 = 34, a35 = 35, a36 = 36, a37 = 37, a38 = 38, a39 = 39; };
+int main() {
+    int v = 7, *p0 = &v;
+    int **p1 = &p0;
+    int ***p2 = &p1;
+    int ****p3 = &p2;
+    int *****p4 = &p3;
+    int ******p5 = &p4;
+    int *******p6 = &p5;
+    int ********p7 = &p6;
+    int *********p8 = &p7;
+    int **********p9 = &p8;
+    int ***********p10 = &p9;
+    int ************p11 = &p10;
+    int *************p12 = &p11;
+    int **************p13 = &p12;
+    int ***************p14 = &p13;
+    int ****************p15 = &p14;
+    int *****************p16 = &p15;
+    int ******************p17 = &p16;
+    int *******************p18 = &p17;
+    int ********************p19 = &p18;
+    int *********************p20 = &p19;
+    cube[0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][2] = 9;
+    std::printf("%d %d %d\n", *********************p20, cube[0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][2], static_cast<int>(sizeof(cube) / sizeof(int)));
+    auto grid = new int[2][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][3];
+    grid[1][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][2] = 4;
+    std::printf("%d\n", grid[1][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][2]);
+    delete[] grid;
+    n0::n1::n2::n3::n4::n5::n6::n7::n8::n9::n10::n11::n12::n13::n14::n15::n16::n17::n18::n19::S s{ 3 };
+    std::printf("%d %d %d %d %d\n", n0::n1::n2::n3::n4::n5::n6::n7::n8::n9::n10::n11::n12::n13::n14::n15::n16::n17::n18::n19::f(), other::n0::n1::n2::n3::n4::n5::n6::n7::n8::n9::n10::n11::n12::n13::n14::n15::n16::n17::n18::n19::f(), s.g(),
+        static_cast<int>(n0::n1::n2::n3::n4::n5::n6::n7::n8::n9::n10::n11::n12::n13::n14::n15::n16::n17::n18::n19::E::b), n0::n1::n2::n3::n4::n5::n6::n7::n8::n9::n10::n11::n12::n13::n14::n15::n16::n17::n18::n19::twice(21));
+    auto [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23, b24, b25, b26, b27, b28, b29, b30, b31, b32, b33, b34, b35, b36, b37, b38, b39] = Many();
+    std::printf("%d %d\n", b0 + b1 + b2 + b3 + b4 + b5 + b6 + b7 + b8 + b9 + b10 + b11 + b12 + b13 + b14 + b15 + b16 + b17 + b18 + b19 + b20 + b21 + b22 + b23 + b24 + b25 + b26 + b27 + b28 + b29 + b30 + b31 + b32 + b33 + b34 + b35 + b36 + b37 + b38 + b39, b39);
 }
 `,
     }),

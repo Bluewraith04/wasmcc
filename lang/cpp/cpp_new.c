@@ -418,19 +418,19 @@ static const wasmicc_cx_type *parse_new_pointers(cx_parser *p, const wasmicc_cx_
 /* Parses the array bounds; all but the first are part of the element type. */
 static void parse_new_bounds(cx_parser *p, new_expr *n)
 {
-    wasmicc_cx_expr *bounds[16];
-    size_t cnt = 0u;
+    wasmicc_cx_expr **bounds = NULL;
+    size_t cnt = 0u, cap = 0u;
     while (cx_at_punct(p, WASMICC_CPPPUNCT_LBRACKET)) {
-        wasmicc_span sp = cx_advance(p)->span;
-        wasmicc_cx_expr *b = cx_at_punct(p, WASMICC_CPPPUNCT_RBRACKET) ? NULL : cx_parse_expr(p);
+        wasmicc_cx_expr *b;
+        cx_advance(p);
+        b = cx_at_punct(p, WASMICC_CPPPUNCT_RBRACKET) ? NULL : cx_parse_expr(p);
         cx_expect_punct(p, WASMICC_CPPPUNCT_RBRACKET, "expected ']'", "insert ']'");
         if (!n->is_array) {
             n->is_array = 1;
             n->count_expr = b;
-        } else if (cnt < 16u) {
-            bounds[cnt++] = b;
         } else {
-            cx_error_at(p, sp, "too many array dimensions", NULL);
+            bounds = (wasmicc_cx_expr **)wasmicc_arena_grow(p->arena, bounds, cnt, &cap, sizeof(*bounds), 4u);
+            bounds[cnt++] = b;
         }
     }
     while (cnt > 0u) {

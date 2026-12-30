@@ -134,6 +134,18 @@ char *wasmicc_arena_strndup(wasmicc_arena *arena, const char *s, size_t len)
     return copy;
 }
 
+void *wasmicc_arena_grow(wasmicc_arena *arena, void *items, size_t count, size_t *cap, size_t item_size, size_t first_cap)
+{
+    const size_t nc = *cap == 0u ? first_cap : *cap * 2u;
+    void *bigger;
+    if (count < *cap) return items;
+    bigger = wasmicc_arena_alloc(arena, nc * item_size);
+    if (bigger == NULL) return NULL;
+    if (count > 0u) memcpy(bigger, items, count * item_size);
+    *cap = nc;
+    return bigger;
+}
+
 void wasmicc_arena_reset(wasmicc_arena *arena)
 {
     wasmicc_arena_block *block;

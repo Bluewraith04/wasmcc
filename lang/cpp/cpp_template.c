@@ -1855,7 +1855,7 @@ static int parse_friend_class_template(
         td->is_struct = is_struct;
         td->def_ns = p->cur_ns;
         td->def_scope = p->cur_ns->scope;
-        cx_collect_ns_parts(p->cur_ns, td->ns_parts, &td->ns_count);
+        td->ns_parts = cx_collect_ns_parts(p, p->cur_ns, &td->ns_count);
         td->span = sp;
         p->scope = p->cur_ns->scope;
         cx_insert_template(p, td);
@@ -1894,7 +1894,7 @@ int cx_parse_guide(cx_parser *p, cx_tparam *params, size_t pcnt)
     td->decl_start = end;
     td->span = p->toks[name].span;
     td->is_ctor = 1; /* it has no result type before its name */
-    cx_collect_ns_parts(p->cur_ns, td->ns_parts, &td->ns_count);
+    td->ns_parts = cx_collect_ns_parts(p, p->cur_ns, &td->ns_count);
     while (!cx_at_eof(p) && !cx_at_punct(p, WASMICC_CPPPUNCT_SEMI)) cx_advance(p);
     td->decl_end = p->pos;
     cx_expect_punct(p, WASMICC_CPPPUNCT_SEMI, "expected ';' after deduction guide", "insert ';'");
@@ -2191,7 +2191,7 @@ static void parse_template_decl_in(
             td->def_ns = p->cur_ns;
             td->def_scope = p->scope;
             td->enclosing_class = enclosing_rec;
-            cx_collect_ns_parts(p->cur_ns, td->ns_parts, &td->ns_count);
+            td->ns_parts = cx_collect_ns_parts(p, p->cur_ns, &td->ns_count);
             td->spec_start = spec_start;
             td->spec_end = be;
             td->has_body = (be > bs);
@@ -2218,7 +2218,7 @@ static void parse_template_decl_in(
             td->def_ns = p->cur_ns;
             td->def_scope = p->scope;
             td->enclosing_class = enclosing_rec;
-            cx_collect_ns_parts(p->cur_ns, td->ns_parts, &td->ns_count);
+            td->ns_parts = cx_collect_ns_parts(p, p->cur_ns, &td->ns_count);
             td->spec_start = rhs_start;
             td->spec_end = rhs_end;
             td->has_body = 1;
@@ -2382,7 +2382,7 @@ static void parse_template_decl_in(
             vtd->def_ns = p->cur_ns;
             vtd->def_scope = p->scope;
             vtd->enclosing_class = enclosing_rec;
-            cx_collect_ns_parts(p->cur_ns, vtd->ns_parts, &vtd->ns_count);
+            vtd->ns_parts = cx_collect_ns_parts(p, p->cur_ns, &vtd->ns_count);
             vtd->decl_start = sig_start;
             vtd->decl_end = p->pos;
             vtd->spec_start = first_eq_pos + 1u;
@@ -2426,7 +2426,7 @@ static void parse_template_decl_in(
             td->def_ns = p->cur_ns;
             td->def_scope = p->scope;
             td->enclosing_class = enclosing_rec;
-            cx_collect_ns_parts(p->cur_ns, td->ns_parts, &td->ns_count);
+            td->ns_parts = cx_collect_ns_parts(p, p->cur_ns, &td->ns_count);
             td->decl_start = sig_start;
             td->decl_end = p->pos;
             td->has_body = (stop_pos > sig_start && stop_pos < p->count &&

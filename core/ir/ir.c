@@ -12,19 +12,6 @@ static uint32_t wasmicc_ir_align_up(uint32_t v, uint32_t align)
     return (v + align - 1u) & ~(align - 1u);
 }
 
-/* The list with room for one more item: itself, or a copy of twice the size; NULL when memory is out. */
-static void *with_room(wasmicc_arena *arena, void *items, size_t count, size_t *cap, size_t item_size, size_t first_cap)
-{
-    const size_t nc = *cap == 0u ? first_cap : *cap * 2u;
-    void *bigger;
-    if (count < *cap) return items;
-    bigger = wasmicc_arena_alloc(arena, nc * item_size);
-    if (bigger == NULL) return NULL;
-    if (count > 0u) memcpy(bigger, items, count * item_size);
-    *cap = nc;
-    return bigger;
-}
-
 void wasmicc_ir_module_init(wasmicc_ir_module *mod, wasmicc_arena *arena)
 {
     if (mod == NULL) {
@@ -64,7 +51,7 @@ static wasmicc_ir_func *wasmicc_ir_alloc_func(
     }
 
     {
-        wasmicc_ir_func **nf = (wasmicc_ir_func **)with_room(
+        wasmicc_ir_func **nf = (wasmicc_ir_func **)wasmicc_arena_grow(
             mod->arena, mod->funcs, mod->func_count, &mod->func_cap, sizeof(wasmicc_ir_func *), 16u);
         if (nf == NULL) return NULL;
         mod->funcs = nf;
@@ -146,7 +133,7 @@ uint32_t wasmicc_ir_add_data_obj(
         return 0u;
     }
     {
-        wasmicc_ir_data_obj *no = (wasmicc_ir_data_obj *)with_room(
+        wasmicc_ir_data_obj *no = (wasmicc_ir_data_obj *)wasmicc_arena_grow(
             mod->arena, mod->data_objs, mod->data_obj_count, &mod->data_obj_cap, sizeof(wasmicc_ir_data_obj), 16u);
         if (no == NULL) return 0u;
         mod->data_objs = no;
@@ -195,7 +182,7 @@ void wasmicc_ir_data_add_reloc(
     }
     obj = &mod->data_objs[data_id];
     {
-        wasmicc_ir_reloc *nr = (wasmicc_ir_reloc *)with_room(
+        wasmicc_ir_reloc *nr = (wasmicc_ir_reloc *)wasmicc_arena_grow(
             mod->arena, obj->relocs, obj->reloc_count, &obj->reloc_cap, sizeof(wasmicc_ir_reloc), 8u);
         if (nr == NULL) return;
         obj->relocs = nr;
@@ -214,7 +201,7 @@ uint32_t wasmicc_ir_func_add_local(wasmicc_ir_func *fn, wasmicc_ir_vtype ty)
         return 0u;
     }
     {
-        wasmicc_ir_vtype *nt = (wasmicc_ir_vtype *)with_room(
+        wasmicc_ir_vtype *nt = (wasmicc_ir_vtype *)wasmicc_arena_grow(
             fn->arena, fn->local_types, fn->local_count, &fn->local_cap, sizeof(wasmicc_ir_vtype), 256u);
         if (nt == NULL) return 0u;
         fn->local_types = nt;
@@ -249,7 +236,7 @@ void wasmicc_ir_func_add_frame_var(
         return;
     }
     {
-        wasmicc_ir_frame_var *nf = (wasmicc_ir_frame_var *)with_room(
+        wasmicc_ir_frame_var *nf = (wasmicc_ir_frame_var *)wasmicc_arena_grow(
             mod->arena, fn->frame_vars, fn->frame_var_count, &fn->frame_var_cap, sizeof(wasmicc_ir_frame_var), 8u);
         if (nf == NULL) return;
         fn->frame_vars = nf;
@@ -267,7 +254,7 @@ static wasmicc_ir_op *add_op(wasmicc_ir_module *mod, wasmicc_ir_func *fn, wasmic
 {
     wasmicc_ir_op *op;
     if (mod == NULL || mod->arena == NULL || fn == NULL) return NULL;
-    op = (wasmicc_ir_op *)with_room(mod->arena, fn->ops, fn->op_count, &fn->op_cap, sizeof(wasmicc_ir_op), 64u);
+    op = (wasmicc_ir_op *)wasmicc_arena_grow(mod->arena, fn->ops, fn->op_count, &fn->op_cap, sizeof(wasmicc_ir_op), 64u);
     if (op == NULL) return NULL;
     fn->ops = op;
     op += fn->op_count++;
@@ -378,7 +365,7 @@ uint32_t wasmicc_ir_add_table_func(wasmicc_ir_module *mod, uint32_t func_idx)
         }
     }
     {
-        uint32_t *nt = (uint32_t *)with_room(
+        uint32_t *nt = (uint32_t *)wasmicc_arena_grow(
             mod->arena, mod->table_funcs, mod->table_func_count, &mod->table_func_cap, sizeof(uint32_t), 16u);
         if (nt == NULL) return 0u;
         mod->table_funcs = nt;
@@ -408,7 +395,7 @@ uint32_t wasmicc_ir_add_indirect_sig(
         }
     }
     {
-        wasmicc_ir_sig *ns = (wasmicc_ir_sig *)with_room(
+        wasmicc_ir_sig *ns = (wasmicc_ir_sig *)wasmicc_arena_grow(
             mod->arena, mod->indirect_sigs, mod->indirect_sig_count, &mod->indirect_sig_cap, sizeof(wasmicc_ir_sig), 16u);
         if (ns == NULL) return 0u;
         mod->indirect_sigs = ns;
@@ -441,7 +428,7 @@ void wasmicc_ir_add_debug_ext(
         return;
     }
     {
-        wasmicc_ir_debug_ext *nr = (wasmicc_ir_debug_ext *)with_room(
+        wasmicc_ir_debug_ext *nr = (wasmicc_ir_debug_ext *)wasmicc_arena_grow(
             mod->arena, mod->debug_ext, mod->debug_ext_count, &mod->debug_ext_cap, sizeof(*mod->debug_ext), 16u);
         if (nr == NULL) return;
         mod->debug_ext = nr;
@@ -458,7 +445,7 @@ void wasmicc_ir_add_init_func(wasmicc_ir_module *mod, uint32_t func_idx)
         return;
     }
     {
-        uint32_t *ni = (uint32_t *)with_room(
+        uint32_t *ni = (uint32_t *)wasmicc_arena_grow(
             mod->arena, mod->init_funcs, mod->init_func_count, &mod->init_func_cap, sizeof(uint32_t), 8u);
         if (ni == NULL) return;
         mod->init_funcs = ni;

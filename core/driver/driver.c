@@ -129,12 +129,30 @@ static void wasmicc_emit_structured_diags(
     }
 }
 
+/* The files to link, in order. */
+typedef struct wasmicc_link_list {
+    wasmicc_link_input *items;
+    size_t count;
+    size_t cap;
+} wasmicc_link_list;
+
+static void wasmicc_add_link(
+    wasmicc_arena *arena, wasmicc_link_list *links, const char *path, wasmicc_ir_module *mod, int is_library)
+{
+    wasmicc_link_input *in;
+    links->items = (wasmicc_link_input *)wasmicc_arena_grow(
+        arena, links->items, links->count, &links->cap, sizeof(wasmicc_link_input), 32u);
+    in = &links->items[links->count++];
+    in->filename = path;
+    in->mod = mod;
+    in->is_library = is_library;
+}
+
 static int wasmicc_load_obj_file(
     wasmicc_arena *arena,
     const wasmicc_host *host,
     const char *path,
-    wasmicc_link_input *link_inputs,
-    size_t *link_count
+    wasmicc_link_list *links
 )
 {
     const char *obj_data = NULL;
@@ -156,12 +174,7 @@ static int wasmicc_load_obj_file(
         wasmicc_write_str(host, 1, "\n");
         return -2;
     }
-    if (*link_count < 192u) {
-        link_inputs[*link_count].filename = path;
-        link_inputs[*link_count].mod = obj_mod;
-        link_inputs[*link_count].is_library = 1;
-        (*link_count)++;
-    }
+    wasmicc_add_link(arena, links, path, obj_mod, 1);
     return 0;
 }
 
@@ -170,8 +183,7 @@ static int wasmicc_try_lib_index(
     const wasmicc_host *host,
     const char *lib_dir,
     const char *lname,
-    wasmicc_link_input *link_inputs,
-    size_t *link_count
+    wasmicc_link_list *links
 )
 {
     const char *idx_path = wasmicc_join_path(arena, lib_dir, "index");
@@ -216,7 +228,7 @@ static int wasmicc_try_lib_index(
                 if (entry == NULL) return -1;
                 cand = (entry[0] == '/') ? entry : wasmicc_join_path(arena, lib_dir, entry);
                 if (cand == NULL) return -1;
-                rc = wasmicc_load_obj_file(arena, host, cand, link_inputs, link_count);
+                rc = wasmicc_load_obj_file(arena, host, cand, links);
                 if (rc != 0) {
                     if (rc == -1) {
                         wasmicc_write_str(host, 1, "wasmicc: error: cannot read object file '");
@@ -381,19 +393,13 @@ int wasmicc_driver_run(
     const char *const *argv
 )
 {
-    const char *inputs[128];
-    const char *input_langs[128];
+    /* Each list has room for every argument and two defaults. */
+    const size_t most = (argc > 0 ? (size_t)argc : 0u) + 2u;
+    const char **inputs, **input_langs, **lib_names, **lib_dirs, **inc_dirs;
     size_t input_count = 0u;
-    const char *lib_names[64];
     size_t lib_count = 0u;
-    const char *lib_dirs[64];
     size_t lib_dir_count = 0u;
-    const char *inc_dirs[64];
     size_t inc_count = 0u;
-    wasmicc_define_arg defines[64];
-    size_t def_count = 0u;
-    const char *undefines[64];
-    size_t undef_count = 0u;
 
     const char *output_path = NULL;
     const char *sysroot = NULL;
@@ -415,8 +421,8 @@ int wasmicc_driver_run(
     int deps_phony = 0;
     const char *deps_file = NULL;
     const char *deps_target = NULL;
-    int pre_kind[128];      /* 0 = -D, 1 = -U, 2 = -include */
-    const char *pre_text[128];
+    int *pre_kind;          /* 0 = -D, 1 = -U, 2 = -include */
+    const char **pre_text;
     size_t pre_count = 0u;
     const char *prelude = NULL;
     size_t first_implicit_lib = 0u;
@@ -428,13 +434,21 @@ int wasmicc_driver_run(
     wasmicc_loader loader;
     wasmicc_source_mgr src;
     wasmicc_diag_list diags;
-    wasmicc_link_input link_inputs[192];
-    size_t link_count = 0u;
+    wasmicc_link_list links = {NULL, 0u, 0u};
 
     if (argc <= 1 || argv == NULL) {
         wasmicc_write_str(host, 1, "wasmicc: error: no input files\n");
         return 1;
     }
+
+    wasmicc_arena_init(&arena, 0u);
+    inputs = (const char **)wasmicc_arena_alloc(&arena, 6u * most * sizeof(const char *));
+    input_langs = inputs + most;
+    lib_names = input_langs + most;
+    lib_dirs = lib_names + most;
+    inc_dirs = lib_dirs + most;
+    pre_text = inc_dirs + most;
+    pre_kind = (int *)wasmicc_arena_alloc(&arena, most * sizeof(int));
 
     for (i = 1; i < argc; ++i) {
         const char *arg = argv[i];
@@ -442,6 +456,7 @@ int wasmicc_driver_run(
             wasmicc_write_str(host, 0, has_cpp
                 ? "wasmicc++ " WASMICC_VERSION_STRING " (C++ support is experimental)\n"
                 : "wasmicc " WASMICC_VERSION_STRING "\n");
+            wasmicc_arena_destroy(&arena);
             return 0;
         }
         if (strcmp(arg, "-v") == 0) {
@@ -456,6 +471,7 @@ int wasmicc_driver_run(
             wasmicc_write_str(host, 0, has_cpp
                 ? "usage: wasmicc++ [options] file...\nnote: C++ support is experimental; many C++ features and library headers do not work yet\n"
                 : "usage: wasmicc [options] file...\n");
+            wasmicc_arena_destroy(&arena);
             return 0;
         }
         if (strcmp(arg, "-E") == 0) {
@@ -490,13 +506,13 @@ int wasmicc_driver_run(
             strcmp(arg, "-iquote") == 0 || strcmp(arg, "-idirafter") == 0) {
             /* -iquote/-isystem/-idirafter all join the one search list (quote dirs are searched for <> too). */
             const char *dir = (arg[1] == 'I' && arg[2] != '\0') ? arg + 2 : (i + 1 < argc ? argv[++i] : NULL);
-            if (dir != NULL && inc_count < 64u) inc_dirs[inc_count++] = dir;
+            if (dir != NULL) inc_dirs[inc_count++] = dir;
             continue;
         }
         if (strncmp(arg, "-D", 2) == 0 || strncmp(arg, "-U", 2) == 0 || strcmp(arg, "-include") == 0) {
             int kind = arg[1] == 'D' ? 0 : (arg[1] == 'U' ? 1 : 2);
             const char *val = (kind < 2 && arg[2] != '\0') ? arg + 2 : (i + 1 < argc ? argv[++i] : NULL);
-            if (val != NULL && pre_count < 128u) {
+            if (val != NULL) {
                 pre_kind[pre_count] = kind;
                 pre_text[pre_count] = val;
                 pre_count++;
@@ -505,7 +521,7 @@ int wasmicc_driver_run(
         }
         if (strncmp(arg, "-L", 2) == 0) {
             const char *dir = arg[2] != '\0' ? arg + 2 : (i + 1 < argc ? argv[++i] : NULL);
-            if (dir != NULL && lib_dir_count < 64u) lib_dirs[lib_dir_count++] = dir;
+            if (dir != NULL) lib_dirs[lib_dir_count++] = dir;
             continue;
         }
         if (strncmp(arg, "-l", 2) == 0) {
@@ -518,7 +534,7 @@ int wasmicc_driver_run(
                 lib = "c";
             }
             for (k = 0u; lib != NULL && k < lib_count; ++k) if (strcmp(lib_names[k], lib) == 0) dup = 1;
-            if (lib != NULL && !dup && lib_count < 64u) lib_names[lib_count++] = lib;
+            if (lib != NULL && !dup) lib_names[lib_count++] = lib;
             continue;
         }
         if (strcmp(arg, "-nostdlib") == 0 || strcmp(arg, "-nodefaultlibs") == 0 ||
@@ -537,6 +553,7 @@ int wasmicc_driver_run(
                 wasmicc_write_str(host, 1, "wasmicc: error: unknown language standard '");
                 wasmicc_write_str(host, 1, arg + 5);
                 wasmicc_write_str(host, 1, "'\n");
+                wasmicc_arena_destroy(&arena);
                 return 1;
             }
             continue;
@@ -565,6 +582,7 @@ int wasmicc_driver_run(
                 wasmicc_write_str(host, 1, "wasmicc: error: unsupported target '");
                 wasmicc_write_str(host, 1, t);
                 wasmicc_write_str(host, 1, "'; wasmicc only targets wasm32\n");
+                wasmicc_arena_destroy(&arena);
                 return 1;
             }
             continue;
@@ -573,6 +591,7 @@ int wasmicc_driver_run(
             wasmicc_write_str(host, 1, "wasmicc: error: exceptions are not supported (");
             wasmicc_write_str(host, 1, arg);
             wasmicc_write_str(host, 1, "); build without them\n");
+            wasmicc_arena_destroy(&arena);
             return 1;
         }
         if (wasmicc_is_ignored_flag(arg)) {
@@ -622,16 +641,16 @@ int wasmicc_driver_run(
             wasmicc_write_str(host, 1, "wasmicc: error: unknown option '");
             wasmicc_write_str(host, 1, arg);
             wasmicc_write_str(host, 1, "'\n");
+            wasmicc_arena_destroy(&arena);
             return 1;
         }
-        if (input_count < 128u) {
-            inputs[input_count] = arg;
-            input_langs[input_count] = cur_lang;
-            input_count++;
-        }
+        inputs[input_count] = arg;
+        input_langs[input_count] = cur_lang;
+        input_count++;
     }
 
     if (input_count == 0u) {
+        wasmicc_arena_destroy(&arena);
         if (verbose) return 0;
         wasmicc_write_str(host, 1, "wasmicc: error: no input files\n");
         return 1;
@@ -643,7 +662,6 @@ int wasmicc_driver_run(
         preprocess_only = 1;
     }
 
-    wasmicc_arena_init(&arena, 0u);
     loader.read_file = host != NULL ? host->read_file : NULL;
     loader.user_data = host != NULL ? host->user_data : NULL;
     wasmicc_source_init(&src, &arena, &loader);
@@ -651,19 +669,11 @@ int wasmicc_driver_run(
     diags.max_steps = max_steps;
 
     if (sysroot != NULL) {
-        if (inc_count < 64u) {
-            inc_dirs[inc_count++] = wasmicc_join_path(&arena, sysroot, "include");
-        }
-        if (lib_dir_count < 64u) {
-            lib_dirs[lib_dir_count++] = wasmicc_join_path(&arena, sysroot, "lib");
-        }
+        inc_dirs[inc_count++] = wasmicc_join_path(&arena, sysroot, "include");
+        lib_dirs[lib_dir_count++] = wasmicc_join_path(&arena, sysroot, "lib");
     } else {
-        if (inc_count < 64u) {
-            inc_dirs[inc_count++] = "/wasmicc/include";
-        }
-        if (lib_dir_count < 64u) {
-            lib_dirs[lib_dir_count++] = "/wasmicc/lib";
-        }
+        inc_dirs[inc_count++] = "/wasmicc/include";
+        lib_dirs[lib_dir_count++] = "/wasmicc/lib";
     }
 
     /* -D/-U/-include become #define/#undef/#include lines, applied in command-line order. */
@@ -698,8 +708,6 @@ int wasmicc_driver_run(
             prelude = buf;
         }
     }
-    (void)defines;
-    (void)undefines;
 
     /* Process each input file. */
     for (i = 0; i < (int)input_count; ++i) {
@@ -735,10 +743,7 @@ int wasmicc_driver_run(
                 wasmicc_arena_destroy(&arena);
                 return 1;
             }
-            link_inputs[link_count].filename = path;
-            link_inputs[link_count].mod = obj_mod;
-            link_inputs[link_count].is_library = 0;
-            link_count++;
+            wasmicc_add_link(&arena, &links, path, obj_mod, 0);
         } else {
             const wasmicc_frontend *fe = wasmicc_find_frontend_for_file(
                 frontends, frontend_count, path, forced);
@@ -775,10 +780,6 @@ int wasmicc_driver_run(
             req.main_file = fid;
             req.include_dirs = inc_dirs;
             req.include_dir_count = inc_count;
-            req.defines = defines;
-            req.define_count = def_count;
-            req.undefines = undefines;
-            req.undefine_count = undef_count;
             /* A C++ -std on a C file (or the reverse) is ignored, as GCC does with a warning. */
             req.std_name = (std_name != NULL &&
                             ((strstr(std_name, "++") != NULL) == (strcmp(fe->name, "c") != 0)))
@@ -839,10 +840,7 @@ int wasmicc_driver_run(
                     return 1;
                 }
             } else {
-                link_inputs[link_count].filename = path;
-                link_inputs[link_count].mod = ir_mod;
-                link_inputs[link_count].is_library = 0;
-                link_count++;
+                wasmicc_add_link(&arena, &links, path, ir_mod, 0);
             }
         }
     }
@@ -862,17 +860,17 @@ int wasmicc_driver_run(
         for (k = 0u; k < nd; ++k) {
             int have = 0;
             for (j = 0u; j < lib_count; ++j) if (strcmp(lib_names[j], defaults[k]) == 0) have = 1;
-            if (!have && lib_count < 64u) lib_names[lib_count++] = defaults[k];
+            if (!have) lib_names[lib_count++] = defaults[k];
         }
     }
 
     /* Resolve -l<name> object files from -L / sysroot lib dirs (index first, then lib<name>.o / <name>.o). */
-    for (i = 0; i < (int)lib_count && link_count < 192u; ++i) {
+    for (i = 0; i < (int)lib_count; ++i) {
         const char *lname = lib_names[i];
         size_t d;
         int found = 0;
         for (d = 0u; d < lib_dir_count && !found; ++d) {
-            int idx_rc = wasmicc_try_lib_index(&arena, host, lib_dirs[d], lname, link_inputs, &link_count);
+            int idx_rc = wasmicc_try_lib_index(&arena, host, lib_dirs[d], lname, &links);
             if (idx_rc < 0) {
                 wasmicc_arena_destroy(&arena);
                 return 1;
@@ -892,7 +890,7 @@ int wasmicc_driver_run(
                 memcpy(fname1 + 3u + llen, ".o", 3u);
                 cand = wasmicc_join_path(&arena, lib_dirs[d], fname1);
                 if (cand != NULL) {
-                    rc = wasmicc_load_obj_file(&arena, host, cand, link_inputs, &link_count);
+                    rc = wasmicc_load_obj_file(&arena, host, cand, &links);
                     if (rc == -2) {
                         wasmicc_arena_destroy(&arena);
                         return 1;
@@ -906,7 +904,7 @@ int wasmicc_driver_run(
                 memcpy(fname1 + llen, ".o", 3u);
                 cand = wasmicc_join_path(&arena, lib_dirs[d], fname1);
                 if (cand != NULL) {
-                    rc = wasmicc_load_obj_file(&arena, host, cand, link_inputs, &link_count);
+                    rc = wasmicc_load_obj_file(&arena, host, cand, &links);
                     if (rc == -2) {
                         wasmicc_arena_destroy(&arena);
                         return 1;
@@ -946,7 +944,7 @@ int wasmicc_driver_run(
         }
         /* One file is linked too: that strips dead code and data and finds unresolved names. */
         ok = wasmicc_link(
-            &arena, link_inputs, link_count, &linked_mod, readable_name,
+            &arena, links.items, links.count, &linked_mod, readable_name,
             host != NULL ? host->write : NULL, host != NULL ? host->user_data : NULL);
         if (!ok || !wasmicc_wasm_emit(&arena, &linked_mod, &wasm_bytes, &wasm_len)) {
             wasmicc_arena_destroy(&arena);

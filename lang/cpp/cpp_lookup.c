@@ -418,18 +418,19 @@ int cx_ns_has_anon_ancestor(const cx_namespace *ns)
     return 0;
 }
 
-void cx_collect_ns_parts(const cx_namespace *ns, const char **parts, size_t *out_cnt)
+const char **cx_collect_ns_parts(cx_parser *p, const cx_namespace *ns, size_t *out_cnt)
 {
-    const cx_namespace *chain[16];
-    size_t n = 0u, i;
-    *out_cnt = 0u;
-    while (ns != NULL && ns->parent != NULL && n < 16u) {
-        if (ns->is_anon || ns->name != NULL) chain[n++] = ns;
-        ns = ns->parent;
+    const cx_namespace *at;
+    const char **parts;
+    size_t n = 0u;
+    for (at = ns; at != NULL && at->parent != NULL; at = at->parent) n += at->is_anon || at->name != NULL;
+    *out_cnt = n;
+    if (n == 0u) return NULL;
+    parts = (const char **)wasmicc_arena_alloc(p->arena, n * sizeof(const char *));
+    for (at = ns; n > 0u; at = at->parent) {
+        if (at->is_anon || at->name != NULL) parts[--n] = at->is_anon ? "_GLOBAL__N_1" : at->name;
     }
-    for (i = n; i > 0u; --i) {
-        parts[(*out_cnt)++] = chain[i - 1u]->is_anon ? "_GLOBAL__N_1" : chain[i - 1u]->name;
-    }
+    return parts;
 }
 
 /* Finds the enumerator of an unscoped enum declared in rec or one of its bases. */

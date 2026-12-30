@@ -89,7 +89,7 @@ struct cx_template_def {
     size_t param_count;
     int is_struct;
     int is_union;
-    const char *ns_parts[16];
+    const char **ns_parts;
     size_t ns_count;
     cx_namespace *def_ns;
     cx_scope *def_scope;
@@ -721,7 +721,8 @@ cx_namespace *cx_find_child_ns(const cx_namespace *ns, const char *name, int che
 cx_namespace *cx_lookup_ns_unqual(const cx_parser *p, const char *name);
 cx_namespace *cx_get_or_create_ns(cx_parser *p, cx_namespace *parent, const char *name, int is_inline, int is_anon);
 int cx_ns_has_anon_ancestor(const cx_namespace *ns);
-void cx_collect_ns_parts(const cx_namespace *ns, const char **parts, size_t *out_cnt);
+/* The names of ns and the namespaces around it, outermost first; NULL when there are none. */
+const char **cx_collect_ns_parts(cx_parser *p, const cx_namespace *ns, size_t *out_cnt);
 int cx_resolve_qualified_at(
     const cx_parser *p, size_t start_pos, size_t *out_end_pos,
     wasmicc_cx_sym **out_sym, const wasmicc_cx_type **out_enum_ty,
