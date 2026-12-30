@@ -33,7 +33,7 @@ class bitset {
         if constexpr (N % bits != 0) words_[used - 1] &= ~size_t(0) >> (bits - N % bits);
     }
     static void check(size_t pos, const char *function) {
-        if (pos >= N) __wasmicc::fail(function, "the position is not less than the size");
+        if (pos >= N) __wasmicc::fail_position(function, pos, N);
     }
 
     /* Reads the first n characters of text; the last of those that fit is bit 0. */
@@ -82,7 +82,7 @@ public:
     explicit bitset(const basic_string<C, Traits, A> &s, typename basic_string<C, Traits, A>::size_type pos = 0,
                     typename basic_string<C, Traits, A>::size_type n = basic_string<C, Traits, A>::npos,
                     C zero = C('0'), C one = C('1')) : words_{} {
-        if (pos > s.size()) __wasmicc::fail("bitset constructor", "the position is past the end of the string");
+        if (pos > s.size()) __wasmicc::fail_position("bitset constructor", pos, s.size());
         const size_t left = s.size() - pos;
         read<Traits>(s.data() + pos, n < left ? n : left, zero, one);
     }

@@ -215,23 +215,23 @@ private:
         }
         my_.start = to * block + my_.start % block;
     }
-    void check_room(size_type n) const {
-        if (n > max_size() - my_.size) __wasmicc::fail("deque", "the size is too large");
+    void check_room(const char *function, size_type n) const {
+        if (n > max_size() - my_.size) __wasmicc::fail(function, "the size is too large");
     }
     /* Makes blocks for n more elements at the end; these must then be made. */
-    void reserve_back(size_type n) {
+    void reserve_back(const char *function, size_type n) {
         open();
         if (n < block - stop() % block) return;
-        check_room(n);
+        check_room(function, n);
         const size_type more = (stop() % block + n) / block;
         if (stop() / block + more >= my_.slots) make_slots(0, more);
         for (size_type i = 1; i <= more; ++i) fill_slot(stop() / block + i);
     }
     /* Makes blocks for n more elements at the start; these must then be made. */
-    void reserve_front(size_type n) {
+    void reserve_front(const char *function, size_type n) {
         open();
         if (n <= my_.start % block) return;
-        check_room(n);
+        check_room(function, n);
         const size_type more = (n - my_.start % block + block - 1) / block;
         if (my_.start / block < more) make_slots(more, 0);
         for (size_type i = 1; i <= more; ++i) fill_slot(my_.start / block - i);
@@ -264,15 +264,15 @@ private:
     template <typename... Args>
     void construct(T *at, Args &&...args) { memory::construct(alloc(), at, std::forward<Args>(args)...); }
     template <typename... Args>
-    void append(size_type n, const Args &...args) {
+    void append(const char *function, size_type n, const Args &...args) {
         if (n == 0) return;
-        reserve_back(n);
+        reserve_back(function, n);
         for (; n > 0; --n, (void)++my_.size) construct(at_place(stop()), args...);
     }
     template <typename It>
-    void append_range(It first, It last) {
+    void append_range(const char *function, It first, It last) {
         if constexpr (__wasmicc::is_forward_iterator<It>) {
-            if (first != last) reserve_back(static_cast<size_type>(std::distance(first, last)));
+            if (first != last) reserve_back(function, static_cast<size_type>(std::distance(first, last)));
         }
         for (; first != last; ++first) emplace_back(*first);
     }
@@ -330,7 +330,7 @@ private:
     iterator insert_counted(size_type before, It first, It last, size_type n) {
         const size_type after = my_.size - before;
         if (n > 0 && before < after) {
-            reserve_front(n);
+            reserve_front("deque insert", n);
             const iterator old = begin();
             It rest = first;
             if (n > before) {
@@ -342,7 +342,7 @@ private:
                 for (iterator to = open_front(old, before, n); rest != last; ++rest, (void)++to) *to = *rest;
             }
         } else if (n > 0) {
-            reserve_back(n);
+            reserve_back("deque insert", n);
             const iterator old = end();
             It rest = last;
             if (n > after) {
@@ -375,20 +375,20 @@ public:
 
     deque() : my_(A()) {}
     explicit deque(const A &a) : my_(a) {}
-    explicit deque(size_type n, const A &a = A()) : my_(a) { append(n); }
-    deque(size_type n, const T &value, const A &a = A()) : my_(a) { append(n, value); }
+    explicit deque(size_type n, const A &a = A()) : my_(a) { append("deque constructor", n); }
+    deque(size_type n, const T &value, const A &a = A()) : my_(a) { append("deque constructor", n, value); }
     template <typename It, typename = __wasmicc::need_iterator<It>>
-    deque(It first, It last, const A &a = A()) : my_(a) { append_range(first, last); }
+    deque(It first, It last, const A &a = A()) : my_(a) { append_range("deque constructor", first, last); }
     deque(const deque &other) : my_(memory::select_on_container_copy_construction(other.alloc())) {
-        append_range(other.begin(), other.end());
+        append_range("deque constructor", other.begin(), other.end());
     }
-    deque(const deque &other, const A &a) : my_(a) { append_range(other.begin(), other.end()); }
+    deque(const deque &other, const A &a) : my_(a) { append_range("deque constructor", other.begin(), other.end()); }
     deque(deque &&other) noexcept : my_(std::move(other.alloc())) { steal(other); }
     deque(deque &&other, const A &a) : my_(a) {
         if (a == other.alloc()) steal(other);
-        else append_range(std::make_move_iterator(other.begin()), std::make_move_iterator(other.end()));
+        else append_range("deque constructor", std::make_move_iterator(other.begin()), std::make_move_iterator(other.end()));
     }
-    deque(initializer_list<T> values, const A &a = A()) : my_(a) { append_range(values.begin(), values.end()); }
+    deque(initializer_list<T> values, const A &a = A()) : my_(a) { append_range("deque constructor", values.begin(), values.end()); }
     ~deque() { release(); }
 
     deque &operator=(const deque &other) {
@@ -421,14 +421,14 @@ public:
         const size_type kept = n < my_.size ? n : my_.size;
         iterator to = begin();
         for (size_type i = 0; i < kept; ++i, (void)++to) *to = value;
-        if (n > kept) append(n - kept, value);
+        if (n > kept) append("deque assign", n - kept, value);
         else cut(n);
     }
     template <typename It, typename = __wasmicc::need_iterator<It>>
     void assign(It first, It last) {
         size_type kept = 0;
         for (iterator to = begin(); first != last && kept < my_.size; ++first, (void)++to, (void)++kept) *to = *first;
-        if (first != last) append_range(first, last);
+        if (first != last) append_range("deque assign", first, last);
         else cut(kept);
     }
     void assign(initializer_list<T> values) { assign(values.begin(), values.end()); }
@@ -478,11 +478,11 @@ public:
         return most < half ? most : half;
     }
     void resize(size_type n) {
-        if (n > my_.size) append(n - my_.size);
+        if (n > my_.size) append("deque resize", n - my_.size);
         else cut(n);
     }
     void resize(size_type n, const T &value) {
-        if (n > my_.size) append(n - my_.size, value);
+        if (n > my_.size) append("deque resize", n - my_.size, value);
         else cut(n);
     }
     void shrink_to_fit() {
@@ -498,7 +498,7 @@ public:
 
     template <typename... Args>
     T &emplace_front(Args &&...args) {
-        reserve_front(1);
+        reserve_front("deque push_front", 1);
         T *const made = at_place(my_.start - 1);
         construct(made, std::forward<Args>(args)...);
         --my_.start;
@@ -507,7 +507,7 @@ public:
     }
     template <typename... Args>
     T &emplace_back(Args &&...args) {
-        reserve_back(1);
+        reserve_back("deque push_back", 1);
         T *const made = at_place(stop());
         construct(made, std::forward<Args>(args)...);
         ++my_.size;
@@ -534,11 +534,11 @@ public:
         } else if (before == 0) {
             emplace_front(std::forward<Args>(args)...);
         } else if (before < after) {
-            reserve_front(1);
+            reserve_front("deque insert", 1);
             held made(alloc(), std::forward<Args>(args)...);
             *open_front(begin(), before, 1) = std::move(made.value());
         } else {
-            reserve_back(1);
+            reserve_back("deque insert", 1);
             held made(alloc(), std::forward<Args>(args)...);
             *--open_back(end(), after, 1) = std::move(made.value());
         }
@@ -554,7 +554,7 @@ public:
             return own == old_size ? value : (*this)[own < before ? own : own + added];
         };
         if (n > 0 && before < after) {
-            reserve_front(n);
+            reserve_front("deque insert", n);
             const iterator old = begin();
             for (; n > before; --n) emplace_front(value);
             if (n > 0) {
@@ -562,7 +562,7 @@ public:
                 for (const T &from = source(); n > 0; --n, (void)++to) *to = from;
             }
         } else if (n > 0) {
-            reserve_back(n);
+            reserve_back("deque insert", n);
             const iterator old = end();
             for (; n > after; --n) emplace_back(value);
             if (n > 0) {

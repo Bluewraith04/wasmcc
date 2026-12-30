@@ -425,6 +425,10 @@ C files. The language and standard library checks pass.
   (write `[[maybe_unused]]` to keep one without the warning);
 - a lambda that does not fit a function pointer says why: captures, parameters or result type.
 
+**Where the standard library throws**, the program prints a message with the name of the function and what was wrong,
+such as `vector at: index 7 out of range for size 5` or `stoi: the text does not start with a number`, and stops.
+This holds with and without `-g`. `new` without enough memory prints `operator new: out of memory`.
+
 **Working library parts:** `<utility>`, `<initializer_list>`, `<new>`, `<type_traits>`, `<limits>`, `<memory>`,
 `<string>`, `<string_view>`, `<vector>`, `<array>`, `<deque>`, `<list>`, `<forward_list>`, `<stack>`, `<queue>`, `<map>`, `<set>`, `<unordered_map>`, `<unordered_set>`, `<bitset>`, `<optional>`, `<variant>`, `<any>`, `<tuple>`, `<span>`, `<iterator>`, `<algorithm>`, `<numeric>`, `<functional>`, `<iostream>`, `<istream>`, `<ostream>`, `<ios>`, `<iosfwd>`, `<streambuf>`, `<iomanip>`, `<sstream>`, `<fstream>`, `<charconv>`, `<system_error>`, `<ratio>`, `<chrono>`, `<random>`, `<complex>`, `<valarray>`,
 and all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest).
@@ -434,7 +438,7 @@ and all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest).
 - `<type_traits>` has every C++17 trait except the `is_nothrow_*` family.
 - `<memory>` leaves out `bad_weak_ptr` (exceptions), `get_deleter` and `dynamic_pointer_cast` (RTTI), the
   atomic functions for `shared_ptr` (threads). Making a `shared_ptr`
-  from an expired `weak_ptr` prints `shared_ptr: the weak_ptr has expired` and stops the program.
+  from an expired `weak_ptr` prints `shared_ptr constructor: the weak_ptr has expired` and stops the program.
 - `<string>` and `<string_view>` have every C++17 member. A string keeps up to 10 characters inside the
   object and grows as in libc++. `std::pmr` is left out.
   `at` or `substr` with a bad position, and `stoi` and its relatives on bad input, print a message such as
@@ -453,7 +457,7 @@ and all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest).
   `unordered_map at: the key is not in the map` and stops the program.
 - `<bitset>` has every C++17 member. A position past the end, a wrong
   character in the text or a value too large for `to_ulong` prints a message such as
-  `bitset set: the position is not less than the size` and stops the program.
+  `bitset set: position 9 out of range for size 8` and stops the program.
 - `<optional>` has every C++17 name except `bad_optional_access` (exceptions). `value` of an empty one prints
   `optional value: the optional is empty` and stops the program.
 - `<variant>` has every C++17 name except `bad_variant_access` (exceptions). `get` of another alternative prints
@@ -471,8 +475,9 @@ and all the C wrapper headers (`<cstdio>`, `<cmath>`, `<cwchar>` and the rest).
 - `<iostream>` has `cout`, `cin`, `cerr` and `clog`. All files of a program share them, and they are ready before
   the first constructor of a global object runs. They write through `stdout`, `stdin` and `stderr`, so `printf` and
   `cout` can be mixed. Numbers print digit for digit as with libc++.
-- The stream classes leave out `exceptions` and `ios_base::failure` (exceptions) and `imbue` and `getloc` (locales).
-  Check the state with `fail()` or `if (stream)` instead. `wcout` and the other wide standard streams do not exist.
+- A stream that reaches a state chosen with `exceptions` prints a message such as
+  `ios clear: failbit was set, and exceptions() asks to stop then` and stops the program. The stream classes leave out
+  `ios_base::failure` (exceptions) and `imbue` and `getloc` (locales). `wcout` and the other wide standard streams do not exist.
 - An `iostream` is built on `istream` alone, because multiple inheritance is not supported. A `stringstream` or
   `fstream` can be passed as an `istream &` or an `ostream &`, but its address is not an `ostream *`.
 - `<iomanip>` has every C++17 name. `put_money`, `get_money`, `put_time` and `get_time` follow the C locale, so
@@ -800,7 +805,7 @@ bindings crate over the four groups.
 - **`-g`** adds a `name` section and debug records, and makes the program trap on: null pointer use, out-of-bounds access to arrays of known size, stack overflow,
   and use of a stack variable after its function returned. Debug `malloc` traps on invalid and
   double `free`. In C++, `[]` on `vector`, `string`, `array` and `span` checks the index and prints,
-  for example, `vector []: index 7 out of range for size 5` before the trap.
+  for example, `vector []: index 7 out of range for size 5 (main.cpp:12:9)` before the trap.
 - **Names of C++ functions** are written as in the program, for example `Shape::area() const` or
   `std::vector<int>::push_back(const int &)`, in the `name` section, the debug records and the linker's
   errors (`unresolved symbol 'Shape::area() const'`). After a trap in a program built with `-g`,
@@ -835,7 +840,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 61.9 KB (170,925 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 366.8 KB (1,377,039 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 367.9 KB (1,381,369 bytes raw) |
 | `libc` pack | 48.7 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |

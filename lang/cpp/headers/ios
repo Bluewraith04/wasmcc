@@ -1,5 +1,6 @@
 #ifndef WASMICC_CPP_IOS
 #define WASMICC_CPP_IOS
+#include <__wasmicc_fail>
 #include <cstddef>
 #include <iosfwd>
 #include <system_error>
@@ -108,6 +109,14 @@ private:
 
 protected:
     iostate state_ = goodbit;
+    iostate stop_bits_ = goodbit; /* the bits of exceptions() */
+    void (*stop_)(iostate) = nullptr; /* set with stop_bits_, so that other programs do not hold its message */
+
+    [[noreturn]] static void stop_at(iostate state) {
+        __wasmicc::print_error("ios clear: ");
+        __wasmicc::print_error((state & badbit) != 0 ? "badbit" : (state & failbit) != 0 ? "failbit" : "eofbit");
+        __wasmicc::fail(" was set, and exceptions() asks to stop then");
+    }
 
     constexpr ios_base() {}
     void copy_format(const ios_base &other) {
@@ -136,6 +145,8 @@ protected:
         std::swap(width_, other.width_);
         std::swap(extras_, other.extras_);
         std::swap(state_, other.state_);
+        std::swap(stop_bits_, other.stop_bits_);
+        std::swap(stop_, other.stop_);
     }
 
 public:
@@ -184,7 +195,16 @@ public:
     explicit operator bool() const { return !fail(); }
     bool operator!() const { return fail(); }
     iostate rdstate() const { return state_; }
-    void clear(iostate state = goodbit) { state_ = buf_ != nullptr ? state : state | badbit; }
+    void clear(iostate state = goodbit) {
+        state_ = buf_ != nullptr ? state : state | badbit;
+        if ((state_ & stop_bits_) != 0) stop_(state_ & stop_bits_);
+    }
+    iostate exceptions() const { return stop_bits_; }
+    void exceptions(iostate bits) {
+        stop_ = stop_at;
+        stop_bits_ = bits;
+        clear(state_);
+    }
     void setstate(iostate state) { clear(state_ | state); }
     bool good() const { return state_ == goodbit; }
     bool eof() const { return (state_ & eofbit) != 0; }
@@ -213,6 +233,9 @@ public:
         tie_ = other.tie_;
         fill_ = other.fill_;
         report_format_copy();
+        stop_ = other.stop_;
+        stop_bits_ = other.stop_bits_;
+        clear(state_);
         return *this;
     }
 
@@ -223,6 +246,7 @@ protected:
         tie_ = nullptr;
         fill_ = C(' ');
         state_ = buf != nullptr ? goodbit : badbit;
+        stop_bits_ = goodbit;
         flags(skipws | dec);
         precision(6);
         width(0);

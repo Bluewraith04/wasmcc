@@ -97,8 +97,13 @@ private:
         other.text_.local.twice_size = 0;
         other.text_.local.data[0] = C();
     }
-    void check_position(const char *place, size_type pos) const {
-        if (pos > size()) __wasmicc::fail_range(place, pos, size());
+    void check_position(const char *function, size_type pos) const {
+        if (pos > size()) __wasmicc::fail_position(function, pos, size());
+    }
+    /* The characters of a view from pos on, at most n. */
+    static view part(const char *function, view v, size_type pos, size_type n) {
+        if (pos > v.size()) __wasmicc::fail_position(function, pos, v.size());
+        return v.substr(pos, n);
     }
 
     /* Prepares a new string for n characters. */
@@ -108,7 +113,7 @@ private:
             text_.local.twice_size = static_cast<unsigned char>(n * 2);
             p = text_.local.data;
         } else {
-            if (n > max_size()) __wasmicc::fail("string", "the size is too large");
+            if (n > max_size()) __wasmicc::fail("string constructor", "the size is too large");
             size_type room = room_for(n);
             p = allocate(room);
             set_heap(p, room, n);
@@ -119,12 +124,12 @@ private:
     void start(const C *s, size_type n) { Traits::copy(start(n), s, n); }
 
     /* Replaces `old` characters at pos by `added` unset ones and returns where these are. */
-    C *open_gap(size_type pos, size_type old, size_type added) {
+    C *open_gap(const char *function, size_type pos, size_type old, size_type added) {
         const size_type before = size(), kept = before - pos - old, after = before - old + added;
         C *p = data();
         if (added > capacity() - (before - old)) {
             const size_type most = max_size(), doubled = 2 * capacity();
-            if (added > most - (before - old)) __wasmicc::fail("string", "the size is too large");
+            if (added > most - (before - old)) __wasmicc::fail(function, "the size is too large");
             size_type room = room_for(capacity() > most / 2 - 8 ? most : after < doubled ? doubled : after);
             C *grown = allocate(room);
             Traits::copy(grown, p, pos);
@@ -140,32 +145,32 @@ private:
         return p + pos;
     }
     /* Replaces `old` characters at pos by n characters at s, which may lie inside this string. */
-    basic_string &splice(size_type pos, size_type old, const C *s, size_type n) {
+    basic_string &splice(const char *function, size_type pos, size_type old, const C *s, size_type n) {
         const C *own = data();
         if (n != 0 && s >= own && s <= own + size()) {
             const basic_string copy(s, n, alloc());
-            Traits::copy(open_gap(pos, old, n), copy.data(), n);
+            Traits::copy(open_gap(function, pos, old, n), copy.data(), n);
         } else {
-            C *gap = open_gap(pos, old, n);
+            C *gap = open_gap(function, pos, old, n);
             Traits::copy(gap, s, n);
         }
         return *this;
     }
-    basic_string &splice(size_type pos, size_type old, size_type n, C c) {
-        Traits::assign(open_gap(pos, old, n), n, c);
+    basic_string &splice(const char *function, size_type pos, size_type old, size_type n, C c) {
+        Traits::assign(open_gap(function, pos, old, n), n, c);
         return *this;
     }
 
     static const C *address_of(const C *p) { return p; }
     static const C *address_of(const_iterator p) { return p.base(); }
     template <typename It>
-    basic_string &splice_range(size_type pos, size_type old, It first, It last) {
+    basic_string &splice_range(const char *function, size_type pos, size_type old, It first, It last) {
         if constexpr (is_same<It, C *>::value || is_same<It, const C *>::value || is_same<It, iterator>::value ||
                       is_same<It, const_iterator>::value) {
-            return splice(pos, old, address_of(first), static_cast<size_type>(last - first));
+            return splice(function, pos, old, address_of(first), static_cast<size_type>(last - first));
         } else {
             const basic_string copy(first, last, alloc());
-            return splice(pos, old, copy.data(), copy.size());
+            return splice(function, pos, old, copy.data(), copy.size());
         }
     }
     size_type index_of(const_iterator it) const { return static_cast<size_type>(it - begin()); }
@@ -185,11 +190,11 @@ public:
         else start(s.data(), s.size());
     }
     basic_string(const basic_string &s, size_type pos, const A &a = A()) : text_(a) {
-        s.check_position("string: position", pos);
+        s.check_position("string constructor", pos);
         start(s.data() + pos, s.size() - pos);
     }
     basic_string(const basic_string &s, size_type pos, size_type n, const A &a = A()) : text_(a) {
-        s.check_position("string: position", pos);
+        s.check_position("string constructor", pos);
         start(s.data() + pos, n < s.size() - pos ? n : s.size() - pos);
     }
     basic_string(const C *s, size_type n, const A &a = A()) : text_(a) { start(s, n); }
@@ -213,7 +218,7 @@ public:
     }
     template <typename T, typename = need_view<T>>
     basic_string(const T &t, size_type pos, size_type n, const A &a = A()) : text_(a) {
-        const view v = view(t).substr(pos, n);
+        const view v = part("string constructor", t, pos, n);
         start(v.data(), v.size());
     }
     ~basic_string() { release(); }
@@ -247,15 +252,15 @@ public:
     basic_string &assign(const basic_string &s) { return *this = s; }
     basic_string &assign(basic_string &&s) noexcept { return *this = std::move(s); }
     basic_string &assign(const basic_string &s, size_type pos, size_type n = npos) {
-        s.check_position("string assign: position", pos);
+        s.check_position("string assign", pos);
         return assign(s.data() + pos, n < s.size() - pos ? n : s.size() - pos);
     }
-    basic_string &assign(const C *s, size_type n) { return splice(0, size(), s, n); }
-    basic_string &assign(const C *s) { return splice(0, size(), s, Traits::length(s)); }
-    basic_string &assign(size_type n, C c) { return splice(0, size(), n, c); }
-    basic_string &assign(initializer_list<C> list) { return splice(0, size(), list.begin(), list.size()); }
+    basic_string &assign(const C *s, size_type n) { return splice("string assign", 0, size(), s, n); }
+    basic_string &assign(const C *s) { return splice("string assign", 0, size(), s, Traits::length(s)); }
+    basic_string &assign(size_type n, C c) { return splice("string assign", 0, size(), n, c); }
+    basic_string &assign(initializer_list<C> list) { return splice("string assign", 0, size(), list.begin(), list.size()); }
     template <typename It, typename = __wasmicc::need_iterator<It>>
-    basic_string &assign(It first, It last) { return splice_range(0, size(), first, last); }
+    basic_string &assign(It first, It last) { return splice_range("string assign", 0, size(), first, last); }
     template <typename T, typename = need_view<T>>
     basic_string &assign(const T &t) {
         const view v = t;
@@ -263,7 +268,7 @@ public:
     }
     template <typename T, typename = need_view<T>>
     basic_string &assign(const T &t, size_type pos, size_type n = npos) {
-        const view v = view(t).substr(pos, n);
+        const view v = part("string assign", t, pos, n);
         return assign(v.data(), v.size());
     }
 
@@ -286,13 +291,13 @@ public:
 
     C &operator[](size_type i) noexcept {
 #ifdef __WASMICC_DEBUG__
-        if (i > size()) __wasmicc::fail_range("string []: index", i, size());
+        if (i > size()) __wasmicc::fail_index("string", i, size());
 #endif
         return data()[i];
     }
     const C &operator[](size_type i) const noexcept {
 #ifdef __WASMICC_DEBUG__
-        if (i > size()) __wasmicc::fail_range("string []: index", i, size());
+        if (i > size()) __wasmicc::fail_index("string", i, size());
 #endif
         return data()[i];
     }
@@ -329,7 +334,7 @@ public:
         data()[0] = C();
     }
     void resize(size_type n, C c) {
-        if (n > size()) append(n - size(), c);
+        if (n > size()) splice("string resize", size(), 0, n - size(), c);
         else erase(n);
     }
     void resize(size_type n) { resize(n, C()); }
@@ -355,7 +360,7 @@ public:
     void push_back(C c) {
         const size_type n = size();
         if (n == capacity()) {
-            *open_gap(n, 0, 1) = c;
+            *open_gap("string push_back", n, 0, 1) = c;
             return;
         }
         C *p = data() + n;
@@ -377,15 +382,15 @@ public:
 
     basic_string &append(const basic_string &s) { return append(s.data(), s.size()); }
     basic_string &append(const basic_string &s, size_type pos, size_type n = npos) {
-        s.check_position("string append: position", pos);
+        s.check_position("string append", pos);
         return append(s.data() + pos, n < s.size() - pos ? n : s.size() - pos);
     }
-    basic_string &append(const C *s, size_type n) { return splice(size(), 0, s, n); }
-    basic_string &append(const C *s) { return splice(size(), 0, s, Traits::length(s)); }
-    basic_string &append(size_type n, C c) { return splice(size(), 0, n, c); }
+    basic_string &append(const C *s, size_type n) { return splice("string append", size(), 0, s, n); }
+    basic_string &append(const C *s) { return splice("string append", size(), 0, s, Traits::length(s)); }
+    basic_string &append(size_type n, C c) { return splice("string append", size(), 0, n, c); }
     basic_string &append(initializer_list<C> list) { return append(list.begin(), list.size()); }
     template <typename It, typename = __wasmicc::need_iterator<It>>
-    basic_string &append(It first, It last) { return splice_range(size(), 0, first, last); }
+    basic_string &append(It first, It last) { return splice_range("string append", size(), 0, first, last); }
     template <typename T, typename = need_view<T>>
     basic_string &append(const T &t) {
         const view v = t;
@@ -393,35 +398,35 @@ public:
     }
     template <typename T, typename = need_view<T>>
     basic_string &append(const T &t, size_type pos, size_type n = npos) {
-        const view v = view(t).substr(pos, n);
+        const view v = part("string append", t, pos, n);
         return append(v.data(), v.size());
     }
 
     basic_string &insert(size_type pos, const basic_string &s) { return insert(pos, s.data(), s.size()); }
     basic_string &insert(size_type pos, const basic_string &s, size_type from, size_type n = npos) {
-        s.check_position("string insert: position", from);
+        s.check_position("string insert", from);
         return insert(pos, s.data() + from, n < s.size() - from ? n : s.size() - from);
     }
     basic_string &insert(size_type pos, const C *s, size_type n) {
-        check_position("string insert: position", pos);
-        return splice(pos, 0, s, n);
+        check_position("string insert", pos);
+        return splice("string insert", pos, 0, s, n);
     }
     basic_string &insert(size_type pos, const C *s) { return insert(pos, s, Traits::length(s)); }
     basic_string &insert(size_type pos, size_type n, C c) {
-        check_position("string insert: position", pos);
-        return splice(pos, 0, n, c);
+        check_position("string insert", pos);
+        return splice("string insert", pos, 0, n, c);
     }
     iterator insert(const_iterator at, C c) { return insert(at, static_cast<size_type>(1), c); }
     iterator insert(const_iterator at, size_type n, C c) {
         const size_type pos = index_of(at);
-        splice(pos, 0, n, c);
+        splice("string insert", pos, 0, n, c);
         return iterator(data() + pos);
     }
     iterator insert(const_iterator at, initializer_list<C> list) { return insert(at, list.begin(), list.end()); }
     template <typename It, typename = __wasmicc::need_iterator<It>>
     iterator insert(const_iterator at, It first, It last) {
         const size_type pos = index_of(at);
-        splice_range(pos, 0, first, last);
+        splice_range("string insert", pos, 0, first, last);
         return iterator(data() + pos);
     }
     template <typename T, typename = need_view<T>>
@@ -431,13 +436,13 @@ public:
     }
     template <typename T, typename = need_view<T>>
     basic_string &insert(size_type pos, const T &t, size_type from, size_type n = npos) {
-        const view v = view(t).substr(from, n);
+        const view v = part("string insert", t, from, n);
         return insert(pos, v.data(), v.size());
     }
 
     basic_string &erase(size_type pos = 0, size_type n = npos) {
         const size_type old = size();
-        if (pos > old) __wasmicc::fail_range("string erase: position", pos, old);
+        if (pos > old) __wasmicc::fail_position("string erase", pos, old);
         if (n > old - pos) n = old - pos;
         C *p = data();
         if (n != 0 && pos + n != old) Traits::move(p + pos, p + pos + n, old - pos - n);
@@ -454,36 +459,36 @@ public:
 
     basic_string &replace(size_type pos, size_type old, const basic_string &s) { return replace(pos, old, s.data(), s.size()); }
     basic_string &replace(size_type pos, size_type old, const basic_string &s, size_type from, size_type n = npos) {
-        s.check_position("string replace: position", from);
+        s.check_position("string replace", from);
         return replace(pos, old, s.data() + from, n < s.size() - from ? n : s.size() - from);
     }
     basic_string &replace(size_type pos, size_type old, const C *s, size_type n) {
-        check_position("string replace: position", pos);
-        return splice(pos, old < size() - pos ? old : size() - pos, s, n);
+        check_position("string replace", pos);
+        return splice("string replace", pos, old < size() - pos ? old : size() - pos, s, n);
     }
     basic_string &replace(size_type pos, size_type old, const C *s) { return replace(pos, old, s, Traits::length(s)); }
     basic_string &replace(size_type pos, size_type old, size_type n, C c) {
-        check_position("string replace: position", pos);
-        return splice(pos, old < size() - pos ? old : size() - pos, n, c);
+        check_position("string replace", pos);
+        return splice("string replace", pos, old < size() - pos ? old : size() - pos, n, c);
     }
     basic_string &replace(const_iterator first, const_iterator last, const basic_string &s) {
-        return splice(index_of(first), static_cast<size_type>(last - first), s.data(), s.size());
+        return splice("string replace", index_of(first), static_cast<size_type>(last - first), s.data(), s.size());
     }
     basic_string &replace(const_iterator first, const_iterator last, const C *s, size_type n) {
-        return splice(index_of(first), static_cast<size_type>(last - first), s, n);
+        return splice("string replace", index_of(first), static_cast<size_type>(last - first), s, n);
     }
     basic_string &replace(const_iterator first, const_iterator last, const C *s) {
-        return splice(index_of(first), static_cast<size_type>(last - first), s, Traits::length(s));
+        return splice("string replace", index_of(first), static_cast<size_type>(last - first), s, Traits::length(s));
     }
     basic_string &replace(const_iterator first, const_iterator last, size_type n, C c) {
-        return splice(index_of(first), static_cast<size_type>(last - first), n, c);
+        return splice("string replace", index_of(first), static_cast<size_type>(last - first), n, c);
     }
     basic_string &replace(const_iterator first, const_iterator last, initializer_list<C> list) {
-        return splice(index_of(first), static_cast<size_type>(last - first), list.begin(), list.size());
+        return splice("string replace", index_of(first), static_cast<size_type>(last - first), list.begin(), list.size());
     }
     template <typename It, typename = __wasmicc::need_iterator<It>>
     basic_string &replace(const_iterator first, const_iterator last, It from, It to) {
-        return splice_range(index_of(first), static_cast<size_type>(last - first), from, to);
+        return splice_range("string replace", index_of(first), static_cast<size_type>(last - first), from, to);
     }
     template <typename T, typename = need_view<T>>
     basic_string &replace(size_type pos, size_type old, const T &t) {
@@ -492,7 +497,7 @@ public:
     }
     template <typename T, typename = need_view<T>>
     basic_string &replace(size_type pos, size_type old, const T &t, size_type from, size_type n = npos) {
-        const view v = view(t).substr(from, n);
+        const view v = part("string replace", t, from, n);
         return replace(pos, old, v.data(), v.size());
     }
     template <typename T, typename = need_view<T>>
@@ -514,13 +519,13 @@ public:
     /* ---------- Search and comparison ---------- */
 
     size_type copy(C *to, size_type n, size_type pos = 0) const {
-        check_position("string copy: position", pos);
+        check_position("string copy", pos);
         if (n > size() - pos) n = size() - pos;
         Traits::copy(to, data() + pos, n);
         return n;
     }
     basic_string substr(size_type pos = 0, size_type n = npos) const {
-        check_position("string substr: position", pos);
+        check_position("string substr", pos);
         return basic_string(data() + pos, n < size() - pos ? n : size() - pos);
     }
 
@@ -573,13 +578,13 @@ public:
     int compare(const basic_string &s) const noexcept { return whole().compare(s.whole()); }
     int compare(size_type pos, size_type n, const basic_string &s) const { return compare(pos, n, s.data(), s.size()); }
     int compare(size_type pos, size_type n, const basic_string &s, size_type from, size_type sn = npos) const {
-        s.check_position("string compare: position", from);
+        s.check_position("string compare", from);
         return compare(pos, n, s.whole().substr(from, sn));
     }
     int compare(const C *s) const { return whole().compare(s); }
     int compare(size_type pos, size_type n, const C *s) const { return compare(pos, n, s, Traits::length(s)); }
     int compare(size_type pos, size_type n, const C *s, size_type sn) const {
-        check_position("string compare: position", pos);
+        check_position("string compare", pos);
         return whole().substr(pos, n).compare(view(s, sn));
     }
     template <typename T, typename = need_view<T>>
@@ -591,7 +596,7 @@ public:
     }
     template <typename T, typename = need_view<T>>
     int compare(size_type pos, size_type n, const T &t, size_type from, size_type tn = npos) const {
-        const view v = view(t).substr(from, tn);
+        const view v = part("string compare", t, from, tn);
         return compare(pos, n, v.data(), v.size());
     }
 };

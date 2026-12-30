@@ -148,7 +148,10 @@ void cx_finish_debug(cx_parser *p, wasmicc_cx_tu *tu)
 {
     record_maker m;
     size_t i, k;
+    const cx_namespace *helpers = cx_find_child_ns(p->global_ns, "__wasmicc", 1, 0);
     if (!p->debug_info) return;
+    if (helpers != NULL) tu->call_place = cx_lookup_sym_in(helpers->scope, "call_place");
+    if (tu->call_place != NULL && !tu->call_place->is_used) tu->call_place = NULL;
     memset(&m, 0, sizeof(m));
     m.p = p;
     m.tu = tu;

@@ -5324,4 +5324,49 @@ int main() {
 }
 `,
     }),
+    tut({
+        id: "t_stream_exceptions", title: "T349: Stream exceptions() and functions that take positions",
+        code: c`#include <bitset>
+#include <deque>
+#include <iostream>
+#include <memory>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <vector>
+int main() {
+    std::cin.exceptions(std::ios::badbit);
+    std::cout << (std::cin.exceptions() == std::ios::badbit) << (std::cout.exceptions() == std::ios::goodbit) << '\\n';
+    std::istringstream in("4 5 end");
+    in.exceptions(std::istream::badbit);
+    int a = 0, b = 0, c = 0;
+    in >> a >> b >> c;
+    std::cout << a << b << c << in.fail() << '\\n';
+    in.clear();
+    in.exceptions(std::ios::failbit | std::ios::badbit);
+    std::string word;
+    std::cout << bool(in >> word) << word << in.eof() << '\\n';
+    std::ostringstream first, second;
+    first.exceptions(std::ios::eofbit);
+    second.copyfmt(first);
+    std::cout << (second.exceptions() == std::ios::eofbit);
+    std::ostringstream third(std::move(second));
+    std::ostringstream fourth;
+    fourth.swap(third);
+    std::cout << (fourth.exceptions() == std::ios::eofbit) << (third.exceptions() == std::ios::goodbit) << '\\n';
+    std::string s("position");
+    const std::string_view v("compare");
+    s.assign(v, 3).append(v, 0, 3).insert(1, v, 6).replace(0, 1, v, 2, 2).resize(12, '.');
+    std::cout << s << ' ' << s.compare(0, 2, v, 2, 2) << ' ' << (v.compare(7, 1, v) < 0) << ' ' << std::string(v, 7, 2).size() << '\\n';
+    std::vector<bool> bits(3, true);
+    bits.assign(70, false);
+    bits.insert(bits.begin(), 2, true);
+    std::deque<int> d(3, 4);
+    d.insert(d.begin() + 1, 600, 7);
+    d.resize(900, 1);
+    d.assign(5, 2);
+    std::cout << bits.size() << ' ' << d.size() << ' ' << d.at(4) << ' ' << std::bitset<8>(s = "x0110", 1).count() << '\\n';
+}
+`,
+    }),
 ];

@@ -954,7 +954,7 @@ public:
     }
     template <typename U, enable_if_t<__wasmicc::shares_with<U, T>::value, int> = 0>
     explicit shared_ptr(const weak_ptr<U> &o) : ptr_(o.ptr_), block_(o.block_) {
-        if (o.expired()) __wasmicc::fail("shared_ptr: the weak_ptr has expired");
+        if (o.expired()) __wasmicc::fail("shared_ptr constructor: the weak_ptr has expired");
         block_->add_owner();
     }
     template <typename U, typename D,

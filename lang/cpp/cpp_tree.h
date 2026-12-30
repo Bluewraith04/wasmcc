@@ -350,6 +350,7 @@ typedef struct wasmicc_cx_tu {
     size_t decl_count;
     wasmicc_cx_debug_record *records; /* only with debug data */
     size_t record_count;
+    wasmicc_cx_sym *call_place; /* the library's variable for the place of a call of operator[], else NULL */
 } wasmicc_cx_tu;
 
 #endif /* WASMICC_CPP_TREE_H */

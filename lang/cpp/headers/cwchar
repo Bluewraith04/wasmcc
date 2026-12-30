@@ -58,7 +58,7 @@ struct char_text {
         if (size + 1 >= room) {
             room = room == 0 ? 64 : room * 2;
             data = static_cast<char *>(realloc(data, room));
-            if (data == nullptr) abort();
+            if (data == nullptr) fail("wide input and output: out of memory");
         }
         data[size++] = c;
         data[size] = 0;
@@ -434,7 +434,7 @@ struct wide_out {
     {
         int n = snprintf(nullptr, 0, spec, v);
         char *text = static_cast<char *>(malloc(static_cast<size_t>(n) + 1));
-        if (text == nullptr) abort();
+        if (text == nullptr) fail("wide input and output: out of memory");
         snprintf(text, static_cast<size_t>(n) + 1, spec, v);
         for (int i = 0; i < n; ++i) put(static_cast<wchar_t>(text[i]));
         free(text);

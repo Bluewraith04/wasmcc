@@ -51,13 +51,13 @@ struct array {
 
     constexpr T &operator[](size_t i) noexcept {
 #ifdef __WASMICC_DEBUG__
-        if (i >= N) __wasmicc::fail_range("array []: index", i, N);
+        if (i >= N) __wasmicc::fail_index("array", i, N);
 #endif
         return elements_[i];
     }
     constexpr const T &operator[](size_t i) const noexcept {
 #ifdef __WASMICC_DEBUG__
-        if (i >= N) __wasmicc::fail_range("array []: index", i, N);
+        if (i >= N) __wasmicc::fail_index("array", i, N);
 #endif
         return elements_[i];
     }
@@ -115,8 +115,8 @@ struct array<T, 0> {
     [[nodiscard]] constexpr bool empty() const noexcept { return true; }
 
 #ifdef __WASMICC_DEBUG__
-    T &operator[](size_t i) noexcept { __wasmicc::fail_range("array []: index", i, 0); }
-    const T &operator[](size_t i) const noexcept { __wasmicc::fail_range("array []: index", i, 0); }
+    T &operator[](size_t i) noexcept { __wasmicc::fail_index("array", i, 0); }
+    const T &operator[](size_t i) const noexcept { __wasmicc::fail_index("array", i, 0); }
 #else
     T &operator[](size_t) noexcept { __builtin_trap(); }
     const T &operator[](size_t) const noexcept { __builtin_trap(); }

@@ -23,6 +23,8 @@ typedef struct elab_ctx {
     wasmicc_arena *arena;
     wasmicc_diag_list *diags;
     wasmicc_c_sym *ret_sym; /* points to the object a function returns, else NULL */
+    const wasmicc_source_mgr *src;
+    wasmicc_c_sym *call_place; /* the library's variable for the place of a call of operator[], else NULL */
 } elab_ctx;
 
 /* Says whether a parameter is the caller's own temporary, which must not be copied bit by bit. */
@@ -279,6 +281,56 @@ static wasmicc_c_expr *elab_expr(elab_ctx *ec, const wasmicc_cx_expr *e)
     return change != NULL ? change : build_expr(ec, e);
 }
 
+/* The text for a place, "main.cpp:12:5"; a null pointer for one inside the library. */
+static wasmicc_c_expr *place_text(elab_ctx *ec, wasmicc_span sp)
+{
+    const wasmicc_cx_type *chars;
+    const char *text;
+    char digits[24];
+    size_t at = sizeof(digits), len;
+    wasmicc_loc loc;
+    uint32_t v;
+    if (wasmicc_source_is_library(ec->src, sp)) return wasmicc_c_build_int(ec->arena, 0, ec->call_place->type, sp);
+    loc = wasmicc_source_locate(ec->src, sp);
+    digits[--at] = '\0';
+    for (v = loc.col; at > 0u; v /= 10u) {
+        digits[--at] = (char)('0' + v % 10u);
+        if (v < 10u) break;
+    }
+    digits[--at] = ':';
+    for (v = loc.line; at > 1u; v /= 10u) {
+        digits[--at] = (char)('0' + v % 10u);
+        if (v < 10u) break;
+    }
+    digits[--at] = ':';
+    text = cx_join_in(ec->arena, loc.filename != NULL ? loc.filename : "?", digits + at);
+    len = strlen(text) + 1u;
+    chars = wasmicc_cx_type_array(ec->arena, wasmicc_cx_type_prim(WASMICC_CX_CHAR), (uint32_t)len);
+    return wasmicc_c_decay(ec->arena, wasmicc_c_build_string(ec->arena, text, len, chars->c_type, sp));
+}
+
+/* Says whether e calls an operator[] of the library that takes a number. */
+static int is_library_index(elab_ctx *ec, const wasmicc_cx_expr *e)
+{
+    const wasmicc_cx_expr *callee = e->as.call.callee;
+    const wasmicc_cx_sym *fn = callee != NULL && callee->kind == WASMICC_CXEXPR_IDENT ? callee->as.ident.sym : NULL;
+    return ec->call_place != NULL && fn != NULL && fn->name != NULL && strcmp(fn->name, "operator[]") == 0 &&
+        e->as.call.arg_count == 2u && fn->type->param_count > 0u &&
+        fn->type->params[fn->type->param_count - 1u]->kind == WASMICC_CX_ULONG &&
+        wasmicc_source_is_library(ec->src, fn->span);
+}
+
+/* Makes *io_index store the place of the call once its own value is known. */
+static void note_call_place(elab_ctx *ec, wasmicc_c_expr **io_index, wasmicc_span sp)
+{
+    wasmicc_c_stmt **kept = keep_right(ec, io_index, sp);
+    wasmicc_c_stmt **stmts = (wasmicc_c_stmt **)wasmicc_arena_alloc(ec->arena, 2u * sizeof(wasmicc_c_stmt *));
+    stmts[0] = kept[0];
+    stmts[1] = expr_stmt(ec, wasmicc_c_build_binary(
+        ec->arena, WASMICC_CBIN_ASSIGN, wasmicc_c_build_ident(ec->arena, ec->call_place, sp), place_text(ec, sp), sp), sp);
+    *io_index = wasmicc_c_build_stmt_expr(ec->arena, stmts, 2u, *io_index, sp);
+}
+
 /* Builds a call; result is the address where a returned class goes, else NULL. */
 static wasmicc_c_expr *elab_call(elab_ctx *ec, const wasmicc_cx_expr *e, wasmicc_c_expr *result)
 {
@@ -298,6 +350,7 @@ static wasmicc_c_expr *elab_call(elab_ctx *ec, const wasmicc_cx_expr *e, wasmicc
         args = (wasmicc_c_expr **)wasmicc_arena_alloc(ec->arena, (n + slot) * sizeof(wasmicc_c_expr *));
         if (result != NULL) args[0] = result;
         for (i = 0u; i < n; ++i) args[i + slot] = elab_expr(ec, e->as.call.args[i]);
+        if (is_library_index(ec, e)) note_call_place(ec, &args[slot + 1u], e->span);
     }
     return wasmicc_c_build_call(ec->arena, callee, args, n + slot, e->span);
 }
@@ -788,6 +841,8 @@ int wasmicc_cx_elaborate(
     ec.arena = arena;
     ec.diags = diags;
     ec.ret_sym = NULL;
+    ec.src = src;
+    ec.call_place = elab_sym(arena, cx_tu->call_place);
     memset(out_c_tu, 0, sizeof(*out_c_tu));
     out_c_tu->arena = arena;
     out_c_tu->decl_count = cx_tu->decl_count;

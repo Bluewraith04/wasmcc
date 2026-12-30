@@ -176,7 +176,7 @@ public:
 
     [[nodiscard]] constexpr T &operator[](size_t i) const noexcept {
 #ifdef __WASMICC_DEBUG__
-        if (i >= size()) __wasmicc::fail_range("span []: index", i, size());
+        if (i >= size()) __wasmicc::fail_index("span", i, size());
 #endif
         return my_.data[i];
     }

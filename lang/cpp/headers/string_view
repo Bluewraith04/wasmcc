@@ -10,6 +10,11 @@
 namespace std {
 template <typename C, typename Traits = char_traits<C>>
 class basic_string_view {
+    /* The characters from pos on, at most n, for the named function. */
+    constexpr basic_string_view part(const char *function, size_t pos, size_t n) const {
+        if (pos > size_) __wasmicc::fail_position(function, pos, size_);
+        return basic_string_view(data_ + pos, n < size_ - pos ? n : size_ - pos);
+    }
     const C *data_;
     size_t size_;
 public:
@@ -67,14 +72,13 @@ public:
     }
 
     size_type copy(C *to, size_type n, size_type pos = 0) const {
-        if (pos > size_) __wasmicc::fail_range("string_view copy: position", pos, size_);
+        if (pos > size_) __wasmicc::fail_position("string_view copy", pos, size_);
         if (n > size_ - pos) n = size_ - pos;
         Traits::copy(to, data_ + pos, n);
         return n;
     }
     constexpr basic_string_view substr(size_type pos = 0, size_type n = npos) const {
-        if (pos > size_) __wasmicc::fail_range("string_view substr: position", pos, size_);
-        return basic_string_view(data_ + pos, n < size_ - pos ? n : size_ - pos);
+        return part("string_view substr", pos, n);
     }
 
     constexpr int compare(basic_string_view v) const noexcept {
@@ -82,14 +86,14 @@ public:
         if (order != 0) return order;
         return size_ < v.size_ ? -1 : size_ > v.size_;
     }
-    constexpr int compare(size_type pos, size_type n, basic_string_view v) const { return substr(pos, n).compare(v); }
+    constexpr int compare(size_type pos, size_type n, basic_string_view v) const { return part("string_view compare", pos, n).compare(v); }
     constexpr int compare(size_type pos, size_type n, basic_string_view v, size_type vpos, size_type vn) const {
-        return substr(pos, n).compare(v.substr(vpos, vn));
+        return part("string_view compare", pos, n).compare(v.part("string_view compare", vpos, vn));
     }
     constexpr int compare(const C *s) const { return compare(basic_string_view(s)); }
-    constexpr int compare(size_type pos, size_type n, const C *s) const { return substr(pos, n).compare(basic_string_view(s)); }
+    constexpr int compare(size_type pos, size_type n, const C *s) const { return part("string_view compare", pos, n).compare(basic_string_view(s)); }
     constexpr int compare(size_type pos, size_type n, const C *s, size_type sn) const {
-        return substr(pos, n).compare(basic_string_view(s, sn));
+        return part("string_view compare", pos, n).compare(basic_string_view(s, sn));
     }
 
     constexpr size_type find(basic_string_view v, size_type pos = 0) const noexcept {

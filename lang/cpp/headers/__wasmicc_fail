@@ -40,5 +40,26 @@ inline void print_error(std::size_t number) {
     print_error(size);
     fail("");
 }
+#ifdef __WASMICC_DEBUG__
+/* Where the program calls operator[]: the compiler sets it before each such call, and to null for calls in the library. */
+inline const char *call_place = nullptr;
+
+[[noreturn]] inline void fail_index(const char *container, std::size_t index, std::size_t size) {
+    print_error(container);
+    print_error(" []: index ");
+    print_error(index);
+    print_error(" out of range for size ");
+    print_error(size);
+    if (call_place == nullptr) fail("");
+    print_error(" (");
+    print_error(call_place);
+    fail(")");
+}
+#endif
+/* Like fail_range for a position in a text or a set of bits. */
+[[noreturn]] inline void fail_position(const char *function, std::size_t pos, std::size_t size) {
+    print_error(function);
+    fail_range(": position", pos, size);
+}
 }
 #endif

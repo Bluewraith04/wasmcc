@@ -83,6 +83,74 @@ int main() {
 }
 `;
 
+const PLACE_CPP = `#include <array>
+#include <cstdio>
+#include <map>
+#include <span>
+#include <string>
+#include <vector>
+template <typename C> int pick(C &c, int i) {
+    return static_cast<int>(c[i]);
+}
+constexpr int second() { std::array<int, 2> a{ 1, 2 }; return a[1]; }
+static_assert(second() == 2, "");
+struct Grid {
+    std::vector<std::vector<int>> rows;
+    int cell(int y, int x) const { return rows[y][x]; }
+};
+int main() {
+    int which = 0;
+    std::scanf("%d", &which);
+    std::vector<int> v{ 1, 2, 0 }, none;
+    std::string s("abc");
+    std::array<int, 2> a{ 1, 2 };
+    std::span<int> sp(v);
+    std::vector<bool> bits(2), empty;
+    std::map<int, int> m{ { 9, 9 } };
+    Grid g{ { { 1, 2 }, { 3 } } };
+    int got = v[v[v[2]]] + g.cell(0, 1);
+    if (which == 1) got += v[v[1] + 1];
+    if (which == 2) v[v[v[1] + 5]] = 1;
+    if (which == 3) got += pick(s, 4);
+    if (which == 4) got += pick(a, 2);
+    if (which == 5) got += sp[3] + sp[0];
+    if (which == 6) bits[2] = true;
+    if (which == 7) got += g.cell(1, 1);
+    if (which == 8) got += v[0] + empty.front();
+    if (which == 9) got += [&](int i) { return v[i] + m[9]; }(7);
+    if (which == 10) got += v[m[9]];
+    std::printf("%d", got);
+}
+`;
+
+/** The place of the nth "[" that follows mark in code, as a message shows it. */
+function placeOf(file, code, mark, nth = 1) {
+    let at = code.indexOf(mark);
+    for (let i = 0; i < nth; i++) at = code.indexOf("[", at + (i > 0));
+    const before = code.slice(0, at).split("\n");
+    return `${file}:${before.length}:${before.at(-1).length + 1}`;
+}
+
+/** Checks that a wrong index says where the call is: in nested indexes, templates and lambdas, and not for calls in the library. */
+async function checkIndexPlaces({ WASMICCPP, OUT_DIR, fail }) {
+    const src = path.join(OUT_DIR, "dbg_place.cpp"), out = path.join(OUT_DIR, "dbg_place.wasm");
+    fs.writeFileSync(src, PLACE_CPP, "utf8");
+    const r = spawnSync(WASMICCPP, ["-g", "-std=c++20", src, "--sysroot", path.resolve("build/dist/sysroot"), "-lstl_rt", "-lc", "-o", out], { encoding: "utf8" });
+    if (r.status !== 0) { fail(`dbg_place compile failed:\n${r.stderr}`); return; }
+    const bytes = fs.readFileSync(out);
+    const good = await runHosted(bytes, "0\n");
+    if (good.trapped || good.text !== "4") fail(`dbg_place: expected 4, got ${JSON.stringify(good.text)}`);
+    const cases = [
+        ["vector", 3, 3, "got += v[v[1] + 1]"], ["vector", 7, 3, "v[v[v[1] + 5]] = 1", 2], ["string", 4, 3, "c[i]"], ["array", 2, 2, "c[i]"], ["span", 3, 3, "sp[3]"],
+        ["vector", 2, 2, "bits[2] = true"], ["vector", 1, 1, "rows[y][x]", 2], ["vector", 0, 0, null], ["vector", 7, 3, "v[i] + m[9]"], ["vector", 9, 3, "v[m[9]]"],
+    ];
+    for (const [i, [type, index, size, mark, nth]] of cases.entries()) {
+        const want = `${type} []: index ${index} out of range for size ${size}${mark === null ? "" : ` (${placeOf(src, PLACE_CPP, mark, nth)})`}\n`;
+        const bad = await runHosted(bytes, `${i + 1}\n`);
+        if (!bad.trapped || bad.text !== want) fail(`dbg_place case ${i + 1}: expected a trap with ${JSON.stringify(want)}, got ${JSON.stringify(bad.text)}`);
+    }
+}
+
 /** Checks that a bad index stops a -g program with a message, and that other builds have no trace of it. */
 async function checkContainerIndexes({ WASMICCPP, OUT_DIR, fail }) {
     const src = path.join(OUT_DIR, "dbg_index.cpp");
@@ -112,7 +180,7 @@ async function checkContainerIndexes({ WASMICCPP, OUT_DIR, fail }) {
             }
         }
         for (const bad of [last + 1, 4294967295]) {
-            const want = `${name} []: index ${bad} out of range for size ${size}\n`;
+            const want = `${name} []: index ${bad} out of range for size ${size} (${placeOf(src, INDEX_CPP, `case ${which}:`)})\n`;
             const r = await runHosted(debug, `${which} ${bad}\n`);
             if (!r.trapped || r.text !== want) fail(`dbg_index -g case ${which} [${bad}]: expected a trap with ${JSON.stringify(want)}, got ${JSON.stringify(r.text)}`);
         }
@@ -347,14 +415,108 @@ async function checkTraps(id, code, good, wants, { WASMICCPP, OUT_DIR, fail }) {
 
 /** Checks the messages for wrong uses of a bitset. */
 async function checkBitsetErrors(ctx) {
-    const position = "the position is not less than the size";
+    const position = (n) => `position ${n} out of range for size 40`;
     const character = "bitset constructor: the text has a character that is neither zero nor one";
     await checkTraps("bitset", BITSET_ERRORS_CPP, "7 2", [
-        `bitset set: ${position}`, `bitset reset: ${position}`, `bitset flip: ${position}`, `bitset test: ${position}`,
-        character, "bitset constructor: the position is past the end of the string", character,
+        `bitset set: ${position(40)}`, `bitset reset: ${position(41)}`, `bitset flip: ${position(99)}`, `bitset test: ${position(40)}`,
+        character, "bitset constructor: position 5 out of range for size 4", character,
         "bitset to_ulong: the value does not fit in an unsigned long",
         "bitset to_ullong: the value does not fit in an unsigned long long",
     ], ctx);
+}
+
+/* The places where the standard library throws: [name, includes, setup, what holds without an error, [expression, message]...]. */
+const TOO_LARGE = "the size is too large", BIG = "std::size_t(-1) / 2 + which";
+const LIBRARY_ERRORS = [
+    ["string", ["string", "string_view"], `const std::string s("hello");
+    std::string t(s);
+    const std::string_view v("abc");
+    char buf[8];
+    const std::size_t big = std::size_t(-1) - (which == 0);`, "t.at(4) == 'o' && s.substr(5).empty()", [
+        ["t.at(5)", "string at: index 5 out of range for size 5"], ["s.at(9)", "string at: index 9 out of range for size 5"],
+        ["std::string(s, 6)", "string constructor: position 6 out of range for size 5"], ["std::string(s, 7, 1)", "string constructor: position 7 out of range for size 5"],
+        ["std::string(v, 4, 1)", "string constructor: position 4 out of range for size 3"], ["std::string(big, 'a')", `string constructor: ${TOO_LARGE}`],
+        ["t.assign(s, 6, 1)", "string assign: position 6 out of range for size 5"], ["t.assign(v, 4, 1)", "string assign: position 4 out of range for size 3"], ["t.assign(big, 'a')", `string assign: ${TOO_LARGE}`],
+        ["t.append(s, 6, 1)", "string append: position 6 out of range for size 5"], ["t.append(v, 4)", "string append: position 4 out of range for size 3"], ["t.append(big, 'a')", `string append: ${TOO_LARGE}`],
+        ["t.insert(6, s)", "string insert: position 6 out of range for size 5"], ["t.insert(6, 2, 'a')", "string insert: position 6 out of range for size 5"], ["t.insert(0, s, 6, 1)", "string insert: position 6 out of range for size 5"],
+        ["t.insert(0, v, 4)", "string insert: position 4 out of range for size 3"], ["t.insert(0, big, 'a')", `string insert: ${TOO_LARGE}`],
+        ["t.erase(6)", "string erase: position 6 out of range for size 5"], ["t.resize(big)", `string resize: ${TOO_LARGE}`], ["t.reserve(big)", `string reserve: ${TOO_LARGE}`],
+        ["t.replace(6, 1, s)", "string replace: position 6 out of range for size 5"], ["t.replace(6, 1, 2, 'a')", "string replace: position 6 out of range for size 5"], ["t.replace(0, 1, s, 6, 1)", "string replace: position 6 out of range for size 5"],
+        ["t.replace(0, 1, v, 4)", "string replace: position 4 out of range for size 3"], ["t.replace(0, 1, big, 'a')", `string replace: ${TOO_LARGE}`],
+        ["s.copy(buf, 1, 6)", "string copy: position 6 out of range for size 5"], ["s.substr(6)", "string substr: position 6 out of range for size 5"],
+        ["s.compare(6, 1, s)", "string compare: position 6 out of range for size 5"], ["s.compare(0, 1, s, 6, 1)", "string compare: position 6 out of range for size 5"], ["s.compare(0, 1, v, 4)", "string compare: position 4 out of range for size 3"],
+        ["v.at(3)", "string_view at: index 3 out of range for size 3"], ["v.substr(4)", "string_view substr: position 4 out of range for size 3"], ["v.copy(buf, 1, 4)", "string_view copy: position 4 out of range for size 3"],
+        ["v.compare(4, 1, v)", "string_view compare: position 4 out of range for size 3"], ["v.compare(0, 1, v, 4, 1)", "string_view compare: position 4 out of range for size 3"], ["v.compare(4, 1, \"a\")", "string_view compare: position 4 out of range for size 3"],
+        ["std::wstring(2, L'a').at(2)", "string at: index 2 out of range for size 2"],
+    ]],
+    ["numbers", ["string"], "", "std::stoi(\"12\") == 12 && std::stod(\"-2.5x\") == -2.5 && std::stoull(\"9\") == 9", [
+        ...["stoi", "stol", "stoul", "stoll", "stoull", "stof", "stod", "stold"].flatMap((f) => [
+            [`std::${f}("ten")`, `${f}: the text does not start with a number`],
+            [`std::${f}("1${/f|d/.test(f) ? "e999" : "0".repeat(30)}")`, `${f}: the number is out of range`],
+        ]),
+        ["std::stoi(\"\")", "stoi: the text does not start with a number"], ["std::stoi(\"-2147483649\")", "stoi: the number is out of range"],
+        ["std::stoi(L\"x1\")", "stoi: the text does not start with a number"], ["std::stod(L\"1e999\")", "stod: the number is out of range"],
+    ]],
+    ["vector", ["vector", "array", "deque"], `std::vector<int> v{ 1, 2, 3 };
+    const std::vector<int> cv(v);
+    std::vector<bool> b(3);
+    const std::vector<bool> cb(b);
+    std::array<int, 2> a{ 1, 2 };
+    const std::array<int, 0> none{};
+    std::deque<int> d{ 1, 2 };
+    const std::size_t big = ${BIG};`, "v.at(2) == 3 && !b.at(2) && a.at(1) == 2 && d.at(1) == 2", [
+        ["v.at(3)", "vector at: index 3 out of range for size 3"], ["cv.at(std::size_t(-1))", "vector at: index 4294967295 out of range for size 3"],
+        ["b.at(3)", "vector at: index 3 out of range for size 3"], ["cb.at(4)", "vector at: index 4 out of range for size 3"],
+        ["std::vector<int>(big)", `vector constructor: ${TOO_LARGE}`], ["std::vector<int>(big, 1)", `vector constructor: ${TOO_LARGE}`], ["std::vector<bool>(big)", `vector constructor: ${TOO_LARGE}`],
+        ["v.reserve(big)", `vector reserve: ${TOO_LARGE}`], ["v.resize(big)", `vector resize: ${TOO_LARGE}`], ["v.resize(big, 1)", `vector resize: ${TOO_LARGE}`],
+        ["v.assign(big, 1)", `vector assign: ${TOO_LARGE}`], ["v.insert(v.begin(), big, 1)", `vector insert: ${TOO_LARGE}`],
+        ["b.reserve(big)", `vector reserve: ${TOO_LARGE}`], ["b.resize(big)", `vector resize: ${TOO_LARGE}`], ["b.assign(big, true)", `vector assign: ${TOO_LARGE}`], ["b.insert(b.begin(), big, true)", `vector insert: ${TOO_LARGE}`],
+        ["a.at(2)", "array at: index 2 out of range for size 2"], ["none.at(0)", "array at: index 0 out of range for size 0"],
+        ["d.at(2)", "deque at: index 2 out of range for size 2"], ["std::deque<int>(big)", `deque constructor: ${TOO_LARGE}`], ["d.resize(big)", `deque resize: ${TOO_LARGE}`],
+        ["d.assign(big, 1)", `deque assign: ${TOO_LARGE}`], ["d.insert(d.begin(), big, 1)", `deque insert: ${TOO_LARGE}`],
+    ]],
+    ["memory", ["memory", "functional", "variant", "new"], `struct Shared : std::enable_shared_from_this<Shared> {};
+    struct Sized { int n; ~Sized() {} };
+    std::weak_ptr<int> gone;
+    Shared alone;
+    std::function<int(int)> f;
+    const std::size_t big = std::size_t(-1) / 4 + which;
+    volatile int minus = -which;`, "!f && gone.expired()", [
+        ["std::shared_ptr<int>(gone)", "shared_ptr constructor: the weak_ptr has expired"], ["alone.shared_from_this()", "shared_ptr constructor: the weak_ptr has expired"],
+        ["f(1)", "function: it is empty, so it cannot be called"], ["std::allocator<int>().allocate(big)", `allocator allocate: ${TOO_LARGE}`],
+        ["::operator new(std::size_t(-1))", "operator new: out of memory"], ["new int[big]", "operator new: out of memory"], ["new char[minus]", "operator new: out of memory"],
+        ["new Sized[minus]", "operator new: out of memory"], ["new int[minus + 9]{ 1, 2, 3 }", "operator new: out of memory"], ["std::make_unique<int[]>(big)", "operator new: out of memory"],
+        ["::operator new(big * 3, std::align_val_t(64))", "operator new: out of memory"],
+    ]],
+    ["streams", ["iostream", "sstream", "fstream", "iomanip"], `std::istringstream in("12 x");
+    std::ifstream file;
+    std::ostringstream out;
+    int n = 0;
+    in.exceptions(std::ios::goodbit);
+    file.exceptions(std::ifstream::failbit);`, "file.exceptions() == std::ios::failbit && in >> n && n == 12", [
+        ["(in.exceptions(std::ios::failbit | std::ios::badbit), in >> n >> n)", "ios clear: failbit was set, and exceptions() asks to stop then"],
+        ["(in.exceptions(std::ios::eofbit), in >> n >> std::setw(9) >> *new std::string)", "ios clear: eofbit was set, and exceptions() asks to stop then"],
+        ["(file.open(\"/missing\"), 0)", "ios clear: failbit was set, and exceptions() asks to stop then"],
+        ["(in >> n >> n, in.exceptions(std::ios::failbit), 0)", "ios clear: failbit was set, and exceptions() asks to stop then"],
+        ["(out.exceptions(std::ios::badbit), out.setstate(std::ios::badbit | std::ios::failbit), 0)", "ios clear: badbit was set, and exceptions() asks to stop then"],
+        ["(out.copyfmt(file), out.setstate(std::ios::failbit), 0)", "ios clear: failbit was set, and exceptions() asks to stop then"],
+    ]],
+];
+
+/** Checks that each library function stops every build with its own name where the standard says that it throws. */
+async function checkLibraryErrors(ctx) {
+    for (const [name, headers, setup, good, cases] of LIBRARY_ERRORS) {
+        const code = `#include <cstdio>
+${headers.map((h) => `#include <${h}>\n`).join("")}int main() {
+    int which = 0;
+    std::scanf("%d", &which);
+    ${setup}
+${cases.map(([expr], i) => `    if (which == ${i + 1}) (void)(${expr});\n`).join("")}    std::printf("%s", (${good}) ? "good" : "bad");
+    return 0;
+}
+`;
+        await checkTraps(`library_${name}`, code, "good", cases.map((c) => c[1]), ctx);
+    }
 }
 
 /** Checks code that only broke in large functions or with -g. */
@@ -643,6 +805,7 @@ export async function runDebugTests({ WASMICC, WASMICCPP, OUT_DIR, FEATURES, fai
     await checkReadableNames({ WASMICCPP, OUT_DIR, fail });
     await checkDebugValues({ WASMICCPP, OUT_DIR, fail });
     await checkContainerIndexes({ WASMICCPP, OUT_DIR, fail });
+    await checkIndexPlaces({ WASMICCPP, OUT_DIR, fail });
     await checkDequeAt({ WASMICCPP, OUT_DIR, fail });
     await checkMapAt("map", { WASMICCPP, OUT_DIR, fail });
     await checkMapAt("unordered_map", { WASMICCPP, OUT_DIR, fail });
@@ -658,6 +821,7 @@ export async function runDebugTests({ WASMICC, WASMICCPP, OUT_DIR, FEATURES, fai
     await checkTraps("optional", OPTIONAL_ERRORS_CPP, "15", Array(4).fill("optional value: the optional is empty"), { WASMICCPP, OUT_DIR, fail });
     await checkTraps("any", ANY_ERRORS_CPP, "11", [...Array(3).fill("any_cast: the any holds another type"), "any_cast: the any is empty"], { WASMICCPP, OUT_DIR, fail });
     await checkTraps("variant", VARIANT_ERRORS_CPP, "10", Array(4).fill("variant get: the variant holds another alternative"), { WASMICCPP, OUT_DIR, fail });
+    await checkLibraryErrors({ WASMICCPP, OUT_DIR, fail });
     await checkDebugLowering({ WASMICC, OUT_DIR, FEATURES, fail });
     const ROOT = process.cwd();
     const LIBC_INC = path.join(ROOT, "runtime", "libc", "include");
