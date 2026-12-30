@@ -358,6 +358,9 @@ typedef struct cx_parser {
     size_t body_pos; /* where the body of the function being read starts */
     int names_friend; /* the next declarator is a friend, whose name may have template arguments */
     int is_quiet; /* this statement has an error already; more would only follow from it */
+    wasmicc_cx_sym **unused_vars;  /* reported at the end, when nothing else is wrong */
+    size_t unused_var_count, unused_var_cap;
+    struct cx_unused_mark *unused_marks;
     unsigned reported_features;   /* a bit for each cx_feature that was reported */
     int is_over;                  /* a missing feature makes further errors meaningless */
     const char **missing_headers; /* reported once each */
@@ -368,6 +371,12 @@ typedef struct cx_parser {
     int holds_access;    /* the class a declaration belongs to is not known yet, so a refused access waits */
     cx_held_access *held;
 } cx_parser;
+
+/* A name whose declaration says [[maybe_unused]] after it. */
+typedef struct cx_unused_mark {
+    wasmicc_span span;
+    struct cx_unused_mark *next;
+} cx_unused_mark;
 
 /* What __attribute__ says about the host side of a function; NULL where it says nothing. */
 typedef struct cx_attrs {
@@ -656,6 +665,9 @@ cx_feature cx_feature_of_std_name(const char *name);
 cx_feature cx_feature_of_word(const char *name);
 void cx_error_unsupported(cx_parser *p, cx_feature feature, wasmicc_span sp);
 void cx_settle_exception_heads(cx_parser *p);
+void cx_settle_name_attributes(cx_parser *p);
+void cx_note_unused(cx_parser *p, wasmicc_cx_sym *sym);
+void cx_warn_unused(cx_parser *p);
 
 /* cpp_lambda.c */
 int cx_has_this(const cx_parser *p);

@@ -5264,4 +5264,30 @@ int main() {
 }
 `,
     }),
+    tut({
+        id: "t_attributes_after_names",
+        title: "T347 attributes after the names of variables, members, parameters, functions and enumerators",
+        code: c`#include <cstdio>
+struct [[nodiscard]] P {
+    int x [[maybe_unused]] = 1;
+    [[maybe_unused]] int y = 2;
+    int z [[maybe_unused]], w [[maybe_unused]];
+    int f [[nodiscard]] () const { return x; }
+};
+int g [[maybe_unused]] = 4, h [[maybe_unused]] (5);
+int add [[nodiscard]] (int a [[maybe_unused]], int b) { return b; }
+enum E { one [[maybe_unused]] = 1, two [[maybe_unused]] };
+int main() {
+    [[maybe_unused]] int a = 1;
+    int b __attribute__((unused)) = 2;
+    __attribute__((unused)) int c = 3;
+    int d [[maybe_unused]] = 3;
+    int e [[maybe_unused]]{4}, k [[maybe_unused]] = 5;
+    int r [[maybe_unused]][2] = {1, 2};
+    for (int i [[maybe_unused]] : r) std::printf("x");
+    auto l = [](int v [[maybe_unused]]) { return 1; };
+    std::printf("%d %d %d %d %d\n", P().f(), g, h, add(1, 2), l(1) + two);
+}
+`,
+    }),
 ];

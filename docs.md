@@ -421,7 +421,9 @@ C files. The language and standard library checks pass.
 - calling a function that can change its object on a `const` object says so;
 - warnings for: a condition that assigns, an unused `==`, copying only the base part of an object,
   deleting through a base class without a virtual destructor, a missing `return`, a variable used
-  before it has a value, and a returned address of a local variable.
+  before it has a value, a returned address of a local variable, and a local variable that nothing uses
+  (write `[[maybe_unused]]` to keep one without the warning);
+- a lambda that does not fit a function pointer says why: captures, parameters or result type.
 
 **Working library parts:** `<utility>`, `<initializer_list>`, `<new>`, `<type_traits>`, `<limits>`, `<memory>`,
 `<string>`, `<string_view>`, `<vector>`, `<array>`, `<deque>`, `<list>`, `<forward_list>`, `<stack>`, `<queue>`, `<map>`, `<set>`, `<unordered_map>`, `<unordered_set>`, `<bitset>`, `<optional>`, `<variant>`, `<any>`, `<tuple>`, `<span>`, `<iterator>`, `<algorithm>`, `<numeric>`, `<functional>`, `<iostream>`, `<istream>`, `<ostream>`, `<ios>`, `<iosfwd>`, `<streambuf>`, `<iomanip>`, `<sstream>`, `<fstream>`, `<charconv>`, `<system_error>`, `<ratio>`, `<chrono>`, `<random>`, `<complex>`, `<valarray>`,
@@ -824,7 +826,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 61.9 KB (170,925 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 360.9 KB (1,366,342 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 362.3 KB (1,369,150 bytes raw) |
 | `libc` pack | 48.7 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |

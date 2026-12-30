@@ -473,3 +473,115 @@ int cx_check_template_again(cx_parser *p, const cx_scope *s, const cx_template_d
     }
     return 1;
 }
+
+/* ---------- Unused variables ---------- */
+
+/* Says whether making and destroying a variable of type ty runs none of the program's code. */
+static int runs_no_code(const wasmicc_cx_type *ty)
+{
+    while (ty != NULL && (wasmicc_cx_type_is_ref(ty) || ty->kind == WASMICC_CX_ARRAY)) {
+        ty = ty->kind == WASMICC_CX_ARRAY ? ty->elem : ty->pointee;
+    }
+    if (ty == NULL || ty->cls == NULL) return ty != NULL;
+    return !ty->cls->has_user_ctor && cx_is_trivially_destructible_ty(ty) && cx_default_is_trivial(ty);
+}
+
+static int says_unused(const wasmicc_tok *t)
+{
+    return t->kind == WASMICC_TOK_IDENT &&
+           (strcmp(t->text, "maybe_unused") == 0 || strcmp(t->text, "unused") == 0 || strcmp(t->text, "__unused__") == 0);
+}
+
+/* Says whether "[[" and the name of an attribute stand at k. */
+static int at_attribute(const cx_parser *p, size_t k)
+{
+    static const char *const known[] = { "maybe_unused", "nodiscard", "deprecated", "noreturn", "fallthrough", "carries_dependency" };
+    size_t i;
+    if (!cx_punct_at(p, k, WASMICC_CPPPUNCT_LBRACKET) || !cx_punct_at(p, k + 1u, WASMICC_CPPPUNCT_LBRACKET) ||
+        k + 2u >= p->count || p->toks[k + 2u].kind != WASMICC_TOK_IDENT) return 0;
+    for (i = 0u; i < sizeof(known) / sizeof(known[0]); ++i) if (strcmp(p->toks[k + 2u].text, known[i]) == 0) return 1;
+    return cx_punct_at(p, k + 3u, WASMICC_CPPPUNCT_COLONCOLON) &&
+           (strcmp(p->toks[k + 2u].text, "gnu") == 0 || strcmp(p->toks[k + 2u].text, "clang") == 0);
+}
+
+/* Leaves out the attributes that follow a declared name, as in "int x [[maybe_unused]]". */
+void cx_settle_name_attributes(cx_parser *p)
+{
+    size_t i, kept = 0u;
+    for (i = 0u; i < p->count; ++i) {
+        while (kept > 0u && p->toks[kept - 1u].kind == WASMICC_TOK_IDENT && at_attribute(p, i)) {
+            size_t k = i;
+            int depth = 0;
+            do {
+                if (cx_punct_at(p, k, WASMICC_CPPPUNCT_LBRACKET)) depth++;
+                else if (cx_punct_at(p, k, WASMICC_CPPPUNCT_RBRACKET)) depth--;
+                else if (says_unused(&p->toks[k])) {
+                    cx_unused_mark *mark = (cx_unused_mark *)wasmicc_arena_alloc(p->arena, sizeof(*mark));
+                    mark->span = p->toks[kept - 1u].span;
+                    mark->next = p->unused_marks;
+                    p->unused_marks = mark;
+                }
+                ++k;
+            } while (depth > 0 && k < p->count && p->toks[k].kind != WASMICC_TOK_EOF);
+            i = k;
+        }
+        if (i < p->count) p->toks[kept++] = p->toks[i];
+    }
+    p->count = kept;
+    p->total = kept;
+}
+
+/* Keeps sym, a variable just declared, when its name does not stand anywhere in the rest of its block. */
+void cx_note_unused(cx_parser *p, wasmicc_cx_sym *sym)
+{
+    size_t at = p->pos, k;
+    int depth = 0, is_in_decl = 1;
+    const cx_unused_mark *mark;
+    if (sym == NULL || sym->name == NULL || sym->type == NULL || sym->type->kind == WASMICC_CX_FUNC || sym->is_extern ||
+        p->soft_mode != CXSOFT_NONE || p->is_quiet ||
+        p->in_unevaluated > 0 || cx_in_library(p, sym->span) || !runs_no_code(sym->type)) {
+        return;
+    }
+    while (at > 0u && (p->toks[at].span.file_id != sym->span.file_id || p->toks[at].span.offset != sym->span.offset ||
+                       p->toks[at].kind != WASMICC_TOK_IDENT || strcmp(p->toks[at].text, sym->name) != 0)) {
+        at--;
+    }
+    if (at == 0u) return;
+    for (mark = p->unused_marks; mark != NULL; mark = mark->next) {
+        if (mark->span.file_id == sym->span.file_id && mark->span.offset == sym->span.offset) return;
+    }
+    for (k = at; k-- > 0u && !cx_punct_at(p, k, WASMICC_CPPPUNCT_SEMI) && !cx_punct_at(p, k, WASMICC_CPPPUNCT_LBRACE) &&
+                 !cx_punct_at(p, k, WASMICC_CPPPUNCT_RBRACE);) {
+        if (says_unused(&p->toks[k])) return;
+    }
+    for (k = at + 1u; k < p->count && depth >= 0; ++k) {
+        const wasmicc_tok *t = &p->toks[k];
+        if (cx_punct_at(p, k, WASMICC_CPPPUNCT_LBRACE)) depth++;
+        else if (cx_punct_at(p, k, WASMICC_CPPPUNCT_RBRACE)) depth--;
+        else if (cx_punct_at(p, k, WASMICC_CPPPUNCT_SEMI) && depth == 0) is_in_decl = 0;
+        else if (is_in_decl && says_unused(t)) return;
+        else if (t->kind == WASMICC_TOK_IDENT && strcmp(t->text, sym->name) == 0 &&
+                 !cx_punct_at(p, k - 1u, WASMICC_CPPPUNCT_DOT) && !cx_punct_at(p, k - 1u, WASMICC_CPPPUNCT_ARROW)) return;
+    }
+    if (p->unused_var_count == p->unused_var_cap) {
+        const size_t cap = p->unused_var_cap * 2u + 8u;
+        wasmicc_cx_sym **grown = (wasmicc_cx_sym **)wasmicc_arena_alloc(p->arena, cap * sizeof(*grown));
+        if (p->unused_var_count > 0u) memcpy(grown, p->unused_vars, p->unused_var_count * sizeof(*grown));
+        p->unused_vars = grown;
+        p->unused_var_cap = cap;
+    }
+    p->unused_vars[p->unused_var_count++] = sym;
+}
+
+/* Warns about the variables that nothing uses, unless the program has errors that may be the reason. */
+void cx_warn_unused(cx_parser *p)
+{
+    size_t i;
+    if (p->diags == NULL || wasmicc_diag_error_count(p->diags) > 0u) return;
+    p->is_quiet = 0;
+    for (i = 0u; i < p->unused_var_count; ++i) {
+        const wasmicc_cx_sym *sym = p->unused_vars[i];
+        const char *msg = cx_fill_in(p, "variable '%1' is not used", sym->name, NULL, NULL);
+        cx_warn(p, sym->span, msg, "remove it, or write '[[maybe_unused]]' in front", NULL, NULL);
+    }
+}

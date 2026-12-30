@@ -7558,6 +7558,7 @@ static wasmicc_cx_sym *declare_local(
         cx_skip_braced_range(p, &bs, &be);
     }
     check_new_name(p, decl, ds, sym);
+    skip_attributes(p);
     if (value == NULL) has_init = cx_parse_init_clause(p, &args, &acnt, &form);
     if (!check_var_start(p, ds, decl, has_init)) {
         if (sym == NULL) sym = cx_insert_sym(p, decl->name, decl->type, WASMICC_CXSYM_LOCAL, decl->span);
@@ -7809,7 +7810,7 @@ static void parse_decl_into(cx_parser *p, wasmicc_cx_stmt ***stmts, size_t *cnt,
             cx_insert_sym(p, decl.name, decl.type, WASMICC_CXSYM_TYPEDEF, decl.span);
             continue;
         }
-        (void)declare_local(p, &ds, &decl, NULL, p->full_temp_count, &out);
+        cx_note_unused(p, declare_local(p, &ds, &decl, NULL, p->full_temp_count, &out));
         check_same_auto(p, &ds, shape, &decl, &auto_part);
     } while (cx_match_punct(p, WASMICC_CPPPUNCT_COMMA));
     cx_expect_punct(p, WASMICC_CPPPUNCT_SEMI, "expected ';' after declaration", "insert ';'");
@@ -9009,6 +9010,7 @@ int wasmicc_cx_parse(
     p.global_ns->scope = p.global_scope;
     p.cur_ns = p.global_ns;
     p.is_unbalanced = !has_matching_braces(&p);
+    cx_settle_name_attributes(&p);
     cx_settle_exception_heads(&p);
 
     memset(out_tu, 0, sizeof(*out_tu));
@@ -9030,6 +9032,7 @@ int wasmicc_cx_parse(
     }
 
     cx_complete_used_fns(&p, out_tu);
+    cx_warn_unused(&p);
 
     if (p.init_stmt_count > 0u) {
         wasmicc_span sp = {0u, 0u, 0u};

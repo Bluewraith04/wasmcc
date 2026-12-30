@@ -813,12 +813,48 @@ void cx_error_const(cx_parser *p, const wasmicc_cx_expr *e, wasmicc_span sp)
                   NULL, e->as.member.field_name, NULL, NULL);
 }
 
+/* Reports why the lambda type lam does not convert to the function pointer type to. */
+static void error_lambda_convert(cx_parser *p, const wasmicc_cx_type *to, const wasmicc_cx_type *lam, wasmicc_span sp)
+{
+    const wasmicc_cx_type *want = to->pointee, *have = NULL;
+    const wasmicc_cx_member *call = cx_find_class_member(lam, "operator()", WASMICC_CXMEM_METHOD);
+    const char *ptr = cx_type_text(p, to);
+    size_t i;
+    if (!lam->cls->is_captureless_lambda) {
+        cx_error_with(p, sp, "a lambda with captures does not convert to '%1'",
+                      "leave '[]' empty and pass the values as parameters, or take a std::function", ptr, NULL, NULL);
+        return;
+    }
+    if (call != NULL && call->sym != NULL) have = call->type; /* without the hidden object */
+    if (have == NULL) {
+        cx_error_with(p, sp, "this generic lambda does not give a function for '%1'", NULL, ptr, NULL, NULL);
+        return;
+    }
+    if (have->param_count != want->param_count) {
+        cx_error_with(p, sp, have->param_count > want->param_count ? "this lambda has too many parameters for '%1'" : "this lambda has too few parameters for '%1'",
+                      NULL, ptr, NULL, NULL);
+        return;
+    }
+    for (i = 0u; i < have->param_count; ++i) {
+        if (wasmicc_cx_type_equal_unqual(have->params[i], want->params[i])) continue;
+        cx_error_with(p, sp, "this lambda does not convert to '%1': it has a parameter of type '%2', not '%3'", NULL, ptr,
+                      cx_type_text(p, have->params[i]), cx_type_text(p, want->params[i]));
+        return;
+    }
+    cx_error_with(p, sp, "this lambda does not convert to '%1': it returns '%2'", "write '-> %3' after its parameters", ptr,
+                  cx_type_text(p, call->sym->type->ret), cx_type_text(p, want->ret));
+}
+
 /* Reports value e, which does not convert to type to. */
 void cx_error_convert(cx_parser *p, const wasmicc_cx_type *to, const wasmicc_cx_expr *e, wasmicc_span sp)
 {
     const wasmicc_cx_type *from = e->type;
     const char *fix = NULL;
     if (from == NULL || to == NULL || cx_type_is_dependent(from) || cx_type_is_dependent(to)) return;
+    if (to->kind == WASMICC_CX_PTR && to->pointee->kind == WASMICC_CX_FUNC && from->cls != NULL && from->cls->is_lambda) {
+        error_lambda_convert(p, to, from, sp);
+        return;
+    }
     if (from->kind == WASMICC_CX_ARRAY || from->kind == WASMICC_CX_FUNC) from = wasmicc_cx_type_decay(p->arena, from);
     if (to->kind == WASMICC_CX_PTR) {
         if (from->kind == WASMICC_CX_PTR && from->pointee->kind == WASMICC_CX_VOID) fix = "use static_cast<%2>";
