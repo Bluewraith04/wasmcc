@@ -114,10 +114,10 @@
   <div id="options" class="pg-options" popover role="dialog" aria-labelledby="options-title">
     <div class="pg-panel-head"><h2 id="options-title">Build options</h2>
       <button type="button" class="icon-btn" popovertarget="options" popovertargetaction="hide" aria-label="Close"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8"/></svg></button></div>
-    <div><h3 id="std-title">C standard</h3><fieldset id="std" class="seg" aria-labelledby="std-title"></fieldset></div>
+    <div id="std-box"><h3 id="std-title">C standard</h3><fieldset id="std" class="seg" aria-labelledby="std-title"></fieldset></div>
     <div class="pg-switches">
-      <label><span><b>Safety checks</b><small>Stop with the line number on a null pointer, an out-of-bounds array or a stack overflow, and show the program's memory.</small></span><input type="checkbox" role="switch" id="opt-g"></label>
-      <label><span><b>Catch integer overflow</b></span><input type="checkbox" role="switch" id="opt-trapv"></label>
+      <label><span><b>Safety checks</b><small>Stop on a null pointer, an index outside an array of known size or a stack overflow, and show the program's memory.</small></span><input type="checkbox" role="switch" id="opt-g"></label>
+      <label><span><b>Catch signed integer overflow</b></span><input type="checkbox" role="switch" id="opt-trapv"></label>
       <label><span><b>SIMD instructions</b></span><input type="checkbox" role="switch" id="opt-simd"></label>
     </div>
     <details id="raw"><summary><span class="caret" aria-hidden="true">▶</span>Edit the flags directly</summary>

@@ -208,7 +208,7 @@ export async function runPlatformTests() {
         await page.click(".content a[href='cpp-checks.html']");
         await page.waitForURL(/cpp-checks\.html$/);
         if ((await page.locator("ul.checks li").count()) < 500) fail("the page of C++ checks is incomplete");
-        if (/must be rejected|series\)|cpp_[a-z]/.test(await page.textContent(".content"))) fail("the page of C++ checks shows internal notes");
+        if (/must be rejected|series\)|cpp_[a-z]|\b[TEDN]\d+:/.test(await page.textContent(".content"))) fail("the page of C++ checks shows internal notes");
         console.log("  [platform] docs pages and theme toggle (Chromium): PASSED");
 
         // Playground: the theme carries over; the hello example runs.
@@ -490,8 +490,8 @@ export async function runPlatformTests() {
         await page.check("#opt-g");
         await page.check("#opt-trapv");
         await page.uncheck("#opt-simd");
-        await page.check('input[name="std"][value="c23"]');
-        if ((await flags()) !== "-std=c23 -DX=1 -g -ftrapv") fail(`the build options gave ${await flags()}`);
+        await page.check('input[name="std"][value="c99"]');
+        if ((await flags()) !== "-std=c99 -DX=1 -g -ftrapv") fail(`the build options gave ${await flags()}`);
         await page.click("#btn-reset");
         if ((await flags()) !== "-std=c17") fail(`reset gave ${await flags()}`);
         await page.keyboard.press("Escape");
@@ -502,6 +502,9 @@ export async function runPlatformTests() {
         await page.waitForFunction(() => document.querySelector('#editor-tabs button[title="shapes.hpp"], #editor-tabs button[title="main.cpp"]'));
         await openMenu(page, "#btn-project", "#btn-new-project");
         await page.waitForFunction(() => document.querySelector("#editor .cm-content").textContent.includes("hello, world"));
+        await page.click("#btn-options");
+        if (await page.isVisible("#std")) fail("C++ offers a choice of standard, but the compiler has only C++17");
+        await page.keyboard.press("Escape");
         await setSource('#include <iostream>\nint main() { std::cout << "my C++\\n"; }\n');
         await page.check('input[name="lang"][value="c"]');
         await page.waitForFunction(() => document.querySelector("#editor .cm-content").textContent.includes("my C"));

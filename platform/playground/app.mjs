@@ -558,7 +558,7 @@ const SWITCHES = {
     "opt-simd": { on: (flags) => flags.filter((f) => /^-m(no-)?simd128$/.test(f)).pop() === "-msimd128", mine: (f) => /^-m(no-)?simd128$/.test(f), flag: "-msimd128" },
 };
 function isTrapv(f) { return f === "-ftrapv" || f === "-fsanitize=signed-integer-overflow"; }
-const STANDARDS = { "c": ["c99", "c11", "c17", "c23"], "c++": ["c++11", "c++14", "c++17", "c++20"] };
+const C_STANDARDS = ["c99", "c11", "c17"]; // C++ has no choice: wasmicc++ always compiles C++17
 
 function setFlags(flags) {
     settings.flags = flags;
@@ -569,9 +569,9 @@ function renderOptions() {
     const flags = projectFlags();
     if ($("flags").value !== settings.flags) $("flags").value = settings.flags;
     for (const [id, s] of Object.entries(SWITCHES)) $(id).checked = s.on(flags);
-    $("std-title").textContent = settings.lang === "c++" ? "C++ standard" : "C standard";
-    const std = (flags.filter(isStd).pop() || STARTERS[settings.lang].flags).replace("-std=", "").replace("gnu", "c");
-    $("std").replaceChildren(...STANDARDS[settings.lang].map((name) => {
+    $("std-box").hidden = settings.lang === "c++";
+    const std = (flags.filter(isStd).pop() || "").replace("-std=", "").replace("gnu", "c");
+    $("std").replaceChildren(...C_STANDARDS.map((name) => {
         const label = document.createElement("label"), input = document.createElement("input"), text = document.createElement("span");
         Object.assign(input, { type: "radio", name: "std", value: name, checked: name === std });
         text.textContent = name.toUpperCase();

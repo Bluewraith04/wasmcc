@@ -53,7 +53,7 @@ const PAGE_AREAS = {
 /** The site's page: the names of the checks that pass, any that do not work, and what is not supported. */
 export function cppChecksPage(level = "#") {
     let md = `${level} C++ checks\n\nThese programs print the same output with \`wasmicc++\` as with Clang.\n`;
-    const list = (title, checks) => { md += `\n${level}# ${title}\n\n<!-- checks -->\n${checks.map((t) => `- ${cell(t.title)}`).join("\n")}\n`; };
+    const list = (title, checks) => { md += `\n${level}# ${title}\n\n<!-- checks -->\n${checks.map((t) => `- ${cell(t.title.replace(/^[TEDN]\d+: /, ""))}`).join("\n")}\n`; };
     const areas = new Map();
     for (const t of ALL_CPP.filter((x) => x.status === "supported")) {
         const title = PAGE_AREAS[t.area];
@@ -63,7 +63,7 @@ export function cppChecksPage(level = "#") {
     for (const [title, checks] of areas) list(title, checks);
     const broken = ALL_CPP.filter((x) => x.status === "limitation");
     if (broken.length) list("Does not work yet", broken);
-    return `${md}\n${level}# Not supported\n\nExceptions, RTTI, and multiple or virtual inheritance.\n`;
+    return `${md}\n${level}# Not supported\n\nExceptions, RTTI, multiple or virtual inheritance, and C++20. [C++ support](#5-c-support) has the whole list.\n`;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {

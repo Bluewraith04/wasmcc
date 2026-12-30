@@ -6,14 +6,14 @@ and no server involved. The same compiler also runs as a normal command-line pro
 
 There are two builds:
 
-- `wasmicc` compiles C (C99, C11, C17 and common C23 features).
-- `wasmicc++` also compiles C++17, with its standard library. Exceptions, RTTI, and multiple and
-  virtual inheritance are not supported.
+- `wasmicc` compiles C (C99, C11 and C17, and some of C23).
+- `wasmicc++` also compiles C++17, with its standard library. Exceptions, RTTI, multiple and
+  virtual inheritance, and C++20 are not supported.
 
 ## What it does
 
 - Reads C or C++ source and writes a `.wasm` file directly. There is no LLVM, Clang or Emscripten inside.
-- Includes a small C library (stdio, stdlib, string, math and the other standard headers), a C++
+- Includes a small C library (stdio, stdlib, string, math and most other standard headers), a C++
   standard library, a linker, and headers for graphics, input, audio, time, storage and calling JavaScript.
 - Runs in a browser through a small JavaScript wrapper, or on the command line. Both give the same
   output for the same input.

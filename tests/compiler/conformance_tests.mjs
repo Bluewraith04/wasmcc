@@ -308,9 +308,8 @@ WASMICC_EXPORT("entry") int entry(void) {
 // rescanning pasted fn-macro token (00201), brace-elided nested struct array init (00205),
 // runtime/compiler edge cases & extensions (00206, 00210-00214, 00216, 00218).
 const CT_SKIP = new Set([
-    "00124.c", "00199.c", "00201.c",
-    "00205.c", "00206.c", "00209.c", "00210.c", "00211.c",
-    "00212.c", "00213.c", "00214.c", "00216.c", "00218.c",
+    "00124.c", "00199.c", "00201.c", "00209.c",
+    "00210.c", "00213.c", "00214.c", "00216.c",
 ]);
 
 export async function runConformanceTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
