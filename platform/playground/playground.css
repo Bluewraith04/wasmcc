@@ -3,7 +3,7 @@
 .pg {
     --surface: #e9e9e7; --code: #ffffff;
     --bar-bg: #0a0a0a; --bar-fg: #d4d4d4; --err-line: #efefed;
-    height: 100vh; min-height: 640px; display: flex; flex-direction: column; font-size: 14px; line-height: 1.5;
+    height: 100vh; height: 100dvh; min-height: 360px; display: flex; flex-direction: column; font-size: 14px; line-height: 1.5;
 }
 :root[data-theme="dark"] .pg { --surface: #1f1f1f; --code: #111111; --bar-bg: #171717; --bar-fg: #b8b8b8; --err-line: #262626; }
 .pg button { font: inherit; color: inherit; }
@@ -66,7 +66,7 @@
 .pg-list .item.active { background: var(--surface); }
 .pg-list .item.active > button:first-child { font-weight: 700; }
 .pg-examples { border-top: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
-.pg-examples-list { padding: 6px 6px 0; max-height: 320px; overflow-y: auto; }
+.pg-examples-list { padding: 6px 6px 0; max-height: min(320px, 45vh); overflow-y: auto; }
 .pg-examples-list .item > button:first-child { padding: 7px 10px 7px 28px; font-size: 13px; white-space: normal; line-height: 1.35; }
 .pg-examples-list .item.active > button:first-child { font-weight: 600; }
 .pg-examples-list[hidden] { display: none; }
@@ -150,12 +150,46 @@
 .pg-status-btn:hover:not(:disabled) { opacity: 1; }
 .pg-status-btn:disabled { text-decoration: none; cursor: default; }
 
+/* Small windows. The page always fits the window; app.mjs stacks the editor and the output (side by side
+   when the window is short), and the file panel slides over them. */
+.pg-backdrop { display: none; }
 @media (max-width: 900px) {
-    .pg { height: auto; }
-    .pg-main { flex-wrap: wrap; }
-    .pg-files { flex-basis: 100%; width: auto; border-right: none; border-bottom: 1px solid var(--line); }
-    .pg-work, .pg-work[data-layout="side"] { flex-direction: column; flex-basis: 100%; }
-    .pg-editor { min-height: 360px; }
-    .pg-results { min-height: 320px; }
-    .pg-splitter, #btn-layout { display: none; }
+    .pg { min-height: 0; }
+    .pg-main { position: relative; }
+    .pg-files { position: absolute; z-index: 5; top: 0; bottom: 0; left: 0; width: min(300px, 85vw); background: var(--bg); }
+    .pg-main:not([data-files="shown"]) .pg-files { display: none; }
+    .pg-main[data-files="shown"] .pg-backdrop { display: block; position: absolute; inset: 0; z-index: 4; background: rgb(0 0 0 / 0.4); }
+    #btn-layout, .pg-run kbd { display: none; }
+    .pg-tabs-bar { padding: 0 6px; }
+    .pg-tabs button { padding: 0 10px; }
+    .pg-panel { padding: 12px 14px; }
+}
+@media (max-width: 600px) {
+    .pg-top { gap: 8px 10px; padding: 8px 12px; }
+    .pg-sep, #status-right { display: none; }
+    #flags { order: 1; flex: 1 1 100%; width: 100%; }
+    .pg-status { flex-wrap: nowrap; padding: 6px 12px; }
+    .pg-status-items { flex-wrap: nowrap; min-width: 0; overflow: hidden; white-space: nowrap; }
+    .pg-status-btn { white-space: nowrap; }
+}
+@media (max-width: 380px) { .pg-docs { display: none; } }
+/* Short windows, such as a phone with its keyboard open. */
+@media (max-height: 500px) {
+    .pg-top { padding-top: 6px; padding-bottom: 6px; }
+    .pg-status { display: none; }
+}
+/* Touch: nothing depends on hovering, and controls are large enough for a finger. */
+@media (hover: none) { .pg-tree .act { visibility: visible; } }
+@media (pointer: coarse) {
+    .pg-ghost { width: 38px; height: 38px; }
+    .pg-tree .act { width: 34px; height: 38px; }
+    .pg-list .item > button:first-child { min-height: 40px; }
+    .pg-etab .close { width: 34px; height: 34px; }
+    .pg-small { min-height: 40px; }
+    #flags, .pg-mem-controls input { font-size: 16px; }
+    .pg-splitter { flex-basis: 17px; }
+    .pg-splitter::before { left: 8px; }
+    .pg-work[data-layout="bottom"] .pg-splitter::before { top: 8px; }
+    .pg-splitter::after { content: ""; position: absolute; left: 50%; top: 50%; width: 4px; height: 36px; margin: -18px 0 0 -2px; border-radius: 2px; background: var(--line2); }
+    .pg-work[data-layout="bottom"] .pg-splitter::after { width: 36px; height: 4px; margin: -2px 0 0 -18px; }
 }

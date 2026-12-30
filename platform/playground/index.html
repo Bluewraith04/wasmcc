@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
   <title>Playground — wasmicc</title>
   <meta name="description" content="Write C and C++, compile it to WebAssembly and run it, all in the browser.">
   <script>try{document.documentElement.dataset.theme=localStorage.getItem("wasmicc-theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch(e){}</script>
@@ -32,6 +32,7 @@
   </header>
 
   <div class="pg-main">
+    <div id="files-backdrop" class="pg-backdrop"></div>
     <nav class="pg-files" aria-label="Files">
       <div class="pg-files-head">
         <span>Files</span>

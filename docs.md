@@ -811,6 +811,8 @@ projects never load it.
 - The results sit beside the editor or below it (the button at the right of the results bar). Drag
   the line between them to resize; double-click it to reset. The file panel hides with the button
   at the top left or Ctrl+B. The layout is remembered.
+- In a window up to 900 pixels wide the file panel starts closed and slides over the editor, and the
+  results sit below the editor, or beside it when the window is also short, like a phone on its side.
 - Every program runs in a Web Worker, so the page never freezes and Stop ends a program that
   never returns. Programs that draw get the canvas as an `OffscreenCanvas`.
 - A program in a worker cannot receive messages while it runs, so it cannot simply wait for a

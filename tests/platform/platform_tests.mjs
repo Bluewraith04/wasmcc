@@ -488,6 +488,9 @@ export async function runPlatformTests() {
         if (!(await page.isVisible(".pg-files"))) fail("Ctrl+B did not show the file panel");
         console.log("  [platform] layout: output beside or below, splitter, file panel toggle: PASSED");
 
+        await checkSmallWindows(browser, url, pages);
+        console.log("  [platform] phones and small windows: menus slide in, pages fit, touch controls: PASSED");
+
         // Work offline, then reload with the network off and run.
         await page.click("#btn-offline");
         await page.waitForFunction(() => document.getElementById("btn-offline").textContent === "Offline ready", null, { timeout: 30000 });
@@ -515,6 +518,58 @@ export async function runPlatformTests() {
     }
 
     console.log("platform tests: ALL PASSED");
+}
+
+/** Checks the docs and the playground on phone, tablet and small desktop windows. */
+async function checkSmallWindows(browser, url, pages) {
+    await Promise.all([[320, 568, true], [360, 740, true], [740, 360, true], [768, 1024, true], [700, 480, false]].map(async ([width, height, touch]) => {
+        const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
+        const page = await context.newPage();
+        const size = `${width}x${height}`;
+        const shown = (sel) => page.locator(sel).isVisible();
+        const box = (sel) => page.locator(sel).boundingBox();
+        const checkWidth = async (name) => {
+            const extra = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+            if (extra > 0) fail(`${name} is ${extra} px wider than a ${size} window`);
+        };
+
+        // Docs: no page is wider than the window; the page list opens from its button and closes again.
+        for (const file of pages) {
+            await page.goto(url + file);
+            await checkWidth(file);
+        }
+        await page.goto(url);
+        if (await shown(".sidebar")) fail(`the docs page list covers the text at ${size}`);
+        await page.click("#btn-menu");
+        await page.waitForSelector(".sidebar", { state: "visible" });
+        await page.keyboard.press("Escape");
+        await page.waitForSelector(".sidebar", { state: "hidden" });
+        await page.click("#btn-menu");
+        await page.click(".sidebar >> text=Command line");
+        await page.waitForURL(/command-line\.html$/);
+
+        // Playground: the page fits the window, with the editor and the output both in view.
+        await page.goto(url + "playground/");
+        await page.waitForFunction(() => document.documentElement.dataset.ready === "1", null, { timeout: 30000 });
+        await checkWidth("the playground");
+        if (await shown(".pg-files")) fail(`the file panel starts open at ${size}`);
+        const [ed, res] = [await box("#editor"), await box(".pg-panels")];
+        if (ed.height < 100 || res.height < 60 || res.y + res.height > height + 1) fail(`editor or output does not fit ${size}: ${JSON.stringify({ ed, res })}`);
+        // The file panel slides over the editor; a click beside it or picking an example closes it.
+        await page.click("#btn-files");
+        if (!(await shown(".pg-files")) || (await box("#editor")).width !== ed.width) fail(`the file panel does not open over the editor at ${size}`);
+        const act = page.locator('#file-list .act[aria-label^="Rename"]').first();
+        if (touch && !(await act.isVisible())) fail("the rename button needs a mouse to show");
+        await page.mouse.click(width - 5, height / 2);
+        if (await shown(".pg-files")) fail(`a click beside the file panel does not close it at ${size}`);
+        await page.click("#btn-files");
+        await page.click("#examples-list >> text=Structs and pointers");
+        await page.waitForFunction(() => document.querySelector("#examples-list .item.active")?.textContent === "Structs and pointers");
+        if (await shown(".pg-files")) fail(`picking an example does not close the file panel at ${size}`);
+        await page.click("#btn-run");
+        await page.waitForFunction(() => /exited with code 0/.test(document.getElementById("output-status").textContent), null, { timeout: 30000 });
+        await context.close();
+    }));
 }
 
 /**

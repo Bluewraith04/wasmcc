@@ -503,17 +503,33 @@ async function goOffline() {
 
 
 // Layout: the output beside or below the editor, the splitter between them, and the file panel.
+// In a small window the file panel is a drawer that starts closed, and the window's shape picks the layout.
 const work = $("work");
+const small = matchMedia("(max-width: 900px)"), wideAndShort = matchMedia("(min-width: 560px) and (max-height: 500px)");
+let drawerOpen = false;
+const isBottom = () => (small.matches ? !wideAndShort.matches : settings.layout === "bottom");
 function applyLayout() {
-    const bottom = settings.layout === "bottom";
+    const bottom = isBottom(), filesOpen = small.matches ? drawerOpen : settings.filesOpen;
     work.dataset.layout = bottom ? "bottom" : "side";
     work.style.setProperty("--split", `${(settings.split * 100).toFixed(1)}%`);
     $("splitter").setAttribute("aria-orientation", bottom ? "horizontal" : "vertical");
     const label = bottom ? "Move the output beside the editor" : "Move the output below the editor";
     $("btn-layout").setAttribute("aria-label", label);
     $("btn-layout").title = label;
-    document.querySelector(".pg-main").dataset.files = settings.filesOpen ? "shown" : "hidden";
-    $("btn-files").setAttribute("aria-pressed", String(settings.filesOpen));
+    document.querySelector(".pg-main").dataset.files = filesOpen ? "shown" : "hidden";
+    $("btn-files").setAttribute("aria-pressed", String(filesOpen));
+}
+function toggleFiles() {
+    if (small.matches) drawerOpen = !drawerOpen; else settings.filesOpen = !settings.filesOpen;
+    applyLayout();
+    saveSettings();
+}
+/** Closes the drawer; the keyboard focus goes back to its button if it was inside. */
+function closeDrawer() {
+    if (!drawerOpen) return;
+    if (document.querySelector(".pg-files").contains(document.activeElement)) $("btn-files").focus();
+    drawerOpen = false;
+    applyLayout();
 }
 const setSplit = (f) => { settings.split = Math.min(0.85, Math.max(0.15, f)); applyLayout(); };
 function initLayout() {
@@ -524,7 +540,7 @@ function initLayout() {
         splitter.classList.add("dragging");
         const move = (ev) => {
             const r = work.getBoundingClientRect();
-            setSplit(settings.layout === "bottom" ? (r.bottom - ev.clientY) / r.height : (r.right - ev.clientX) / r.width);
+            setSplit(isBottom() ? (r.bottom - ev.clientY) / r.height : (r.right - ev.clientX) / r.width);
         };
         const up = () => {
             splitter.classList.remove("dragging");
@@ -544,7 +560,14 @@ function initLayout() {
         saveSettings();
     });
     $("btn-layout").onclick = () => { settings.layout = settings.layout === "bottom" ? "side" : "bottom"; applyLayout(); saveSettings(); };
-    $("btn-files").onclick = () => { settings.filesOpen = !settings.filesOpen; applyLayout(); saveSettings(); };
+    $("btn-files").onclick = toggleFiles;
+    $("files-backdrop").onclick = closeDrawer;
+    // Picking a file or an example, or making a file, leads to the editor.
+    document.querySelector(".pg-files").addEventListener("click", (e) => {
+        if (e.target.closest(".item:not(.folder) > button:first-child, #btn-new-file")) closeDrawer();
+    });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
+    for (const query of [small, wideAndShort]) query.addEventListener("change", applyLayout);
     applyLayout();
 }
 
@@ -583,7 +606,7 @@ async function boot() {
     try {
         const t0 = performance.now();
         await compilerFor(currentLanguage());
-        setStatus([`compiler ready in ${Math.round(performance.now() - t0)} ms`, "press Ctrl+Enter to run"], vfs.backend === "opfs" ? "files saved in this browser" : "files kept in memory");
+        setStatus([`compiler ready in ${Math.round(performance.now() - t0)} ms`, matchMedia("(hover: none)").matches ? "press Run" : "press Ctrl+Enter to run"], vfs.backend === "opfs" ? "files saved in this browser" : "files kept in memory");
     } catch (err) {
         setStatus([`the compiler failed to load: ${err.message}`]);
     }

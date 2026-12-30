@@ -157,6 +157,7 @@ function renderBlock(block, directive, ctx) {
     }
 }
 
+const MENU = '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 4.5h14M2 9h14M2 13.5h14"/></svg>';
 const SUN = '<svg class="theme-sun" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="3.2"/><path d="M8 1v1.8M8 13.2V15M1 8h1.8M13.2 8H15M3 3l1.3 1.3M11.7 11.7L13 13M13 3l-1.3 1.3M4.3 11.7L3 13"/></svg>';
 const MOON = '<svg class="theme-moon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M13.5 10.2A5.8 5.8 0 0 1 5.8 2.5a5.8 5.8 0 1 0 7.7 7.7z"/></svg>';
 
@@ -186,6 +187,7 @@ function pageHtml({ title, pages, page, body }) {
 <body>
   <header class="site-header">
     <div class="inner">
+      <button type="button" class="icon-btn" id="btn-menu" aria-label="Pages" aria-expanded="false" aria-controls="pages">${MENU}</button>
       <a class="logo" href="index.html">wasmicc<span>_</span></a>
       <nav class="site-nav" aria-label="Site">
         <a href="index.html" aria-current="page">Docs</a>
@@ -195,7 +197,8 @@ function pageHtml({ title, pages, page, body }) {
     </div>
   </header>
   <div class="layout">
-    <aside class="sidebar">
+    <div class="backdrop"></div>
+    <aside class="sidebar" id="pages">
       <nav aria-label="Documentation">
         ${side}
       </nav>

@@ -15,3 +15,19 @@
         });
     });
 })();
+
+// The docs' page list on small windows: the menu button slides it in; Escape, a link or a click beside it closes it.
+(function () {
+    var root = document.documentElement, btn = document.getElementById("btn-menu");
+    if (!btn) return;
+    var side = document.querySelector(".sidebar");
+    function setOpen(open) {
+        if (open) root.dataset.menu = "open"; else delete root.dataset.menu;
+        btn.setAttribute("aria-expanded", String(open));
+        if (!open && side.contains(document.activeElement)) btn.focus();
+    }
+    btn.addEventListener("click", function () { setOpen(root.dataset.menu !== "open"); });
+    document.querySelector(".backdrop").addEventListener("click", function () { setOpen(false); });
+    side.addEventListener("click", function (e) { if (e.target.closest("a")) setOpen(false); });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape") setOpen(false); });
+})();
