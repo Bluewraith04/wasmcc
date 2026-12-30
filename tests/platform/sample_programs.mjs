@@ -1,5 +1,5 @@
-// The playground's example programs. Each one is a small project: its files and the flags it needs.
-// Files listed in `fetch` are loaded from the site when the example opens.
+// Sample programs for the platform tests. Each one is a small project: its files and the flags it needs.
+// Files listed in `fetch` come from tests/fixtures.
 
 const HELLO = String.raw`#include <stdio.h>
 

@@ -1,7 +1,7 @@
 // The project side of the playground: the file tree, the editor tabs, and moving files in and out
 // (new, rename, delete, import of files, folders and .zip projects, download of a file or the project).
 import { createZip, readZip } from "./zip.mjs";
-import { isCppSource, isHeader, isSource, mainFile } from "./languages.mjs";
+import { isCppSource, isHeader, isSource, mainFile, projectLanguage } from "./languages.mjs";
 
 const SKIP_DIRS = new Set(["node_modules", "build", ".git"]);
 const MAX_FILE = 2 << 20; // files over 2 MiB are not imported
@@ -36,8 +36,8 @@ export function downloadBlob(name, data, type = "application/octet-stream") {
 }
 
 /**
- * Wires the file tree and tabs. ctx: { vfs, editor, settings, save, status(text), projectName(),
- * isDirty(), onReplaced(files) }. Returns the functions app.mjs uses.
+ * Wires the file tree and tabs. ctx: { vfs, editor, settings, save, status(text), isDirty(),
+ * useLanguage(language), onReplaced(files) }. Returns the functions app.mjs uses.
  */
 export function createFilesUi(ctx) {
     const { vfs, editor, settings } = ctx;
@@ -46,6 +46,20 @@ export function createFilesUi(ctx) {
     settings.folders ||= [];
     settings.collapsed ||= [];
     let problems = new Map(); // path -> "error" | "warning"
+    const caret = '<span class="caret" aria-hidden="true">▶</span>';
+    const nameButton = (path, onclick) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "open";
+        b.innerHTML = '<span class="name"></span>';
+        b.firstChild.textContent = basename(path);
+        b.title = path;
+        if (problems.has(path)) b.dataset.problem = problems.get(path);
+        b.onclick = onclick;
+        return b;
+    };
+    /** Shows the editor for the open file, or the "no file open" text. */
+    const showEditor = (open) => { $("editor").hidden = !open; $("editor-empty").hidden = open; };
 
     // ---- Tabs and the open file ------------------------------------------------------------
 
@@ -56,8 +70,7 @@ export function createFilesUi(ctx) {
         // Opening a file shows its folder.
         settings.collapsed = settings.collapsed.filter((f) => !path.startsWith(f + "/"));
         ctx.save();
-        $("editor").hidden = false;
-        $("editor-empty").hidden = true;
+        showEditor(true);
         editor.open(path, vfs.readFile(path));
         render();
     }
@@ -71,8 +84,7 @@ export function createFilesUi(ctx) {
             if (next) { openFile(next); return; }
             settings.active = "";
             editor.open("", "");
-            $("editor").hidden = true;
-            $("editor-empty").hidden = false;
+            showEditor(false);
         }
         ctx.save();
         render();
@@ -83,14 +95,9 @@ export function createFilesUi(ctx) {
         $("editor-tabs").replaceChildren(...settings.tabs.map((path) => {
             const tab = document.createElement("div");
             tab.className = "pg-etab" + (path === settings.active ? " active" : "");
-            const open = document.createElement("button");
-            open.type = "button";
+            const open = nameButton(path, () => openFile(path));
             open.setAttribute("role", "tab");
             open.setAttribute("aria-selected", String(path === settings.active));
-            open.textContent = basename(path);
-            open.title = path;
-            if (problems.has(path)) open.dataset.problem = problems.get(path);
-            open.onclick = () => openFile(path);
             open.onauxclick = (e) => { if (e.button === 1) closeTab(path); };
             const close = document.createElement("button");
             close.type = "button";
@@ -124,41 +131,46 @@ export function createFilesUi(ctx) {
         return root;
     }
 
-    const action = (glyph, label, fn) => {
+    /** The "more" button of a row; its menu holds actions: [[label, function], ...]. */
+    const moreButton = (path, actions) => {
         const b = document.createElement("button");
         b.type = "button";
         b.className = "act";
-        b.textContent = glyph;
-        b.title = label;
-        b.setAttribute("aria-label", label);
-        b.onclick = (e) => { e.stopPropagation(); fn(); };
+        b.setAttribute("aria-label", `More actions for ${path}`);
+        b.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></svg>';
+        b.onclick = () => {
+            const menu = $("row-menu"), at = b.getBoundingClientRect();
+            menu.replaceChildren(...actions.map(([label, fn]) => {
+                const item = Object.assign(document.createElement("button"), { type: "button", textContent: label, onclick: fn });
+                item.setAttribute("role", "menuitem");
+                return item;
+            }));
+            menu.style.inset = `${Math.min(at.bottom + 4, innerHeight - 40 * actions.length - 24)}px auto auto ${at.left}px`;
+            menu.showPopover();
+        };
         return b;
     };
 
     function renderTree() {
         const rows = [];
         const walk = (node, depth) => {
-            for (const [name, folder] of [...node.folders].sort((a, b) => a[0].localeCompare(b[0]))) {
+            for (const [, folder] of [...node.folders].sort((a, b) => a[0].localeCompare(b[0]))) {
                 const collapsed = settings.collapsed.includes(folder.path);
                 const row = document.createElement("div");
                 row.className = "item folder";
                 row.setAttribute("role", "treeitem");
                 row.setAttribute("aria-expanded", String(!collapsed));
                 row.style.setProperty("--depth", depth);
-                const open = document.createElement("button");
-                open.type = "button";
-                open.innerHTML = `<span class="pg-caret" aria-hidden="true">▶</span><span class="name"></span>`;
-                open.querySelector(".name").textContent = name;
-                open.title = folder.path;
-                open.onclick = () => {
+                const open = nameButton(folder.path, () => {
                     settings.collapsed = collapsed ? settings.collapsed.filter((f) => f !== folder.path) : [...settings.collapsed, folder.path];
                     ctx.save();
                     renderTree();
-                };
-                row.append(open,
-                    action("+", `New file in ${folder.path}`, () => newFile(folder.path)),
-                    action("✎", `Rename or move ${folder.path}`, () => renamePath(folder.path, true)),
-                    action("×", `Delete ${folder.path}`, () => deletePath(folder.path, true)));
+                });
+                open.insertAdjacentHTML("afterbegin", caret);
+                row.append(open, moreButton(folder.path, [
+                    ["New file", () => newFile(folder.path)],
+                    ["Rename or move", () => renamePath(folder.path, true)],
+                    ["Delete", () => deletePath(folder.path, true)]]));
                 rows.push(row);
                 if (!collapsed) walk(folder, depth + 1);
             }
@@ -167,16 +179,10 @@ export function createFilesUi(ctx) {
                 row.className = "item file" + (path === settings.active ? " active" : "");
                 row.setAttribute("role", "treeitem");
                 row.style.setProperty("--depth", depth);
-                const open = document.createElement("button");
-                open.type = "button";
-                open.textContent = basename(path);
-                open.title = path;
-                if (problems.has(path)) open.dataset.problem = problems.get(path);
-                open.onclick = () => openFile(path);
-                row.append(open,
-                    action("↓", `Download ${path}`, () => downloadBlob(basename(path), vfs.readFile(path), "text/plain")),
-                    action("✎", `Rename or move ${path}`, () => renamePath(path, false)),
-                    action("×", `Delete ${path}`, () => deletePath(path, false)));
+                row.append(nameButton(path, () => openFile(path)), moreButton(path, [
+                    ["Rename or move", () => renamePath(path, false)],
+                    ["Download", () => downloadBlob(basename(path), vfs.readFile(path), "text/plain")],
+                    ["Delete", () => deletePath(path, false)]]));
                 rows.push(row);
             }
         };
@@ -189,7 +195,7 @@ export function createFilesUi(ctx) {
     // ---- New, rename, delete -----------------------------------------------------------------
 
     async function newFile(folder = "") {
-        const name = prompt(folder ? `New file in ${folder}/` : "New file (a path like lib/util.c makes folders):", "util.h");
+        const name = prompt(folder ? `New file in ${folder}/` : "New file (a path like lib/util.c makes folders):", settings.lang === "c++" ? "util.hpp" : "util.h");
         if (!name) return;
         const path = vfs.normalize(folder ? `${folder}/${name}` : name);
         if (!path) return;
@@ -251,23 +257,23 @@ export function createFilesUi(ctx) {
         }
         ctx.save();
         render();
-        if (!settings.active) { $("editor").hidden = true; $("editor-empty").hidden = false; }
+        if (!settings.active) showEditor(false);
     }
 
     // ---- Replacing, importing and downloading ------------------------------------------------
 
-    /** Replaces the whole project with files ({ path: text }) and opens open, or the main file. */
-    async function setProject(files, { open } = {}) {
+    /** Replaces the whole project with files ({ path: text }) and opens the main file. */
+    async function setProject(files, { name = "My project" } = {}) {
         for (const f of vfs.listFiles()) editor.close(f);
         await vfs.clear();
-        for (const [name, text] of Object.entries(files)) await vfs.writeFile(name, text);
+        for (const [path, text] of Object.entries(files)) await vfs.writeFile(path, text);
+        settings.name = name;
         settings.tabs = [];
         settings.folders = [];
         settings.collapsed = [];
         problems = new Map();
-        const names = vfs.listFiles();
-        const first = open && names.includes(open) ? open : mainFile(names);
-        if (first) openFile(first); else { settings.active = ""; render(); }
+        const first = mainFile(vfs.listFiles());
+        if (first) openFile(first); else { settings.active = ""; editor.open("", ""); showEditor(false); render(); }
         ctx.onReplaced?.(files);
     }
 
@@ -310,9 +316,11 @@ export function createFilesUi(ctx) {
             const n = Object.keys(files).length;
             if (!n) { ctx.status("nothing to import: no text files found"); return; }
             const what = label || basename(zips[0]?.path || "the folder");
-            if (ctx.isDirty() && !confirm(`Replace the files in your project with ${what} (${n} file${n === 1 ? "" : "s"})?`)) return;
-            settings.example = "";
-            await setProject(files);
+            // The project goes where its language is kept.
+            const before = settings.lang;
+            await ctx.useLanguage(projectLanguage(Object.keys(files), []));
+            if (ctx.isDirty() && !confirm(`Replace the files in your project with ${what} (${n} file${n === 1 ? "" : "s"})?`)) { await ctx.useLanguage(before); return; }
+            await setProject(files, { name: what.replace(/\.zip$/i, "") });
             ctx.status(`imported ${n} file${n === 1 ? "" : "s"} from ${what}${skipped ? `; skipped ${skipped} binary or large file${skipped === 1 ? "" : "s"}` : ""}`);
             return;
         }
@@ -356,7 +364,7 @@ export function createFilesUi(ctx) {
             }
         };
         for (const e of entries) await walk(e, "");
-        return { list: out, hasFolder: entries.some((e) => e.isDirectory) };
+        return { list: out, hasFolder: entries.some((e) => e.isDirectory), folderName: entries.find((e) => e.isDirectory)?.name };
     }
 
     async function openFolder() {
@@ -379,16 +387,19 @@ export function createFilesUi(ctx) {
         await importEntries(list, { replaceAll: true, label: dir.name });
     }
 
+    /** The project's name as a file name. */
+    const fileName = () => settings.name.replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^[-.]+|-+$/g, "").toLowerCase() || "project";
+
     async function downloadProject() {
         const files = Object.fromEntries(vfs.listFiles().map((f) => [f, vfs.readFile(f)]));
-        const name = `${ctx.projectName()}.zip`;
+        const name = `${fileName()}.zip`;
         downloadBlob(name, await createZip(files), "application/zip");
         ctx.status(`downloaded ${name} (${Object.keys(files).length} files)`);
     }
 
     // ---- Wiring ------------------------------------------------------------------------------
 
-    $("btn-new-file").onclick = () => newFile();
+    for (const id of ["btn-new-file", "btn-empty-new"]) $(id).onclick = () => newFile();
     $("btn-new-folder").onclick = () => newFolder();
     $("btn-open-dir").onclick = openFolder;
     $("btn-download").onclick = downloadProject;
@@ -409,13 +420,19 @@ export function createFilesUi(ctx) {
         zone.addEventListener("drop", async (e) => {
             e.preventDefault();
             zone.classList.remove("drop");
-            const { list, hasFolder } = await fromDataTransfer(e.dataTransfer);
-            await importEntries(list, { replaceAll: hasFolder && list.length > 0, label: "the dropped folder" });
+            const { list, hasFolder, folderName } = await fromDataTransfer(e.dataTransfer);
+            await importEntries(list, { replaceAll: hasFolder && list.length > 0, label: folderName });
         });
     }
 
     return {
-        openFile, render, setProject, importEntries, downloadProject,
+        openFile, render, setProject, fileName,
+        /** Shows the project the settings now describe, with the tabs it had. */
+        reopen() {
+            for (const t of [...settings.tabs]) if (t !== settings.active) openFile(t);
+            const file = vfs.readFile(settings.active) !== null ? settings.active : mainFile(vfs.listFiles());
+            if (file) openFile(file); else render();
+        },
         /** Marks files with problems: { path: "error" | "warning" }. */
         setProblems(byPath) { problems = new Map(Object.entries(byPath)); render(); },
     };

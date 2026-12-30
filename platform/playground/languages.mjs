@@ -18,3 +18,9 @@ export function projectLanguage(paths, flags) {
 export function mainFile(paths) {
     return paths.find((p) => /(^|\/)main\.[^/]+$/.test(p) && isSource(p)) || paths.find(isSource) || paths[0];
 }
+
+/** A new project: its one file and its flags. */
+export const STARTERS = {
+    "c": { flags: "-std=c17", files: { "main.c": '#include <stdio.h>\n\nint main(void) {\n    puts("hello, world");\n    return 0;\n}\n' } },
+    "c++": { flags: "-std=c++17", files: { "main.cpp": '#include <iostream>\n\nint main() {\n    std::cout << "hello, world\\n";\n}\n' } },
+};

@@ -14,7 +14,6 @@ on:
       - "runtime/**"
       - "platform/**"
       - "scripts/**"
-      - "tests/fixtures/stb_image.h"
       - "tests/features/corpus/*.mjs"
       - "xmake.lua"
       - ".github/workflows/pages.yml"

@@ -6,7 +6,7 @@
 //               { type: "stop" }                                   ends a frame loop
 // Messages out: stdout, stderr, stdin-wait (the program is waiting for a line), resize { w, h },
 //               frames (a frame loop started),
-//               exit { status, stopped?, ms, memory?, sp?, debug? }, trap { message, calls, ms, memory?, sp?, debug?, stack? }
+//               exit { status, stopped?, ms, memory?, sp?, stackSize?, debug? }, trap { message, calls, ms, memory?, sp?, debug?, stack? }
 import { wasmiccCreateHost, runMain, startFrameLoop, trapCalls, trapFrames } from "../wasmicc/wasmicc_host.mjs";
 import { readDebugInfo } from "./debuginfo.mjs";
 
@@ -15,6 +15,7 @@ const OUTPUT_LIMIT = 1 << 20; // stop forwarding output after 1 MiB so the page 
 Error.stackTraceLimit = Infinity; // the variables of a trapped program are found by walking all its frames
 
 let host = null;
+let stackSize = -1; // the stack pointer before the program starts: the stack lies below it, data and the heap above
 let loop = null;
 
 self.onmessage = ({ data }) => {
@@ -65,6 +66,7 @@ async function run({ wasm, stdinUrl, runId, wantMemory, canvas }) {
 
         instance = await WebAssembly.instantiate(mod, importObject);
         host.bindMemory(instance.exports.memory);
+        if (instance.exports.__stack_pointer) stackSize = instance.exports.__stack_pointer.value >>> 0;
         // wasmicc: runMain calls main, runs atexit handlers and flushes stdout; exit() inside
         // the program ends it with that status. With frames, startFrameLoop does the ending.
         const status = runMain(instance, host);
@@ -123,6 +125,6 @@ function snapshot(mod, instance, wantMemory, err) {
     try { debug = readDebugInfo(mod); } catch (e) { debugError = String(e.message || e); }
     return {
         memory: new Uint8Array(ex.memory.buffer.slice(0)), sp: ex.__stack_pointer ? ex.__stack_pointer.value >>> 0 : -1,
-        debug, debugError, stack: err ? trapFrames(err) : undefined,
+        stackSize, debug, debugError, stack: err ? trapFrames(err) : undefined,
     };
 }

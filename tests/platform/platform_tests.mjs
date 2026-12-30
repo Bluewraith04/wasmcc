@@ -6,7 +6,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { wasmicc_vfs } from "../../platform/playground/vfs.mjs";
 import { hexDump } from "../../platform/playground/memview.mjs";
-import { EXAMPLES } from "../../platform/playground/examples.mjs";
+import { EXAMPLES } from "./sample_programs.mjs";
 import { createZip, readZip } from "../../platform/playground/zip.mjs";
 import { wasmiccCreateCompiler } from "../../platform/embed/wasmicc_embed.mjs";
 import { wasmiccCreateHost, runMain, startFrameLoop } from "../../platform/host_abi/wasmicc_host.mjs";
@@ -152,9 +152,9 @@ export async function runPlatformTests() {
         for (const k of Object.keys(ex.fetch || {})) files[`/project/${k}`] = fs.readFileSync(path.join(ROOT, "tests", "fixtures", k), "utf8");
         const sources = Object.keys(files).filter(isSource);
         const r = await (sources.some(isCppSource) ? cppCompiler : compiler).compile({ files, args: [...ex.flags.split(" "), "-I", "/project", ...sources, "-o", "/out.wasm"] });
-        if (!r.ok) fail(`example "${ex.title}" does not compile:\n${r.stderr}`);
+        if (!r.ok) fail(`sample "${ex.title}" does not compile:\n${r.stderr}`);
     }
-    console.log(`  [platform] ${EXAMPLES.length} playground examples compile: PASSED`);
+    console.log(`  [platform] ${EXAMPLES.length} sample programs compile: PASSED`);
 
     // 5. The site: built, every link resolves, no absolute URLs
     const { out: siteDir, pages } = buildSite();
@@ -195,18 +195,24 @@ export async function runPlatformTests() {
         if (!docFonts.includes("Inter") || !docFonts.includes("JetBrains Mono")) fail(`docs fonts not loaded: ${docFonts}`);
         await page.click("[data-theme-toggle]");
         if ((await page.getAttribute("html", "data-theme")) !== "dark") fail("theme toggle did not switch to dark");
-        await page.click("text=Command line");
+        const pageLink = async (group, title) => {
+            const box = page.locator(`nav[aria-label=Documentation] details:has(> summary:has-text("${group}"))`);
+            if ((await box.getAttribute("open")) === null) await box.locator("summary").click();
+            await box.locator("a", { hasText: title }).click();
+        };
+        await pageLink("Use", "Command line");
         await page.waitForURL(/command-line\.html$/);
         if (!(await page.textContent("h1.page-title")).includes("Command line")) fail("command-line page title missing");
-        await page.click("nav[aria-label=Documentation] >> text=C++ support");
+        await pageLink("Language", "C++ support");
         await page.waitForURL(/cpp-support\.html$/);
         await page.click(".content a[href='cpp-checks.html']");
         await page.waitForURL(/cpp-checks\.html$/);
-        if (!(await page.textContent(".content")).includes("cpp_c_headers") || (await page.locator("table.data tr").count()) < 500) fail("the page of C++ checks is incomplete");
+        if ((await page.locator("ul.checks li").count()) < 500) fail("the page of C++ checks is incomplete");
+        if (/must be rejected|series\)|cpp_[a-z]/.test(await page.textContent(".content"))) fail("the page of C++ checks shows internal notes");
         console.log("  [platform] docs pages and theme toggle (Chromium): PASSED");
 
         // Playground: the theme carries over; the hello example runs.
-        await page.click("text=Playground");
+        await page.click(".site-nav >> text=Playground");
         await page.waitForFunction(() => document.documentElement.dataset.ready === "1", null, { timeout: 20000 });
         if ((await page.getAttribute("html", "data-theme")) !== "dark") fail("theme did not carry over to the playground");
         const pgFonts = await fontsLoaded();
@@ -217,18 +223,20 @@ export async function runPlatformTests() {
             await page.waitForFunction((src) => new RegExp(src).test(document.getElementById("output-status").textContent), re.source, { timeout: 30000 });
             return { out: await page.textContent("#output"), status: await status() };
         };
-        const example = async (title) => {
-            await page.click(`#examples-list >> text=${title}`);
-            await page.waitForFunction((t) => document.querySelector("#examples-list .item.active")?.textContent === t, title);
-        };
+        const setFlags = (flags) => setBuildFlags(page, flags);
+        const example = (title) => loadSample(page, title);
+        if (/example/i.test(await page.textContent("body"))) fail("the playground still offers examples");
+        if (await page.isVisible(".pg-files")) fail("the file panel starts open");
         let r = await runAndWait();
         if (!r.out.includes("hello, world") || r.status !== "exited with code 0") fail(`hello: ${JSON.stringify(r)}`);
-        if (!/out\.wasm \d/.test(await page.textContent("#status"))) fail("status bar has no out.wasm size");
+        if (await page.isVisible(".pg-tabs")) fail("the result tabs show with only the output");
+        await page.hover("#output-status");
+        if (!(await page.isVisible("#run-info")) || !/compile \d+ ms\nrun \d+ ms\nout\.wasm \d/.test(await page.textContent("#run-info"))) fail(`run details: ${await page.textContent("#run-info")}`);
 
         // Interactive input: the program waits, the user types into the terminal, output continues.
         // The service worker answers the program's requests for input, so wait until it controls the page.
         await page.waitForFunction(() => navigator.serviceWorker.controller !== null, null, { timeout: 30000 });
-        const waitForInput = () => page.waitForFunction(() => /waiting for input/.test(document.getElementById("output-status").textContent), null, { timeout: 15000 });
+        const waitForInput = () => page.waitForFunction(() => /Type a line/.test(document.getElementById("output-status").textContent), null, { timeout: 15000 });
         await example("Reading input");
         await page.click("#btn-run");
         await waitForInput();
@@ -277,7 +285,7 @@ export async function runPlatformTests() {
         // The bouncing ball keeps running until Stop; its canvas has drawn pixels.
         await example("Bouncing ball");
         await page.click("#btn-run");
-        await page.waitForSelector("#btn-stop:not([hidden])", { timeout: 15000 });
+        await page.waitForSelector("#btn-run[data-state=stop]", { timeout: 15000 });
         // The worker owns the canvas, so the page cannot read it; decode a screenshot instead.
         await page.waitForTimeout(300);
         const shot = (await page.locator("#canvas").screenshot()).toString("base64");
@@ -297,48 +305,54 @@ export async function runPlatformTests() {
             return { w: img.width, h: img.height, dark, light };
         }, shot);
         if (drawn.dark < 100 || drawn.light < drawn.w * drawn.h / 2) fail(`bouncing ball canvas: ${JSON.stringify(drawn)}`);
-        await page.click("#btn-stop");
+        await page.click("#btn-run");
         await page.waitForFunction(() => document.getElementById("output-status").textContent === "stopped");
 
         // A drawing program that never returns from main runs in the worker too, so Stop ends it.
         await setSource("#include <wasm_gfx.h>\nint main(void) {\n    gfx_init(64, 64);\n    for (;;) {}\n}\n");
         await page.click("#btn-run");
-        await page.waitForSelector("#btn-stop:not([hidden])", { timeout: 15000 });
+        await page.waitForSelector("#btn-run[data-state=stop]", { timeout: 15000 });
         await page.waitForTimeout(200);
-        await page.click("#btn-stop");
+        await page.click("#btn-run");
         await page.waitForFunction(() => document.getElementById("output-status").textContent === "stopped");
 
         // The WebGPU example either draws or reports that WebGPU is missing (headless CI has no GPU).
         await example("A WebGPU triangle");
         await page.click("#btn-run");
         await page.waitForFunction(() => /WebGPU device ready|not available/.test(document.getElementById("output").textContent), null, { timeout: 20000 });
-        if (!(await page.isHidden("#btn-stop"))) await page.click("#btn-stop");
-        console.log("  [platform] examples: hello, stdin, structs, SIMD, stb_image, frame loop, WebGPU: PASSED");
+        if (await page.isVisible("#btn-run[data-state=stop]")) await page.click("#btn-run");
+        console.log("  [platform] programs: hello, stdin, structs, SIMD, stb_image, frame loop, WebGPU: PASSED");
 
         // A compile error shows in Diagnostics and in the editor gutter.
         await example("Hello world");
         await setSource("int main(void) {\n    return 0\n}\n");
         r = await runAndWait();
-        if (!r.status.startsWith("compile failed")) fail(`syntax error not reported: ${JSON.stringify(r)}`);
-        if (!/Diagnostics \([1-9]/.test(await page.textContent("#tab-diags"))) fail("Diagnostics tab count did not update");
+        if (!r.status.startsWith("Build failed")) fail(`syntax error not reported: ${JSON.stringify(r)}`);
+        if (!/^[1-9]/.test(await page.textContent("#diags-count"))) fail("Diagnostics tab count did not update");
         if ((await page.locator("#editor .cm-lint-marker-error").count()) < 1) fail("no error marker in the editor gutter");
         await page.click("#diags button");
+
+        // The fix it suggests can be applied: the program then compiles, and the Diagnostics tab goes.
+        await page.click("#diags >> text=Apply fix");
+        await page.waitForFunction(() => /exited with code 0/.test(document.getElementById("output-status").textContent), null, { timeout: 15000 });
+        if (!(await page.textContent("#editor .cm-content")).includes("return 0;")) fail("Apply fix did not insert the semicolon");
+        if (await page.isVisible("#tab-diags")) fail("the Diagnostics tab shows without diagnostics");
 
         // A program that never ends runs in a worker and can be stopped.
         await setSource("int main(void) {\n    for (;;) {}\n}\n");
         await page.click("#btn-run");
-        await page.waitForSelector("#btn-stop:not([hidden])", { timeout: 15000 });
-        await page.click("#btn-stop");
+        await page.waitForSelector("#btn-run[data-state=stop]", { timeout: 15000 });
+        await page.click("#btn-run");
         await page.waitForFunction(() => document.getElementById("output-status").textContent === "stopped");
 
         // -g shows the Memory tab.
         await setSource('#include <stdio.h>\nint main(void) {\n    puts("mem");\n    return 3;\n}\n');
-        await page.fill("#flags", "-std=c17 -g");
+        await setFlags("-std=c17 -g");
         r = await runAndWait();
         if (r.status !== "exited with code 3") fail(`-g run: ${JSON.stringify(r)}`);
         if (await page.isHidden("#tab-memory")) fail("-g did not show the Memory tab");
         await page.click("#tab-memory");
-        if (!(await page.textContent("#memory")).includes("stack pointer 0x")) fail("Memory tab has no stack pointer");
+        if (!(await page.textContent("#memory")).includes("stack 64 KB")) fail("Memory tab has no stack size");
 
         // After a trap it shows the variables of the running functions, and an address leads to the bytes.
         await setSource('int total = 41;\nstatic int inner(int *p) {\n    int copy = *p;\n    int *at = &copy;\n    __builtin_trap();\n    return *at;\n}\nint main(void) {\n    int outer = 7;\n    total++;\n    return inner(&outer) + total;\n}\n');
@@ -352,10 +366,11 @@ export async function runPlatformTests() {
         console.log("  [platform] diagnostics, Stop for endless loops, -g memory view: PASSED");
 
         // The project as a mini IDE: folders, several modules, tabs, new/rename/delete, zip out and in.
-        await page.fill("#flags", "-std=c17");
+        await setFlags("-std=c17");
         await example("Modules and folders");
         r = await runAndWait();
         if (!r.out.includes("perimeter 20.0, longest side 5.0")) fail(`modules example: ${JSON.stringify(r)}`);
+        await page.click("#btn-files");
         const treeText = await page.textContent("#file-list");
         for (const name of ["geom", "util", "vec.c", "stats.h", "main.c"]) if (!treeText.includes(name)) fail(`file tree lacks ${name}: ${treeText}`);
         // Syntax highlighting: keywords and strings get CodeMirror's highlight classes.
@@ -365,7 +380,7 @@ export async function runPlatformTests() {
         await page.click('#file-list button[title="geom/vec.c"]');
         await setSource('#include "vec.h"\ndouble vec2_dist(vec2 a, vec2 b) { return a.x - b.x + undefined_name; }\n');
         r = await runAndWait();
-        if (!r.status.startsWith("compile failed")) fail(`error in geom/vec.c not reported: ${JSON.stringify(r)}`);
+        if (!r.status.startsWith("Build failed")) fail(`error in geom/vec.c not reported: ${JSON.stringify(r)}`);
         if (!(await page.textContent("#diags")).includes("geom/vec.c:2:")) fail(`diagnostic lacks the folder path: ${await page.textContent("#diags")}`);
         if ((await page.locator('#file-list button[title="geom/vec.c"][data-problem="error"]').count()) !== 1) fail("geom/vec.c is not marked in the tree");
         await page.click('#editor-tabs button[title="main.c"]');
@@ -375,18 +390,20 @@ export async function runPlatformTests() {
 
         // New file in a folder (a prompt), then rename it, then delete it.
         promptAnswers.push("util/extra.c");
+        await page.click("#btn-new");
         await page.click("#btn-new-file");
         await page.waitForSelector('#editor-tabs button[title="util/extra.c"]');
         await setSource('int extra(void) { return 7; }\n');
         promptAnswers.push("util/more.c");
-        await page.locator('#file-list .item:has(button[title="util/extra.c"]) .act[aria-label^="Rename"]').dispatchEvent("click");
+        await page.locator('#file-list .item:has(button[title="util/extra.c"]) .act').click();
+        await page.click("#row-menu >> text=Rename or move");
         await page.waitForSelector('#file-list button[title="util/more.c"]');
         if ((await page.locator('#editor-tabs button[title="util/more.c"]').count()) !== 1) fail("renaming did not update the tab");
         r = await runAndWait();
         if (!r.out.includes("perimeter 20.0")) fail(`modules example after edits: ${JSON.stringify(r)}`);
 
         // Download the project as a .zip and check its contents.
-        const [zipDownload] = await Promise.all([page.waitForEvent("download"), page.click("#btn-download")]);
+        const [zipDownload] = await Promise.all([page.waitForEvent("download"), openMenu(page, "#btn-project", "#btn-download")]);
         const zipPath = path.join(ROOT, "build", "test_out", "project.zip");
         fs.mkdirSync(path.dirname(zipPath), { recursive: true });
         await zipDownload.saveAs(zipPath);
@@ -394,7 +411,8 @@ export async function runPlatformTests() {
         for (const name of ["main.c", "geom/vec.c", "geom/vec.h", "util/stats.c", "util/more.c"]) if (!zipped[name]) fail(`downloaded zip lacks ${name}: ${Object.keys(zipped)}`);
         if (!new TextDecoder().decode(zipped["util/more.c"]).includes("return 7")) fail("downloaded zip has stale file contents");
 
-        await page.locator('#file-list .item:has(button[title="util/more.c"]) .act[aria-label^="Delete"]').dispatchEvent("click");
+        await page.locator('#file-list .item:has(button[title="util/more.c"]) .act').click();
+        await page.click("#row-menu >> text=Delete");
         await page.waitForFunction(() => !document.querySelector('#file-list button[title="util/more.c"]'));
 
         // Import a .zip project (with a top-level folder, as zipping a folder makes): it replaces the project.
@@ -430,14 +448,16 @@ export async function runPlatformTests() {
         if (!keyword) fail("the editor does not colour C++ keywords");
         await setSource("#include <iostream>\nint main() {\n    std::cout << missing;\n}\n");
         r = await runAndWait();
-        if (!r.status.startsWith("compile failed: 1 error") || !(await page.textContent("#diags")).includes("main.cpp:3:18")) fail(`error in a .cpp file: ${JSON.stringify(r)}`);
+        if (!r.status.startsWith("Build failed: 1 error") || !(await page.textContent("#diags")).includes("main.cpp:3:18")) fail(`error in a .cpp file: ${JSON.stringify(r)}`);
         // A project of C and C++ files: new files start with fitting text, and all of them are linked.
         promptAnswers.push("part.cpp");
+        await page.click("#btn-new");
         await page.click("#btn-new-file");
         await page.waitForSelector('#editor-tabs button[title="part.cpp"]');
         if (!(await page.textContent("#editor .cm-content")).includes("#include <iostream>")) fail("a new .cpp file has no starting text");
         await setSource('#include <iostream>\n#include <string>\nextern "C" int twice(int);\nvoid part() {\n    std::string name;\n    std::cin >> name;\n    std::cout << name << " " << twice(21) << "\\n";\n}\n');
         promptAnswers.push("util/twice.c");
+        await page.click("#btn-new");
         await page.click("#btn-new-file");
         await page.waitForSelector('#editor-tabs button[title="util/twice.c"]');
         await setSource("int twice(int class) { return class * 2; }\n");
@@ -453,20 +473,88 @@ export async function runPlatformTests() {
         // A program that overflows the compiler's stack gives an error, and the next one compiles.
         await setSource(`int main() { return ${"(".repeat(200000)}1${")".repeat(200000)}; }\n`);
         r = await runAndWait();
-        if (!r.status.startsWith("compile failed") || !r.out.includes("nested too deeply")) fail(`deeply nested program: ${JSON.stringify(r).slice(0, 500)}`);
+        if (!r.status.startsWith("Build failed") || !r.out.includes("nested too deeply")) fail(`deeply nested program: ${JSON.stringify(r).slice(0, 500)}`);
         await example("C++ classes");
         r = await runAndWait();
         if (!r.out.includes("total area 27.57")) fail(`C++ after a crash: ${JSON.stringify(r)}`);
         await example("Hello world");
         r = await runAndWait();
         if (!r.out.includes("hello, world")) fail(`C after C++: ${JSON.stringify(r)}`);
-        console.log("  [platform] C++ examples, compiler loaded on demand, C and C++ project: PASSED");
+        console.log("  [platform] C++ programs, compiler loaded on demand, C and C++ project: PASSED");
+
+        // Build options: the choices edit the flags, and the flags set the choices.
+        await setFlags("-std=c11 -msimd128 -DX=1");
+        await page.click("#btn-options");
+        const flags = () => page.inputValue("#flags");
+        if (!(await page.isChecked("#opt-simd")) || await page.isChecked("#opt-g") || !(await page.isChecked('input[name="std"][value="c11"]'))) fail("the build options do not follow the flags");
+        await page.check("#opt-g");
+        await page.check("#opt-trapv");
+        await page.uncheck("#opt-simd");
+        await page.check('input[name="std"][value="c23"]');
+        if ((await flags()) !== "-std=c23 -DX=1 -g -ftrapv") fail(`the build options gave ${await flags()}`);
+        await page.click("#btn-reset");
+        if ((await flags()) !== "-std=c17") fail(`reset gave ${await flags()}`);
+        await page.keyboard.press("Escape");
+
+        // C and C++ have a project each: switching keeps both, also over a reload.
+        await setSource('#include <stdio.h>\nint main(void) { puts("my C"); return 0; }\n');
+        await page.check('input[name="lang"][value="c++"]');
+        await page.waitForFunction(() => document.querySelector('#editor-tabs button[title="shapes.hpp"], #editor-tabs button[title="main.cpp"]'));
+        await openMenu(page, "#btn-project", "#btn-new-project");
+        await page.waitForFunction(() => document.querySelector("#editor .cm-content").textContent.includes("hello, world"));
+        await setSource('#include <iostream>\nint main() { std::cout << "my C++\\n"; }\n');
+        await page.check('input[name="lang"][value="c"]');
+        await page.waitForFunction(() => document.querySelector("#editor .cm-content").textContent.includes("my C"));
+        r = await runAndWait();
+        if (r.out !== "my C\n") fail(`the C project after switching: ${JSON.stringify(r)}`);
+        await page.check('input[name="lang"][value="c++"]');
+        await page.waitForSelector('#editor-tabs button[title="main.cpp"]');
+        await page.reload();
+        await page.waitForFunction(() => document.documentElement.dataset.ready === "1", null, { timeout: 30000 });
+        r = await runAndWait();
+        if (r.out !== "my C++\n") fail(`the C++ project after a reload: ${JSON.stringify(r)}`);
+        await page.check('input[name="lang"][value="c"]');
+        await page.waitForSelector('#editor-tabs button[title="main.c"]');
+
+        // Export as HTML: the file runs on its own.
+        const [htmlDownload] = await Promise.all([page.waitForEvent("download"), openMenu(page, "#btn-project", "#btn-export")]);
+        const htmlPath = path.join(ROOT, "build", "test_out", "export.html");
+        await htmlDownload.saveAs(htmlPath);
+        const alone = await context.newPage();
+        await alone.goto(pathToFileURL(htmlPath).href);
+        await alone.waitForFunction(() => document.body.innerText.includes("my C"), null, { timeout: 15000 });
+        await alone.close();
+        console.log("  [platform] build options, separate C and C++ projects, HTML export: PASSED");
+
+        // A project from before C++ had its own folder moves there whole.
+        const older = await browser.newContext();
+        const oldPage = await older.newPage();
+        await oldPage.goto(url);
+        await oldPage.evaluate(async () => {
+            localStorage.setItem("wasmicc-playground", JSON.stringify({ flags: "-std=c++17", tabs: ["main.cpp"], active: "main.cpp", example: "x", layout: "side" }));
+            const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle("wasmicc_project", { create: true });
+            const w = await (await dir.getFileHandle("main.cpp", { create: true })).createWritable();
+            await w.write("int main() { return 6; }\n");
+            await w.close();
+        });
+        await oldPage.goto(url + "playground/");
+        await oldPage.waitForFunction(() => document.documentElement.dataset.ready === "1", null, { timeout: 30000 });
+        if (!(await oldPage.isChecked('input[name="lang"][value="c++"]')) || !(await oldPage.textContent("#editor .cm-content")).includes("return 6;")) fail("an older C++ project did not move to the C++ side");
+        await oldPage.check('input[name="lang"][value="c"]');
+        await oldPage.waitForSelector('#editor-tabs button[title="main.c"]');
+        await older.close();
+        console.log("  [platform] an older C++ project is kept: PASSED");
 
         // Layout: the output moves below the editor and back; the file panel hides and shows (button and Ctrl+B).
         const layout = () => page.getAttribute("#work", "data-layout");
         const box = (sel) => page.locator(sel).boundingBox();
-        await page.click("#btn-layout");
-        if ((await layout()) !== "bottom") fail("the layout button did not move the output below");
+        const setLayout = async (value) => {
+            await page.click("#btn-settings");
+            await page.check(`input[name="layout"][value="${value}"]`);
+            await page.keyboard.press("Escape");
+        };
+        await setLayout("bottom");
+        if ((await layout()) !== "bottom") fail("the layout setting did not move the output below");
         let [ed, res] = [await box(".pg-editor"), await box(".pg-results")];
         if (!(res.y >= ed.y + ed.height - 1 && Math.abs(res.x - ed.x) < 2)) fail(`output is not below the editor: ${JSON.stringify({ ed, res })}`);
         // Dragging the splitter changes the split.
@@ -477,10 +565,11 @@ export async function runPlatformTests() {
         await page.mouse.up();
         const grown = await box(".pg-results");
         if (!(grown.height > res.height + 40)) fail(`dragging the splitter did not resize the output: ${res.height} -> ${grown.height}`);
-        await page.click("#btn-layout");
-        if ((await layout()) !== "side") fail("the layout button did not move the output back beside the editor");
+        await setLayout("side");
+        if ((await layout()) !== "side") fail("the layout setting did not move the output back beside the editor");
         [ed, res] = [await box(".pg-editor"), await box(".pg-results")];
         if (!(res.x >= ed.x + ed.width - 1)) fail("output is not beside the editor");
+        if (!(await page.isVisible(".pg-files"))) await page.click("#btn-files");
         await page.click("#btn-files");
         if (await page.isVisible(".pg-files")) fail("the file panel did not hide");
         await page.click("#editor .cm-content");
@@ -492,8 +581,11 @@ export async function runPlatformTests() {
         console.log("  [platform] phones and small windows: menus slide in, pages fit, touch controls: PASSED");
 
         // Work offline, then reload with the network off and run.
+        await page.click("#btn-settings");
+        await page.check('.pg-settings input[name="theme"][value="system"]');
+        if ((await page.getAttribute("html", "data-theme")) !== "light") fail("the System theme does not follow the system");
         await page.click("#btn-offline");
-        await page.waitForFunction(() => document.getElementById("btn-offline").textContent === "Offline ready", null, { timeout: 30000 });
+        await page.waitForFunction(() => document.getElementById("btn-offline").textContent === "Saved for offline use", null, { timeout: 30000 });
         await context.setOffline(true);
         await page.reload({ waitUntil: "load" });
         await page.waitForFunction(() => document.documentElement.dataset.ready === "1", null, { timeout: 20000 });
@@ -518,6 +610,31 @@ export async function runPlatformTests() {
     }
 
     console.log("platform tests: ALL PASSED");
+}
+
+/** Opens a menu of the playground and picks an entry. */
+async function openMenu(page, button, entry) {
+    await page.click(button);
+    await page.click(entry);
+}
+
+/** Sets the compiler flags in the build options. */
+async function setBuildFlags(page, flags) {
+    await page.click("#btn-options");
+    if (!(await page.isVisible("#flags"))) await page.click("#raw summary");
+    await page.fill("#flags", flags);
+    await page.keyboard.press("Escape");
+}
+
+/** Opens a sample program in the playground by importing it as a .zip. */
+async function loadSample(page, title) {
+    const ex = EXAMPLES.find((e) => e.title === title);
+    const files = { ...ex.files };
+    for (const k of Object.keys(ex.fetch || {})) files[k] = fs.readFileSync(path.join(ROOT, "tests", "fixtures", k), "utf8");
+    const name = `${title.replace(/[^\w+ ]/g, "")} ${loadSample.count = (loadSample.count || 0) + 1}`;
+    await page.setInputFiles("#import-input", { name: `${name}.zip`, mimeType: "application/zip", buffer: Buffer.from(await createZip(files)) });
+    await page.waitForFunction((n) => document.querySelector(".project-name").textContent === n, name);
+    await setBuildFlags(page, ex.flags);
 }
 
 /** Checks the docs and the playground on phone, tablet and small desktop windows. */
@@ -545,29 +662,42 @@ async function checkSmallWindows(browser, url, pages) {
         await page.keyboard.press("Escape");
         await page.waitForSelector(".sidebar", { state: "hidden" });
         await page.click("#btn-menu");
+        await page.click('.sidebar summary:has-text("Use")');
         await page.click(".sidebar >> text=Command line");
         await page.waitForURL(/command-line\.html$/);
 
-        // Playground: the page fits the window, with the editor and the output both in view.
+        // Playground: the page fits the window, with the editor and the output both in view, or on a phone one at a time.
         await page.goto(url + "playground/");
         await page.waitForFunction(() => document.documentElement.dataset.ready === "1", null, { timeout: 30000 });
         await checkWidth("the playground");
         if (await shown(".pg-files")) fail(`the file panel starts open at ${size}`);
-        const [ed, res] = [await box("#editor"), await box(".pg-panels")];
+        const phone = width <= 600;
+        const ed = await box("#editor");
+        if (phone && await shown(".pg-panels")) fail(`the code and the output are not apart at ${size}`);
+        if (phone) await page.click("#view-output");
+        const res = await box(".pg-panels");
+        if (phone) await page.click("#view-code");
         if (ed.height < 100 || res.height < 60 || res.y + res.height > height + 1) fail(`editor or output does not fit ${size}: ${JSON.stringify({ ed, res })}`);
-        // The file panel slides over the editor; a click beside it or picking an example closes it.
+        // The file panel slides over the editor; a click beside it or picking a file closes it.
         await page.click("#btn-files");
         if (!(await shown(".pg-files")) || (await box("#editor")).width !== ed.width) fail(`the file panel does not open over the editor at ${size}`);
-        const act = page.locator('#file-list .act[aria-label^="Rename"]').first();
-        if (touch && !(await act.isVisible())) fail("the rename button needs a mouse to show");
+        const act = page.locator('#file-list .act').first();
+        if (touch && !(await act.isVisible())) fail("a file's menu button needs a mouse to show");
         await page.mouse.click(width - 5, height / 2);
         if (await shown(".pg-files")) fail(`a click beside the file panel does not close it at ${size}`);
         await page.click("#btn-files");
-        await page.click("#examples-list >> text=Structs and pointers");
-        await page.waitForFunction(() => document.querySelector("#examples-list .item.active")?.textContent === "Structs and pointers");
-        if (await shown(".pg-files")) fail(`picking an example does not close the file panel at ${size}`);
+        await page.click('#file-list button[title="main.c"]');
+        if (await shown(".pg-files")) fail(`picking a file does not close the file panel at ${size}`);
         await page.click("#btn-run");
         await page.waitForFunction(() => /exited with code 0/.test(document.getElementById("output-status").textContent), null, { timeout: 30000 });
+        if (phone && !(await shown("#output"))) fail("Run does not show the output on a phone");
+        // The menus fit the window.
+        for (const id of ["options", "settings"]) {
+            if (phone) { await page.click("#btn-more"); await page.click(`[data-open=${id}]`); } else await page.click(`#btn-${id}`);
+            const at = await box(`#${id}`);
+            if (at.x < 0 || at.y < 0 || at.x + at.width > width + 1 || at.y + at.height > height + 1) fail(`${id} does not fit ${size}: ${JSON.stringify(at)}`);
+            await page.keyboard.press("Escape");
+        }
         await context.close();
     }));
 }
@@ -596,7 +726,7 @@ async function checkWebGpuTriangle(chromium, url) {
             console.log("  [platform] WebGPU triangle on a GPU: SKIPPED (no WebGPU device)");
             return;
         }
-        await page.click("#examples-list >> text=A WebGPU triangle");
+        await loadSample(page, "A WebGPU triangle");
         await page.click("#btn-run");
         await page.waitForFunction(() => /WebGPU device ready|not available|trapped/.test(document.getElementById("output").textContent), null, { timeout: 30000 });
         const out = await page.textContent("#output");

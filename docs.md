@@ -204,8 +204,7 @@ file builds with `clang --target=wasm32`.
 
 The playground is a small IDE that runs in the browser. Write C or C++ in one file or across folders,
 press Ctrl+Enter, and it compiles and runs in the tab. Projects download and import as `.zip`
-files, and it works offline after the first visit. Its source is in `platform/playground/`;
-`node scripts/serve_site.mjs` serves it with these docs ([section 9](#the-playground)).
+files, and it works offline after the first visit.
 
 <!-- site-html: <a class="btn" href="playground/">Open the playground</a> -->
 
@@ -290,6 +289,7 @@ that names the flag. Exit status is 0 on success and non-zero on any error.
 
 ### Accepted flags
 
+<!-- rows -->
 | Flag | Meaning |
 | --- | --- |
 | `-c` | Compile only; write an object file. |
@@ -323,8 +323,7 @@ to it.
 `-fPIC`, `-fpic`, `-pipe`, `-ffreestanding`, `-fno-builtin`, `-fwrapv`, `-fno-exceptions`,
 `-fno-rtti`, `-march=`, `-mcpu=` and similar code-generation flags.
 
-Note that `-w`, `-Werror` and `-pedantic` do **not** change which diagnostics are shown or whether
-warnings fail the build.
+> `-w`, `-Werror` and `-pedantic` do not change which diagnostics are shown or whether warnings fail the build.
 
 ### Refused
 
@@ -348,17 +347,8 @@ takes precedence over one in a library. The linker removes every function and ob
 
 ## 4. Language support
 
-Status comes from the feature suite, `tests/features/feature_tests.mjs`. Each check compiles a small program
-with wasmicc and with Clang (`zig cc` / `zig c++`) and compares the output. A check is:
-
-- **supported** — the outputs must match;
-- **limitation** — known not to work (the note says why); the suite fails if it starts working, so
-  this list stays accurate;
-- **difference** — a deliberate, documented difference from Clang;
-- **reject** — must be refused with an error.
-
-The full list, with notes, is in `tests/features/corpus/feature_corpus_c.mjs`, `tests/features/corpus/feature_corpus_cpp.mjs` and
-`tests/features/corpus/feature_corpus_cli.mjs`. Run `node tests/features/feature_tests.mjs` to see it.
+Each feature below is checked by a small program that must print the same output with wasmicc as with Clang.
+The programs are in `tests/features/corpus/`.
 
 ### C
 
@@ -418,6 +408,7 @@ node platform/host_abi/wasmicc_run.mjs app.wasm
 
 ### Not supported
 
+<!-- rows -->
 | Feature | What happens |
 | :--- | :--- |
 | Exceptions (`try`, `catch`, `throw`, `<stdexcept>`) | An error. The library prints a message and stops the program where the standard says it throws. |
@@ -430,10 +421,7 @@ node platform/host_abi/wasmicc_run.mjs app.wasm
 
 Each gives one error that names the feature, however often the program uses it.
 
-<!-- site-html: <p>The page <a href="cpp-checks.html">C++ checks</a> lists every check with its result.</p> -->
-
-`node scripts/gen_cpp_limitations.mjs` writes the table of every C++ check to `build/dist/cpp_limitations.md`.
-The web version of these docs has it as a page of its own.
+<!-- site-html: <p><a href="cpp-checks.html">C++ checks</a> lists every program that is checked.</p> -->
 
 ### Language
 
@@ -636,6 +624,7 @@ Plain C headers for what a program needs from its surroundings. They are part of
 download, add nothing to a program that does not include them, and declare WebAssembly imports
 that the host provides ([section 10](#10-host-abi)).
 
+<!-- rows -->
 | Header | Covers |
 | --- | --- |
 | `wasm_mem.h` | Memory size and growth, heap and stack bounds. |
@@ -781,7 +770,7 @@ frame callbacks; it does not include the GPU hosts or `wasm_js.h`.
 ### The playground
 
 `platform/playground/` is the editor in the browser, and a worked example of the API above. It
-compiles C and C++. `wasmicc++.wasm` is downloaded the first time a project with a C++ file is compiled, so C
+compiles C and C++. `wasmicc++.wasm` is downloaded the first time C++ is used, so C
 projects never load it.
 
 - The editor is [CodeMirror 6](https://codemirror.net/) (MIT) with its C and C++ modes: syntax colours,
@@ -790,29 +779,34 @@ projects never load it.
   `node scripts/vendor_codemirror.mjs`, with every bundled package's license next to it, so the
   page loads nothing from other sites. The bundle is about 135 KB gzipped and only the playground
   loads it.
+- The switch at the top picks C or C++. Each has a project of its own, which starts as a hello world
+  program and is kept when you switch.
 - A project is a tree of files and folders, kept in the browser's private file system. Every `.c`
   and `.cpp` file in every folder is compiled and linked together, each in its own language. `#include "x.h"` looks next to the
   including file first, then from the project folder (`-I /project`), so `#include "lib/x.h"`
   works from anywhere.
-- Files open in tabs. Files and folders can be created, renamed or moved (rename to a new path),
-  deleted, and downloaded one at a time. Files with errors or warnings are marked in the tree and
-  the tabs.
-- Download (↓ at the top of the file list) saves the whole project as a `.zip`. Import (↑) adds
-  files, or replaces the project with a `.zip`. Dropping files, a folder or a `.zip` on the file
-  list or the editor does the same. "Open folder" (Chromium only) replaces the project with a local
-  folder. Imports keep text files only and skip hidden folders, `node_modules` and `build`.
-- The flags box takes any `wasmicc` flags.
+- Files open in tabs. The file panel opens with the button at the top left or Ctrl+B. The menu beside a
+  file or folder renames, moves, downloads or deletes it. Files with errors or warnings are marked in
+  the tree and the tabs.
+- The project menu starts a new project, imports files or a `.zip`, opens a local folder (Chromium
+  only), downloads the project as a `.zip`, and exports the program as one HTML file. A `.zip` or a
+  folder replaces the project. Dropping files, a folder or a `.zip` on the file list or the editor
+  imports them too. Imports keep text files only and skip hidden folders, `node_modules` and `build`.
+- Build options sets the language standard, the safety checks of `-g`, `-ftrapv` and `-msimd128`, or
+  takes any `wasmicc` flags as text.
 - Output is a terminal, as on the command line: when the program reads input it waits, and you
   type into the Output panel. Enter sends the line, Ctrl+D ends input (`EOF`) and Ctrl+C stops
   the program. Pasting several lines sends each one. `stdout` is flushed before every read, so a
   prompt printed without a newline shows before the program waits.
-- The other panels: Diagnostics (click one to jump to it), Canvas (shown when the program draws)
-  and Memory (shown with `-g`: memory size, stack pointer and a hex view after the run).
-- The results sit beside the editor or below it (the button at the right of the results bar). Drag
-  the line between them to resize; double-click it to reset. The file panel hides with the button
-  at the top left or Ctrl+B. The layout is remembered.
-- In a window up to 900 pixels wide the file panel starts closed and slides over the editor, and the
-  results sit below the editor, or beside it when the window is also short, like a phone on its side.
+- The other panels appear when there is something to show: Diagnostics (with a button for the fixes the
+  editor can make), Canvas (when the program draws) and Memory (with `-g`). The line under the output
+  gives the exit code; hover or press it for the compile time, the run time and the size.
+- Settings has the theme, the place of the output (beside or below the editor), hot reload (compile and
+  run again after each edit) and saving everything for offline use. Drag the line between the editor
+  and the output to resize them; double-click it to reset.
+- In a window up to 900 pixels wide the file panel slides over the editor, and the output sits below the
+  editor, or beside it when the window is also short. Up to 600 pixels wide, two tabs switch between the
+  code and the output.
 - Every program runs in a Web Worker, so the page never freezes and Stop ends a program that
   never returns. Programs that draw get the canvas as an `OffscreenCanvas`.
 - A program in a worker cannot receive messages while it runs, so it cannot simply wait for a
@@ -820,19 +814,15 @@ projects never load it.
   playground's service worker (`sw.js`) holds open until you press Enter. This needs no special
   server headers, so it works on GitHub Pages. Until the service worker has started (the first
   seconds of a first visit) a program reads an empty input.
-- Hot reload recompiles and reruns a moment after each edit. "Work offline", in the status bar,
-  caches the compiler, every pack and the examples; the C compiler and the packs C needs are also
-  cached on the first visit, and the C++ compiler when it is first used.
-- Examples: hello world, reading input, structs and pointers, modules and folders, a bouncing ball
-  (`wasm_gfx.h`), decoding a PNG with the unmodified `stb_image.h`, a SIMD loop (`-msimd128`),
-  a WebGPU triangle (`-lwebgpu`), and three in C++: classes, containers and templates.
+- The C compiler and the packs C needs are cached on the first visit, and the C++ compiler when it is
+  first used. "Save for offline use" caches both compilers and every pack.
 
 ### The site
 
 `node scripts/build_site.mjs` builds the docs site and the playground into `build/site/`:
 
 ```
-index.html, <section>.html   this file, one page per section, and the table of C++ checks
+index.html, <section>.html   this file, one page per section, and the list of C++ checks
 assets/                      site.css, theme.js, highlight.mjs, fonts/
 playground/                  the playground
 wasmicc/                     the npm package's dist/ folder: compiler, packs, host files
@@ -907,8 +897,8 @@ bindings crate over the four groups.
   Clang uses.
 - Generated WebAssembly uses only: the 1.0 core, sign-extension, non-trapping float-to-int, bulk
   memory and mutable globals. SIMD only with `-msimd128`.
-- Known differences: 64-bit `long double`; flags accepted without effect (section 3); `math.h`
-  accuracy (section 6).
+- Known differences: 64-bit `long double`; [flags accepted without effect](#accepted-no-effect); `math.h`
+  accuracy ([section 6](#6-c-library)).
 
 ---
 
@@ -950,6 +940,7 @@ harness fails when either average is above 5.
 
 Source layout:
 
+<!-- rows -->
 | Path | Contents |
 | --- | --- |
 | `core/` | Shared by C and C++: source and diagnostics, preprocessor, lowering, WebAssembly writer, linker, driver. No OS calls. |

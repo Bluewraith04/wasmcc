@@ -8,7 +8,8 @@
 //   <!-- lead -->          the next paragraph is a large lead line
 //   <!-- rows -->          the next table is shown as rows without a header
 //   <!-- cards -->         the next list is shown as cards ("`name` — text")
-//   <!-- features -->      the next list is shown as a grid ("**Title.** text")
+//   <!-- features -->      the next list is shown as rows ("**Title.** text")
+//   <!-- checks -->        the next list is shown as plain lines
 //   <!-- pipeline -->      the next code block ("a -> b -> c") is shown as boxes
 //   <!-- site-html: ... --> raw HTML that only the site shows
 import fs from "node:fs";
@@ -16,12 +17,21 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { ROOT } from "./paths.mjs";
 import { buildNpm } from "./build_npm.mjs";
-import { cppChecks } from "./gen_cpp_limitations.mjs";
+import { cppChecksPage } from "./gen_cpp_limitations.mjs";
 import { highlight, escapeHtml } from "../platform/site/highlight.mjs";
 
 const OUT = path.join(ROOT, "build", "site");
 const SITE_SRC = path.join(ROOT, "platform", "site");
 const PLAYGROUND_SRC = path.join(ROOT, "platform", "playground");
+
+/** The page list: every page by title, in reading order. */
+const GROUPS = [
+    ["Start", ["Overview", "Getting started"]],
+    ["Use", ["Command line", "Using it from a web page", "Debugging"]],
+    ["Language", ["Language support", "C++ support", "C library", "Environment headers", "Power pack: SIMD and GPU"]],
+    ["Reference", ["Host ABI", "Compatibility with GCC and Clang", "Sizes and speed", "Known limitations", "C++ checks"]],
+    ["Contribute", ["Building and testing"]],
+];
 
 /** GitHub's heading anchor: lowercase, punctuation dropped, spaces to hyphens. */
 function githubSlug(text) {
@@ -34,7 +44,7 @@ function inline(text, ctx) {
         if (i % 2 === 1) return `<code>${escapeHtml(part.replace(/^`+|`+$/g, ""))}</code>`;
         let s = escapeHtml(part);
         s = s.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
-        s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, label, href) => `<a href="${ctx.href(href)}">${label}</a>`);
+        s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, label, href) => `<a href="${ctx.href(href)}">${/^section \d+$/.test(label) ? ctx.title(href) : label}</a>`);
         return s;
     }).join("");
 }
@@ -116,6 +126,11 @@ function renderList(block, ctx) {
     return `<${tag}>${lis.join("")}</${tag}>`;
 }
 
+/** Two columns: a term and its text. */
+function renderPairs(pairs) {
+    return `<dl class="rows">${pairs.map(([t, d]) => `<div><dt>${t}</dt><dd>${d}</dd></div>`).join("")}</dl>`;
+}
+
 function renderBlock(block, directive, ctx) {
     switch (block.type) {
         case "html": return block.html;
@@ -124,7 +139,7 @@ function renderBlock(block, directive, ctx) {
         case "quote": return `<blockquote class="callout"><p>${inline(block.text, ctx)}</p></blockquote>`;
         case "table":
             if (directive === "rows") {
-                return `<ul class="rows">${block.rows.map((r) => `<li><b>${inline(r[0], ctx)}</b><span>${inline(r.slice(1).join(" "), ctx)}</span></li>`).join("")}</ul>`;
+                return renderPairs(block.rows.map((r) => [inline(r[0], ctx), inline(r.slice(1).join(" "), ctx)]));
             }
             return `<div class="table-wrap"><table class="data"><thead><tr>${block.head.map((h) => `<th>${inline(h, ctx)}</th>`).join("")}</tr></thead><tbody>${
                 block.rows.map((r) => `<tr>${r.map((c) => `<td>${inline(c, ctx)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
@@ -137,18 +152,19 @@ function renderBlock(block, directive, ctx) {
                 }).join("")}</div>`;
             }
             if (directive === "features") {
-                return `<div class="features">${listItems(block.lines).map((it) => {
+                return renderPairs(listItems(block.lines).map((it) => {
                     const m = it.text.match(/^\*\*(.+?)\.?\*\*\s*([\s\S]*)$/);
                     if (!m) throw new Error(`features item must start with **Title.**: ${it.text}`);
-                    return `<div><h3>${inline(m[1], ctx)}</h3><p>${inline(m[2], ctx)}</p></div>`;
-                }).join("")}</div>`;
+                    return [inline(m[1], ctx), inline(m[2], ctx)];
+                }));
             }
+            if (directive === "checks") return `<ul class="checks">${listItems(block.lines).map((it) => `<li>${inline(it.text, ctx)}</li>`).join("")}</ul>`;
             return renderList(block, ctx);
         case "code":
             if (directive === "pipeline") {
                 const parts = block.text.trim().split(/\s*->\s*/);
                 return `<div class="pipeline">${parts.map((p, i) => {
-                    const cls = i === 0 ? " first" : /\.wasm$/.test(p) ? " out" : i === parts.length - 1 ? " host" : "";
+                    const cls = /\.wasm$/.test(p) ? " out" : "";
                     return `${i ? '<span class="arrow" aria-hidden="true">→</span>' : ""}<span class="box${cls}">${escapeHtml(p)}</span>`;
                 }).join("")}</div>`;
             }
@@ -157,6 +173,8 @@ function renderBlock(block, directive, ctx) {
     }
 }
 
+const CLOSE = '<svg width="16" height="16" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8"/></svg>';
+const CARET = '<span class="caret" aria-hidden="true">▶</span>';
 const MENU = '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 4.5h14M2 9h14M2 13.5h14"/></svg>';
 const SUN = '<svg class="theme-sun" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="3.2"/><path d="M8 1v1.8M8 13.2V15M1 8h1.8M13.2 8H15M3 3l1.3 1.3M11.7 11.7L13 13M13 3l-1.3 1.3M4.3 11.7L3 13"/></svg>';
 const MOON = '<svg class="theme-moon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M13.5 10.2A5.8 5.8 0 0 1 5.8 2.5a5.8 5.8 0 1 0 7.7 7.7z"/></svg>';
@@ -164,15 +182,19 @@ const MOON = '<svg class="theme-moon" width="16" height="16" viewBox="0 0 16 16"
 /** The inline <head> script that applies the saved or system theme before first paint. */
 export const THEME_BOOT = `<script>try{document.documentElement.dataset.theme=localStorage.getItem("wasmicc-theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch(e){}</script>`;
 
+/** The light, dark or system choice; theme.js makes it work. */
+const THEME_CHOICE = `<fieldset class="seg"><legend class="sr-only">Theme</legend>${["Light", "Dark", "System"].map((n) => `<label><input type="radio" name="theme" value="${n.toLowerCase()}"><span>${n}</span></label>`).join("")}</fieldset>`;
+
 function pageHtml({ title, pages, page, body }) {
-    const side = pages.map((p) => {
-        const cur = p === page;
-        const sub = cur && p.subs.length
-            ? `<div class="sub">${p.subs.map((s) => `<a href="#${s.id}">${escapeHtml(s.title)}</a>`).join("")}</div>` : "";
-        return `<a href="${p.file}"${cur ? ' class="current" aria-current="page"' : ""}>${escapeHtml(p.title)}</a>${sub}`;
+    const link = (p) => `<a href="${p.file}"${p === page ? ' class="current" aria-current="page"' : ""}>${escapeHtml(p.title)}</a>`;
+    const side = GROUPS.map(([name, titles]) => {
+        const inGroup = titles.map((x) => pages.find((p) => p.title === x));
+        return `<details${inGroup.includes(page) ? " open" : ""}><summary>${name}${CARET}</summary>${inGroup.map(link).join("")}</details>`;
     }).join("\n        ");
+    const toc = page.subs.map((s) => `<a href="#${s.id}">${escapeHtml(s.title)}</a>`).join("");
+    const inlineToc = toc && page.file !== "index.html" ? `<details class="toc-inline"><summary>On this page${CARET}</summary>${toc}</details>\n` : "";
     const idx = pages.indexOf(page);
-    const prev = pages[idx - 1], next = pages[idx + 1];
+    const step = (p, cls, label) => (p ? `<a class="${cls}" href="${p.file}"><span>${label}</span><b>${escapeHtml(p.title)}</b></a>` : "");
     return `<!doctype html>
 <html lang="en">
 <head>
@@ -187,31 +209,30 @@ function pageHtml({ title, pages, page, body }) {
 <body>
   <header class="site-header">
     <div class="inner">
-      <button type="button" class="icon-btn" id="btn-menu" aria-label="Pages" aria-expanded="false" aria-controls="pages">${MENU}</button>
       <a class="logo" href="index.html">wasmicc<span>_</span></a>
       <nav class="site-nav" aria-label="Site">
-        <a href="index.html" aria-current="page">Docs</a>
+        <a class="nav-docs" href="index.html" aria-current="page">Docs</a>
         <a href="playground/">Playground</a>
         <button type="button" class="icon-btn" data-theme-toggle aria-label="Switch theme">${SUN}${MOON}</button>
+        <button type="button" class="icon-btn" id="btn-menu" aria-label="Docs menu" aria-expanded="false" aria-controls="pages">${MENU}</button>
       </nav>
     </div>
   </header>
   <div class="layout">
     <div class="backdrop"></div>
     <aside class="sidebar" id="pages">
+      <div class="menu-head"><a class="logo" href="index.html">wasmicc<span>_</span></a><button type="button" class="icon-btn" id="btn-menu-close" aria-label="Close menu">${CLOSE}</button></div>
       <nav aria-label="Documentation">
         ${side}
       </nav>
+      <div class="menu-theme">${THEME_CHOICE}</div>
     </aside>
     <main class="content">
-${body}
-      <nav class="page-nav" aria-label="Pages">
-        <span>${prev ? `<a href="${prev.file}">← ${escapeHtml(prev.title)}</a>` : ""}</span>
-        <span>${next ? `<a href="${next.file}">${escapeHtml(next.title)} →</a>` : ""}</span>
-      </nav>
+${inlineToc}${body}
+      <nav class="page-nav" aria-label="Next and previous">${step(pages[idx - 1], "prev", "Previous")}${step(pages[idx + 1], "next", "Next")}</nav>
     </main>
+    ${toc ? `<aside class="toc" aria-label="On this page"><b>On this page</b>${toc}</aside>` : ""}
   </div>
-  <footer class="site-footer"><div class="inner">wasmicc is MIT licensed. These pages are generated from docs.md.</div></footer>
   <script src="assets/theme.js"></script>
 </body>
 </html>
@@ -250,8 +271,15 @@ export function renderDocs(markdown) {
         else cur.blocks.push(b);
     }
 
+    // The page list's order; every page is in it once.
+    const order = GROUPS.flatMap(([, titles]) => titles);
+    for (const p of pages) if (!order.includes(p.title)) throw new Error(`the page "${p.title}" is not in GROUPS`);
+    for (const x of order) if (!pages.some((p) => p.title === x)) throw new Error(`GROUPS lists "${x}", which is not a page`);
+    pages.sort((a, b) => order.indexOf(a.title) - order.indexOf(b.title));
+
     for (const page of pages) {
         const ctx = {
+            title: (h) => escapeHtml(idPage.get(h.slice(1)).title),
             href(h) {
                 if (!h.startsWith("#")) return escapeHtml(h);
                 const id = h.slice(1);
@@ -320,7 +348,7 @@ function copyDir(src, dst, skip = () => false) {
 
 /** Builds build/site; needs build/dist from scripts/build_packs.mjs. */
 export function buildSite() {
-    const pages = renderDocs(`${fs.readFileSync(path.join(ROOT, "docs.md"), "utf8")}\n${cppChecks("##")}`);
+    const pages = renderDocs(`${fs.readFileSync(path.join(ROOT, "docs.md"), "utf8")}\n${cppChecksPage("##")}`);
     const { packageDir, version } = buildNpm({ pack: false });
 
     fs.rmSync(OUT, { recursive: true, force: true });
@@ -332,9 +360,6 @@ export function buildSite() {
     // The compiler, packs and host files: the same files the npm package ships.
     copyDir(path.join(packageDir, "dist"), path.join(OUT, "wasmicc"));
     copyDir(PLAYGROUND_SRC, path.join(OUT, "playground"));
-    // The stb_image example includes the real header; it is fetched only when that example opens.
-    fs.mkdirSync(path.join(OUT, "playground", "examples"), { recursive: true });
-    fs.copyFileSync(path.join(ROOT, "tests", "fixtures", "stb_image.h"), path.join(OUT, "playground", "examples", "stb_image.h"));
     // GitHub Pages: serve files as they are (no Jekyll processing).
     fs.writeFileSync(path.join(OUT, ".nojekyll"), "");
 

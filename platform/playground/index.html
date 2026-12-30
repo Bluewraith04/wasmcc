@@ -13,113 +13,135 @@
 </head>
 <body class="pg">
   <header class="pg-top">
-    <button id="btn-files" type="button" class="pg-btn pg-icon" aria-label="Show or hide the file panel" aria-pressed="true" title="Show or hide the file panel (Ctrl+B)">
-      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M6 2.5v11"/></svg>
+    <button id="btn-files" type="button" class="icon-btn" aria-label="Files" aria-pressed="false" title="Files (Ctrl+B)">
+      <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M6 2.5v11"/></svg>
     </button>
-    <a class="logo" href="../index.html">wasmicc<span>_</span></a>
-    <a class="pg-docs" href="../index.html">Docs</a>
-    <div class="pg-sep" aria-hidden="true"></div>
-    <input id="flags" type="text" aria-label="Compiler flags" spellcheck="false" autocomplete="off" value="-std=c17"
-           title="Compiler flags. -O levels are accepted but do nothing. Add -g for safety checks and the memory view.">
-    <div class="pg-grow"></div>
-    <button type="button" class="pg-btn pg-icon" data-theme-toggle aria-label="Switch theme">
-      <svg class="theme-sun" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="3.2"/><path d="M8 1v1.8M8 13.2V15M1 8h1.8M13.2 8H15M3 3l1.3 1.3M11.7 11.7L13 13M13 3l-1.3 1.3M4.3 11.7L3 13"/></svg>
-      <svg class="theme-moon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M13.5 10.2A5.8 5.8 0 0 1 5.8 2.5a5.8 5.8 0 1 0 7.7 7.7z"/></svg>
-    </button>
-    <button id="btn-run" type="button" class="pg-run" title="Compile and run (Ctrl+Enter)">
-      <svg width="10" height="12" viewBox="0 0 10 12" aria-hidden="true"><path d="M1 1l8 5-8 5z" fill="currentColor"/></svg>Run <kbd>Ctrl+↵</kbd>
-    </button>
+    <a class="logo pg-wide" href="../index.html" title="Docs">wasmicc<span>_</span></a>
+    <button id="btn-project" type="button" class="pg-project pg-wide" popovertarget="project-menu"><span class="project-name"></span><svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 3.5l3 3 3-3"/></svg></button>
+    <fieldset class="seg pg-lang">
+      <legend class="sr-only">Language</legend>
+      <label><input type="radio" name="lang" value="c"><span>C</span></label>
+      <label><input type="radio" name="lang" value="c++"><span>C++</span></label>
+    </fieldset>
+    <div class="pg-top-end">
+      <button id="btn-options" type="button" class="icon-btn pg-wide" popovertarget="options" aria-label="Build options" title="Build options">
+        <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 4h7M12 4h2M2 12h3M8 12h6"/><circle cx="10.5" cy="4" r="1.5"/><circle cx="6.5" cy="12" r="1.5"/></svg>
+      </button>
+      <button id="btn-settings" type="button" class="icon-btn pg-wide" popovertarget="settings" aria-label="Settings" title="Settings">
+        <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1"/></svg>
+      </button>
+      <button id="btn-more" type="button" class="icon-btn pg-phone" popovertarget="project-menu" aria-label="More">
+        <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="13" cy="8" r="1.3"/></svg>
+      </button>
+      <button id="btn-run" type="button" class="pg-run" data-state="run" title="Compile and run (Ctrl+Enter)">
+        <svg class="play" width="10" height="12" viewBox="0 0 10 12" aria-hidden="true"><path d="M1 1l8 5-8 5z" fill="currentColor"/></svg>
+        <svg class="stop" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><rect x="1" y="1" width="8" height="8" rx="1" fill="currentColor"/></svg>
+        <span id="run-label">Run</span>
+      </button>
+    </div>
+    <div id="loading" class="pg-loading" hidden></div>
   </header>
 
+  <div class="pg-views pg-phone" role="tablist" aria-label="View">
+    <button id="view-code" type="button" role="tab" aria-selected="true">Code</button>
+    <button id="view-output" type="button" role="tab" aria-selected="false">Output<span id="view-badge" class="pg-count" hidden></span></button>
+  </div>
+
   <div class="pg-main">
-    <div id="files-backdrop" class="pg-backdrop"></div>
+    <div id="files-backdrop" class="pg-scrim"></div>
     <nav class="pg-files" aria-label="Files">
       <div class="pg-files-head">
-        <span>Files</span>
-        <span class="pg-files-actions">
-          <button id="btn-new-file" type="button" class="pg-ghost" aria-label="New file" title="New file">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M9 1.5H3.5v13h9V5z"/><path d="M9 1.5V5h3.5M8 7.5v4.5M5.75 9.75h4.5"/></svg>
-          </button>
-          <button id="btn-new-folder" type="button" class="pg-ghost" aria-label="New folder" title="New folder">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M1.5 3.5v9.5h13V5.5H7.5L6 3.5z"/><path d="M8 7.25v4M6 9.25h4"/></svg>
-          </button>
-          <button id="btn-import" type="button" class="pg-ghost" aria-label="Import files or a .zip" title="Import files or a .zip project (you can also drop them here)">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M8 10.5V2M4.75 5.25L8 2l3.25 3.25M2 10v4h12v-4"/></svg>
-          </button>
-          <button id="btn-download" type="button" class="pg-ghost" aria-label="Download the project as a .zip" title="Download the project as a .zip">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M8 2v8.5M4.75 7.25L8 10.5l3.25-3.25M2 10v4h12v-4"/></svg>
-          </button>
-          <button id="btn-open-dir" type="button" class="pg-ghost" aria-label="Open a local folder" title="Open a local folder as the project (Chromium only)">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M1.5 4.5v8h13v-6.5H7.5L6 4.5z"/></svg>
-          </button>
-        </span>
-      </div>
-      <div id="file-list" class="pg-list pg-tree" role="tree" aria-label="Project files"></div>
-      <input id="import-input" type="file" multiple hidden>
-      <div class="pg-grow"></div>
-      <div class="pg-examples">
-        <div id="examples-list" class="pg-list pg-examples-list"></div>
-        <button id="btn-examples" type="button" class="pg-examples-toggle" aria-expanded="true" aria-controls="examples-list">
-          <span class="pg-caret" aria-hidden="true">▶</span>Examples
+        <span class="project-name"></span>
+        <button id="btn-new" type="button" class="icon-btn" popovertarget="new-menu" aria-label="New file or folder" title="New file or folder">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
         </button>
       </div>
+      <div id="file-list" class="pg-tree" role="tree" aria-label="Project files"></div>
+      <input id="import-input" type="file" multiple hidden>
     </nav>
 
-    <div id="work" class="pg-work">
-    <section class="pg-editor" aria-label="Editor">
-      <div id="editor-tabs" class="pg-etabs" role="tablist" aria-label="Open files"></div>
-      <div id="editor" class="editor"></div>
-      <p id="editor-empty" class="pg-editor-empty" hidden>No file open. Pick one from the file list, or make one with the new-file button.</p>
-    </section>
+    <div id="work" class="pg-work" data-view="code">
+      <section class="pg-editor" aria-label="Editor">
+        <div id="editor-tabs" class="pg-etabs" role="tablist" aria-label="Open files"></div>
+        <div id="editor" class="editor"></div>
+        <div id="editor-empty" class="pg-editor-empty" hidden><p>No file open.</p><button id="btn-empty-new" type="button" class="pg-btn">New file</button></div>
+      </section>
 
-    <div id="splitter" class="pg-splitter" role="separator" aria-label="Resize the output panel" tabindex="0"></div>
+      <div id="splitter" class="pg-splitter" role="separator" aria-label="Resize the output panel" tabindex="0"></div>
 
-    <section class="pg-results" aria-label="Results">
-      <div class="pg-tabs-bar">
-        <div class="pg-tabs" role="tablist">
+      <section class="pg-results" aria-label="Results">
+        <div class="pg-tabs" role="tablist" aria-label="Results">
           <button type="button" role="tab" id="tab-output" aria-controls="panel-output" aria-selected="true">Output</button>
-          <button type="button" role="tab" id="tab-diags" aria-controls="panel-diags" aria-selected="false">Diagnostics (0)</button>
+          <button type="button" role="tab" id="tab-diags" aria-controls="panel-diags" aria-selected="false" hidden>Diagnostics<span id="diags-count" class="pg-count"></span></button>
           <button type="button" role="tab" id="tab-canvas" aria-controls="panel-canvas" aria-selected="false" hidden>Canvas</button>
           <button type="button" role="tab" id="tab-memory" aria-controls="panel-memory" aria-selected="false" hidden>Memory</button>
         </div>
-        <div class="pg-grow"></div>
-        <button id="btn-stop" type="button" class="pg-small" hidden>Stop</button>
-        <button id="btn-hot" type="button" class="pg-small" aria-pressed="false" title="Recompile and rerun after every edit">Hot reload: off</button>
-        <button id="btn-layout" type="button" class="pg-ghost" aria-label="Move the output below the editor" title="Output beside or below the editor">
-          <svg class="lay-side" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M1.5 9.5h13"/></svg>
-          <svg class="lay-bottom" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M9.5 2.5v11"/></svg>
-        </button>
-      </div>
-      <div class="pg-panels">
-        <!-- The terminal: program output, with what you type echoed inline. Input is sent a line at a
-             time (Enter); Ctrl+D ends input; Ctrl+C stops the program. -->
-        <div id="panel-output" class="pg-panel pg-term-panel" role="tabpanel" aria-labelledby="tab-output">
-          <div id="terminal" class="pg-term"><span id="output" class="pg-output"></span><span id="term-input" class="pg-term-input" contenteditable="plaintext-only" spellcheck="false" autocapitalize="off" role="textbox" aria-label="Program input" hidden></span></div>
-          <div id="output-status" class="pg-output-status"></div>
+        <div class="pg-panels">
+          <!-- The terminal: program output, with what you type echoed inline. Input is sent a line at a
+               time (Enter); Ctrl+D ends input; Ctrl+C stops the program. -->
+          <div id="panel-output" class="pg-panel pg-term-panel" role="tabpanel" aria-labelledby="tab-output">
+            <p id="output-idle" class="pg-note">Press Run to compile and run.</p>
+            <div id="terminal" class="pg-term"><span id="output" class="pg-output"></span><span id="term-input" class="pg-term-input" contenteditable="plaintext-only" spellcheck="false" autocapitalize="off" role="textbox" aria-label="Program input" hidden></span></div>
+            <div class="pg-end"><button id="output-status" type="button" aria-describedby="run-info" aria-live="polite"></button><div id="run-info" class="pg-info" role="tooltip" hidden></div></div>
+          </div>
+          <div id="panel-diags" class="pg-panel" role="tabpanel" aria-labelledby="tab-diags" hidden><ul id="diags" class="pg-diags"></ul></div>
+          <div id="panel-canvas" class="pg-panel pg-canvas-panel" role="tabpanel" aria-labelledby="tab-canvas" hidden><div id="canvas-slot"></div></div>
+          <div id="panel-memory" class="pg-panel" role="tabpanel" aria-labelledby="tab-memory" hidden><div id="memory"></div></div>
         </div>
-        <div id="panel-diags" class="pg-panel" role="tabpanel" aria-labelledby="tab-diags" hidden>
-          <p class="pg-empty" id="diags-empty">No diagnostics.</p>
-          <ul id="diags" class="pg-diags"></ul>
-        </div>
-        <div id="panel-canvas" class="pg-panel pg-canvas-panel" role="tabpanel" aria-labelledby="tab-canvas" hidden>
-          <div id="canvas-slot"></div>
-          <p class="pg-hint">Click the canvas to give it keyboard focus.</p>
-        </div>
-        <div id="panel-memory" class="pg-panel" role="tabpanel" aria-labelledby="tab-memory" hidden>
-          <div id="memory"></div>
-        </div>
-      </div>
-    </section>
+      </section>
     </div>
   </div>
+  <div id="sheet-scrim" class="pg-scrim"></div>
 
-  <footer class="pg-status" aria-live="polite">
-    <span id="status" class="pg-status-items"><span>loading compiler…</span></span>
-    <span class="pg-status-right">
-      <span id="status-right"></span>
-      <button id="btn-offline" type="button" class="pg-status-btn" title="Save the compiler, every library and the examples so the playground works with no network">Work offline</button>
-    </span>
-  </footer>
+  <!-- Menus and panels: the browser opens and closes them (popover); app.mjs fills them in. -->
+  <div id="project-menu" class="pg-menu" popover role="menu" aria-label="Project">
+    <b class="project-name pg-phone"></b>
+    <button type="button" role="menuitem" class="pg-phone" data-open="options">Build options</button>
+    <button type="button" role="menuitem" class="pg-phone" data-open="settings">Settings</button>
+    <button id="btn-new-project" type="button" role="menuitem">New project</button>
+    <button id="btn-import" type="button" role="menuitem">Import files or a .zip</button>
+    <button id="btn-open-dir" type="button" role="menuitem">Open a folder</button>
+    <button id="btn-download" type="button" role="menuitem">Download as .zip</button>
+    <button id="btn-export" type="button" role="menuitem">Export as HTML</button>
+    <a role="menuitem" class="pg-phone" href="../index.html">Docs</a>
+  </div>
+  <div id="new-menu" class="pg-menu" popover role="menu" aria-label="New">
+    <button id="btn-new-file" type="button" role="menuitem">New file</button>
+    <button id="btn-new-folder" type="button" role="menuitem">New folder</button>
+  </div>
+  <div id="row-menu" class="pg-menu" popover role="menu" aria-label="File"></div>
+
+  <div id="options" class="pg-options" popover role="dialog" aria-labelledby="options-title">
+    <div class="pg-panel-head"><h2 id="options-title">Build options</h2>
+      <button type="button" class="icon-btn" popovertarget="options" popovertargetaction="hide" aria-label="Close"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8"/></svg></button></div>
+    <div><h3 id="std-title">C standard</h3><fieldset id="std" class="seg" aria-labelledby="std-title"></fieldset></div>
+    <div class="pg-switches">
+      <label><span><b>Safety checks</b><small>Stop with the line number on a null pointer, an out-of-bounds array or a stack overflow, and show the program's memory.</small></span><input type="checkbox" role="switch" id="opt-g"></label>
+      <label><span><b>Catch integer overflow</b></span><input type="checkbox" role="switch" id="opt-trapv"></label>
+      <label><span><b>SIMD instructions</b></span><input type="checkbox" role="switch" id="opt-simd"></label>
+    </div>
+    <details id="raw"><summary><span class="caret" aria-hidden="true">▶</span>Edit the flags directly</summary>
+      <input id="flags" type="text" aria-label="Compiler flags" spellcheck="false" autocomplete="off"></details>
+    <div class="pg-foot"><button id="btn-reset" type="button">Reset to defaults</button><a href="../command-line.html">All flags</a></div>
+  </div>
+
+  <div id="settings" class="pg-settings" popover role="dialog" aria-labelledby="settings-title">
+    <div class="pg-panel-head"><h2 id="settings-title">Settings</h2>
+      <button type="button" class="icon-btn" popovertarget="settings" popovertargetaction="hide" aria-label="Close settings"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8"/></svg></button></div>
+    <div class="pg-settings-body">
+      <section><h3 id="s-theme">Theme</h3><fieldset class="seg" aria-labelledby="s-theme">
+        <label><input type="radio" name="theme" value="light"><span>Light</span></label><label><input type="radio" name="theme" value="dark"><span>Dark</span></label><label><input type="radio" name="theme" value="system"><span>System</span></label></fieldset></section>
+      <section id="set-layout"><h3 id="s-layout">Output</h3><fieldset class="seg" aria-labelledby="s-layout">
+        <label><input type="radio" name="layout" value="side"><span>Beside the editor</span></label><label><input type="radio" name="layout" value="bottom"><span>Below the editor</span></label></fieldset></section>
+      <section class="pg-switches"><label><span><b>Run after every edit</b></span><input type="checkbox" role="switch" id="opt-hot"></label></section>
+      <section><h3>Files</h3><p>Your files are kept in this browser. Download a project as a .zip to keep a copy.</p>
+        <button id="btn-offline" type="button" class="pg-btn">Save for offline use</button></section>
+      <section class="pg-keys pg-wide"><h3>Keyboard</h3>
+        <div><span>Run</span><kbd>Ctrl+Enter</kbd></div><div><span>Stop</span><kbd>Ctrl+C</kbd></div><div><span>End input</span><kbd>Ctrl+D</kbd></div><div><span>Files</span><kbd>Ctrl+B</kbd></div></section>
+      <a href="../index.html">Open the docs</a>
+    </div>
+  </div>
+  <p id="status" class="pg-toast" role="status" hidden></p>
 
   <script src="../assets/theme.js"></script>
   <script type="module" src="app.mjs"></script>

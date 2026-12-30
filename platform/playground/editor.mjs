@@ -23,9 +23,10 @@ const highlightStyle = HighlightStyle.define([
 ]);
 
 const theme = EditorView.theme({
-    "&": { height: "100%", backgroundColor: "var(--code)", color: "var(--fg)", fontSize: "14px" },
+    "&": { height: "100%", backgroundColor: "var(--code)", color: "var(--fg)", fontSize: "var(--code-size, 14px)" },
     ".cm-scroller": { fontFamily: "var(--mono)", lineHeight: "24px" },
     ".cm-content": { padding: "14px 0", caretColor: "var(--fg)" },
+    ".cm-line:has(.cm-lintRange-error)": { backgroundColor: "var(--err-bg)" },
     ".cm-gutters": { backgroundColor: "var(--code)", color: "var(--faint)", border: "none" },
     ".cm-lineNumbers .cm-gutterElement": { padding: "0 10px 0 10px", minWidth: "36px" },
     ".cm-gutter-lint": { width: "14px" },
@@ -124,6 +125,11 @@ export function createEditor(root, { onChange = () => {}, onRun = () => {} } = {
             const pos = Math.min(l.to, l.from + Math.max(0, col - 1));
             view.dispatch({ selection: { anchor: pos }, scrollIntoView: true });
             view.focus();
+        },
+        /** Replaces the text from column to column (1-based) of a line. */
+        replace(line, from, to, text) {
+            const l = view.state.doc.line(line);
+            view.dispatch({ changes: { from: l.from + from - 1, to: l.from + to - 1, insert: text } });
         },
         focus: () => view.focus(),
     };

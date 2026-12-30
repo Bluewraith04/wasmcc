@@ -1,4 +1,4 @@
-// Writes build/dist/cpp_limitations.md, the table of every C++ check; the docs site shows it as a page.
+// Writes build/dist/cpp_limitations.md, the table of every C++ check, and makes the docs site's shorter page of them.
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -39,6 +39,31 @@ export function cppChecks(level = "#") {
     md += `- RTTI (\`dynamic_cast\` / \`typeid\`): rejected.\n`;
     md += `- Multiple and virtual inheritance: rejected.\n`;
     return md;
+}
+
+/** The areas of the site's page; areas with the same title are one list. */
+const PAGE_AREAS = {
+    "C++ language": "Language", "C++ standard library": "Standard library",
+    "C++ tutorial (T series)": "Tutorial programs", "C++ tutorial corpus (T series)": "Tutorial programs",
+    "C++ examples (E series)": "Example programs", "C++ example corpus (E series)": "Example programs",
+    "C++ data structures and algorithms (D series)": "Data structures and algorithms",
+    "C++ numerical methods (N series)": "Numerical methods",
+};
+
+/** The site's page: the names of the checks that pass, any that do not work, and what is not supported. */
+export function cppChecksPage(level = "#") {
+    let md = `${level} C++ checks\n\nThese programs print the same output with \`wasmicc++\` as with Clang.\n`;
+    const list = (title, checks) => { md += `\n${level}# ${title}\n\n<!-- checks -->\n${checks.map((t) => `- ${cell(t.title)}`).join("\n")}\n`; };
+    const areas = new Map();
+    for (const t of ALL_CPP.filter((x) => x.status === "supported")) {
+        const title = PAGE_AREAS[t.area];
+        if (!title) throw new Error(`the area "${t.area}" has no title for the site`);
+        areas.set(title, [...(areas.get(title) || []), t]);
+    }
+    for (const [title, checks] of areas) list(title, checks);
+    const broken = ALL_CPP.filter((x) => x.status === "limitation");
+    if (broken.length) list("Does not work yet", broken);
+    return `${md}\n${level}# Not supported\n\nExceptions, RTTI, and multiple or virtual inheritance.\n`;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {

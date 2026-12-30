@@ -1,18 +1,20 @@
 // The project files: kept in the browser's private file system (OPFS) when available, else in memory.
 export class wasmicc_vfs {
     constructor(options = {}) {
+        this.projects = new Map(); // folder name -> its files, for each folder opened so far
         this.files = new Map();
         this.rootDir = null;
         this.backend = "memory";
         this.preferOpfs = options.preferOpfs !== false;
     }
 
-    async init() {
+    /** Opens the project folder dir and reads its files. */
+    async init(dir = "wasmicc_project") {
         if (this.preferOpfs && typeof navigator !== "undefined" &&
             navigator.storage && typeof navigator.storage.getDirectory === "function") {
             try {
                 const root = await navigator.storage.getDirectory();
-                this.rootDir = await root.getDirectoryHandle("wasmicc_project", { create: true });
+                this.rootDir = await root.getDirectoryHandle(dir, { create: true });
                 this.backend = "opfs";
                 await this.syncFromOpfs();
             } catch (_) {
@@ -20,7 +22,18 @@ export class wasmicc_vfs {
                 this.backend = "memory";
             }
         }
+        this.projects.set(dir, this.files);
         return this.backend;
+    }
+
+    /** Switches to another project folder, after every write to this one has reached the disk. */
+    async open(dir) {
+        await Promise.all(this.ops?.values() || []);
+        if (this.backend === "opfs") this.rootDir = await (await navigator.storage.getDirectory()).getDirectoryHandle(dir, { create: true });
+        const known = this.projects.get(dir);
+        this.files = known || new Map();
+        this.projects.set(dir, this.files);
+        if (!known) await this.syncFromOpfs();
     }
 
     normalize(relPath) {

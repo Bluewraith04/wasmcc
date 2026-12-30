@@ -80,16 +80,18 @@ function renderVars(el, { bytes, sp, debug, debugError, stack }, goTo) {
 }
 
 /**
- * Fills container with the memory view for a snapshot { bytes, sp, debug, debugError, stack }: sp is -1 when
- * unknown, debug comes from readDebugInfo, and stack is trapFrames(err) after a trap.
+ * Fills container with the memory view for a snapshot { bytes, sp, stackSize, debug, debugError, stack }: sp and
+ * stackSize are -1 when unknown, debug comes from readDebugInfo, and stack is trapFrames(err) after a trap.
  */
-export function renderMemoryView(container, { bytes, sp = -1, debug = null, debugError, stack }) {
+export function renderMemoryView(container, { bytes, sp = -1, stackSize = -1, debug = null, debugError, stack }) {
     if (!bytes) { container.textContent = "This program has no memory."; return; }
-    container.innerHTML = `<p class="pg-mem-summary">${bytes.length.toLocaleString("en")} bytes (${bytes.length / 65536} pages of 64 KiB)` +
-        (sp >= 0 ? ` · stack pointer 0x${hex(sp, 8)}. The stack grows down from 0x${hex(65536, 8)}; data and the heap sit above it.` : "") + `</p>
+    const kb = (n) => `${(n / 1024).toLocaleString("en", { maximumFractionDigits: 1 })} KB`;
+    const bar = stackSize > 0 ? `<div class="pg-mem-bar" aria-hidden="true"><i style="width:${100 * stackSize / bytes.length}%"></i></div>
+<div class="pg-mem-key"><span>stack ${kb(stackSize)}</span><span>globals, heap and free ${kb(bytes.length - stackSize)}</span></div>` : "";
+    container.innerHTML = `${bar}
 <div class="pg-vars"></div>
 <div class="pg-mem-controls"><label for="mem-addr">Address</label><input id="mem-addr" spellcheck="false" value="0x${hex(sp >= 0 ? Math.max(0, sp - 64) : 0, 8)}">
-<button type="button" data-go="sp">Stack</button><button type="button" data-go="data">Data</button></div>
+<button type="button" class="pg-btn" data-go="sp">Stack</button>${stackSize > 0 ? '<button type="button" class="pg-btn" data-go="data">Data</button>' : ""}</div>
 <pre class="pg-hex"></pre>`;
     const input = container.querySelector("#mem-addr");
     const pre = container.querySelector(".pg-hex");
@@ -99,7 +101,7 @@ export function renderMemoryView(container, { bytes, sp = -1, debug = null, debu
     };
     input.addEventListener("change", show);
     container.querySelectorAll("button[data-go]").forEach((b) => b.addEventListener("click", () => {
-        input.value = "0x" + hex(b.dataset.go === "sp" ? Math.max(0, sp - 64) : 65536, 8);
+        input.value = "0x" + hex(b.dataset.go === "sp" ? Math.max(0, sp - 64) : stackSize, 8);
         show();
     }));
     renderVars(container.querySelector(".pg-vars"), { bytes, sp, debug, debugError, stack }, (addr) => {
