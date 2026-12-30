@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
+import zlib from "node:zlib";
 import { spawnSync } from "node:child_process";
 import { chromium } from "./browser_deps/node_modules/playwright/index.mjs";
 import { buildPacks } from "../../scripts/build_packs.mjs";
@@ -128,17 +129,22 @@ export async function runGpuTests() {
     fs.mkdirSync(OUT_DIR, { recursive: true });
     buildPacks();
 
-    // 1. Static checks: LIB-GPU-02, LIB-NFR-SIZE-08, LIB-NFR-SIZE-06
+    // 1. Static checks: LIB-GPU-02, LIB-NFR-SIZE-06 (the power pack with its host JS)
     const hdrText = fs.readFileSync(path.join(ROOT, "runtime", "gpu", "wasm_gpu.h"), "utf8");
     const fnCount = (hdrText.match(/WASMICC_IMPORT\("wasmicc_gpu"/g) || []).length;
     assert.ok(fnCount > 0 && fnCount <= 64, `LIB-GPU-02: fnCount=${fnCount} > 64`);
-    const shimBytes = fs.statSync(path.join(ROOT, "platform", "host_abi", "wasmicc_gpu.mjs")).size;
-    assert.ok(shimBytes <= 16384, `LIB-NFR-SIZE-08: wasmicc_gpu.mjs=${shimBytes} B > 16384 B`);
+    const shimGz = ["wasmicc_gpu.mjs", "wasmicc_webgpu.mjs"].reduce((sum, name) =>
+        sum + zlib.gzipSync(fs.readFileSync(path.join(ROOT, "platform", "host_abi", name)), { level: 9 }).length, 0);
     const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "build", "dist", "packs", "manifest.json"), "utf8"));
-    assert.ok(manifest.packs.gpu && manifest.packs.gpu.gzBytes <= 48 * 1024, "LIB-NFR-SIZE-06: gpu pack <= 48 KB gz");
-    console.log(`[gpu] static: fns=${fnCount}/64, shim=${shimBytes} B <= 16384 B, pack=${(manifest.packs.gpu.gzBytes / 1024).toFixed(2)} KB gz`);
+    const power = manifest.packs.power;
+    assert.ok(power?.headers.includes("wasm_gpu.h"), "LIB-DIST-03: the power pack must hold wasm_gpu.h");
+    const powerGz = power.gzBytes + shimGz;
+    assert.ok(powerGz <= 48 * 1024, `LIB-NFR-SIZE-06: power pack with host JS=${powerGz} B gz > 49152 B`);
+    console.log(`[gpu] static: fns=${fnCount}/64, power pack=${(power.gzBytes / 1024).toFixed(2)} KB gz, with host JS=${(powerGz / 1024).toFixed(2)} KB gz (<= 48 KB)`);
 
-    // 2. Compile UC2 (C + C++) and UC3 (C)
+    // 2. Compile one textured rectangle (LIB-NFR-SIZE-08), UC2 (C + C++) and UC3 (C)
+    const rectC = path.join(OUT_DIR, "tex_rect.c");
+    const rectWasm = path.join(OUT_DIR, "tex_rect.wasm");
     const uc2C = path.join(OUT_DIR, "uc2.c");
     const uc2WasmPath = path.join(OUT_DIR, "uc2.wasm");
     const uc2Cpp = path.join(OUT_DIR, "uc2_cpp.cpp");
@@ -224,6 +230,18 @@ int test_errors(void) {
 }
 `);
 
+    fs.writeFileSync(rectC, `#include <wasm_gpu.h>
+__attribute__((export_name("run_frame")))
+int run_frame(void) {
+    uint32_t px[4] = { 0xff00ffffu, 0xff00ffffu, 0xff00ffffu, 0xff00ffffu };
+    wasm_gpu_tex_t t = wasm_gpu_tex_create(2, 2, WASM_GPU_TEX_RGBA8, px);
+    if (!t || wasm_gpu_begin_pass(0, 0x000000ffu, 0) != 0) return -1;
+    wasm_gpu_2d_tex_rect(t, 4.0f, 4.0f, 16.0f, 16.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0xffffffffu);
+    wasm_gpu_end_pass();
+    return 1;
+}
+`);
+
     fs.writeFileSync(uc2Cpp, `#include <wasm_gpu.h>
 extern "C" __attribute__((export_name("be"))) int be(void) { return wasm_gpu_backend(); }
 `);
@@ -259,6 +277,7 @@ int run_uc3(void) {
     const stringC = path.join(ROOT, "runtime", "libc", "src", "string.c");
 
     for (const [cmd, args, label] of [
+        [WASMICC, ["-I", incGpu, "-I", incLibc, "-o", rectWasm, rectC], "tex_rect.c"],
         [WASMICC, ["-I", incGpu, "-I", incLibc, "-o", uc2WasmPath, uc2C, stringC], "uc2.c"],
         [WASMICCPP, ["-I", incGpu, "-I", incLibc, "-o", uc2CppWasm, uc2Cpp], "uc2_cpp.cpp"],
         [WASMICC, ["-I", incGpu, "-I", incLibc, "-o", uc3WasmPath, uc3C, stringC], "uc3.c"],
@@ -268,6 +287,10 @@ int run_uc3(void) {
             throw new Error(`compile ${label} failed:\n${r.stderr}`);
         }
     }
+
+    const rectBytes = fs.statSync(rectWasm).size;
+    assert.ok(rectBytes < 16 * 1024, `LIB-NFR-SIZE-08: one textured rectangle=${rectBytes} B, limit < 16384 B`);
+    console.log(`[gpu] one textured rectangle: ${rectBytes} B (< 16384)`);
 
     // 3. LIB-GPU-26: Native runner refuses wasmicc_gpu with message naming gpu
     const rNative = spawnSync("node", [path.join(ROOT, "platform", "host_abi", "wasmicc_run.mjs"), uc2WasmPath], { encoding: "utf8" });
@@ -289,6 +312,7 @@ int run_uc3(void) {
         const res = await page.evaluate(async () => {
             const { wasmiccCreateGpuHost } = await import("/platform/host_abi/wasmicc_gpu.mjs");
             const uc2Bytes = new Uint8Array(await (await fetch("/build/test_out/gpu/uc2.wasm")).arrayBuffer());
+            const rectBytes = new Uint8Array(await (await fetch("/build/test_out/gpu/tex_rect.wasm")).arrayBuffer());
             const uc3Bytes = new Uint8Array(await (await fetch("/build/test_out/gpu/uc3.wasm")).arrayBuffer());
 
             const runGl = async () => {
@@ -312,8 +336,14 @@ int run_uc3(void) {
                     const i = ((63 - y) * 64 + x) * 4;
                     return [px[i], px[i + 1], px[i + 2], px[i + 3]];
                 };
+                const uc2 = { redBox: at(10, 10), greenTri: at(46, 14), texBox: at(10, 42) };
+                const rect = (await WebAssembly.instantiate(rectBytes, { wasmicc_gpu: gpu.imports })).instance;
+                mem = rect.exports.memory;
+                const rRect = rect.exports.run_frame();
+                gl.readPixels(0, 0, 64, 64, gl.RGBA, gl.UNSIGNED_BYTE, px);
+                const rectIn = at(10, 10), rectOut = at(40, 40);
                 gpu.releaseAll();
-                return { ok: true, be, r1, r2, r3, redBox: at(10, 10), greenTri: at(46, 14), texBox: at(10, 42), px };
+                return { ok: true, be, r1, r2, r3, ...uc2, rRect, rectIn, rectOut };
             };
 
             const glRes = await runGl();
@@ -353,6 +383,8 @@ int run_uc3(void) {
         assert.ok(res.glRes.redBox[0] > 200 && res.glRes.redBox[1] < 20, `WebGL2 redBox=${res.glRes.redBox}`);
         assert.ok(res.glRes.greenTri[1] > 200 && res.glRes.greenTri[0] < 20, `WebGL2 greenTri=${res.glRes.greenTri}`);
         assert.ok(res.glRes.texBox[0] > 200 && res.glRes.texBox[1] > 200 && res.glRes.texBox[2] < 20, `WebGL2 texBox=${res.glRes.texBox}`);
+        assert.equal(res.glRes.rRect, 1, "textured rectangle run_frame");
+        assert.deepEqual([res.glRes.rectIn, res.glRes.rectOut], [[255, 255, 0, 255], [0, 0, 0, 255]], "textured rectangle pixels");
         webgpuInChrome = Boolean(res.wgpuRes.available);
         if (res.wgpuRes.error) {
             throw new Error(`Live Chrome WebGPU failed: ${res.wgpuRes.error}`);

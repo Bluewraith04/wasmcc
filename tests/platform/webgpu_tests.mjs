@@ -81,8 +81,10 @@ export async function runWebGpuTests() {
     buildPacks();
 
     const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "build", "dist", "packs", "manifest.json"), "utf8"));
-    assert.ok(manifest.packs.webgpu && manifest.packs.webgpu.gzBytes <= 64 * 1024, "LIB-NFR-SIZE-06: webgpu pack <= 64 KB gz");
-    console.log(`[webgpu] pack=${(manifest.packs.webgpu.gzBytes / 1024).toFixed(2)} KB gz <= 64 KB`);
+    const power = manifest.packs.power;
+    assert.ok(power?.headers.includes("webgpu.h"), "LIB-DIST-03: the power pack must hold webgpu.h");
+    assert.ok(power.gzBytes <= 48 * 1024, "LIB-NFR-SIZE-06: power pack <= 48 KB gz");
+    console.log(`[webgpu] power pack=${(power.gzBytes / 1024).toFixed(2)} KB gz (<= 48 KB)`);
 
     const commonSetup = `#include <webgpu.h>
 #include <stdlib.h>
