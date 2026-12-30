@@ -2,14 +2,14 @@
 // All URLs are relative to this file, so the site works under any sub-path.
 // Requests go to the network first and fall back to the cache, so an online visit always gets the
 // current compiler, and an offline visit gets the last one seen.
-const CACHE = "wasmicc-playground-v4";
+const CACHE = "wasmicc-playground-v5";
 const HERE = new URL("./", self.location.href);
 const WASMICC = new URL("../wasmicc/", HERE);
 const rel = (p, base = HERE) => new URL(p, base).href;
 
 // Cached on install: the page, the compiler and the packs every C program needs.
 const CORE = [
-    "./", "index.html", "app.mjs", "editor.mjs", "files.mjs", "zip.mjs", "examples.mjs", "memview.mjs", "vfs.mjs",
+    "./", "index.html", "app.mjs", "editor.mjs", "files.mjs", "zip.mjs", "examples.mjs", "memview.mjs", "debuginfo.mjs", "vfs.mjs",
     "runner.worker.mjs", "vendor/codemirror.mjs",
     "playground.css", "manifest.webmanifest", "../assets/site.css", "../assets/theme.js", "../assets/highlight.mjs", "../assets/favicon.svg",
     "../assets/fonts/inter-latin.woff2", "../assets/fonts/inter-latin-italic.woff2",

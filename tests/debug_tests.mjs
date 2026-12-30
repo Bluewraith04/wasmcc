@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { wasmiccCreateHost, runMain, trapCalls } from "../platform/host_abi/wasmicc_host.mjs";
+import { wasmiccCreateHost, runMain, trapCalls, trapFrames } from "../platform/host_abi/wasmicc_host.mjs";
+import { readDebugInfo, readValue, globalVars, stackVars, typeText } from "../platform/playground/debuginfo.mjs";
 
 async function instantiateBytes(bytes) {
     const mod = await WebAssembly.compile(bytes);
@@ -37,7 +38,7 @@ async function runHosted(bytes, stdin) {
         return { out, err, rc: runMain(instance), get text() { return out + err; } };
     } catch (e) {
         if (!(e instanceof WebAssembly.RuntimeError)) throw e;
-        return { trapped: true, calls: trapCalls(e), get text() { return out + err; } };
+        return { trapped: true, calls: trapCalls(e), frames: trapFrames(e), exports: instance.exports, get text() { return out + err; } };
     }
 }
 
@@ -493,8 +494,154 @@ int main() { Shape s; return s.area() + Shape::count + app::run(s); }
     }
 }
 
+const VALUES_CPP = `#include <cstdio>
+#include <memory>
+#include <string>
+#include <vector>
+namespace app {
+enum class Mode : unsigned char { off, on = 3 };
+struct Point { int x, y; };
+struct Shape {
+    std::string name;
+    Mode mode = Mode::on;
+    unsigned low : 3, high : 5;
+    Shape(const char *n) : name(n), low(5), high(17) {}
+    virtual ~Shape() {}
+    virtual double area() const { return 0; }
+};
+struct Square : Shape {
+    double side;
+    std::vector<Point> corners{{1, 2}, {3, 4}};
+    Square(double s) : Shape("a square with a long name"), side(s) {}
+    double area() const override {
+        static int calls = 40;
+        Point here{7, 8};
+        if (++calls > 0 && here.x) __builtin_trap();
+        return side * side;
+    }
+};
+int total = 12;
+const char *title = "hello";
+}
+struct Node { int value; Node *next; union { int whole; char bytes[4]; }; };
+static std::vector<std::string> make(int n) {
+    std::vector<std::string> made;
+    for (int i = 0; i < n; ++i) made.push_back(std::string(i + 1, 'a' + i));
+    return made;
+}
+int main() {
+    std::unique_ptr<app::Shape> shape = std::make_unique<app::Square>(2.5);
+    std::vector<bool> flags{true, false, true};
+    std::vector<std::string> words = make(3);
+    Node last{2, nullptr, {65}}, first{1, &last, {66}};
+    int grid[2][3] = {{1, 2, 3}, {4, 5, 6}};
+    std::unique_ptr<int> none;
+    float ratio[2] = {0.5f, -2};
+    auto add = [first, &grid](int k) { return first.value + grid[1][k]; };
+    struct Local { long long big; bool yes; } local{-5000000000LL, true};
+    std::printf("%d %s\\n", ++app::total, app::title);
+    return int(shape->area()) + add(1) + int(words.size()) + int(local.big) + int(ratio[0]) + (none != nullptr) + flags[0];
+}
+`;
+
+const SQUARE = [
+    "  *: app::Square", "    (base): app::Shape", "      (virtual table) = app::Square", '      name: std::string = "a square with a long name"',
+    "      mode: app::Mode = on (3)", "      low: unsigned int : 3 = 5", "      high: unsigned int : 5 = 17", "    side: double = 2.5",
+    "    corners: std::vector<app::Point> = 2 elements", "      [0]: app::Point", "        x: int = 1", "        y: int = 2",
+    "      [1]: app::Point", "        x: int = 3", "        y: int = 4",
+];
+const LAST = ["  value: int = 2", "  next: Node * = nullptr", "  whole: int = 65", '  bytes: char[4] = "A"'];
+const FIRST = ["  value: int = 1", "  next: Node * = @", "    *: Node", ...LAST.map((l) => "    " + l), "  whole: int = 66", '  bytes: char[4] = "B"'];
+const GRID = ["  [0]: int[3] = 3 elements", "    [0]: int = 1", "    [1]: int = 2", "    [2]: int = 3", "  [1]: int[3] = 3 elements", "    [0]: int = 4", "    [1]: int = 5", "    [2]: int = 6"];
+const VALUES = [
+    "calls: int = 41", "app::total: int = 13", 'app::title: const char * = @ "hello"',
+    "app::Square::area() const", "this: const app::Square * = @", ...SQUARE, "here: app::Point", "  x: int = 7", "  y: int = 8",
+    "main", "shape: std::unique_ptr<app::Shape> = @", ...SQUARE,
+    "flags: std::vector<bool> = 3 elements", "  [0]: bool = true", "  [1]: bool = false", "  [2]: bool = true",
+    "words: std::vector<std::string> = 3 elements", '  [0]: std::string = "a"', '  [1]: std::string = "bb"', '  [2]: std::string = "ccc"',
+    "last: Node", ...LAST, "first: Node", ...FIRST, "grid: int[2][3] = 2 elements", ...GRID,
+    "none: std::unique_ptr<int> = nullptr", "ratio: float[2] = 2 elements", "  [0]: float = 0.5", "  [1]: float = -2",
+    "add: lambda", "  first: Node", ...FIRST.map((l) => "  " + l), "  grid: int (&)[2][3] = @", "    &: int[2][3] = 2 elements", ...GRID.map((l) => "    " + l),
+    "local: main::Local", "  big: long long = -5000000000", "  yes: bool = true",
+];
+
+/** The lines a memory view shows for v and its parts; addresses read "@". */
+function valueLines(info, view, v, pad = "", depth = 6) {
+    const r = v.text !== undefined ? { text: v.text, parts: [] } : readValue(info, view, v.type, v.addr);
+    const type = v.type ? `: ${typeText(v.type)}` : "", text = r.text ? ` = ${r.text.replace(/^0x[0-9a-f]{8}/, "@")}` : "";
+    return [`${pad}${v.name}${type}${text}`, ...(depth > 0 ? r.parts.flatMap((p) => valueLines(info, view, p, pad + "  ", depth - 1)) : [])];
+}
+
+/** Checks the values that the debug records give for a program's variables when it traps. */
+async function checkDebugValues({ WASMICCPP, OUT_DIR, fail }) {
+    const lib = ["--sysroot", path.resolve("build/dist/sysroot"), "-lstl_rt", "-lc"];
+    const at = (name) => path.join(OUT_DIR, name);
+    const build = (args) => {
+        const r = spawnSync(WASMICCPP, [...args, ...lib], { encoding: "utf8" });
+        if (r.status !== 0) fail(`debug values: compile failed:\n${r.stderr}`);
+        return r.status === 0;
+    };
+    const run = async (file) => {
+        const bytes = fs.readFileSync(file), info = readDebugInfo(new WebAssembly.Module(bytes));
+        const limit = Error.stackTraceLimit;
+        Error.stackTraceLimit = Infinity;
+        const r = await runHosted(bytes);
+        Error.stackTraceLimit = limit;
+        const view = r.exports && new DataView(r.exports.memory.buffer);
+        return { ...r, info, view, stack: r.frames && stackVars(info, r.frames, r.exports.__stack_pointer.value) };
+    };
+    const shown = (r) => [...globalVars(r.info), ...r.stack.flatMap((f) => [f.name, ...f.vars])]
+        .flatMap((v) => (typeof v === "string" ? [v] : valueLines(r.info, r.view, v)));
+
+    fs.writeFileSync(at("dbg_values.cpp"), VALUES_CPP, "utf8");
+    fs.writeFileSync(at("dbg_other.cpp"), "#include <string>\nstruct Local { std::string s; };\nint other(Local l) { return int(l.s.size()); }\n", "utf8");
+    if (!build(["-g", at("dbg_values.cpp"), "-o", at("dbg_values.wasm")])) return;
+    // Object files keep the records.
+    if (!build(["-g", "-c", at("dbg_values.cpp"), "-o", at("dbg_values.o")]) || !build(["-g", "-c", at("dbg_other.cpp"), "-o", at("dbg_other.o")])) return;
+    if (!build([at("dbg_values.o"), at("dbg_other.o"), "-o", at("dbg_linked.wasm")])) return;
+    for (const file of ["dbg_values.wasm", "dbg_linked.wasm"]) {
+        const r = await run(at(file));
+        if (!r.trapped || !r.stack) { fail(`${file}: no trap, or its frames do not add up`); continue; }
+        const got = shown(r);
+        const i = VALUES.findIndex((line, k) => got[k] !== line);
+        if (i >= 0 || got.length !== VALUES.length) fail(`${file}: line ${i + 1}: expected "${VALUES[i]}", got "${got[i]}" (${got.length} lines of ${VALUES.length})`);
+    }
+
+    // A parameter and a returned object, an object that is gone, and a call that found no room on the stack.
+    fs.writeFileSync(at("dbg_frames.cpp"), `#include <string>
+struct Deep { int level; int room[100]; int go(int n) { Deep next{n}; return next.go(n + 1) + room[0]; } };
+struct Pair { int a, b; };
+static std::string join(std::string left, Pair p) {
+    std::string made = left + "!";
+    if (p.b == 4) p.a = Deep{0}.go(1);
+    return made;
+}
+int main() { return int(join("hi", {3, 4}).size()); }
+`, "utf8");
+    if (!build(["-g", at("dbg_frames.cpp"), "-o", at("dbg_frames.wasm")])) return;
+    const deep = await run(at("dbg_frames.wasm"));
+    if (!deep.trapped || !deep.stack) { fail("dbg_frames: no trap, or its frames do not add up"); return; }
+    if (deep.stack[0].vars.length !== 0 || deep.stack[0].name !== "Deep::go(int)") fail("dbg_frames: the call without room must show no variables");
+    const calls = deep.stack.filter((f) => f.name === "Deep::go(int)").length;
+    const top = valueLines(deep.info, deep.view, deep.stack[1].vars.find((v) => v.name === "next"), "", 1);
+    if (top[1] !== `  level: int = ${calls - 1}`) fail(`dbg_frames: expected level ${calls - 1}, got "${top[1]}"`);
+    const join = deep.stack.find((f) => f.name.startsWith("join("))?.vars.flatMap((v) => valueLines(deep.info, deep.view, v)).join(" / ");
+    const want = 'made: std::string & = @ /   &: std::string = "hi!" / left: std::string & = @ /   &: std::string = "hi" / p: Pair /   a: int = 3 /   b: int = 4';
+    if (join !== want) fail(`dbg_frames: expected ${want}\ngot ${join}`);
+    if (stackVars(deep.info, deep.frames, deep.exports.__stack_pointer.value - 16) !== null) fail("dbg_frames: frames that do not add up must give nothing");
+
+    // Damaged memory gives no wrong text and never fails.
+    const info = deep.info, junk = new DataView(new Uint8Array(4096).fill(0xfd).buffer);
+    for (const f of info.funcs.values()) for (const v of f.vars) valueLines(info, junk, { ...v, addr: 64 });
+    for (const [type, text] of [["std::string", "(not a string now)"], ["Pair *", "0xfdfdfdfd (outside memory)"]]) {
+        const got = readValue(info, junk, type, 64).text;
+        if (got !== text) fail(`debug values: ${type} in damaged memory gives "${got}", not "${text}"`);
+    }
+}
+
 export async function runDebugTests({ WASMICC, WASMICCPP, OUT_DIR, FEATURES, fail }) {
     await checkReadableNames({ WASMICCPP, OUT_DIR, fail });
+    await checkDebugValues({ WASMICCPP, OUT_DIR, fail });
     await checkContainerIndexes({ WASMICCPP, OUT_DIR, fail });
     await checkDequeAt({ WASMICCPP, OUT_DIR, fail });
     await checkMapAt("map", { WASMICCPP, OUT_DIR, fail });

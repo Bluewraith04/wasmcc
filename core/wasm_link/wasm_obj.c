@@ -121,6 +121,18 @@ static uint64_t rdr_u64(wasmicc_obj_reader *r)
     return lo | (hi << 32);
 }
 
+/* Reads n value types; NULL when there are none or the file is too short. */
+static wasmicc_ir_vtype *rdr_types(wasmicc_obj_reader *r, wasmicc_arena *arena, uint32_t n)
+{
+    wasmicc_ir_vtype *types;
+    uint32_t i;
+    if (n > r->len - r->pos) r->err = 1;
+    if (n == 0u || r->err) return NULL;
+    types = (wasmicc_ir_vtype *)wasmicc_arena_alloc(arena, n * sizeof(wasmicc_ir_vtype));
+    for (i = 0u; i < n; ++i) types[i] = (wasmicc_ir_vtype)rdr_u8(r);
+    return types;
+}
+
 static const char *rdr_str(wasmicc_obj_reader *r, wasmicc_arena *arena)
 {
     uint32_t slen = rdr_u32(r);
@@ -135,6 +147,58 @@ static const char *rdr_str(wasmicc_obj_reader *r, wasmicc_arena *arena)
         char *s = wasmicc_arena_strndup(arena, (const char *)(r->data + r->pos), slen);
         r->pos += slen;
         return s;
+    }
+}
+
+static void obuf_types(wasmicc_obj_buf *b, const wasmicc_ir_vtype *types, size_t n)
+{
+    size_t i;
+    for (i = 0u; i < n; ++i) obuf_u8(b, (uint8_t)types[i]);
+}
+
+/* The debug records of a front end, then the types of data objects and the variables in stack frames. */
+static void write_debug_records(wasmicc_obj_buf *b, const wasmicc_ir_module *mod)
+{
+    size_t i, k;
+    obuf_u32(b, (uint32_t)mod->debug_ext_count);
+    for (i = 0u; i < mod->debug_ext_count; ++i) {
+        obuf_u8(b, mod->debug_ext[i].kind);
+        obuf_str(b, mod->debug_ext[i].name);
+        obuf_str(b, mod->debug_ext[i].detail);
+    }
+    for (i = 0u; i < mod->data_obj_count; ++i) obuf_str(b, mod->data_objs[i].type_name);
+    for (i = 0u; i < mod->func_count; ++i) {
+        const wasmicc_ir_func *fn = mod->funcs[i];
+        obuf_u32(b, (uint32_t)fn->frame_var_count);
+        for (k = 0u; k < fn->frame_var_count; ++k) {
+            obuf_str(b, fn->frame_vars[k].name);
+            obuf_u32(b, fn->frame_vars[k].offset);
+            obuf_u32(b, fn->frame_vars[k].size);
+            obuf_str(b, fn->frame_vars[k].type_name);
+        }
+    }
+}
+
+static void read_debug_records(wasmicc_obj_reader *r, wasmicc_arena *arena, wasmicc_ir_module *mod)
+{
+    uint32_t n = rdr_u32(r), k;
+    size_t i;
+    mod->debug_info = 1;
+    for (k = 0u; k < n && !r->err; ++k) {
+        const uint8_t kind = rdr_u8(r);
+        const char *name = rdr_str(r, arena), *detail = rdr_str(r, arena);
+        if (name == NULL || detail == NULL) r->err = 1;
+        else wasmicc_ir_add_debug_ext(mod, kind, name, detail);
+    }
+    for (i = 0u; i < mod->data_obj_count && !r->err; ++i) mod->data_objs[i].type_name = rdr_str(r, arena);
+    for (i = 0u; i < mod->func_count && !r->err; ++i) {
+        n = rdr_u32(r);
+        for (k = 0u; k < n && !r->err; ++k) {
+            const char *name = rdr_str(r, arena);
+            const uint32_t offset = rdr_u32(r), size = rdr_u32(r);
+            const char *type = rdr_str(r, arena);
+            if (!r->err) wasmicc_ir_func_add_frame_var(mod, mod->funcs[i], name, offset, size, type);
+        }
     }
 }
 
@@ -168,12 +232,9 @@ int wasmicc_obj_write(
     obuf_u32(&b, (uint32_t)mod->indirect_sig_count);
     for (i = 0u; i < mod->indirect_sig_count; ++i) {
         const wasmicc_ir_sig *sig = &mod->indirect_sigs[i];
-        size_t p;
         obuf_u32(&b, (uint32_t)sig->param_count);
         obuf_u8(&b, (uint8_t)sig->ret_type);
-        for (p = 0u; p < sig->param_count; ++p) {
-            obuf_u8(&b, (uint8_t)sig->params[p]);
-        }
+        obuf_types(&b, sig->params, sig->param_count);
     }
 
     /* Data objects */
@@ -213,13 +274,9 @@ int wasmicc_obj_write(
         obuf_u8(&b, (uint8_t)((fn->is_static ? 1u : 0u) | (fn->is_weak ? 2u : 0u)));
         obuf_u8(&b, (uint8_t)fn->ret_type);
         obuf_u32(&b, (uint32_t)fn->param_count);
-        for (p = 0u; p < fn->param_count; ++p) {
-            obuf_u8(&b, (uint8_t)fn->param_types[p]);
-        }
+        obuf_types(&b, fn->param_types, fn->param_count);
         obuf_u32(&b, (uint32_t)fn->local_count);
-        for (p = 0u; p < fn->local_count; ++p) {
-            obuf_u8(&b, (uint8_t)fn->local_types[p]);
-        }
+        obuf_types(&b, fn->local_types, fn->local_count);
         obuf_u32(&b, fn->frame_size);
         obuf_u32(&b, (uint32_t)fn->op_count);
         for (p = 0u; p < fn->op_count; ++p) {
@@ -248,12 +305,13 @@ int wasmicc_obj_write(
         }
     }
 
-    if (mod->init_func_count > 0u) {
+    if (mod->init_func_count > 0u || mod->debug_ext_count > 0u) {
         obuf_u32(&b, (uint32_t)mod->init_func_count);
         for (i = 0u; i < mod->init_func_count; ++i) {
             obuf_u32(&b, mod->init_funcs[i]);
         }
     }
+    if (mod->debug_ext_count > 0u) write_debug_records(&b, mod);
 
     *out_bytes = b.data;
     *out_len = b.len;
@@ -314,15 +372,8 @@ int wasmicc_obj_read(
     for (i = 0u; i < sig_cnt && !r.err; ++i) {
         uint32_t pc = rdr_u32(&r);
         wasmicc_ir_vtype rt = (wasmicc_ir_vtype)rdr_u8(&r);
-        wasmicc_ir_vtype *pt = NULL;
-        uint32_t p;
-        if (pc > 0u) {
-            pt = (wasmicc_ir_vtype *)wasmicc_arena_alloc(arena, pc * sizeof(wasmicc_ir_vtype));
-            for (p = 0u; p < pc; ++p) {
-                pt[p] = (wasmicc_ir_vtype)rdr_u8(&r);
-            }
-        }
-        wasmicc_ir_add_indirect_sig(out_mod, pt, pc, rt);
+        const wasmicc_ir_vtype *pt = rdr_types(&r, arena, pc);
+        if (!r.err) wasmicc_ir_add_indirect_sig(out_mod, pt, pc, rt);
     }
 
     /* Data objects */
@@ -375,17 +426,12 @@ int wasmicc_obj_read(
         int is_weak = (sflags & 2u) != 0u;
         wasmicc_ir_vtype ret_type = (wasmicc_ir_vtype)rdr_u8(&r);
         uint32_t pcount = rdr_u32(&r);
-        wasmicc_ir_vtype *ptypes = NULL;
+        const wasmicc_ir_vtype *ptypes = rdr_types(&r, arena, pcount);
         uint32_t lcount;
         wasmicc_ir_func *fn;
         uint32_t p, op_cnt;
 
-        if (pcount > 0u) {
-            ptypes = (wasmicc_ir_vtype *)wasmicc_arena_alloc(arena, pcount * sizeof(wasmicc_ir_vtype));
-            for (p = 0u; p < pcount; ++p) {
-                ptypes[p] = (wasmicc_ir_vtype)rdr_u8(&r);
-            }
-        }
+        if (r.err) break;
         if (is_import) {
             fn = wasmicc_ir_add_import(out_mod, name, import_module, import_name, ptypes, pcount, ret_type);
         } else if (is_extern) {
@@ -401,7 +447,7 @@ int wasmicc_obj_read(
         fn->is_weak = is_weak;
 
         lcount = rdr_u32(&r);
-        for (p = 0u; p < lcount; ++p) {
+        for (p = 0u; p < lcount && !r.err; ++p) {
             wasmicc_ir_func_add_local(fn, (wasmicc_ir_vtype)rdr_u8(&r));
         }
         fn->frame_size = rdr_u32(&r);
@@ -433,23 +479,7 @@ int wasmicc_obj_read(
                     raw18 + 2
                 );
             } else {
-                uint64_t raw = rdr_u64(&r);
-                wasmicc_ir_op op;
-                memset(&op, 0, sizeof(op));
-                op.kind = kind;
-                memcpy(&op.imm, &raw, sizeof(uint64_t));
-                if (fn->op_count == fn->op_cap) {
-                    size_t nc = fn->op_cap == 0u ? 64u : fn->op_cap * 2u;
-                    wasmicc_ir_op *no = (wasmicc_ir_op *)wasmicc_arena_alloc(arena, nc * sizeof(wasmicc_ir_op));
-                    if (no != NULL) {
-                        if (fn->op_count > 0u) memcpy(no, fn->ops, fn->op_count * sizeof(wasmicc_ir_op));
-                        fn->ops = no;
-                        fn->op_cap = nc;
-                    }
-                }
-                if (fn->op_count < fn->op_cap) {
-                    fn->ops[fn->op_count++] = op;
-                }
+                wasmicc_ir_emit_i64(out_mod, fn, kind, (int64_t)rdr_u64(&r)); /* the bits of any operand */
             }
         }
     }
@@ -460,6 +490,7 @@ int wasmicc_obj_read(
             wasmicc_ir_add_init_func(out_mod, rdr_u32(&r));
         }
     }
+    if (!r.err && r.pos < r.len) read_debug_records(&r, arena, out_mod);
 
     if (r.err) {
         if (out_err != NULL) *out_err = "corrupted or truncated object file";

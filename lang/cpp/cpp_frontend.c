@@ -73,13 +73,19 @@ static int wasmicc_cpp_compile_to_ir(const wasmicc_compile_req *req, wasmicc_ir_
         return 1;
     }
 
-    if (!wasmicc_cx_parse(req->arena, req->src, req->diags, toks, tok_count, &cx_tu)) {
+    if (!wasmicc_cx_parse(req->arena, req->src, req->diags, toks, tok_count, req->debug_info, &cx_tu)) {
         return 0;
     }
     if (!wasmicc_cx_elaborate(req->arena, req->src, req->diags, &cx_tu, &c_tu)) {
         return 0;
     }
-    return wasmicc_c_lower(req->arena, req->diags, &c_tu, req->debug_info, req->trap_signed_overflow, out_mod);
+    if (!wasmicc_c_lower(req->arena, req->diags, &c_tu, req->debug_info, req->trap_signed_overflow, out_mod)) {
+        return 0;
+    }
+    for (i = 0u; i < cx_tu.record_count; ++i) {
+        wasmicc_ir_add_debug_ext(out_mod, (uint8_t)cx_tu.records[i].kind, cx_tu.records[i].name, cx_tu.records[i].detail);
+    }
+    return 1;
 }
 
 static int wasmicc_cpp_compile(const wasmicc_compile_req *req, uint8_t **out_bytes, size_t *out_len)

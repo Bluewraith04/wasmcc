@@ -1,6 +1,9 @@
-// The Memory tab: the size of linear memory, the stack pointer after the run, and a hex view.
+// The Memory tab: the size of linear memory, the stack pointer after the run, the program's variables
+// and a hex view.
+import { globalVars, readValue, stackVars, typeText } from "./debuginfo.mjs";
 
 const ROWS = 16, COLS = 16;
+const FRAMES_LIMIT = 50; // running functions shown with their variables
 
 const hex = (n, w) => n.toString(16).padStart(w, "0");
 
@@ -25,11 +28,66 @@ export function hexDump(bytes, addr, sp = -1) {
     return lines.join("\n");
 }
 
-/** Fills container with the memory view for a snapshot { bytes, sp }; sp is -1 when unknown. */
-export function renderMemoryView(container, { bytes, sp = -1 }) {
+/** One variable or part of one as a row that opens to show its parts; goTo shows an address in the hex view. */
+function varRow(info, view, v, goTo) {
+    const value = v.text !== undefined ? { text: v.text, parts: [] } : readValue(info, view, v.type, v.addr);
+    const row = document.createElement(value.parts.length ? "summary" : "div");
+    row.className = "row";
+    const add = (tag, className, text) => {
+        const el = document.createElement(tag);
+        el.className = className;
+        el.textContent = text;
+        row.append(el, " ");
+        return el;
+    };
+    add("b", "name", v.name);
+    if (v.type) add("span", "type", typeText(v.type));
+    add("span", "value", value.text || (value.parts.length || !v.size ? "" : `(${v.size} bytes)`));
+    const at = add("button", "at", "0x" + hex(v.addr, 8));
+    at.type = "button";
+    at.title = "Show these bytes below";
+    at.addEventListener("click", (e) => { e.preventDefault(); goTo(v.addr); });
+    if (!value.parts.length) return row;
+    const details = document.createElement("details");
+    details.append(row);
+    details.addEventListener("toggle", () => { // the parts are made when they are first shown, as lists can be circular
+        if (!details.open || details.children.length > 1) return;
+        const parts = document.createElement("div");
+        parts.className = "parts";
+        parts.append(...value.parts.map((p) => varRow(info, view, p, goTo)));
+        details.append(parts);
+    });
+    return details;
+}
+
+/** Fills el with the program's variables: globals, and after a trap those of each running function. */
+function renderVars(el, { bytes, sp, debug, debugError, stack }, goTo) {
+    const add = (tag, text) => el.appendChild(Object.assign(document.createElement(tag), { textContent: text }));
+    if (debugError) add("p", `The debug records cannot be read: ${debugError}`);
+    if (!debug) return;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const group = (title, vars) => {
+        if (!vars.length) return;
+        add("h3", title);
+        el.append(...vars.map((v) => varRow(debug, view, v, goTo)));
+    };
+    const frames = stack ? stackVars(debug, stack, sp) : [];
+    if (!frames) add("p", "The variables of the running functions are not shown, because their place on the stack is not certain.");
+    const known = (frames ?? []).filter((f) => f.vars.length > 0);
+    for (const f of known.slice(0, FRAMES_LIMIT)) group(`In ${f.name}`, f.vars);
+    if (known.length > FRAMES_LIMIT) add("p", `${known.length - FRAMES_LIMIT} more calls are not shown.`);
+    group("Global and static variables", globalVars(debug));
+}
+
+/**
+ * Fills container with the memory view for a snapshot { bytes, sp, debug, debugError, stack }: sp is -1 when
+ * unknown, debug comes from readDebugInfo, and stack is trapFrames(err) after a trap.
+ */
+export function renderMemoryView(container, { bytes, sp = -1, debug = null, debugError, stack }) {
     if (!bytes) { container.textContent = "This program has no memory."; return; }
     container.innerHTML = `<p class="pg-mem-summary">${bytes.length.toLocaleString("en")} bytes (${bytes.length / 65536} pages of 64 KiB)` +
         (sp >= 0 ? ` · stack pointer 0x${hex(sp, 8)}. The stack grows down from 0x${hex(65536, 8)}; data and the heap sit above it.` : "") + `</p>
+<div class="pg-vars"></div>
 <div class="pg-mem-controls"><label for="mem-addr">Address</label><input id="mem-addr" spellcheck="false" value="0x${hex(sp >= 0 ? Math.max(0, sp - 64) : 0, 8)}">
 <button type="button" data-go="sp">Stack</button><button type="button" data-go="data">Data</button></div>
 <pre class="pg-hex"></pre>`;
@@ -44,5 +102,10 @@ export function renderMemoryView(container, { bytes, sp = -1 }) {
         input.value = "0x" + hex(b.dataset.go === "sp" ? Math.max(0, sp - 64) : 65536, 8);
         show();
     }));
+    renderVars(container.querySelector(".pg-vars"), { bytes, sp, debug, debugError, stack }, (addr) => {
+        input.value = "0x" + hex(addr, 8);
+        show();
+        pre.scrollIntoView({ block: "nearest" });
+    });
     show();
 }

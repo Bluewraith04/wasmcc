@@ -1,5 +1,6 @@
 /* C++ error messages: reporting, template instantiation notes and spelling suggestions. */
 #include "cpp_internal.h"
+#include "cpp_mangle.h"
 
 #include <string.h>
 
@@ -293,7 +294,7 @@ static const char *plain_type_name(const wasmicc_cx_type *ty)
 /* Says whether ns holds the library's own helpers, which users do not know. */
 static int is_helper_ns(const cx_namespace *ns) { return ns->name != NULL && strncmp(ns->name, "__", 2u) == 0; }
 
-/* The start of names in ns: "std::" or "std::chrono::" for the library, nothing for the user's own. */
+/* The start of names in ns: "std::" or "std::chrono::" for the library, nothing for the user's own unless asked. */
 static const char *library_prefix(const cx_parser *p, const cx_namespace *ns)
 {
     const char *text = "";
@@ -301,7 +302,7 @@ static const char *library_prefix(const cx_parser *p, const cx_namespace *ns)
         if (!ns->is_inline) text = cx_join(p, ns->name, "::", text);
         if (strcmp(ns->name, "std") == 0) return text;
     }
-    return "";
+    return p->names_scopes ? text : "";
 }
 
 /* The value of a template argument, as its type writes it. */
@@ -362,7 +363,7 @@ static const char *iterator_text(const cx_parser *p, const wasmicc_cx_type *ty)
     if (strcmp(td->name, "element_iterator") == 0) {
         of = cx_type_text(p, args[1].type);
     } else if (strcmp(td->name, "tree_iterator") == 0 || strcmp(td->name, "hash_iterator") == 0 || strcmp(td->name, "bucket_iterator") == 0) {
-        return cx_join(p, "(iterator over ", cx_type_text(p, elem), ")"); /* of a set or a map */
+        return p->names_scopes ? NULL : cx_join(p, "(iterator over ", cx_type_text(p, elem), ")"); /* of a set or a map */
     } else {
         of = cx_join(p, "std::", wasmicc_arena_strndup(p->arena, td->name, len - 9u),
                      cx_join(p, "<", cx_type_text(p, wasmicc_cx_type_unqual(p->arena, elem)), ">"));
@@ -393,6 +394,12 @@ static const char *duration_text(const wasmicc_cx_type *ty)
     return NULL;
 }
 
+/* A scope of a class: a namespace, a class, or a class made from a template, which has its linked name. */
+static const char *scope_text(const cx_parser *p, const char *part)
+{
+    return part[0] >= '0' && part[0] <= '9' ? wasmicc_cx_demangle(p->arena, cx_join(p, "_Z", part, "")) : part;
+}
+
 /* A class or enum as users write it: "std::string", "std::vector<int>", "Shape". */
 static const char *class_text(const cx_parser *p, const wasmicc_cx_type *ty)
 {
@@ -400,10 +407,12 @@ static const char *class_text(const cx_parser *p, const wasmicc_cx_type *ty)
     const wasmicc_cx_targ_desc *args = ty->tmpl_args;
     size_t n = ty->tmpl_arg_count, used = 0u;
     const char *home;
+    if (p->names_scopes && ty->tag == NULL && ty->unqual_self != NULL) ty = ty->unqual_self;
+    if (ty->tag != NULL && ty->cls != NULL && ty->cls->is_lambda && p->names_scopes) return ty->tag;
     if (ty->tag == NULL || (ty->cls != NULL && ty->cls->is_lambda)) return plain_type_name(ty);
     home = library_prefix(p, cx_ns_of_type(p, ty, &used));
     if (td == NULL) {
-        for (; home[0] != '\0' && used < ty->ns_count; ++used) home = cx_join(p, home, ty->ns_parts[used], "::");
+        for (; (home[0] != '\0' || p->names_scopes) && used < ty->ns_count; ++used) home = cx_join(p, home, scope_text(p, ty->ns_parts[used]), "::");
         return cx_join(p, home, ty->tag, "");
     }
     if (iterator_text(p, ty) != NULL) return iterator_text(p, ty);

@@ -129,6 +129,15 @@
 .pg-mem-controls { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; font-family: var(--sans); font-size: 13px; }
 .pg-mem-controls input { width: 120px; height: 30px; padding: 0 8px; border: 1px solid var(--line2); border-radius: 6px; background: var(--code); color: var(--fg); font-family: var(--mono); }
 .pg-mem-controls button { height: 30px; padding: 0 10px; border: 1px solid var(--line2); background: none; border-radius: 6px; cursor: pointer; }
+.pg-vars { margin: 0 0 14px; }
+.pg-vars h3 { margin: 10px 0 4px; font-family: var(--sans); font-size: 13px; font-weight: 600; }
+.pg-vars .row { padding: 1px 0; overflow-wrap: anywhere; }
+.pg-vars .parts { padding-left: 18px; border-left: 1px solid var(--line); }
+.pg-vars summary { cursor: pointer; }
+.pg-vars div.row { padding-left: 14px; }
+.pg-vars .type { color: var(--muted); }
+.pg-vars .at { all: unset; cursor: pointer; color: var(--faint); text-decoration: underline; text-underline-offset: 3px; }
+.pg-vars .at:focus-visible { outline: 2px solid var(--fg); }
 .pg-hex { margin: 0; font: inherit; white-space: pre; }
 .pg-hex .addr { color: var(--faint); }
 .pg-hex .sp { font-weight: 700; text-decoration: underline; }

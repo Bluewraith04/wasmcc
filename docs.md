@@ -808,8 +808,13 @@ bindings crate over the four groups.
   `trapCalls(err)` in `wasmicc_host.mjs` gives the same list to other hosts.
 - **`-ftrapv`** traps on signed integer overflow.
 - Without these flags none of the checks are in the output.
-- With `-g`, the playground's Memory tab shows the size of memory, the stack pointer after the
-  run and a hex view of linear memory.
+- With `-g`, the playground's Memory tab shows the program's global and static variables and, after a
+  trap, the variables of each running function that are kept in memory. In C++ it opens `this`, classes,
+  base classes, bit-fields and enums, the elements of `vector` and `string`, and what a pointer or
+  `unique_ptr` points to, as the class the object was made as. For a `struct` in C it shows only the
+  size. Below that are the size of memory, the stack pointer after the run and a hex view.
+- C++ object files made with `-c -g` keep these records through linking; C object files keep only the
+  names of functions and global variables.
 
 ---
 
@@ -830,7 +835,7 @@ bindings crate over the four groups.
 | File | Size (gzip) |
 | --- | --- |
 | `wasmicc.wasm` (C) | 61.9 KB (170,925 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 365.4 KB (1,374,577 bytes raw) |
+| `wasmicc++.wasm` (C and C++, C++ headers built in) | 366.8 KB (1,377,039 bytes raw) |
 | `libc` pack | 48.7 KB |
 | environment headers pack | 3.8 KB |
 | `stl-rt` pack (C++ only) | 0.8 KB |

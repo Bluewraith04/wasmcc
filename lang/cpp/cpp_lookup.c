@@ -576,6 +576,7 @@ wasmicc_cx_sym *cx_insert_sym_in(
         s->sym_cap = nc;
     }
     s->syms[s->sym_count++] = sym;
+    if (kind == WASMICC_CXSYM_LOCAL) cx_note_debug_var(p, sym);
     return sym;
 }
 

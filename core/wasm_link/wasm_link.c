@@ -120,6 +120,17 @@ static int wasmicc_link_needs_finish(const wasmicc_link_input *inputs, size_t in
     return 0;
 }
 
+/* Says whether mod has the same record already, as when two files use one type. */
+static int has_debug_ext(const wasmicc_ir_module *mod, const wasmicc_ir_debug_ext *ext)
+{
+    size_t i;
+    for (i = 0u; i < mod->debug_ext_count; ++i) {
+        const wasmicc_ir_debug_ext *e = &mod->debug_ext[i];
+        if (e->kind == ext->kind && strcmp(e->name, ext->name) == 0 && strcmp(e->detail, ext->detail) == 0) return 1;
+    }
+    return 0;
+}
+
 static const char *shown_name(wasmicc_arena *arena, wasmicc_readable_name_fn readable_name, const char *name)
 {
     return readable_name != NULL ? readable_name(arena, name) : name;
@@ -549,6 +560,7 @@ int wasmicc_link(
         if (mod->debug_info) {
             out_mod->debug_info = 1;
             for (i = 0u; i < mod->debug_ext_count; ++i) {
+                if (has_debug_ext(out_mod, &mod->debug_ext[i])) continue;
                 wasmicc_ir_add_debug_ext(
                     out_mod,
                     mod->debug_ext[i].kind,

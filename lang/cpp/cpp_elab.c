@@ -31,6 +31,15 @@ static int is_param_by_address(const wasmicc_cx_sym *sym)
     return sym->kind == WASMICC_CXSYM_PARAM && cx_type_is_nontrivial(sym->type);
 }
 
+static const char *cx_join_in(wasmicc_arena *arena, const char *a, const char *b)
+{
+    const size_t an = strlen(a), bn = strlen(b);
+    char *s = (char *)wasmicc_arena_alloc(arena, an + bn + 1u);
+    memcpy(s, a, an);
+    memcpy(s + an, b, bn + 1u);
+    return s;
+}
+
 static wasmicc_c_sym *elab_sym(wasmicc_arena *arena, wasmicc_cx_sym *sym)
 {
     wasmicc_c_sym *cs;
@@ -59,6 +68,11 @@ static wasmicc_c_sym *elab_sym(wasmicc_arena *arena, wasmicc_cx_sym *sym)
     cs->enum_val = sym->enum_val;
     cs->explicit_align = sym->explicit_align;
     sym->c_sym = cs;
+    if (sym->debug_type != NULL) {
+        const int by_address = is_param_by_address(sym);
+        cs->type_text = by_address ? cx_join_in(arena, sym->debug_type, " &") : sym->debug_type;
+        if (by_address || strcmp(sym->name, "this") == 0) cs->addr_taken = 1; /* keeps it in memory, where tools can see it */
+    }
     return cs;
 }
 
@@ -655,6 +669,12 @@ static wasmicc_c_stmt *elab_stmt(elab_ctx *ec, const wasmicc_cx_stmt *s)
         wasmicc_cx_sym *sym = s->as.var_decl.sym;
         const wasmicc_cx_expr *init = s->as.var_decl.init;
         int elsewhere = sym->home != NULL || sym->nrvo > 0;
+        if (sym->nrvo > 0 && sym->debug_type != NULL && ec->ret_sym != NULL) { /* the caller's object, by its name here */
+            ec->ret_sym->name = sym->name;
+            ec->ret_sym->is_internal = 1;
+            ec->ret_sym->type_text = cx_join_in(arena, sym->debug_type, " &");
+            ec->ret_sym->addr_taken = 1;
+        }
         if (elsewhere && init == NULL) return wasmicc_c_new_stmt(arena, WASMICC_CSTMT_EMPTY, s->span);
         if (elsewhere) return elab_init(ec, sym_ref(ec, sym, s->span), init);
         cs = wasmicc_c_new_stmt(arena, WASMICC_CSTMT_VAR_DECL, s->span);

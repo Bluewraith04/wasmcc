@@ -281,6 +281,16 @@ export async function runPlatformTests() {
         if (await page.isHidden("#tab-memory")) fail("-g did not show the Memory tab");
         await page.click("#tab-memory");
         if (!(await page.textContent("#memory")).includes("stack pointer 0x")) fail("Memory tab has no stack pointer");
+
+        // After a trap it shows the variables of the running functions, and an address leads to the bytes.
+        await setSource('int total = 41;\nstatic int inner(int *p) {\n    int copy = *p;\n    int *at = &copy;\n    __builtin_trap();\n    return *at;\n}\nint main(void) {\n    int outer = 7;\n    total++;\n    return inner(&outer) + total;\n}\n');
+        r = await runAndWait();
+        if (!r.status.includes("trapped") || !/in inner\s+in main/.test(r.status)) fail(`trap status: ${JSON.stringify(r)}`);
+        await page.click("#tab-memory");
+        const vars = (await page.textContent("#memory .pg-vars")).replace(/\s+/g, " ");
+        if (!/In inner ?copy int 7 0x\w+ ?In main ?outer int 7 0x\w+ ?Global and static variables ?total int 42 0x/.test(vars)) fail(`Memory tab variables: ${vars}`);
+        await page.click("#memory .pg-vars .at >> nth=-1");
+        if (!/2a 00 00 00/.test(await page.textContent("#memory .pg-hex"))) fail("an address in the Memory tab does not show its bytes");
         console.log("  [platform] diagnostics, Stop for endless loops, -g memory view: PASSED");
 
         // The project as a mini IDE: folders, several modules, tabs, new/rename/delete, zip out and in.

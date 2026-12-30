@@ -41,6 +41,7 @@ typedef struct wasmicc_cx_const_data {
 typedef struct wasmicc_cx_sym {
     const char *name;
     const char *mangled_name;
+    const char *debug_type; /* the text of its type for debug data, else NULL */
     const wasmicc_cx_type *type;
     wasmicc_cx_sym_kind kind;
     int is_static;
@@ -330,10 +331,25 @@ typedef struct wasmicc_cx_decl {
     int is_init;
 } wasmicc_cx_decl;
 
+typedef enum wasmicc_cx_debug_kind {
+    WASMICC_CXDEBUG_LANGUAGE = 0, /* type names are written as in a C++ program */
+    WASMICC_CXDEBUG_CLASS = 1,
+    WASMICC_CXDEBUG_ENUM = 2
+} wasmicc_cx_debug_kind;
+
+/* What tools need to show a value; cpp_debug.c describes the text of detail. */
+typedef struct wasmicc_cx_debug_record {
+    wasmicc_cx_debug_kind kind;
+    const char *name;
+    const char *detail;
+} wasmicc_cx_debug_record;
+
 typedef struct wasmicc_cx_tu {
     wasmicc_arena *arena;
     wasmicc_cx_decl **decls;
     size_t decl_count;
+    wasmicc_cx_debug_record *records; /* only with debug data */
+    size_t record_count;
 } wasmicc_cx_tu;
 
 #endif /* WASMICC_CPP_TREE_H */

@@ -42,6 +42,7 @@ typedef enum wasmicc_c_sym_kind {
 
 typedef struct wasmicc_c_sym {
     const char *name;
+    const char *type_text; /* its type for debug data when that is not taken from type, else NULL */
     const wasmicc_c_type *type;
     wasmicc_c_sym_kind kind;
     int is_static;

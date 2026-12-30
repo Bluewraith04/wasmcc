@@ -336,6 +336,7 @@ target_sources(wasmicc_cpp PRIVATE
     lang/cpp/cpp_check.c
     lang/cpp/cpp_class.c
     lang/cpp/cpp_constexpr.c
+    lang/cpp/cpp_debug.c
     lang/cpp/cpp_deduce.c
     lang/cpp/cpp_demangle.c
     lang/cpp/cpp_diag.c

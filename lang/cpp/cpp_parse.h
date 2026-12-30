@@ -15,6 +15,7 @@ int wasmicc_cx_parse(
     wasmicc_diag_list *diags,
     wasmicc_tok *toks,
     size_t tok_count,
+    int debug_info,
     wasmicc_cx_tu *out_tu
 );
 

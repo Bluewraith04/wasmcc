@@ -66,6 +66,12 @@ static const char *c_type_name(const wasmicc_c_type *ty)
     }
 }
 
+/* The type of sym for its debug record. */
+static const char *sym_type_name(const wasmicc_c_sym *sym)
+{
+    return sym->type_text != NULL ? sym->type_text : c_type_name(sym->type);
+}
+
 static int is_promoted_signed(const wasmicc_c_type *ty)
 {
     if (ty == NULL) return 1;
@@ -1909,7 +1915,7 @@ static void lower_stmt(wasmicc_c_lower_ctx *ctx, const wasmicc_c_stmt *s)
             off = wasmicc_ir_func_alloc_frame(ctx->cur_fn, sz, al);
             if (ctx->debug_info) {
                 wasmicc_ir_func_add_frame_var(
-                    ctx->mod, ctx->cur_fn, sym->name, off, sz, c_type_name(sym->type));
+                    ctx->mod, ctx->cur_fn, sym->name, off, sz, sym_type_name(sym));
             }
             add_sym_map(ctx, sym, off, 1);
             if (s->as.var_decl.init != NULL) {
@@ -2998,6 +3004,13 @@ static void write_global_scalar(
     }
 }
 
+/* Records where a parameter is kept, when the front end gave its type as text. */
+static void add_param_record(wasmicc_c_lower_ctx *ctx, const wasmicc_c_sym *sym, uint32_t off, uint32_t size)
+{
+    if (!ctx->debug_info || sym->type_text == NULL) return;
+    wasmicc_ir_func_add_frame_var(ctx->mod, ctx->cur_fn, sym->name, off, size, sym->type_text);
+}
+
 int wasmicc_c_lower(
     wasmicc_arena *arena,
     wasmicc_diag_list *diags,
@@ -3070,7 +3083,7 @@ int wasmicc_c_lower(
             if (addr < out_mod->data_obj_count) {
                 out_mod->data_objs[addr].is_weak = d->sym->is_weak;
                 if (debug_info) {
-                    out_mod->data_objs[addr].type_name = c_type_name(d->sym->type);
+                    out_mod->data_objs[addr].type_name = sym_type_name(d->sym);
                 }
             }
             add_sym_map(&ctx, d->sym, addr, 0);
@@ -3195,6 +3208,7 @@ int wasmicc_c_lower(
                     uint32_t al = psym->type->align > 0u ? psym->type->align : 4u;
                     uint32_t off = wasmicc_ir_func_alloc_frame(ctx.cur_fn, sz, al);
                     add_sym_map(&ctx, psym, off, 1);
+                    add_param_record(&ctx, psym, off, sz);
                     wasmicc_ir_emit_u32(out_mod, ctx.cur_fn, WASMICC_OP_FRAME_ADDR, off);
                     wasmicc_ir_emit_u32(out_mod, ctx.cur_fn, WASMICC_OP_LOCAL_GET, param_ir_idx);
                     wasmicc_ir_emit_i32(out_mod, ctx.cur_fn, WASMICC_OP_CONST_I32, (int32_t)sz);
@@ -3204,6 +3218,7 @@ int wasmicc_c_lower(
                     uint32_t al = (psym->type != NULL && psym->type->align > 0u) ? psym->type->align : 4u;
                     uint32_t off = wasmicc_ir_func_alloc_frame(ctx.cur_fn, sz, al);
                     add_sym_map(&ctx, psym, off, 1);
+                    add_param_record(&ctx, psym, off, sz);
                     wasmicc_ir_emit_u32(out_mod, ctx.cur_fn, WASMICC_OP_FRAME_ADDR, off);
                     wasmicc_ir_emit_u32(out_mod, ctx.cur_fn, WASMICC_OP_LOCAL_GET, param_ir_idx);
                     emit_store_for_type(&ctx, psym->type);

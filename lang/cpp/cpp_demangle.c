@@ -74,7 +74,7 @@ static int is_digit(char c) { return c >= '0' && c <= '9'; }
 /* Reads "3foo"; NULL when the text ends too early. */
 static const char *read_source_name(name_reader *r)
 {
-    size_t n = 0u;
+    size_t n = 0u, k;
     const char *start;
     while (is_digit(*r->s) && n < MAX_TEXT) n = n * 10u + (size_t)(*r->s++ - '0');
     start = r->s;
@@ -83,6 +83,8 @@ static const char *read_source_name(name_reader *r)
         return "";
     }
     r->s += n;
+    if (n == 11u && strncmp(start, "_GLOBAL__N_1", n) == 0) return "(anonymous namespace)";
+    for (k = 1u; k + 1u < n; ++k) if (start[k] == '.' && is_digit(start[k + 1u])) n = k; /* the function around a local class */
     return n > 9u && strncmp(start, "__lambda_", 9u) == 0 ? "lambda" : wasmicc_arena_strndup(r->arena, start, n);
 }
 
@@ -419,6 +421,10 @@ const char *wasmicc_cx_demangle(wasmicc_arena *arena, const char *name)
     name_reader r;
     const char *text, *quals = "";
     int has_result = 0;
+    if (name != NULL && strncmp(name, "__wasmicc_lstat_", 16u) == 0) { /* a static local variable: number and name */
+        for (text = name + 16; is_digit(*text); ++text) {}
+        return text[0] == '_' && text[1] != '\0' ? text + 1 : name;
+    }
     if (name == NULL || strncmp(name, "_Z", 2u) != 0) return name;
     memset(&r, 0, sizeof(r));
     r.arena = arena;

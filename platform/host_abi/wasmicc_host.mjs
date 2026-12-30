@@ -504,18 +504,25 @@ export class wasmicc_exit_signal extends Error {
 }
 
 /**
- * The functions of the program that were running when it trapped, the innermost first. Only programs
- * built with -g have names; for others the list is empty.
+ * The functions of the program that were running when it trapped, the innermost first, as
+ * { index, name }. Safari gives no index, and only programs built with -g have names.
  */
-export function trapCalls(err) {
-    const names = [];
+export function trapFrames(err) {
+    const frames = [];
     for (const line of String(err?.stack ?? "").split("\n")) {
+        const at = line.match(/wasm-function\[(\d+)\](?::|$|\))/);
         const m = line.match(/^\s*at (.+) \(wasm:\/\/.*wasm-function\[\d+\]/) // Chrome, Node
             ?? line.match(/^<\?>\.wasm-function\[(.*)\]@/)                    // Safari
             ?? line.match(/^(.+)@.*wasm-function\[\d+\]/);                    // Firefox
-        if (m && !/^(wasm-function\[)?\d*\]?$/.test(m[1])) names.push(m[1]);
+        const name = m && !/^(wasm-function\[)?\d*\]?$/.test(m[1]) ? m[1] : "";
+        if (at || name) frames.push({ index: at ? Number(at[1]) : -1, name });
     }
-    return names;
+    return frames;
+}
+
+/** The names in trapFrames. */
+export function trapCalls(err) {
+    return trapFrames(err).map((f) => f.name).filter(Boolean);
 }
 
 /** Calls main like a C runtime: runs atexit handlers and flushes stdio on return; returns the exit status. */

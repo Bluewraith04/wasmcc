@@ -6,10 +6,13 @@
 //               { type: "stop" }                                   ends a frame loop
 // Messages out: stdout, stderr, stdin-wait (the program is waiting for a line), resize { w, h },
 //               frames (a frame loop started),
-//               exit { status, stopped?, ms, memory?, sp? }, trap { message, calls, ms, memory?, sp? }
-import { wasmiccCreateHost, runMain, startFrameLoop, trapCalls } from "../wasmicc/wasmicc_host.mjs";
+//               exit { status, stopped?, ms, memory?, sp?, debug? }, trap { message, calls, ms, memory?, sp?, debug?, stack? }
+import { wasmiccCreateHost, runMain, startFrameLoop, trapCalls, trapFrames } from "../wasmicc/wasmicc_host.mjs";
+import { readDebugInfo } from "./debuginfo.mjs";
 
 const OUTPUT_LIMIT = 1 << 20; // stop forwarding output after 1 MiB so the page stays responsive
+
+Error.stackTraceLimit = Infinity; // the variables of a trapped program are found by walking all its frames
 
 let host = null;
 let loop = null;
@@ -28,9 +31,10 @@ async function run({ wasm, stdinUrl, runId, wantMemory, canvas }) {
         self.postMessage({ type: stream, text: sent > OUTPUT_LIMIT ? text + "\n[output truncated at 1 MiB]\n" : text });
     };
     const t0 = performance.now();
-    let instance = null;
+    let instance = null, mod = null;
+    const memoryNow = (err) => snapshot(mod, instance, wantMemory, err);
     try {
-        const mod = await WebAssembly.compile(wasm);
+        mod = await WebAssembly.compile(wasm);
         const imports = new Set(WebAssembly.Module.imports(mod).map((i) => i.module));
 
         // wasmicc: the host provides the imports a program uses: stdout, stdin, clocks, storage,
@@ -69,19 +73,19 @@ async function run({ wasm, stdinUrl, runId, wantMemory, canvas }) {
         // wasmicc: a program that called sys_on_frame(fn) keeps running after main returns;
         // startFrameLoop calls fn once per animation frame until it stops.
         if (host.getFrameCallbackIndex() <= 0) {
-            self.postMessage({ type: "exit", status, ms, ...snapshot(instance, wantMemory) });
+            self.postMessage({ type: "exit", status, ms, ...memoryNow() });
             return;
         }
         loop = startFrameLoop(instance, host);
         self.postMessage({ type: "frames" });
         const result = await loop.done;
         if (result.error) {
-            self.postMessage({ type: "trap", message: String(result.error.message || result.error), calls: trapCalls(result.error), ms, ...snapshot(instance, wantMemory) });
+            self.postMessage({ type: "trap", message: String(result.error.message || result.error), calls: trapCalls(result.error), ms, ...memoryNow(result.error) });
         } else {
-            self.postMessage({ type: "exit", status: result.stopped ? null : result.status, stopped: result.stopped, ms, ...snapshot(instance, wantMemory) });
+            self.postMessage({ type: "exit", status: result.stopped ? null : result.status, stopped: result.stopped, ms, ...memoryNow() });
         }
     } catch (err) {
-        self.postMessage({ type: "trap", message: String(err?.message || err), calls: trapCalls(err), ms: performance.now() - t0, ...snapshot(instance, wantMemory) });
+        self.postMessage({ type: "trap", message: String(err?.message || err), calls: trapCalls(err), ms: performance.now() - t0, ...memoryNow(err) });
     }
 }
 
@@ -111,9 +115,14 @@ function interactiveStdin(stdinUrl, runId) {
     };
 }
 
-/** Copies memory and the stack pointer for the Memory tab. */
-function snapshot(instance, wantMemory) {
+/** Copies what the Memory tab shows: memory, the stack pointer, the debug records and the frames of a trap. */
+function snapshot(mod, instance, wantMemory, err) {
     const ex = instance?.exports;
     if (!wantMemory || !ex?.memory) return {};
-    return { memory: new Uint8Array(ex.memory.buffer.slice(0)), sp: ex.__stack_pointer ? ex.__stack_pointer.value >>> 0 : -1 };
+    let debug = null, debugError;
+    try { debug = readDebugInfo(mod); } catch (e) { debugError = String(e.message || e); }
+    return {
+        memory: new Uint8Array(ex.memory.buffer.slice(0)), sp: ex.__stack_pointer ? ex.__stack_pointer.value >>> 0 : -1,
+        debug, debugError, stack: err ? trapFrames(err) : undefined,
+    };
 }

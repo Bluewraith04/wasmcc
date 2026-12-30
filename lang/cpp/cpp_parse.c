@@ -2654,7 +2654,7 @@ void cx_init_class_info(cx_parser *p, wasmicc_cx_type *ty, int is_class)
         cx_collect_ns_parts(p->cur_ns, outer, &ocnt);
     }
     if (p->cur_func_name != NULL && p->cur_class == NULL && ocnt < 15u) {
-        outer[ocnt++] = cx_fmt_temp_name(p, p->cur_func_name, p->temp_counter++);
+        outer[ocnt++] = cx_fmt_temp_name(p, cx_join(p, p->cur_func_name, ".", ""), p->temp_counter++);
     }
     ci->ns_count = ocnt + 1u;
     ci->ns_parts = (const char **)wasmicc_arena_alloc(p->arena, ci->ns_count * sizeof(const char *));
@@ -8989,6 +8989,7 @@ int wasmicc_cx_parse(
     wasmicc_diag_list *diags,
     wasmicc_tok *toks,
     size_t tok_count,
+    int debug_info,
     wasmicc_cx_tu *out_tu
 )
 {
@@ -9003,6 +9004,7 @@ int wasmicc_cx_parse(
     p.toks = toks;
     p.count = tok_count;
     p.total = tok_count;
+    p.debug_info = debug_info;
     p.pack_elem_cursor = -1;
     cx_push_scope(&p);
     p.global_scope = p.scope;
@@ -9033,6 +9035,7 @@ int wasmicc_cx_parse(
 
     cx_complete_used_fns(&p, out_tu);
     cx_warn_unused(&p);
+    cx_finish_debug(&p, out_tu);
 
     if (p.init_stmt_count > 0u) {
         wasmicc_span sp = {0u, 0u, 0u};

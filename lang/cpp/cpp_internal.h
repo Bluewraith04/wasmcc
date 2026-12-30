@@ -370,6 +370,10 @@ typedef struct cx_parser {
     cx_outside_kind in_outside;
     int holds_access;    /* the class a declaration belongs to is not known yet, so a refused access waits */
     cx_held_access *held;
+    int debug_info;
+    int names_scopes; /* the text of a type also names the user's own namespaces and tells lambdas apart */
+    wasmicc_cx_sym **debug_vars; /* the user's local variables */
+    size_t debug_var_count, debug_var_cap;
 } cx_parser;
 
 /* A name whose declaration says [[maybe_unused]] after it. */
@@ -668,6 +672,11 @@ void cx_settle_exception_heads(cx_parser *p);
 void cx_settle_name_attributes(cx_parser *p);
 void cx_note_unused(cx_parser *p, wasmicc_cx_sym *sym);
 void cx_warn_unused(cx_parser *p);
+
+/* ---------- cpp_debug.c ---------- */
+
+void cx_note_debug_var(cx_parser *p, wasmicc_cx_sym *sym);
+void cx_finish_debug(cx_parser *p, wasmicc_cx_tu *tu);
 
 /* cpp_lambda.c */
 int cx_has_this(const cx_parser *p);
