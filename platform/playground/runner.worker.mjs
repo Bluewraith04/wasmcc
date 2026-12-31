@@ -32,7 +32,7 @@ async function run({ wasm, stdinUrl, runId, wantMemory, canvas }) {
         self.postMessage({ type: stream, text: sent > OUTPUT_LIMIT ? text + "\n[output truncated at 1 MiB]\n" : text });
     };
     const t0 = performance.now();
-    let instance = null, mod = null;
+    let instance = null, mod = null, gpu = null;
     const memoryNow = (err) => snapshot(mod, instance, wantMemory, err);
     try {
         mod = await WebAssembly.compile(wasm);
@@ -53,7 +53,7 @@ async function run({ wasm, stdinUrl, runId, wantMemory, canvas }) {
         // wasmicc: the GPU libraries have their own hosts, loaded only when a program needs them.
         if (imports.has("wasmicc_gpu")) {
             const { wasmiccCreateGpuHost } = await import("../wasmicc/wasmicc_gpu.mjs");
-            const gpu = wasmiccCreateGpuHost({ canvas, getMemory, getTable, onStderr: forward("stderr") });
+            gpu = wasmiccCreateGpuHost({ canvas, getMemory, getTable, onStderr: forward("stderr") });
             await gpu.init();
             importObject.wasmicc_gpu = gpu.imports;
         }
@@ -78,7 +78,8 @@ async function run({ wasm, stdinUrl, runId, wantMemory, canvas }) {
             self.postMessage({ type: "exit", status, ms, ...memoryNow() });
             return;
         }
-        loop = startFrameLoop(instance, host);
+        // beginFrame hands over the GPU data that the program asked to read back.
+        loop = startFrameLoop(instance, host, { beforeFrame: () => gpu?.beginFrame() });
         self.postMessage({ type: "frames" });
         const result = await loop.done;
         if (result.error) {

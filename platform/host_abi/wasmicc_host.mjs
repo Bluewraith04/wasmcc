@@ -602,12 +602,14 @@ export function wasmiccAttachInput(element, host, options = {}) {
         const sy = h && r.height ? h / r.height : 1;
         return [Math.round((e.clientX - r.left) * sx), Math.round((e.clientY - r.top) * sy)];
     };
+    // Browsers number the buttons left, middle, right; WASM_MOUSE_* has left, right, middle.
+    const button = (e) => [0, 2, 1][e.button] ?? e.button;
     const handlers = {
         keydown: (e) => { host.pushEvent(1, e.keyCode); if (e.keyCode === 32 || (e.keyCode >= 37 && e.keyCode <= 40)) e.preventDefault(); },
         keyup: (e) => host.pushEvent(2, e.keyCode),
         pointermove: (e) => { const [x, y] = pos(e); host.pushEvent(3, x, y); },
-        pointerdown: (e) => { const [x, y] = pos(e); host.pushEvent(3, x, y); host.pushEvent(4, e.button); element.focus?.(); },
-        pointerup: (e) => host.pushEvent(5, e.button),
+        pointerdown: (e) => { const [x, y] = pos(e); host.pushEvent(3, x, y); host.pushEvent(4, button(e)); element.focus?.(); },
+        pointerup: (e) => host.pushEvent(5, button(e)),
     };
     for (const [name, fn] of Object.entries(handlers)) element.addEventListener(name, fn);
     return () => { for (const [name, fn] of Object.entries(handlers)) element.removeEventListener(name, fn); };

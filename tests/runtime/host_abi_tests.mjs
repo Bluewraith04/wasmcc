@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import {
     WASMICC_HOST_ABI_VERSION,
     wasmiccCreateHost,
+    wasmiccAttachInput,
     validateModuleImports,
 } from "../../platform/host_abi/wasmicc_host.mjs";
 
@@ -139,6 +140,19 @@ int run_all(void) {
         onStderr: () => {},
     });
     browserHost.pushEvent(1, 65, 1);
+    // The buttons of a browser (left, middle, right) become WASM_MOUSE_LEFT, _MIDDLE and _RIGHT.
+    const mouse = new EventTarget();
+    Object.assign(mouse, { width: 4, height: 4, getBoundingClientRect: () => ({ left: 0, top: 0, width: 4, height: 4 }) });
+    const mouseHost = wasmiccCreateHost();
+    const detachMouse = wasmiccAttachInput(mouse, mouseHost);
+    const press = (type, button) => mouse.dispatchEvent(Object.assign(new Event(type), { button, clientX: 1, clientY: 1 }));
+    for (const [button, want] of [[0, 1], [1, 4], [2, 2]]) {
+        press("pointerdown", button);
+        const held = mouseHost.importObject.wasmicc_input.input_pointer_buttons();
+        press("pointerup", button);
+        if (held !== want) fail(`host_abi mouse button ${button} gave ${held}, want ${want}`);
+    }
+    detachMouse();
     const inst = await WebAssembly.instantiate(appMod, browserHost.importObject);
     browserHost.bindMemory(inst.exports.memory);
     const rcBrowser = inst.exports.run_all();
