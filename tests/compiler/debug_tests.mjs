@@ -135,7 +135,7 @@ function placeOf(file, code, mark, nth = 1) {
 async function checkIndexPlaces({ WASMICCPP, OUT_DIR, fail }) {
     const src = path.join(OUT_DIR, "dbg_place.cpp"), out = path.join(OUT_DIR, "dbg_place.wasm");
     fs.writeFileSync(src, PLACE_CPP, "utf8");
-    const r = spawnSync(WASMICCPP, ["-g", "-std=c++20", src, "--sysroot", path.resolve("build/dist/sysroot"), "-lstl_rt", "-lc", "-o", out], { encoding: "utf8" });
+    const r = spawnSync(WASMICCPP, ["-g", src, "--sysroot", path.resolve("build/dist/sysroot"), "-lstl_rt", "-lc", "-o", out], { encoding: "utf8" });
     if (r.status !== 0) { fail(`dbg_place compile failed:\n${r.stderr}`); return; }
     const bytes = fs.readFileSync(out);
     const good = await runHosted(bytes, "0\n");
@@ -158,7 +158,7 @@ async function checkContainerIndexes({ WASMICCPP, OUT_DIR, fail }) {
     fs.writeFileSync(src, INDEX_CPP, "utf8");
     const build = (name, flags) => {
         const out = path.join(OUT_DIR, name);
-        const r = spawnSync(WASMICCPP, [...flags, "-std=c++20", src, "--sysroot", sysroot, "-lstl_rt", "-lc", "-o", out], { encoding: "utf8" });
+        const r = spawnSync(WASMICCPP, [...flags, src, "--sysroot", sysroot, "-lstl_rt", "-lc", "-o", out], { encoding: "utf8" });
         if (r.status !== 0) fail(`dbg_index ${flags.join(" ")} compile failed:\n${r.stderr}`);
         return r.status === 0 ? fs.readFileSync(out) : null;
     };

@@ -1549,7 +1549,7 @@ static wasmicc_file_id wasmicc_pp_resolve_include(
             const char *bslash = strrchr(cur->filename, '\\');
             const char *sep = slash > bslash ? slash : bslash;
             if (sep != NULL) {
-                size_t dlen = (size_t)(sep - cur->filename);
+                size_t dlen = sep > cur->filename ? (size_t)(sep - cur->filename) : 1u; /* "/x.c" is in "/" */
                 char *dir = wasmicc_arena_strndup(pp->arena, cur->filename, dlen);
                 char *path = dir != NULL ? wasmicc_join_dir(pp->arena, dir, name) : NULL;
                 if (path != NULL) {

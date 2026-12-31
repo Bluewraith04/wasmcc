@@ -10,7 +10,7 @@ static uint32_t wasmicc_align_up_u32(uint32_t v, uint32_t align)
     return (v + align - 1u) & ~(align - 1u);
 }
 
-#define PRIM_TYPE(k, sz, al) { (k), (sz), (al), NULL, NULL, 0u, NULL, NULL, 0u, 1, NULL, NULL, 0u, 0, 0, 0, 0 }
+#define PRIM_TYPE(k, sz, al) { (k), (sz), (al), NULL, NULL, 0u, NULL, NULL, 0u, 1, NULL, NULL, 0u, 0, 0, 0, 0, 0 }
 
 static const wasmicc_c_type wasmicc_prim_void   = PRIM_TYPE(WASMICC_CTYPE_VOID,   0u, 1u);
 static const wasmicc_c_type wasmicc_prim_bool   = PRIM_TYPE(WASMICC_CTYPE_BOOL,   1u, 1u);
@@ -392,7 +392,7 @@ int wasmicc_c_type_is_scalar(const wasmicc_c_type *ty)
 }
 
 static const wasmicc_c_type wasmicc_prim_schar =
-    { WASMICC_CTYPE_CHAR, 1u, 1u, NULL, NULL, 0u, NULL, NULL, 0u, 1, NULL, NULL, 0u, 0, 1, 0, 0 };
+    { WASMICC_CTYPE_CHAR, 1u, 1u, NULL, NULL, 0u, NULL, NULL, 0u, 1, NULL, NULL, 0u, 0, 1, 0, 0, 0 };
 
 /** 'signed char': laid out and computed like char, distinct only in _Generic. */
 const wasmicc_c_type *wasmicc_c_type_schar(void)

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { C_CORRECT, C_MISTAKES } from "./c_mistakes.mjs";
 import { CPP_MISTAKES, CPP_REPEATS, CPP_UNSUPPORTED, CPP_WARNINGS } from "./cpp_mistakes.mjs";
 
 function countSubstr(str, sub) {
@@ -407,6 +408,46 @@ function checkMistakes(env) {
     });
 }
 
+/** Compiles C with both compilers, which must say the same; gives the status and the messages without the path. */
+function cMessages(name, code, { WASMICC, WASMICCPP, OUT_DIR, fail }) {
+    const file = path.join(OUT_DIR, `diag_${name}.c`);
+    fs.writeFileSync(file, code, "utf8");
+    const [r, pp] = [WASMICC, WASMICCPP].map((exe) => {
+        const { status, stderr } = spawnSync(exe, ["-c", "--sysroot", path.resolve("build/dist/sysroot"), file, "-o", `${file}.o`], { encoding: "utf8" });
+        return { status, lines: stderr.replaceAll("\r", "").split("\n").filter(Boolean).map((l) => l.replace(`${file}:`, "")) };
+    });
+    if (JSON.stringify(r) !== JSON.stringify(pp)) fail(`diag_${name}: wasmicc and wasmicc++ differ`);
+    return r;
+}
+
+/** Checks that each mistake gives its one message, and that correct code gives none. */
+function checkCMistakes(env) {
+    C_MISTAKES.forEach(({ code, message, fix, warning }, i) => {
+        const at = code.indexOf("@"), before = code.slice(0, at).split("\n");
+        const place = `${before.length}:${before[before.length - 1].length + 1}`;
+        const want = [`${place}: ${warning ? "warning" : "error"}: ${message}`, ...(fix ? [`${place}: note: fix: ${fix}`] : [])];
+        const { status, lines } = cMessages(`c_mistake_${i}`, code.replace("@", ""), env);
+        if ((status === 0) !== !!warning || lines.join("\n") !== want.join("\n")) {
+            env.fail(`diag_c_mistake_${i}: expected\n${want.join("\n")}\ngot (${status})\n${lines.join("\n")}`);
+        }
+    });
+    const { status, lines } = cMessages("c_correct", C_CORRECT, env);
+    if (status !== 0 || lines.length > 0) env.fail(`diag_c_correct: expected no message, got (${status})\n${lines.join("\n")}`);
+}
+
+/** Checks that a standard newer than the compiler is refused, in every spelling. */
+function checkNewerStandards({ WASMICC, WASMICCPP, OUT_DIR, fail }) {
+    const file = path.join(OUT_DIR, "diag_newer.cpp");
+    fs.writeFileSync(file, "int main() { return 0; }\n");
+    for (const std of ["c++20", "c++2a", "c++23", "c++2b", "c++26", "gnu++20", "gnu++23"]) {
+        for (const exe of [WASMICC, WASMICCPP]) {
+            const r = spawnSync(exe, [`-std=${std}`, "-c", file, "-o", `${file}.o`], { encoding: "utf8" });
+            const want = `wasmicc: error: '${std}' is newer than C++17, the newest that wasmicc++ compiles\n`;
+            if (r.status === 0 || r.stderr.replaceAll("\r", "") !== want) fail(`diag_newer_${std}: got ${JSON.stringify(r.stderr)}`);
+        }
+    }
+}
+
 /** C programs that must be refused, or warned about, with exactly these messages. */
 const C_MESSAGES = [
     { code: "struct A { char c[4000000000u]; };\nstruct B { struct A a, b; };\nint main(void) { return 0; }\n", want: ["2:28: error: struct is too large"] },
@@ -432,6 +473,8 @@ function checkCMessages({ WASMICC, OUT_DIR, fail }) {
 }
 
 export async function runDiagTests({ WASMICC, WASMICCPP, OUT_DIR, fail }) {
+    checkCMistakes({ WASMICC, WASMICCPP, OUT_DIR, fail });
+    checkNewerStandards({ WASMICC, WASMICCPP, OUT_DIR, fail });
     checkCMessages({ WASMICC, OUT_DIR, fail });
     checkMistakes({ WASMICCPP, OUT_DIR, fail });
     checkBacktraces({ WASMICCPP, OUT_DIR, fail });

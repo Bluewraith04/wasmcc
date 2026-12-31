@@ -474,6 +474,25 @@ int main(void) {
 `,
     },
     {
+        id: "c99_jump_into_block", area: C99, title: "goto into nested blocks, past the declarations of their variables", status: "supported",
+        code: c`#include <stdio.h>
+typedef struct P { int x, y; } P;
+static int into_block(int go) { if (go) goto in; { int x = 5; static int count = 7; P p = {1, 2}; int *q; in: x = go ? 1 : x; q = &x; p.x = *q; count++; return x * 100 + count * 10 + p.x; } }
+static int into_loop(int start) { int sum = 0; if (start) { goto mid; } for (int i = 0; i < 5; i++) { long long big; double d; sum += 100; mid: big = 1LL << 33; d = 0.5; sum += (int)(big >> 33) + (int)(d * 2); if (sum > 250) break; if (start) { start = 0; i = 2; } } return sum; }
+static int into_if(int k) { if (k == 1) goto a; if (k == 2) goto b; if (k == 0) { char c; a: c = 'a'; return c; } else { char c; b: c = 'b'; return c; } }
+static int back(void) { int n = 0; { int y; again: y = n * 2; n++; if (y < 6) goto again; } return n; }
+static int into_while(int n) { int out = 0; goto cond; while (1) { int t; out += t = n; cond: t = n--; if (t <= 0) goto done; { short s; goto deep; s = 9; out += s; deep: s = 3; out += s; } } done: return out; }
+static int into_switch(int n) { switch (n) { case 0: goto two; case 1: { int z = 4; return z; } case 3: { int z; two: z = 8; return z; } default: return -1; } }
+int main(void) {
+    printf("%d %d %d\n", into_block(1), into_block(0), into_block(1));
+    printf("%d %d\n", into_loop(1), into_loop(0));
+    printf("%d %d %d %d\n", into_if(0), into_if(1), into_if(2), into_if(3));
+    printf("%d %d\n", back(), into_while(3));
+    printf("%d %d %d\n", into_switch(0), into_switch(1), into_switch(3));
+}
+`,
+    },
+    {
         id: "c99_control_flow", area: C99, title: "goto (incl. into loops), switch forms, Duff's device", status: "supported",
         code: c`#include <stdio.h>
 static int duff(int n) { int s = 0, r = (n + 3) / 4; switch (n % 4) { case 0: do { s++; case 3: s++; case 2: s++; case 1: s++; } while (--r > 0); } return s; }

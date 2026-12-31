@@ -258,10 +258,8 @@ static const char *wasmicc_canonical_std(const char *s)
         { "gnu23", "gnu23" }, { "gnu2x", "gnu23" },
         { "c++98", "c++98" }, { "c++03", "c++03" }, { "c++11", "c++11" }, { "c++0x", "c++11" },
         { "c++14", "c++14" }, { "c++1y", "c++14" }, { "c++17", "c++17" }, { "c++1z", "c++17" },
-        { "c++20", "c++20" }, { "c++2a", "c++20" }, { "c++23", "c++23" }, { "c++2b", "c++23" },
         { "gnu++98", "c++98" }, { "gnu++03", "c++03" }, { "gnu++11", "c++11" }, { "gnu++0x", "c++11" },
-        { "gnu++14", "c++14" }, { "gnu++1y", "c++14" }, { "gnu++17", "c++17" }, { "gnu++1z", "c++17" },
-        { "gnu++20", "c++20" }, { "gnu++2a", "c++20" }, { "gnu++23", "c++23" }, { "gnu++2b", "c++23" }
+        { "gnu++14", "c++14" }, { "gnu++1y", "c++14" }, { "gnu++17", "c++17" }, { "gnu++1z", "c++17" }
     };
     size_t k;
     for (k = 0u; k < sizeof(map) / sizeof(map[0]); ++k) {
@@ -585,9 +583,10 @@ int wasmicc_driver_run(
         if (strncmp(arg, "-std=", 5) == 0) {
             std_name = wasmicc_canonical_std(arg + 5);
             if (std_name == NULL) {
-                wasmicc_write_str(host, 1, "wasmicc: error: unknown language standard '");
+                const char *newer = strstr(arg, "++2");
+                wasmicc_write_str(host, 1, newer != NULL ? "wasmicc: error: '" : "wasmicc: error: unknown language standard '");
                 wasmicc_write_str(host, 1, arg + 5);
-                wasmicc_write_str(host, 1, "'\n");
+                wasmicc_write_str(host, 1, newer != NULL ? "' is newer than C++17, the newest that wasmicc++ compiles\n" : "'\n");
                 wasmicc_arena_destroy(&arena);
                 return 1;
             }

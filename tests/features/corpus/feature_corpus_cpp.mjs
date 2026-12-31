@@ -311,6 +311,14 @@ int main() {
 `,
     }),
     cpp({
+        id: "cpp_jump_into_block", stage: 2, area: LANG, title: "goto into nested blocks, past variables without initializers", status: "supported",
+        code: c`#include "tout.h"
+static int into_block() { goto in; { int x; int *q; in: x = 4; q = &x; return *q + x; } }
+static int into_loop(int start) { int sum = 0, i = 0; if (start) goto mid; for (; i < 5; i++) { long long big; sum += 100; mid: big = 1LL << 33; sum += (int)(big >> 33); if (sum > 250) break; } return sum; }
+int main() { out << into_block() << " " << into_loop(1) << " " << into_loop(0) << "\n"; return 0; }
+`,
+    }),
+    cpp({
         id: "cpp_destructor_order", stage: 4, area: LANG, title: "Destructors at every scope exit (return, break, continue, goto)", status: "supported",
         code: c`#include "tout.h"
 struct G { int id; G(int i) : id(i) { out << "+" << id << " "; } ~G() { out << "-" << id << " "; } };

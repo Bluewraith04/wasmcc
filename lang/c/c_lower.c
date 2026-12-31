@@ -9,6 +9,7 @@ typedef struct wasmicc_c_sym_map {
     int is_frame;
     int is_static_data;
     int is_vla;
+    int is_early; /* placed where a jump first used it; its declaration is still to come */
     uint32_t vla_size_local;
 } wasmicc_c_sym_map;
 
@@ -31,6 +32,9 @@ typedef struct wasmicc_c_lower_ctx {
     const wasmicc_c_type *cur_ret_type;
     int debug_info;
     int trap_signed_overflow;
+    const wasmicc_c_stmt **jump_decls; /* the variables declared in a function with jumps, else NULL */
+    size_t jump_decl_count;
+    size_t jump_decl_cap;
 } wasmicc_c_lower_ctx;
 
 static const char *c_type_name(const wasmicc_c_type *ty)
@@ -203,10 +207,28 @@ static uint32_t *sym_slot(const wasmicc_c_lower_ctx *ctx, const wasmicc_c_sym *s
     }
 }
 
-static wasmicc_c_sym_map *find_sym_map(wasmicc_c_lower_ctx *ctx, const wasmicc_c_sym *sym)
+static wasmicc_c_sym_map *find_placed(wasmicc_c_lower_ctx *ctx, const wasmicc_c_sym *sym)
 {
     const uint32_t n = ctx->map_cap != 0u ? *sym_slot(ctx, sym) : 0u;
     return n != 0u ? &ctx->maps[n - 1u] : NULL;
+}
+
+static void declare_vars(wasmicc_c_lower_ctx *ctx, const wasmicc_c_stmt *s);
+
+/* Finds the place of a symbol; a variable whose declaration a goto jumped over gets one here. */
+static wasmicc_c_sym_map *find_sym_map(wasmicc_c_lower_ctx *ctx, const wasmicc_c_sym *sym)
+{
+    wasmicc_c_sym_map *m = find_placed(ctx, sym);
+    size_t i;
+    if (m != NULL || sym == NULL || sym->kind != WASMICC_CSYM_LOCAL || sym->vla_len_expr != NULL) return m;
+    for (i = 0u; i < ctx->jump_decl_count; ++i) {
+        if (ctx->jump_decls[i]->as.var_decl.sym != sym) continue;
+        declare_vars(ctx, ctx->jump_decls[i]);
+        m = find_placed(ctx, sym);
+        if (m != NULL) m->is_early = 1;
+        return m;
+    }
+    return NULL;
 }
 
 static wasmicc_c_sym_map *add_sym_map(
@@ -216,12 +238,13 @@ static wasmicc_c_sym_map *add_sym_map(
     int is_frame
 )
 {
-    wasmicc_c_sym_map *existing = find_sym_map(ctx, sym);
+    wasmicc_c_sym_map *existing = find_placed(ctx, sym);
     if (existing != NULL) {
         existing->id = id;
         existing->is_frame = is_frame;
         existing->is_static_data = 0;
         existing->is_vla = 0;
+        existing->is_early = 0;
         existing->vla_size_local = 0u;
         return existing;
     }
@@ -250,6 +273,7 @@ static wasmicc_c_sym_map *add_sym_map(
         m->is_frame = is_frame;
         m->is_static_data = 0;
         m->is_vla = 0;
+        m->is_early = 0;
         m->vla_size_local = 0u;
         return m;
     }
@@ -1939,13 +1963,16 @@ static void lower_stmt(wasmicc_c_lower_ctx *ctx, const wasmicc_c_stmt *s)
     }
     case WASMICC_CSTMT_VAR_DECL: {
         const wasmicc_c_sym *sym = s->as.var_decl.sym;
+        const wasmicc_c_sym_map *early = sym != NULL && ctx->jump_decl_count > 0u ? find_placed(ctx, sym) : NULL;
         if (sym == NULL) break;
+        if (early != NULL && !early->is_early) early = NULL;
         if (sym->is_static && !sym->is_extern) {
             uint32_t sz = init_size(sym->type, s->as.var_decl.init);
             uint32_t al = (sym->type != NULL && sym->type->align > 0u) ? sym->type->align : 4u;
             uint8_t *buf;
             uint32_t addr;
             wasmicc_c_sym_map *m;
+            if (early != NULL) break;
             if (sym->explicit_align > al) al = sym->explicit_align;
             buf = (uint8_t *)wasmicc_arena_calloc(ctx->arena, sz, 1u);
             addr = wasmicc_ir_add_data_obj(ctx->mod, NULL, 1, 0, buf, sz, al);
@@ -2002,12 +2029,12 @@ static void lower_stmt(wasmicc_c_lower_ctx *ctx, const wasmicc_c_stmt *s)
             uint32_t al = (sym->type != NULL && sym->type->align > 0u) ? sym->type->align : 4u;
             uint32_t off;
             if (sym->explicit_align > al) al = sym->explicit_align;
-            off = wasmicc_ir_func_alloc_frame(ctx->cur_fn, sz, al);
-            if (ctx->debug_info) {
+            off = early != NULL ? early->id : wasmicc_ir_func_alloc_frame(ctx->cur_fn, sz, al);
+            if (ctx->debug_info && early == NULL) {
                 wasmicc_ir_func_add_frame_var(
                     ctx->mod, ctx->cur_fn, sym->name, off, sz, sym_type_name(sym));
             }
-            add_sym_map(ctx, sym, off, 1);
+            if (early == NULL) add_sym_map(ctx, sym, off, 1);
             if (s->as.var_decl.init != NULL) {
                 uint32_t addr_tmp = wasmicc_ir_func_add_local(ctx->cur_fn, WASMICC_IR_I32);
                 wasmicc_ir_emit_u32(ctx->mod, ctx->cur_fn, WASMICC_OP_FRAME_ADDR, off);
@@ -2015,8 +2042,8 @@ static void lower_stmt(wasmicc_c_lower_ctx *ctx, const wasmicc_c_stmt *s)
                 emit_init_into_addr(ctx, addr_tmp, sym->type, s->as.var_decl.init);
             }
         } else {
-            uint32_t lidx = wasmicc_ir_func_add_local(ctx->cur_fn, type_to_ir(sym->type));
-            add_sym_map(ctx, sym, lidx, 0);
+            uint32_t lidx = early != NULL ? early->id : wasmicc_ir_func_add_local(ctx->cur_fn, type_to_ir(sym->type));
+            if (early == NULL) add_sym_map(ctx, sym, lidx, 0);
             if (s->as.var_decl.init != NULL) {
                 const wasmicc_c_expr *init_e = s->as.var_decl.init;
                 if (init_e->kind == WASMICC_CEXPR_INIT_LIST) {
@@ -2502,8 +2529,15 @@ static void cfg_lower_stmt(wasmicc_cfg_builder *b, const wasmicc_c_stmt *s)
     switch (s->kind) {
     case WASMICC_CSTMT_EMPTY:
         break;
+    case WASMICC_CSTMT_VAR_DECL: {
+        wasmicc_c_lower_ctx *ctx = b->lctx;
+        ctx->jump_decls = (const wasmicc_c_stmt **)wasmicc_arena_grow(
+            ctx->arena, ctx->jump_decls, ctx->jump_decl_count, &ctx->jump_decl_cap, sizeof(*ctx->jump_decls), 16u);
+        ctx->jump_decls[ctx->jump_decl_count++] = s;
+        cfg_add_stmt(b, s);
+        break;
+    }
     case WASMICC_CSTMT_EXPR:
-    case WASMICC_CSTMT_VAR_DECL:
         cfg_add_stmt(b, s);
         break;
     case WASMICC_CSTMT_BLOCK: {
@@ -2684,6 +2718,7 @@ static void lower_func_cfg(wasmicc_c_lower_ctx *ctx, const wasmicc_c_stmt *body)
 
     if (b == NULL) return;
     b->lctx = ctx;
+    ctx->jump_decl_count = 0u;
     b->cur_bb = cfg_new_bb(b);
     cfg_lower_stmt(b, body);
 
@@ -2788,6 +2823,7 @@ static void lower_func_cfg(wasmicc_c_lower_ctx *ctx, const wasmicc_c_stmt *body)
     wasmicc_ir_emit(ctx->mod, ctx->cur_fn, WASMICC_OP_END); /* end loop */
     ctx->block_depth--;
     wasmicc_ir_emit(ctx->mod, ctx->cur_fn, WASMICC_OP_END); /* end exit block */
+    ctx->jump_decl_count = 0u;
 }
 
 /* A constant that is, or is reckoned from, the address of a data object or function. */

@@ -36,6 +36,7 @@ typedef struct wasmicc_c_field {
     const wasmicc_c_type *type;
     uint32_t offset;
     uint32_t explicit_align;
+    int is_const;
     int is_bitfield;
     int is_anon;
     int is_promoted;
@@ -60,8 +61,9 @@ struct wasmicc_c_type {
     size_t param_count;
     int is_variadic;
     int is_schar;      /* char written as 'signed char' (same layout, distinct in _Generic) */
-    int pointee_const; /* pointer to, or array of, a const-qualified type (only _Generic looks at it) */
+    int pointee_const; /* pointer to, or array of, a const-qualified type */
     int is_unproto;    /* function declared with (), so nothing is known of its parameters */
+    int is_loose;      /* function without a prototype, so a call with other arguments only gets a warning */
 };
 
 const wasmicc_c_type *wasmicc_c_type_prim(wasmicc_c_type_kind kind);

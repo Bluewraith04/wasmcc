@@ -52,6 +52,7 @@ typedef struct wasmicc_c_sym {
     int is_weak;
     int is_noreturn; /* a call to this function never comes back */
     int is_internal; /* made by the compiler, so no warning names it */
+    int is_const;
     int is_constexpr;
     int has_const_int;
     int64_t const_int_val;

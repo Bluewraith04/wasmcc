@@ -45,8 +45,6 @@ static int wasmicc_cpp_compile_to_ir(const wasmicc_compile_req *req, wasmicc_ir_
             else if (strcmp(v, "11") == 0 || strcmp(v, "0x") == 0) cxx = "201103L";
             else if (strcmp(v, "14") == 0 || strcmp(v, "1y") == 0) cxx = "201402L";
             else if (strcmp(v, "17") == 0 || strcmp(v, "1z") == 0) cxx = "201703L";
-            else if (strcmp(v, "20") == 0 || strcmp(v, "2a") == 0) cxx = "202002L";
-            else if (strcmp(v, "23") == 0 || strcmp(v, "2b") == 0) cxx = "202302L";
         }
         wasmicc_pp_define(&pp, "__cplusplus", cxx);
         wasmicc_pp_define(&pp, "__STDCPP_DEFAULT_NEW_ALIGNMENT__", "16UL");
