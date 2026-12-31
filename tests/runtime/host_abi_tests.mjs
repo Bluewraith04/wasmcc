@@ -47,6 +47,43 @@ async function checkHostFromCpp({ WASMICCPP, outDir, fail }) {
     if (got !== "1 -2 0 1 1 1 1 1 | 0 42 15") fail(`host_from_cpp printed: ${got}`);
 }
 
+/** Checks how much sound waits, with and without a player, and the state of the gamepads. */
+async function checkSoundAndGamepads(fail) {
+    const equal = (what, got, want) => { if (got !== want) fail(`host_abi ${what}: got ${got}, want ${want}`); };
+    const memory = new WebAssembly.Memory({ initial: 16 });
+    let played = 0, submitted = 0;
+    const audio = { open: () => { played = submitted = 0; }, submit: (s) => { submitted += s.length; }, played: () => played };
+    const host = wasmiccCreateHost({ memory, audio });
+    const { audio_init, audio_submit_pcm, audio_queued_frames } = host.importObject.wasmicc_audio;
+    audio_init(8000, 1, 0);
+    equal("frames taken", audio_submit_pcm(0, 1000), 1000);
+    played = 300;
+    equal("frames waiting", audio_queued_frames(), 700);
+    let taken = 700;
+    for (let n; (n = audio_submit_pcm(0, 65536)) > 0;) taken += n;
+    equal("frames that may wait", taken, 60 * 8000);
+    equal("frames the player got", submitted, 300 + 60 * 8000);
+    audio_init(8000, 1, 0);
+    equal("frames waiting after audio_init", audio_queued_frames(), 0);
+
+    // Without a player the samples pass at their normal speed.
+    const silent = wasmiccCreateHost({ memory }).importObject.wasmicc_audio;
+    const start = performance.now();
+    equal("frames taken without audio_init", silent.audio_submit_pcm(0, 4410), 4410);
+    while (silent.audio_queued_frames() > 0) {
+        if (performance.now() - start > 5000) fail("host_abi the silent player never finishes");
+        await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    if (performance.now() - start < 99) fail("host_abi the silent player is faster than the sound");
+
+    const { input_gamepad_buttons, input_gamepad_axis } = host.importObject.wasmicc_input;
+    host.setGamepads([null, { buttons: 4097, axes: [0.5, -1] }]);
+    equal("buttons", input_gamepad_buttons(1), 4097);
+    equal("axis", input_gamepad_axis(1, 1), -1);
+    equal("a missing axis", input_gamepad_axis(1, 9), 0);
+    equal("buttons of a missing gamepad", input_gamepad_buttons(0) + input_gamepad_buttons(7), 0);
+}
+
 export async function runHostAbiTests({ WASMICC, WASMICCPP, OUT_DIR, FEATURES, fail }) {
     const ROOT = process.cwd();
     const outDir = path.join(OUT_DIR, "host_abi_tests");
@@ -135,7 +172,9 @@ int run_all(void) {
 
     // 1. Run in browser shim
     let stdoutText = "";
+    const heard = [];
     const browserHost = wasmiccCreateHost({
+        audio: { open: (...format) => heard.push(format), submit: (samples) => heard.push([...samples]), played: () => 0 },
         onStdout: (s) => { stdoutText += s; },
         onStderr: () => {},
     });
@@ -166,6 +205,9 @@ int run_all(void) {
     if (browserHost.getAudioStats().queuedFrames !== 4) {
         fail(`host_abi audio queuedFrames expected 4, got ${browserHost.getAudioStats().queuedFrames}`);
     }
+    const wantHeard = [[44100, 2], [...new Float32Array([0.1, -0.1, 0.2, -0.2, 0, 0, 0.5, -0.5])]];
+    if (JSON.stringify(heard) !== JSON.stringify(wantHeard)) fail(`host_abi the player got ${JSON.stringify(heard)}`);
+    await checkSoundAndGamepads(fail);
     if (!stdoutText.includes(`abi=${WASMICC_HOST_ABI_VERSION} runs=1`)) {
         fail(`host_abi stdout mismatch: ${JSON.stringify(stdoutText)}`);
     }

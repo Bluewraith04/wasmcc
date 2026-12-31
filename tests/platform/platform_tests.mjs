@@ -168,6 +168,7 @@ export async function runPlatformTests() {
     const browser = await chromium.launch({ headless: true });
     try {
         await checkDocsExamples(browser, url, compiler, cppCompiler);
+        await checkPlaygroundSound(browser, url);
         const context = await browser.newContext({ acceptDownloads: true, colorScheme: "light" });
         const page = await context.newPage();
         const pageErrors = [];
@@ -633,6 +634,136 @@ async function loadSample(page, title) {
     await setBuildFlags(page, ex.flags);
 }
 
+// Plays a tone and shows a gamepad: red for the A button with "up", green for a half-left stick, blue for waiting sound.
+const SOUND_AND_GAMEPAD = `#include <math.h>
+#include <wasm_audio.h>
+#include <wasm_gfx.h>
+#include <wasm_input.h>
+#include <wasm_sys.h>
+
+static float block[441];
+static double phase;
+
+static void frame(double ms) {
+    (void)ms;
+    while (audio_queued_frames() < 8820) {
+        for (int i = 0; i < 441; i++, phase += 6.283185307 * 440 / 44100) block[i] = 0.2f * (float)sin(phase);
+        if (audio_submit_pcm(block, 441) != 441) return;
+    }
+    gfx_clear(wasm_rgba(input_gamepad_buttons(0) == (WASM_GP_A | WASM_GP_UP) ? 255 : 0,
+                        input_gamepad_axis(0, WASM_GP_AXIS_LX) == -0.5f ? 255 : 0, audio_queued_frames() > 0 ? 255 : 0, 255));
+}
+
+int main(void) {
+    gfx_init(320, 240);
+    if (audio_init(44100, 1, 0) != 0) return 1;
+    sys_on_frame(frame);
+    return 0;
+}
+`;
+
+/** Lets a page's sound be measured with heard(), and gives it the gamepads in window.pads. */
+async function watchSoundAndGamepads(page) {
+    await page.addInitScript(() => {
+        window.pads = [null, null, null, null];
+        navigator.getGamepads = () => window.pads;
+        const connect = AudioNode.prototype.connect;
+        let analyser = null;
+        AudioNode.prototype.connect = function (to, ...rest) {
+            if (to instanceof AudioDestinationNode) {
+                if (analyser?.context !== this.context) {
+                    analyser = this.context.createAnalyser();
+                    connect.call(analyser, to);
+                }
+                to = analyser;
+            }
+            return connect.call(this, to, ...rest);
+        };
+        // The last samples played: their peak, the largest step between two, and the pitch in Hz.
+        window.heard = () => {
+            const s = new Float32Array(2048);
+            if (analyser?.context.state === "running") analyser.getFloatTimeDomainData(s);
+            let peak = 0, step = 0;
+            const rises = [];
+            for (let i = 1; i < s.length; i++) {
+                peak = Math.max(peak, Math.abs(s[i]));
+                step = Math.max(step, Math.abs(s[i] - s[i - 1]));
+                if (s[i - 1] < 0 && s[i] >= 0) rises.push(i - s[i] / (s[i] - s[i - 1]));
+            }
+            const rate = analyser?.context.sampleRate ?? 0;
+            return { peak, step, pitch: rises.length > 1 ? (rises.length - 1) * rate / (rises.at(-1) - rises[0]) : 0 };
+        };
+    });
+}
+
+/** Waits until the page plays the 440 Hz tone, then checks for a second that it has no gaps or clicks. */
+async function checkTone(page, where) {
+    await page.waitForFunction(() => window.heard().peak > 0.19 && window.heard().step < 0.02, null, { timeout: 15000 })
+        .catch(async () => fail(`${where}: no clean sound: ${JSON.stringify(await page.evaluate(() => window.heard()))}`));
+    for (let i = 0; i < 25; i++) {
+        const h = await page.evaluate(() => window.heard());
+        if (h.peak < 0.19 || h.peak > 0.21 || h.step > 0.02 || Math.abs(h.pitch - 440) > 2) fail(`${where}: the tone is broken: ${JSON.stringify(h)}`);
+        await page.waitForTimeout(40);
+    }
+}
+
+/** Reads a pixel of the page's canvas. */
+function canvasPixel(page, x, y) {
+    return page.evaluate(([px, py]) => {
+        const copy = new OffscreenCanvas(320, 240).getContext("2d");
+        copy.drawImage(document.querySelector("canvas"), 0, 0);
+        return [...copy.getImageData(px, py, 1, 1).data].slice(0, 3);
+    }, [x, y]);
+}
+
+/** Checks SOUND_AND_GAMEPAD on a page that runs it: the tone, then a gamepad that is used and unplugged. */
+async function checkSoundAndGamepad(page, where) {
+    const shows = async (want) => {
+        const end = Date.now() + 10000;
+        let got;
+        do { got = await canvasPixel(page, 160, 120); } while (String(got) !== String(want) && Date.now() < end);
+        if (String(got) !== String(want)) fail(`${where}: the canvas shows ${got}, want ${want}`);
+    };
+    await shows([0, 0, 255]);
+    await page.locator("canvas").click();
+    await checkTone(page, where);
+    await page.evaluate(() => {
+        const buttons = Array.from({ length: 17 }, (_, i) => ({ pressed: i === 0 || i === 12, value: 0 }));
+        window.pads = [{ buttons, axes: [-0.5, 0, 0, 0] }, null, null, null];
+    });
+    await shows([255, 255, 255]);
+    await page.evaluate(() => { window.pads = [null, null, null, null]; });
+    await shows([0, 0, 255]);
+}
+
+/** Checks sound and gamepads in the playground, and that sound ends with Stop but outlasts a normal end. */
+async function checkPlaygroundSound(browser, url) {
+    const page = await browser.newPage();
+    page.on("pageerror", (e) => fail(`the playground with sound: ${e}`));
+    await watchSoundAndGamepads(page);
+    await page.goto(url + "playground/");
+    await page.waitForFunction(() => document.documentElement.dataset.ready === "1", null, { timeout: 20000 });
+    const run = async (text) => {
+        await page.click("#editor .cm-content");
+        await page.keyboard.press("ControlOrMeta+A");
+        await page.keyboard.insertText(text);
+        await page.click("#btn-run");
+    };
+    const silent = () => page.waitForFunction(() => window.heard().peak === 0, null, { timeout: 10000 });
+    await run(SOUND_AND_GAMEPAD);
+    await page.waitForSelector("#btn-run[data-state=stop]", { timeout: 15000 });
+    await checkSoundAndGamepad(page, "the playground");
+    await page.click("#btn-run");
+    await page.waitForFunction(() => document.getElementById("output-status").textContent === "stopped");
+    await silent();
+    await run('#include <wasm_audio.h>\nstatic float s[44100];\nint main(void) {\n    for (int i = 0; i < 44100; i++) s[i] = i / 50 % 2 ? 0.2f : -0.2f;\n    audio_init(44100, 1, 0);\n    return audio_submit_pcm(s, 44100) != 44100;\n}\n');
+    await page.waitForFunction(() => document.getElementById("output-status").textContent === "exited with code 0", null, { timeout: 15000 });
+    await page.waitForFunction(() => window.heard().peak > 0.19, null, { timeout: 5000 });
+    await silent();
+    await page.close();
+    console.log("  [platform] sound and gamepads in the playground: PASSED");
+}
+
 /** Compiles every program in docs.md and runs its pages in Chromium, so that the examples stay right. */
 async function checkDocsExamples(browser, url, compiler, cppCompiler) {
     const blocks = [];
@@ -669,6 +800,7 @@ async function checkDocsExamples(browser, url, compiler, cppCompiler) {
         "Compile and run": [["hi", "exit status 0"], ["42"]],
         "Draw a frame": [ball],
         "Run in a worker": [ball],
+        "wasm_audio.h": ["tone"],
         "wasm_js.h": [["hello from C", "HELLO FROM JAVASCRIPT"]],
         "wasm_gpu.h": [async (at) => near(await at(60, 50), [255, 80, 80])],
     };
@@ -680,6 +812,7 @@ async function checkDocsExamples(browser, url, compiler, cppCompiler) {
         const main = blocks.slice(0, at).findLast((x) => x.lang === "c" && /^\/\* main\.c/.test(x.text));
         const worker = blocks.slice(at).find((x) => x.text.startsWith("// worker.mjs"));
         const page = await browser.newPage();
+        await watchSoundAndGamepads(page);
         const logs = [], errors = [];
         page.on("console", (m) => (m.type() === "error" ? errors : logs).push(m.text().trim()));
         page.on("pageerror", (e) => errors.push(String(e)));
@@ -688,11 +821,15 @@ async function checkDocsExamples(browser, url, compiler, cppCompiler) {
         await serve("main.c", "text/plain", main?.text ?? "");
         await serve("worker.mjs", "text/javascript", worker?.text ?? "");
         await page.goto(url + "example.html");
-        const pixel = (x, y) => page.evaluate(([px, py]) => {
-            const copy = new OffscreenCanvas(320, 240).getContext("2d");
-            copy.drawImage(document.querySelector("canvas"), 0, 0);
-            return [...copy.getImageData(px, py, 1, 1).data].slice(0, 3);
-        }, [x, y]);
+        if (want === "tone") {
+            await page.waitForFunction(() => document.querySelector("button").onclick);
+            await page.click("button");
+            await checkTone(page, `the page in docs.md, "${b.heading}"`);
+            if (errors.length) fail(`the page in docs.md, "${b.heading}": ${errors}`);
+            await page.close();
+            continue;
+        }
+        const pixel = (x, y) => canvasPixel(page, x, y);
         const good = async () => (Array.isArray(want) ? want.every((w) => logs.includes(w)) : want(pixel));
         const end = Date.now() + 20000;
         while (!errors.length && !(await good()) && Date.now() < end) await page.waitForTimeout(100);
@@ -703,6 +840,11 @@ async function checkDocsExamples(browser, url, compiler, cppCompiler) {
             const moved = Date.now() + 10000;
             while (near(await pixel(160, 120), [255, 200, 0]) && Date.now() < moved) await page.waitForTimeout(50);
             if (near(await pixel(160, 120), [255, 200, 0])) fail(`the arrow keys do not move the ball of docs.md, "${b.heading}"`);
+            // The same page, with a program that uses sound and a gamepad.
+            await serve("main.c", "text/plain", SOUND_AND_GAMEPAD);
+            await page.goto(url + "example.html");
+            await checkSoundAndGamepad(page, `the page in docs.md, "${b.heading}"`);
+            if (errors.length) fail(`the page in docs.md, "${b.heading}": ${errors}`);
         }
         await page.close();
     }

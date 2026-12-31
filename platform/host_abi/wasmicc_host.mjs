@@ -58,6 +58,95 @@ function rgbaCss(rgba) {
     return `rgba(${r},${g},${b},${(a / 255).toFixed(4)})`;
 }
 
+const AUDIO_MAX_SECONDS = 60; // sound that may wait to be played
+
+/** Places blocks of sound one after another on a clock that gives seconds; lead is the gap before the first. */
+function soundQueue(rate, seconds, lead) {
+    let submitted = 0, end = 0, played = 0; // all in frames
+    return {
+        add(frames) {
+            const now = seconds() * rate;
+            if (end <= now) end = Math.ceil(now) + lead;
+            const at = end;
+            end += frames;
+            submitted += frames;
+            return at;
+        },
+        played() {
+            played = Math.max(played, submitted - Math.max(0, Math.ceil(end - seconds() * rate)));
+            return played;
+        },
+        waiting() { return this.played() < submitted; },
+    };
+}
+
+/** The player of a host without sound: samples pass at their normal speed, unheard. */
+function silentAudio() {
+    const seconds = () => performance.now() / 1000;
+    let queue = null, channels = 0;
+    return {
+        open(rate, ch) { queue = soundQueue(rate, seconds, 0); channels = ch; },
+        submit(samples) { queue.add(samples.length / channels); },
+        played: () => queue.played(),
+    };
+}
+
+/**
+ * Plays the sound of wasm_audio.h on a page: pass it to wasmiccCreateHost as audio. For a program in a worker,
+ * call open and submit with what the worker posts; onPlayed(frames) says how much has been played since open.
+ */
+export function wasmiccCreateAudio({ onPlayed = null } = {}) {
+    if (typeof AudioContext === "undefined") throw new Error("wasmiccCreateAudio needs a page: there is no AudioContext here");
+    const gestures = ["pointerdown", "pointerup", "keydown"];
+    let context = null, queue = null, rate = 0, channels = 0, timer = 0;
+    // Browsers keep a page silent until the user clicks or presses a key; the sound waits for that.
+    const wake = () => { if (context?.state === "suspended") context.resume(); };
+    const report = () => {
+        onPlayed(queue.played());
+        if (!queue.waiting()) { clearInterval(timer); timer = 0; }
+    };
+    const player = {
+        /** Sets the format, and drops the sound that is still waiting. */
+        open(newRate, newChannels) {
+            player.close();
+            rate = newRate;
+            channels = newChannels;
+        },
+        /** Plays samples, interleaved by channel, after the ones before. */
+        submit(samples) {
+            if (!rate) return;
+            if (!context) {
+                context = new AudioContext({ sampleRate: rate });
+                queue = soundQueue(rate, () => context.currentTime, Math.ceil(rate / 50));
+                for (const type of gestures) addEventListener(type, wake, true);
+            }
+            const frames = samples.length / channels;
+            const buffer = context.createBuffer(channels, frames, rate);
+            for (let c = 0; c < channels; c++) {
+                const out = buffer.getChannelData(c);
+                for (let i = 0; i < frames; i++) out[i] = samples[i * channels + c];
+            }
+            const source = context.createBufferSource();
+            source.buffer = buffer;
+            source.connect(context.destination);
+            source.start(queue.add(frames) / rate);
+            if (onPlayed && !timer) timer = setInterval(report, 10);
+        },
+        /** The number of frames played since open. */
+        played: () => (queue ? queue.played() : 0),
+        /** Stops the sound; open starts again. */
+        close() {
+            clearInterval(timer);
+            timer = 0;
+            for (const type of gestures) removeEventListener(type, wake, true);
+            context?.close();
+            context = queue = null;
+            rate = 0;
+        },
+    };
+    return player;
+}
+
 export function wasmiccCreateHost(options = {}) {
     let memory = options.memory || null;
     const decoder = new TextDecoder();
@@ -290,8 +379,7 @@ export function wasmiccCreateHost(options = {}) {
     let pointerX = 0;
     let pointerY = 0;
     let pointerButtons = 0;
-    const gamepadButtons = new Map();
-    const gamepadAxes = new Map();
+    let gamepads = []; // by number: { buttons, axes }, or null for none
 
     const pushEvent = (type, code, value = 0) => {
         if (eventQueue.length < 1024) {
@@ -325,8 +413,8 @@ export function wasmiccCreateHost(options = {}) {
         input_pointer_x: safe(() => pointerX | 0, 0),
         input_pointer_y: safe(() => pointerY | 0, 0),
         input_pointer_buttons: safe(() => pointerButtons | 0, 0),
-        input_gamepad_buttons: safe((pad) => (gamepadButtons.get(pad | 0) || 0) | 0, 0),
-        input_gamepad_axis: safe((pad, axis) => gamepadAxes.get(`${pad | 0}:${axis | 0}`) || 0.0, 0.0),
+        input_gamepad_buttons: safe((pad) => (gamepads[pad | 0]?.buttons ?? 0) | 0, 0),
+        input_gamepad_axis: safe((pad, axis) => gamepads[pad | 0]?.axes[axis | 0] ?? 0.0, 0.0),
         input_poll_events: safe((outPtr, maxEvents) => {
             const maxN = maxEvents | 0;
             if (maxN <= 0 || maxN > 4096) return maxN === 0 ? 0 : -1;
@@ -347,8 +435,15 @@ export function wasmiccCreateHost(options = {}) {
     // Audio state
     let audioRate = 44100;
     let audioChannels = 2;
-    let audioQueuedFrames = 0;
-    const audioBuffers = [];
+    let audioSubmitted = 0; // frames since the player was opened
+    let audioOpen = false;
+    const audio = options.audio || silentAudio();
+    const openAudio = () => {
+        audioSubmitted = 0;
+        audio.open(audioRate, audioChannels);
+        audioOpen = true;
+    };
+    const queuedFrames = () => (audioOpen ? Math.max(0, audioSubmitted - audio.played()) : 0);
 
     const wasmicc_audio = {
         audio_init: safe((rate, channels, bufFrames) => {
@@ -357,20 +452,22 @@ export function wasmiccCreateHost(options = {}) {
             if (r < 8000 || r > 192000 || ch < 1 || ch > 8 || (bufFrames | 0) < 0) return -1;
             audioRate = r;
             audioChannels = ch;
+            openAudio();
             return 0;
         }, -1),
         audio_submit_pcm: safe((ptr, frames) => {
-            const nf = frames | 0;
-            if (nf <= 0 || nf > 65536) return nf === 0 ? 0 : -1;
-            const byteLen = nf * audioChannels * 4;
-            if (!checkRange(ptr >>> 0, byteLen)) return -1;
-            const copy = new Float32Array(memory.buffer.slice(ptr >>> 0, (ptr >>> 0) + byteLen));
-            audioBuffers.push(copy);
-            audioQueuedFrames += nf;
+            const given = frames | 0;
+            if (given <= 0 || given > 65536) return given === 0 ? 0 : -1;
+            if (!checkRange(ptr >>> 0, given * audioChannels * 4)) return -1;
+            const nf = Math.min(given, AUDIO_MAX_SECONDS * audioRate - queuedFrames());
+            if (nf <= 0) return 0;
+            if (!audioOpen) openAudio();
+            audio.submit(new Float32Array(memory.buffer.slice(ptr >>> 0, (ptr >>> 0) + nf * audioChannels * 4)));
+            audioSubmitted += nf;
             return nf;
         }, -1),
         audio_sample_rate: safe(() => audioRate, 44100),
-        audio_queued_frames: safe(() => audioQueuedFrames, 0),
+        audio_queued_frames: safe(queuedFrames, 0),
     };
 
     // System state
@@ -489,9 +586,11 @@ export function wasmiccCreateHost(options = {}) {
         importObject,
         bindMemory(mem) { memory = mem; },
         getFramebuffer() { return { width: gfxW, height: gfxH, data: framebuffer }; },
-        getAudioStats() { return { rate: audioRate, channels: audioChannels, queuedFrames: audioQueuedFrames }; },
+        getAudioStats() { return { rate: audioRate, channels: audioChannels, queuedFrames: queuedFrames() }; },
         getFrameCallbackIndex() { return frameCbIdx; },
         pushEvent,
+        /** Sets the state of all gamepads, by number: { buttons, axes }, or null for none. */
+        setGamepads(pads) { gamepads = pads; },
     };
 }
 
@@ -590,8 +689,9 @@ export function startFrameLoop(instance, host, options = {}) {
 }
 
 /**
- * Feeds keyboard and pointer events on an element (usually the canvas) to wasm_input.h; returns a detach function.
- * host only needs pushEvent(type, a, b), so it can forward events to a worker. options.size() gives the
+ * Feeds keyboard and pointer events on an element (usually the canvas), and the gamepads, to wasm_input.h;
+ * returns a detach function. host only needs pushEvent(type, a, b) and, for gamepads, setGamepads(pads), so it
+ * can forward both to a worker. options.size() gives the
  * canvas size in pixels when the element cannot (a canvas handed to a worker with transferControlToOffscreen).
  */
 export function wasmiccAttachInput(element, host, options = {}) {
@@ -612,7 +712,27 @@ export function wasmiccAttachInput(element, host, options = {}) {
         pointerup: (e) => host.pushEvent(5, button(e)),
     };
     for (const [name, fn] of Object.entries(handlers)) element.addEventListener(name, fn);
-    return () => { for (const [name, fn] of Object.entries(handlers)) element.removeEventListener(name, fn); };
+    const stopGamepads = host.setGamepads && typeof navigator !== "undefined" && navigator.getGamepads ? watchGamepads(host) : null;
+    return () => {
+        for (const [name, fn] of Object.entries(handlers)) element.removeEventListener(name, fn);
+        stopGamepads?.();
+    };
+}
+
+/** Reads the gamepads once per frame and hands them to the host when something changed; returns a stop function. */
+function watchGamepads(host) {
+    let last = "[]", request = 0;
+    const read = () => {
+        request = requestAnimationFrame(read);
+        const pads = Array.from(navigator.getGamepads(), (pad) => pad && {
+            buttons: pad.buttons.reduce((bits, b, i) => (b.pressed && i < 31 ? bits | (1 << i) : bits), 0),
+            axes: [...pad.axes],
+        });
+        const now = JSON.stringify(pads);
+        if (now !== last) { last = now; host.setGamepads(pads); }
+    };
+    read();
+    return () => cancelAnimationFrame(request);
 }
 
 export function createJsMemoryHelpers(memory, allocFn = null, freeFn = null) {

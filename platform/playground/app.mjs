@@ -11,7 +11,7 @@
 // All URLs are relative to this file, so the site works at a domain root or under a sub-path
 // (for example https://<user>.github.io/wasmicc/playground/).
 import { exportStandaloneHtml, wasmiccCreateCompiler } from "../wasmicc/wasmicc_embed.mjs";
-import { wasmiccAttachInput } from "../wasmicc/wasmicc_host.mjs";
+import { wasmiccAttachInput, wasmiccCreateAudio } from "../wasmicc/wasmicc_host.mjs";
 import { wasmicc_vfs } from "./vfs.mjs";
 import { createEditor } from "./editor.mjs";
 import { createFilesUi, downloadBlob } from "./files.mjs";
@@ -113,12 +113,14 @@ async function compileProject() {
 // ends cannot freeze the page and Stop always works.
 
 let stopCurrent = () => {};
+let sound = null; // the player of the last program; its sound may outlast the program
 
 const CALLS_SHOWN = 20; // functions listed after a trap
 
 /** Runs a compiled program; resolves to the worker's last message, with trap for the text of a trap. */
 async function runProgram(wasmBytes, out) {
     stopCurrent();
+    sound?.close();
     const mod = await WebAssembly.compile(wasmBytes);
     const imports = new Set(WebAssembly.Module.imports(mod).map((i) => i.module));
     const draws = imports.has("wasmicc_gfx") || imports.has("wasmicc_gpu") || imports.has("wasmicc_webgpu");
@@ -127,6 +129,9 @@ async function runProgram(wasmBytes, out) {
     showTab("memory", wantMemory);
 
     const worker = new Worker(new URL("./runner.worker.mjs", import.meta.url), { type: "module" });
+    // wasmicc: only a page can play sound, so the worker sends it here.
+    const player = wasmiccCreateAudio({ onPlayed: (frames) => worker.postMessage({ type: "played", frames }) });
+    sound = player;
     let canvas = null, offscreen = null, detachInput = () => {};
     let size = [320, 240];
     if (draws) {
@@ -141,8 +146,11 @@ async function runProgram(wasmBytes, out) {
         selectTab("canvas");
         if (focusInput) canvas.focus({ preventScroll: true });
         offscreen = canvas.transferControlToOffscreen();
-        // wasmicc: wasmiccAttachInput only needs pushEvent, so events can be posted to the worker.
-        detachInput = wasmiccAttachInput(canvas, { pushEvent: (...args) => worker.postMessage({ type: "input", args }) }, { size: () => size });
+        // wasmicc: wasmiccAttachInput only needs these two functions, so input can be posted to the worker.
+        detachInput = wasmiccAttachInput(canvas, {
+            pushEvent: (...args) => worker.postMessage({ type: "input", args }),
+            setGamepads: (pads) => worker.postMessage({ type: "gamepads", pads }),
+        }, { size: () => size });
     }
 
     // Interactive stdin: lines typed in the terminal go to the service worker, which answers the
@@ -161,6 +169,7 @@ async function runProgram(wasmBytes, out) {
             clearTimeout(killTimer);
             worker.terminate();
             detachInput();
+            if (result.stopped || result.trap) player.close(); // otherwise the sound plays to its end
             out.inputDone();
             sendStdin({ end: true });
             stopCurrent = () => {};
@@ -179,6 +188,7 @@ async function runProgram(wasmBytes, out) {
             if (data.type === "stdout" || data.type === "stderr") out.write(data.text, data.type);
             else if (data.type === "stdin-wait") out.waiting(focusInput);
             else if (data.type === "stdin-none") out.noInput();
+            else if (data.type === "audio") player[data.call](...data.args);
             else if (data.type === "resize") size = [data.w, data.h];
             else if (data.type === "exit") finish(data);
             else if (data.type === "trap") finish({ ...data, status: null, trap: data.message });

@@ -3,9 +3,11 @@
 //
 // Messages in:  { type: "run", wasm, stdinUrl, runId, wantMemory, canvas }   canvas: an OffscreenCanvas or null
 //               { type: "input", args }                            a keyboard/pointer event for wasm_input.h
+//               { type: "gamepads", pads }                         the state of the gamepads for wasm_input.h
+//               { type: "played", frames }                         how much sound of wasm_audio.h has been played
 //               { type: "stop" }                                   ends a frame loop
 // Messages out: stdout, stderr, stdin-wait (the program is waiting for a line), resize { w, h },
-//               frames (a frame loop started),
+//               frames (a frame loop started), audio { call, args } (a call for the page's sound player),
 //               exit { status, stopped?, ms, memory?, sp?, stackSize?, debug? }, trap { message, calls, ms, memory?, sp?, debug?, stack? }
 import { wasmiccCreateHost, runMain, startFrameLoop, trapCalls, trapFrames } from "../wasmicc/wasmicc_host.mjs";
 import { readDebugInfo } from "./debuginfo.mjs";
@@ -17,10 +19,13 @@ Error.stackTraceLimit = Infinity; // the variables of a trapped program are foun
 let host = null;
 let stackSize = -1; // the stack pointer before the program starts: the stack lies below it, data and the heap above
 let loop = null;
+let played = 0; // frames of sound, as the page reports them
 
 self.onmessage = ({ data }) => {
     if (data.type === "run") run(data);
     else if (data.type === "input") host?.pushEvent(...data.args);
+    else if (data.type === "gamepads") host?.setGamepads(data.pads);
+    else if (data.type === "played") played = data.frames;
     else if (data.type === "stop") loop?.stop();
 };
 
@@ -39,10 +44,15 @@ async function run({ wasm, stdinUrl, runId, wantMemory, canvas }) {
         const imports = new Set(WebAssembly.Module.imports(mod).map((i) => i.module));
 
         // wasmicc: the host provides the imports a program uses: stdout, stdin, clocks, storage,
-        // the 2D canvas of wasm_gfx.h and keyboard/pointer input.
+        // the 2D canvas of wasm_gfx.h, sound (played by the page) and input.
         host = wasmiccCreateHost({
             stdin: interactiveStdin(stdinUrl, runId),
             canvas: imports.has("wasmicc_gfx") ? canvas : null,
+            audio: {
+                open: (...args) => self.postMessage({ type: "audio", call: "open", args }),
+                submit: (samples) => self.postMessage({ type: "audio", call: "submit", args: [samples] }, [samples.buffer]),
+                played: () => played,
+            },
             onStdout: forward("stdout"),
             onStderr: forward("stderr"),
             onResize: (w, h) => self.postMessage({ type: "resize", w, h }),

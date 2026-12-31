@@ -67,6 +67,19 @@ extern "C" {
 #define WASM_GP_B 2
 #define WASM_GP_X 4
 #define WASM_GP_Y 8
+#define WASM_GP_LB     16
+#define WASM_GP_RB     32
+#define WASM_GP_LT     64
+#define WASM_GP_RT     128
+#define WASM_GP_BACK   256
+#define WASM_GP_START  512
+#define WASM_GP_LSTICK 1024
+#define WASM_GP_RSTICK 2048
+#define WASM_GP_UP     4096
+#define WASM_GP_DOWN   8192
+#define WASM_GP_LEFT   16384
+#define WASM_GP_RIGHT  32768
+#define WASM_GP_GUIDE  65536
 
 #define WASM_GP_AXIS_LX 0
 #define WASM_GP_AXIS_LY 1

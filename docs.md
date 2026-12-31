@@ -212,7 +212,7 @@ int main(void) {
 <canvas id="screen" width="320" height="240" tabindex="0"></canvas>
 <script type="module">
   import { wasmiccCreateCompiler } from "./wasmicc/wasmicc_embed.mjs";
-  import { wasmiccCreateHost, runMain, startFrameLoop, wasmiccAttachInput } from "./wasmicc/wasmicc_host.mjs";
+  import { wasmiccCreateHost, runMain, startFrameLoop, wasmiccAttachInput, wasmiccCreateAudio } from "./wasmicc/wasmicc_host.mjs";
 
   const cc = await wasmiccCreateCompiler({ useWorker: true });
   const source = await (await fetch("./main.c")).text();
@@ -220,11 +220,11 @@ int main(void) {
   if (!res.ok) throw new Error(res.stderr);
 
   const canvas = document.getElementById("screen");
-  const host = wasmiccCreateHost({ canvas });
+  const host = wasmiccCreateHost({ canvas, audio: wasmiccCreateAudio() });
   const { instance } = await WebAssembly.instantiate(res.wasm, host.importObject);
   host.bindMemory(instance.exports.memory);
 
-  wasmiccAttachInput(canvas, host);           // keys and pointer; click the canvas first
+  wasmiccAttachInput(canvas, host);           // keys, pointer and gamepads; click the canvas first
   runMain(instance, host);                    // main sets the frame function
   const loop = startFrameLoop(instance, host); // calls it once per frame
   // loop.stop() ends the program.
@@ -319,6 +319,7 @@ Makes the functions that a program imports. Every option can be left out.
 | `onStdout(text)`, `onStderr(text)` | Called with what the program prints. `stdout` arrives a line at a time. |
 | `stdin` | The input of the program: a string, bytes, or a function `(maxBytes)` that returns the next string or bytes, and `null` at the end. The program waits while the function runs, so it cannot be `async`. |
 | `canvas` | A canvas or `OffscreenCanvas` for `wasm_gfx.h`. |
+| `audio` | A player for `wasm_audio.h`, made with [`wasmiccCreateAudio`](#wasmicccreateaudiooptions). Without one, the program runs the same but is not heard. |
 | `onResize(width, height)` | Called when the program sets the size of its picture. |
 | `jsImports` | The JavaScript functions that the program calls through [`wasm_js.h`](#wasm_jsh). |
 | `kvStore` | An object with `get(key)`, `set(key, bytes)` and `del(key)` that keeps the saved data of `wasm_sys.h`. `get` returns a `Uint8Array` or `null`. The default is `localStorage`, or memory where that does not exist. |
@@ -332,8 +333,9 @@ Makes the functions that a program imports. Every option can be left out.
 | `importObject` | The second argument of `WebAssembly.instantiate`. |
 | `bindMemory(memory)` | Gives the host the memory of the program. Call it before `runMain`. |
 | `pushEvent(type, a, b)` | Sends an input event to the program. The types are those of [`wasm_input.h`](#wasm_inputh). `wasmiccAttachInput` does this for you. |
+| `setGamepads(pads)` | Sets the state of the gamepads: a list with `{ buttons, axes }` for each, or `null` for none. `buttons` is a number made of the `WASM_GP_*` values. `wasmiccAttachInput` does this for you. |
 | `getFramebuffer()` | The picture as `{ width, height, data }`, with four bytes per pixel. It works without a canvas. Text is not in it. |
-| `getAudioStats()` | `{ rate, channels, queuedFrames }` for `wasm_audio.h`. |
+| `getAudioStats()` | `{ rate, channels, queuedFrames }` for `wasm_audio.h`. `queuedFrames` is the sound that still waits to be played. |
 
 #### runMain(instance, host)
 
@@ -355,9 +357,23 @@ Calls the frame function that the program set with `sys_on_frame`, once per fram
 
 #### wasmiccAttachInput(element, host, options)
 
-Sends the keys and the pointer on an element, usually the canvas, to `wasm_input.h`. It returns a function that stops
-this. The element gets keys only while it has the focus, so give it a `tabindex`. If the canvas belongs to a worker,
-`options.size` must be a function that returns its `[width, height]`.
+Sends the keys and the pointer on an element, usually the canvas, and the gamepads to `wasm_input.h`. It returns a
+function that stops this. The element gets keys only while it has the focus, so give it a `tabindex`. If the canvas
+belongs to a worker, `options.size` must be a function that returns its `[width, height]`, and `host` can be an object of
+your own with `pushEvent` and `setGamepads` that posts to the worker.
+
+#### wasmiccCreateAudio(options)
+
+Makes a player for [`wasm_audio.h`](#wasm_audioh). It works only on a page, not in a worker. Give it to
+`wasmiccCreateHost` as `audio`. A browser stays silent until the user clicks the page or presses a key; the sound waits
+and starts then.
+
+<!-- api -->
+| Member | Meaning |
+| --- | --- |
+| `close()` | Stops the sound at once. Call it when you stop a program. The sound of a program that ends by itself plays to its end. |
+| `open(rate, channels)`, `submit(samples)`, `played()` | Called by the host. For a program in a worker, call `open` and `submit` with what the worker posts, as in [Run in a worker](#run-in-a-worker). |
+| `options.onPlayed(frames)` | Called while sound plays, with the number of frames played so far. A worker needs it for `audio_queued_frames`. |
 
 #### trapCalls(error)
 
@@ -404,7 +420,7 @@ A program that never ends freezes the page. In a Web Worker it does not, and the
 <button id="stop">Stop</button>
 <script type="module">
   import { wasmiccCreateCompiler } from "./wasmicc/wasmicc_embed.mjs";
-  import { wasmiccAttachInput } from "./wasmicc/wasmicc_host.mjs";
+  import { wasmiccAttachInput, wasmiccCreateAudio } from "./wasmicc/wasmicc_host.mjs";
 
   const cc = await wasmiccCreateCompiler({ useWorker: true });
   const source = await (await fetch("./main.c")).text();
@@ -413,16 +429,22 @@ A program that never ends freezes the page. In a Web Worker it does not, and the
 
   const canvas = document.getElementById("screen");
   const worker = new Worker("./worker.mjs", { type: "module" });
+  const audio = wasmiccCreateAudio({ onPlayed: (played) => worker.postMessage({ played }) });
   let size = [canvas.width, canvas.height];
   worker.onmessage = ({ data }) => {
     if (data.size) size = data.size;
+    if (data.audio) audio[data.audio](...data.args); // only a page can play sound
     if (data.text) console.log(data.text);
   };
 
   const screen = canvas.transferControlToOffscreen();
   worker.postMessage({ wasm: res.wasm, screen }, [screen]);
-  wasmiccAttachInput(canvas, { pushEvent: (...event) => worker.postMessage({ event }) }, { size: () => size });
-  document.getElementById("stop").onclick = () => worker.terminate();
+  const input = {
+    pushEvent: (...event) => worker.postMessage({ event }),
+    setGamepads: (gamepads) => worker.postMessage({ gamepads }),
+  };
+  wasmiccAttachInput(canvas, input, { size: () => size });
+  document.getElementById("stop").onclick = () => { worker.terminate(); audio.close(); };
 </script>
 ```
 
@@ -430,11 +452,18 @@ A program that never ends freezes the page. In a Web Worker it does not, and the
 // worker.mjs
 import { wasmiccCreateHost, runMain, startFrameLoop } from "./wasmicc/wasmicc_host.mjs";
 
-let host;
+let host, played = 0;
 onmessage = async ({ data }) => {
   if (data.event) return host?.pushEvent(...data.event);
+  if (data.gamepads) return host?.setGamepads(data.gamepads);
+  if (data.played !== undefined) return void (played = data.played);
   host = wasmiccCreateHost({
     canvas: data.screen,
+    audio: {
+      open: (...args) => postMessage({ audio: "open", args }),
+      submit: (...args) => postMessage({ audio: "submit", args }),
+      played: () => played,
+    },
     onStdout: (text) => postMessage({ text }),
     onResize: (width, height) => postMessage({ size: [width, height] }),
   });
@@ -519,7 +548,7 @@ int main(void) {
 
 ### wasm_input.h
 
-Reads the keyboard and the pointer. Input arrives between frames, so read it in the frame function. The page must
+Reads the keyboard, the pointer and gamepads. Input arrives between frames, so read it in the frame function. The page must
 call `wasmiccAttachInput`.
 
 <!-- api -->
@@ -530,11 +559,18 @@ call `wasmiccAttachInput`.
 | `int input_pointer_x(void)`, `int input_pointer_y(void)` | The position of the pointer, in pixels of the picture. |
 | `int input_pointer_buttons(void)` | The buttons held down: `WASM_MOUSE_LEFT`, `WASM_MOUSE_RIGHT` and `WASM_MOUSE_MIDDLE`, added together. |
 | `int input_poll_events(wasm_input_event *out_events, int max_events)` | Takes the oldest waiting events, at most `max_events`, and returns how many. The host keeps up to 1024. |
-| `int input_gamepad_buttons(int pad)`, `float input_gamepad_axis(int pad, int axis)` | Always 0 for now: the host does not read gamepads. |
+| `int input_gamepad_buttons(int pad)` | The buttons held down on a gamepad, added together. The first gamepad is 0. A gamepad that is not there gives 0. |
+| `float input_gamepad_axis(int pad, int axis)` | The position of a stick, from -1 (left or up) to 1 (right or down): `WASM_GP_AXIS_LX`, `WASM_GP_AXIS_LY`, `WASM_GP_AXIS_RX` or `WASM_GP_AXIS_RY`. A stick at rest is seldom exactly 0, so ignore small values. |
 
 The keys are `WASM_KEY_A` to `WASM_KEY_Z`, `WASM_KEY_0` to `WASM_KEY_9`, `WASM_KEY_LEFT`, `WASM_KEY_RIGHT`, `WASM_KEY_UP`,
 `WASM_KEY_DOWN`, `WASM_KEY_SPACE`, `WASM_KEY_ENTER` and `WASM_KEY_ESC`. Other keys have the number that browsers give as
 `keyCode`.
+
+The gamepad buttons are `WASM_GP_A`, `WASM_GP_B`, `WASM_GP_X`, `WASM_GP_Y`, `WASM_GP_UP`, `WASM_GP_DOWN`, `WASM_GP_LEFT`,
+`WASM_GP_RIGHT`, `WASM_GP_LB` and `WASM_GP_RB` (the shoulder buttons), `WASM_GP_LT` and `WASM_GP_RT` (the triggers),
+`WASM_GP_LSTICK` and `WASM_GP_RSTICK` (pressing a stick), `WASM_GP_BACK`, `WASM_GP_START` and `WASM_GP_GUIDE`. They follow the
+layout that browsers call standard; an unusual gamepad may number them differently. Browsers show a gamepad only after
+one of its buttons is pressed.
 
 Each `wasm_input_event` has a `type`, a `code` and a `value`:
 
@@ -699,15 +735,68 @@ int main(void) {
 
 ### wasm_audio.h
 
-Takes sound as `float` samples from -1 to 1. **The host checks and counts the samples but does not play them yet.**
+Plays sound, given as `float` samples from -1 to 1. Hand over a little more in every frame, so that some is always
+waiting. If none is, there is a gap.
+
+```c
+/* main.c: a tone of 440 Hz. */
+#include <math.h>
+#include <wasm_audio.h>
+#include <wasm_sys.h>
+
+static float block[441];
+static double phase;
+
+static void frame(double ms) {
+    (void)ms;
+    while (audio_queued_frames() < 4410) { /* keep a tenth of a second waiting */
+        for (int i = 0; i < 441; i++) {
+            block[i] = 0.2f * (float)sin(phase);
+            phase += 2 * 3.14159265 * 440 / 44100;
+        }
+        if (audio_submit_pcm(block, 441) <= 0) return;
+    }
+}
+
+int main(void) {
+    audio_init(44100, 1, 0);
+    sys_on_frame(frame);
+    return 0;
+}
+```
+
+The page gives the host a player:
+
+```html
+<button id="play">Play</button>
+<script type="module">
+  import { wasmiccCreateCompiler } from "./wasmicc/wasmicc_embed.mjs";
+  import { wasmiccCreateHost, runMain, startFrameLoop, wasmiccCreateAudio } from "./wasmicc/wasmicc_host.mjs";
+
+  const cc = await wasmiccCreateCompiler({ useWorker: true });
+  const source = await (await fetch("./main.c")).text();
+  const res = await cc.compile({ files: { "/main.c": source }, args: ["/main.c", "-o", "/out.wasm"] });
+  if (!res.ok) throw new Error(res.stderr);
+
+  document.getElementById("play").onclick = async () => {
+    const audio = wasmiccCreateAudio();
+    const host = wasmiccCreateHost({ audio });
+    const { instance } = await WebAssembly.instantiate(res.wasm, host.importObject);
+    host.bindMemory(instance.exports.memory);
+    runMain(instance, host);
+    const loop = startFrameLoop(instance, host);
+    // loop.stop() ends the program, and audio.close() its sound.
+  };
+</script>
+```
 
 <!-- api -->
 | Function | Meaning |
 | --- | --- |
-| `int audio_init(int sample_rate, int channels, int buffer_frames)` | Sets the format: 8000 to 192000 samples a second and 1 to 8 channels. Returns 0, or -1 for an error. |
-| `int audio_submit_pcm(const float *pcm, int frames)` | Hands over up to 65536 frames. A frame is one sample for each channel. Returns the number taken, or -1. |
+| `int audio_init(int sample_rate, int channels, int buffer_frames)` | Sets the format: 8000 to 192000 samples a second and 1 to 8 channels. `buffer_frames` is not used. Sound that is still waiting is dropped. Returns 0, or -1 for an error. |
+| `int audio_submit_pcm(const float *pcm, int frames)` | Hands over up to 65536 frames. A frame is one sample for each channel. Returns the number taken, or -1. At most 60 seconds can wait; after that it takes fewer, or 0. |
 | `int audio_sample_rate(void)` | The sample rate, 44100 unless `audio_init` changed it. |
-| `int audio_queued_frames(void)` | How many frames were handed over. |
+| `int audio_queued_frames(void)` | How many frames still wait to be played. It changes only between frames, so do not wait for it in a loop. |
 
 ### wasm_gpu.h
 
@@ -1137,7 +1226,6 @@ What wasmicc does not support or does differently.
 - `fopen` with `"r+"` makes a missing file instead of failing.
 - `-Werror` does not turn warnings into errors, and `-w` does not hide them.
 - More than about 1,000 blocks or parentheses inside each other stop the compiler.
-- Sound is not played, and gamepads are not read.
 - In `wasm_gpu.h`, a custom shader cannot read a texture, a custom pipeline has no depth test, and a lost GPU cannot be started again.
 - Pages have been tested in Chrome and Edge only.
 
