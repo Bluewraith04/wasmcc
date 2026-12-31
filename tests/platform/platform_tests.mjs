@@ -167,6 +167,7 @@ export async function runPlatformTests() {
     const { server, url } = await startSiteServer({ base: BASE });
     const browser = await chromium.launch({ headless: true });
     try {
+        await checkDocsExamples(browser, url, compiler, cppCompiler);
         const context = await browser.newContext({ acceptDownloads: true, colorScheme: "light" });
         const page = await context.newPage();
         const pageErrors = [];
@@ -195,20 +196,12 @@ export async function runPlatformTests() {
         if (!docFonts.includes("Inter") || !docFonts.includes("JetBrains Mono")) fail(`docs fonts not loaded: ${docFonts}`);
         await page.click("[data-theme-toggle]");
         if ((await page.getAttribute("html", "data-theme")) !== "dark") fail("theme toggle did not switch to dark");
-        const pageLink = async (group, title) => {
-            const box = page.locator(`nav[aria-label=Documentation] details:has(> summary:has-text("${group}"))`);
-            if ((await box.getAttribute("open")) === null) await box.locator("summary").click();
-            await box.locator("a", { hasText: title }).click();
-        };
-        await pageLink("Use", "Command line");
-        await page.waitForURL(/command-line\.html$/);
-        if (!(await page.textContent("h1.page-title")).includes("Command line")) fail("command-line page title missing");
-        await pageLink("Language", "C++ support");
-        await page.waitForURL(/cpp-support\.html$/);
-        await page.click(".content a[href='cpp-checks.html']");
-        await page.waitForURL(/cpp-checks\.html$/);
-        if ((await page.locator("ul.checks li").count()) < 500) fail("the page of C++ checks is incomplete");
-        if (/must be rejected|series\)|cpp_[a-z]|\b[TEDN]\d+:/.test(await page.textContent(".content"))) fail("the page of C++ checks shows internal notes");
+        for (const [title, file, text] of [["API reference", "api-reference", "wasmiccCreateCompiler"], ["Limitations", "limitations", "Exceptions are not supported"]]) {
+            await page.click(`nav[aria-label=Documentation] >> text=${title}`);
+            await page.waitForURL(new RegExp(`/${file}\\.html$`));
+            if ((await page.textContent("h1.page-title")) !== title) fail(`the title of ${file}.html is missing`);
+            if (!(await page.textContent(".content")).includes(text)) fail(`${file}.html does not mention "${text}"`);
+        }
         console.log("  [platform] docs pages and theme toggle (Chromium): PASSED");
 
         // Playground: the theme carries over; the hello example runs.
@@ -640,6 +633,83 @@ async function loadSample(page, title) {
     await setBuildFlags(page, ex.flags);
 }
 
+/** Compiles every program in docs.md and runs its pages in Chromium, so that the examples stay right. */
+async function checkDocsExamples(browser, url, compiler, cppCompiler) {
+    const blocks = [];
+    let heading = "", open = null;
+    for (const line of fs.readFileSync(path.join(ROOT, "docs.md"), "utf8").split(/\r?\n/)) {
+        if (open) {
+            if (line.startsWith("```")) { blocks.push({ ...open, text: open.lines.join("\n") + "\n" }); open = null; } else open.lines.push(line);
+        } else if (line.startsWith("```")) open = { heading, lang: line.slice(3).trim(), lines: [] };
+        else if (/^### /.test(line)) heading = line.slice(4);
+    }
+
+    const prints = { "wasm_sys.h": "run number 1\n", "wasm_mem.h": "81, 40 bytes used\n", "wasm_simd.h": "11 22 33 44\n", "The C++ library": "vector at: index 7 out of range for size 5" };
+    const programs = blocks.filter((b) => b.lang === "c" || b.lang === "cpp");
+    for (const b of programs) {
+        const name = `/main.${b.lang}`;
+        const flags = b.text.includes("wasm_simd.h") ? ["-msimd128"] : b.text.includes("webgpu.h") ? ["-lwebgpu"] : [];
+        const r = await (b.lang === "cpp" ? cppCompiler : compiler).compile({ files: { [name]: b.text }, args: [...flags, name, "-o", "/out.wasm"] });
+        if (!r.ok || r.diags.length) fail(`the program in docs.md, "${b.heading}", gives messages:\n${r.stderr}`);
+        if (!(b.heading in prints)) continue;
+        let out = "";
+        const h = wasmiccCreateHost({ kvMap: new Map(), onStdout: (t) => { out += t; }, onStderr: (t) => { out += t; } });
+        const { instance } = await WebAssembly.instantiate(r.wasm, h.importObject);
+        h.bindMemory(instance.exports.memory);
+        try { runMain(instance); } catch (e) { if (b.lang !== "cpp") throw e; }
+        if (!out.startsWith(prints[b.heading])) fail(`the program in docs.md, "${b.heading}", printed ${JSON.stringify(out)}`);
+        delete prints[b.heading];
+    }
+    if (Object.keys(prints).length) fail(`docs.md has no program under ${Object.keys(prints)}`);
+
+    // What each page must log, or the colour it must show at a place on its canvas.
+    const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 8);
+    const ball = async (at) => near(await at(160, 120), [255, 200, 0]) && near(await at(20, 20), [20, 20, 30]);
+    const expected = {
+        "Compile and run": [["hi", "exit status 0"], ["42"]],
+        "Draw a frame": [ball],
+        "Run in a worker": [ball],
+        "wasm_js.h": [["hello from C", "HELLO FROM JAVASCRIPT"]],
+        "wasm_gpu.h": [async (at) => near(await at(60, 50), [255, 80, 80])],
+    };
+    const pages = blocks.filter((b) => b.lang === "html");
+    for (const b of pages) {
+        const want = expected[b.heading]?.shift();
+        if (!want) fail(`no expected result for the page in docs.md, "${b.heading}"`);
+        const at = blocks.indexOf(b);
+        const main = blocks.slice(0, at).findLast((x) => x.lang === "c" && /^\/\* main\.c/.test(x.text));
+        const worker = blocks.slice(at).find((x) => x.text.startsWith("// worker.mjs"));
+        const page = await browser.newPage();
+        const logs = [], errors = [];
+        page.on("console", (m) => (m.type() === "error" ? errors : logs).push(m.text().trim()));
+        page.on("pageerror", (e) => errors.push(String(e)));
+        const serve = (name, type, body) => page.route(url + name, (route) => route.fulfill({ contentType: type, body }));
+        await serve("example.html", "text/html", `<!doctype html><link rel="icon" href="data:,">${b.text}`);
+        await serve("main.c", "text/plain", main?.text ?? "");
+        await serve("worker.mjs", "text/javascript", worker?.text ?? "");
+        await page.goto(url + "example.html");
+        const pixel = (x, y) => page.evaluate(([px, py]) => {
+            const copy = new OffscreenCanvas(320, 240).getContext("2d");
+            copy.drawImage(document.querySelector("canvas"), 0, 0);
+            return [...copy.getImageData(px, py, 1, 1).data].slice(0, 3);
+        }, [x, y]);
+        const good = async () => (Array.isArray(want) ? want.every((w) => logs.includes(w)) : want(pixel));
+        const end = Date.now() + 20000;
+        while (!errors.length && !(await good()) && Date.now() < end) await page.waitForTimeout(100);
+        if (errors.length || !(await good())) fail(`the page in docs.md, "${b.heading}", does not work: ${JSON.stringify({ errors, logs })}`);
+        if (want === ball) {
+            await page.locator("canvas").focus();
+            await page.keyboard.down("ArrowRight");
+            const moved = Date.now() + 10000;
+            while (near(await pixel(160, 120), [255, 200, 0]) && Date.now() < moved) await page.waitForTimeout(50);
+            if (near(await pixel(160, 120), [255, 200, 0])) fail(`the arrow keys do not move the ball of docs.md, "${b.heading}"`);
+        }
+        await page.close();
+    }
+    if (Object.values(expected).some((e) => e.length)) fail("docs.md lacks a page that the tests expect");
+    console.log(`  [platform] docs.md: ${programs.length} programs and ${pages.length} pages work: PASSED`);
+}
+
 /** Checks the docs and the playground on phone, tablet and small desktop windows. */
 async function checkSmallWindows(browser, url, pages) {
     await Promise.all([[320, 568, true], [360, 740, true], [740, 360, true], [768, 1024, true], [700, 480, false]].map(async ([width, height, touch]) => {
@@ -665,9 +735,8 @@ async function checkSmallWindows(browser, url, pages) {
         await page.keyboard.press("Escape");
         await page.waitForSelector(".sidebar", { state: "hidden" });
         await page.click("#btn-menu");
-        await page.click('.sidebar summary:has-text("Use")');
-        await page.click(".sidebar >> text=Command line");
-        await page.waitForURL(/command-line\.html$/);
+        await page.click(".sidebar >> text=API reference");
+        await page.waitForURL(/api-reference\.html$/);
 
         // Playground: the page fits the window, with the editor and the output both in view, or on a phone one at a time.
         await page.goto(url + "playground/");

@@ -32,8 +32,7 @@ There are two builds:
 
 ## Trying it
 
-See [docs.md](docs.md) for building, the command line, what the language and library support,
-using it from a web page, and the known limitations.
+See [docs.md](docs.md) for an overview, the API reference with examples, and the limitations.
 
 Quick start, with xmake, Zig and Node installed:
 
@@ -54,6 +53,18 @@ node platform/host_abi/wasmicc_run.mjs hello.wasm
 
 To try the docs site and the in-browser playground: `node scripts/serve_site.mjs --build`,
 then open `http://127.0.0.1:8080/wasmicc/`.
+
+## Tests
+
+```sh
+node tests/harness.mjs                    # the main suite; needs Zig and wasm-tools
+node tests/features/feature_tests.mjs     # the feature programs only; add a filter, such as "c23"
+node tests/platform/platform_tests.mjs    # the docs and the playground in Chromium
+```
+
+The last one needs Playwright: run `npm ci` and `npx playwright install chromium` in
+`tests/platform/browser_deps/`. The c-testsuite cases run only if
+[c-testsuite](https://github.com/c-testsuite/c-testsuite) is cloned into `tests/fixtures/c-testsuite`.
 
 ## License
 

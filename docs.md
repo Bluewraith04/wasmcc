@@ -1,25 +1,8 @@
 # wasmicc documentation
 
-This file is the project's documentation. The web version of the docs is meant to be this file,
-rendered.
-
 - [1. Overview](#1-overview)
-- [2. Getting started](#2-getting-started)
-- [3. Command line](#3-command-line)
-- [4. Language support](#4-language-support)
-- [5. C++ support](#5-c-support)
-- [6. C library](#6-c-library)
-- [7. Environment headers](#7-environment-headers)
-- [8. Power pack: SIMD and GPU](#8-power-pack-simd-and-gpu)
-- [9. Using it from a web page](#9-using-it-from-a-web-page)
-- [10. Host ABI](#10-host-abi)
-- [11. Debugging](#11-debugging)
-- [12. Compatibility with GCC and Clang](#12-compatibility-with-gcc-and-clang)
-- [13. Sizes and speed](#13-sizes-and-speed)
-- [14. Building and testing](#14-building-and-testing)
-- [15. Known limitations](#15-known-limitations)
-
-Numbers in this file were measured on 31 Dec 2026.
+- [2. API reference](#2-api-reference)
+- [3. Limitations](#3-limitations)
 
 ---
 
@@ -65,52 +48,29 @@ wasmicc is two compilers built from one source tree:
 <!-- cards -->
 - `wasmicc` — Compiles C: C99, C11 and C17, and some of C23.
 - `wasmicc++` — Compiles C and C++17, with the C++ standard library: classes, templates, lambdas,
-  containers and streams. Exceptions, RTTI, multiple inheritance and C++20 are not supported
-  ([details](#5-c-support)).
+  containers and streams. [What it leaves out](#c-features-that-wasmicc-does-not-support-1).
 
 Both turn source code directly into WebAssembly. No LLVM, Clang, Emscripten or server is involved.
 Both are written in plain C99 with no third-party code, and the C compiler can compile itself.
 
-The same compiler runs inside a web page or Web Worker as a `.wasm` file, and on the command line
-as a normal native program. Given the same files and flags, both produce byte-identical output.
-
-Around the compilers ship:
-
-- a C library: `malloc`, stdio over virtual files, `string.h`, all of C99 `math.h`, correctly
-  rounded `printf`, `scanf` and `strtod`, `time.h` with the host clock, and most other C17 headers
-  (there is no `threads.h` or `signal.h`);
-- a small set of headers for graphics, input, audio, time, storage and calling JavaScript
-  (`wasm_gfx.h`, `wasm_input.h`, `wasm_audio.h`, `wasm_sys.h`, `wasm_mem.h`, `wasm_js.h`);
-- an optional power pack with SIMD and GPU libraries;
-- the C++17 standard library for `wasmicc++`, written for this project.
+The same compiler runs inside a web page as a `.wasm` file, and on the command line as a native
+program. Given the same files and flags, both produce the same bytes.
 
 ### What makes it different
 
 <!-- features -->
-- **No dialect.** The language is standard C and C++ with a short, listed set of GCC and Clang
-  extensions, so correct programs also build with GCC and Clang.
+- **No dialect.** The language is standard C and C++, not a teaching version of them.
 - **Checked against Clang.** The tests compile each program with wasmicc and with Clang and
-  compare the output. What is known not to work is in [Known limitations](#15-known-limitations).
-- **GCC and Clang flags.** Accepts the flags build scripts commonly pass: `-c`, `-o`, `-I`, `-D`,
-  `-std=`, `-O*`, `-W*`, `-g`, `-E`, `-M` and friends, `--sysroot`, `--target=wasm32`. Flags that
-  mean nothing for WebAssembly are accepted and do nothing. Any other unknown flag is an error that
-  names it.
-- **Clang-compatible output.** Struct layout, padding, bitfields and the stack pointer follow the
-  wasm32 C ABI Clang uses. The import and export macros in `<wasmicc.h>` expand to Clang's own
-  attributes.
-- **Small.** The compiler and the C library are small enough to load with a web page, and programs
+  compare the output.
+- **GCC and Clang flags.** Accepts the flags that build scripts commonly pass.
+- **Small.** A page downloads about 140 KB for C, or 455 KB for C++, libraries included. Programs
   contain only the code they use.
-- **Fast to compile.** Fast enough to recompile on every change in the browser.
-- **Errors written for people.** Diagnostics point at the file, line and column, and suggest a fix
-  where there is a likely one. The browser API also returns them as structured data, so editors can
-  mark them.
-- **Safety checks when you ask.** With `-g`, the program traps on null pointer use, out-of-bounds access to arrays of known size, stack overflow and use of a dead stack
-  variable. `-ftrapv` adds signed overflow checks. Without these flags, none of the checks are in
-  the output.
+- **Errors written for people.** Messages point at the file, line and column, and suggest a fix
+  where there is a likely one.
+- **Safety checks when you ask.** With `-g`, the program stops on null pointer use, out-of-bounds
+  access to arrays of known size, stack overflow and use of a dead stack variable.
 - **Runs offline.** The playground can be saved for use without a network. Nothing you write
   leaves your machine.
-- **Ships as one file.** A program that uses the C library and `wasm_gfx.h` can be exported as a
-  single HTML file that runs when opened from disk.
 
 ### How it works
 
@@ -119,907 +79,1071 @@ Around the compilers ship:
 source files -> preprocessor -> C or C++ frontend -> lowering -> WebAssembly writer -> linker -> program.wasm -> host: browser or runner
 ```
 
-- The compiler never touches the disk or network itself. Every `#include` goes through a file
-  loader that the host supplies: memory or the browser's private file system in a page, the real
-  disk on the command line.
-- There is no large optimizer. wasmicc does cheap work (constant folding, keeping simple locals out
-  of memory, removing unused code and data) and leaves the rest to the WebAssembly engine, so
-  programs run slower than optimized native code. [Sizes and speed](#13-sizes-and-speed) has the
-  measurements.
-- Locals whose address is never taken live in WebAssembly locals. Everything else lives on a stack
-  in linear memory, which grows down toward address 0, so a stack overflow traps instead of
-  corrupting data. It has 64 KB; `-Wl,-z,stack-size=N` changes that.
-- The linker drops every function and piece of data nothing uses.
-- The C compiler contains no C++ code. `wasmicc++` adds the C++ frontend on top of the same core.
+The compiler never touches the disk or the network. The host gives it the source files and takes the
+finished program. The program in turn reaches the screen, the keyboard and the clock through a small
+JavaScript file, `wasmicc_host.mjs`.
 
-### Using it
+### Try it
 
-#### Command line
+The playground is a small IDE that runs in the browser. Write C or C++, press Ctrl+Enter, and it
+compiles and runs in the tab. To put the compiler in a page of your own, start with
+[Compile and run](#compile-and-run).
 
-```sh
-wasmicc hello.c -o hello.wasm
-wasmicc -std=c11 -Iinclude -DDEBUG=1 -c a.c -o a.o
-wasmicc -c b.c -o b.o
-wasmicc a.o b.o -lm -o app.wasm
-```
+<!-- site-html: <a class="btn" href="playground/">Open the playground</a> -->
 
-Run the result with Node:
+---
+
+## 2. API reference
+
+How to compile and run programs from a web page, what a program can include, and the command line.
+
+### Get the files
+
+wasmicc is not on npm yet, so build it from the source. You need [xmake](https://xmake.io),
+[Zig](https://ziglang.org) and [Node.js](https://nodejs.org).
 
 ```sh
-node platform/host_abi/wasmicc_run.mjs app.wasm
+xmake f -m release --toolchain=zigcc
+xmake
+node scripts/build_packs.mjs
+node scripts/build_npm.mjs
 ```
 
-C++ with `wasmicc++`:
+The last command writes `build/npm/package/dist/`. Copy that folder into your site. The examples below
+call it `wasmicc/`.
 
-```sh
-wasmicc++ main.cpp -o main.wasm
-```
+<!-- rows -->
+| File | What it is |
+| --- | --- |
+| `wasmicc.wasm` | The C compiler. |
+| `wasmicc++.wasm` | The C and C++ compiler. |
+| `packs/` | The headers and libraries that programs use. |
+| `wasmicc_embed.mjs` | Loads the compiler and compiles programs. |
+| `wasmicc_host.mjs` | Runs compiled programs. |
+| `wasmicc_gpu.mjs`, `wasmicc_webgpu.mjs` | Run programs that use the GPU. |
+| `wasmicc_run.mjs` | Runs a compiled program with Node on the command line. |
 
-#### In a web page
+Any static web server will do. No special headers and no backend are needed. Keep all files from the
+same build: the compiler refuses packs that do not belong to it.
+
+In a project that installs the package, import `wasmicc`, `wasmicc/host`, `wasmicc/gpu` and
+`wasmicc/webgpu` instead of the file names.
+
+### Compile and run
 
 ```html
 <script type="module">
   import { wasmiccCreateCompiler } from "./wasmicc/wasmicc_embed.mjs";
   import { wasmiccCreateHost, runMain } from "./wasmicc/wasmicc_host.mjs";
 
-  // Loads wasmicc.wasm and packs/ from next to wasmicc_embed.mjs.
+  // Load the compiler. One compiler can be used many times.
   const cc = await wasmiccCreateCompiler({ useWorker: true });
 
+  // Compile: files go in by name, and args are the command line.
   const res = await cc.compile({
     files: { "/main.c": '#include <stdio.h>\nint main(void) { puts("hi"); return 0; }\n' },
     args: ["/main.c", "-o", "/out.wasm"],
   });
   if (!res.ok) throw new Error(res.stderr);
 
-  const host = wasmiccCreateHost({ onStdout: (t) => console.log(t) });
+  // Run: the host gives the program its output, input, clock and canvas.
+  const host = wasmiccCreateHost({ onStdout: (text) => console.log(text) });
   const { instance } = await WebAssembly.instantiate(res.wasm, host.importObject);
   host.bindMemory(instance.exports.memory);
-  const status = runMain(instance); // runs main and atexit handlers, flushes stdout
+  const status = runMain(instance);
+  console.log("exit status", status);
 </script>
 ```
 
-Here `wasmicc/` is the `dist/` folder of the npm package
-([section 9](#9-using-it-from-a-web-page)). Serve it as static files from any host: no special
-server headers, no cross-origin isolation, no backend. If a source includes `wasm_simd.h`,
-`wasm_gpu.h` or `webgpu.h`, `compile()` fetches the power pack first, once.
-
-#### Exporting and importing functions
-
-```c
-#include <wasmicc.h>
-
-WASMICC_IMPORT("env", "log_number") void log_number(int n);
-
-WASMICC_EXPORT("add") int add(int a, int b) { return a + b; }
-```
-
-These expand to Clang's `import_module`, `import_name` and `export_name` attributes, so the same
-file builds with `clang --target=wasm32`.
-
-### Try it
-
-The playground is a small IDE that runs in the browser. Write C or C++ in one file or across folders,
-press Ctrl+Enter, and it compiles and runs in the tab. Projects download and import as `.zip`
-files.
-
-<!-- site-html: <a class="btn" href="playground/">Open the playground</a> -->
-
----
-
-## 2. Getting started
-
-### Requirements
-
-- A C99 compiler. The project uses Zig's `zig cc`; MSVC also builds it through CMake.
-- [xmake](https://xmake.io), or CMake 3.15 or newer.
-- [Node.js](https://nodejs.org) for the build scripts, the runner and the tests.
-- Zig is also needed to build the browser version of the compiler and the library packs.
-- Optional: `wasm-tools` (validates output in the tests), `wasm-opt` from Binaryen (shrinks the
-  browser build).
-
-### Build the native compiler
-
-With xmake:
-
-```sh
-xmake f -m release --toolchain=zigcc
-xmake
-```
-
-The binaries land in `build/<platform>/<arch>/release/` (`wasmicc` and `wasmicc++`).
-
-With CMake:
-
-```sh
-cmake -S . -B build/cmake
-cmake --build build/cmake --config Release --target wasmicc wasmicc++
-```
-
-`CMakeLists.txt` is generated from `xmake.lua` by `node scripts/gen_cmakelists.mjs`. Regenerate it
-after changing `xmake.lua`.
-
-### Build the C library and the browser compiler
-
-```sh
-node scripts/build_packs.mjs
-```
-
-This compiles the C library with wasmicc and writes:
-
-- `build/dist/sysroot/` — headers and libraries for the command line (and a Clang-compatible sysroot);
-- `build/dist/packs/` — the same files packed for the browser, plus `manifest.json`;
-- `build/dist/wasmicc.wasm` and `build/dist/wasmicc++.wasm` — the compilers built for the browser.
-
-The native compiler finds the sysroot by itself when it sits under `build/`. Elsewhere, pass
-`--sysroot <dir>` or set `WASMICC_SYSROOT`.
-
-### First program
-
-```c
-/* hello.c */
-#include <stdio.h>
-
-int main(void) {
-    printf("hello, %s\n", "world");
-    return 0;
-}
-```
-
-```sh
-wasmicc hello.c -o hello.wasm
-node platform/host_abi/wasmicc_run.mjs hello.wasm
-```
-
-The runner calls `main`, runs `atexit` handlers, flushes output and exits with the program's
-status. Options: `--entry=<export>` to call another exported function, `--kv=<file>` for the file
-that stores the key-value data of `wasm_sys.h` (default `.wasmicc_kv.json`). A program that reads
-stdin gets the runner's standard input: `node platform/host_abi/wasmicc_run.mjs app.wasm < input.txt`.
-
----
-
-## 3. Command line
-
-The command line follows GCC and Clang. Flags a build script commonly passes are accepted; flags
-that mean nothing for WebAssembly are accepted and do nothing; any other unknown flag is an error
-that names the flag. Exit status is 0 on success and non-zero on any error.
-
-### Accepted flags
-
-<!-- rows -->
-| Flag | Meaning |
-| --- | --- |
-| `-c` | Compile only; write an object file. |
-| `-o FILE`, `-oFILE` | Output file. Default `a.out`. |
-| `-I DIR`, `-isystem DIR`, `-iquote DIR`, `-idirafter DIR` | Add an include directory. |
-| `-D NAME[=VALUE]`, `-U NAME`, `-include FILE` | Define, undefine, or include before the source. Applied in command-line order. |
-| `-x c`, `-x c++` | Language of the following files. Otherwise: `.c` is C; `.cpp`, `.cc`, `.cxx`, `.C` are C++. |
-| `-std=STD` | C: `c99`, `c11`, `c17`, `c23` and the GCC spellings (`c2x`, `gnu11`, `iso9899:1999`, ...). It sets `__STDC_VERSION__`, and all but `c23` turn the new C23 keywords off ([C](#c)). Without the flag: C17 with the C23 keywords. C++: always C++17. `c++98` to `c++23` and `gnu++XX` are accepted, but change only `__cplusplus`. A C++ standard on a C file (or the reverse) is ignored, like GCC. |
-| `-E` | Preprocess only. With `-dM`, print the macro definitions. |
-| `-fsyntax-only` | Check the source; write nothing. |
-| `-g`, `-g0` ... `-g3` | Debug info and safety checks (`-g0` turns them off). See [section 11](#11-debugging). |
-| `-ftrapv`, `-fsanitize=signed-integer-overflow` | Trap on signed integer overflow. |
-| `-msimd128`, `-mno-simd128` | Allow or forbid SIMD instructions (needed for `wasm_simd.h`). |
-| `-Wl,-z,stack-size=N`, `-z stack-size=N` | Size of the stack in bytes, as with Clang: a multiple of 16, at most 1 GB. Default: 65536. |
-| `-l NAME`, `-L DIR` | Link a library, add a library directory. |
-| `-nostdlib`, `-nodefaultlibs`, `-nolibc` | Do not link the C library by default. |
-| `--sysroot DIR` | Use this directory for system headers and libraries. |
-| `--target=wasm32*`, `-target wasm32*` | Accepted; any non-wasm32 target is an error. |
-| `-M`, `-MM`, `-MD`, `-MMD`, `-MF FILE`, `-MT T`, `-MQ T`, `-MP` | Write Make dependency files, as GCC does. |
-| `-ferror-limit=N`, `-fmax-errors=N` | Stop after N errors (default 20). |
-| `-ftemplate-backtrace-limit=N` | C++: show at most N of the uses that led to an error in a template (default 3). `0` shows all of them, also those inside the library headers. |
-| `-v` | Print the version and continue. |
-| `--version`, `--help` | Print and exit. |
-
-The C library is linked by default. `-lm`, `-lpthread`, `-ldl` and `-lrt` are accepted and refer
-to it.
-
-### Accepted, no effect
-
-`-O*` (any level), `-W*` (any warning flag), `-w`, `-Werror`, `-pedantic`, `-pedantic-errors`,
-`-fPIC`, `-fpic`, `-pipe`, `-ffreestanding`, `-fno-builtin`, `-fwrapv`, `-fno-exceptions`,
-`-fno-rtti`, `-march=`, `-mcpu=` and similar code-generation flags.
-
-> `-w`, `-Werror` and `-pedantic` do not change which diagnostics are shown or whether warnings fail the build.
-
-### Refused
-
-- `-fexceptions`, `-fcxx-exceptions`: "exceptions are not supported".
-- Targets other than wasm32.
-- Unknown flags that are not warning, optimization or code-generation flags.
-
-### Separate compilation
-
-```sh
-wasmicc -c a.c -o a.o
-wasmicc -c b.c -o b.o
-wasmicc a.o b.o -lm -o app.wasm
-```
-
-Object files use a private format, readable only by the same wasmicc version. The linker reports
-every unresolved or duplicate symbol and names the files involved. A definition in your own code
-takes precedence over one in a library. The linker removes every function and object nothing uses.
-
----
-
-## 4. Language support
-
-Small programs check these features: each must print the same output with wasmicc as with Clang.
-The programs are in `tests/features/corpus/`.
-
-### C
-
-- **C99:** designated initializers, compound literals, flexible array members, bitfields (Clang
-  layout), structs passed and returned by value, K&R definitions, `goto` (not into a nested block),
-  `switch`, varargs, hex float literals, universal character names, UTF-8 identifiers, `inline`,
-  `restrict`, digraphs. An enum without negative values is unsigned, as with Clang. The value of a static
-  variable must be a constant; a struct or the variables of one file may not need more than 4 GB.
-- **Variable length arrays:** one-dimensional VLAs and VLA parameters (`int a[n]`). Only the first
-  dimension may be a runtime value; `int a[n][m]` is rejected with an error.
-- **C11/C17:** `_Static_assert`, `_Generic`, `_Alignas`/`_Alignof`, `_Noreturn`, anonymous structs
-  and unions, `u8`/`u`/`U` literals. `_Atomic` and `_Thread_local` compile as ordinary objects
-  (programs are single-threaded). There is no `<threads.h>`.
-- **C23, with every `-std=`:** `#embed`, `__has_include`, `__has_embed` and `__has_c_attribute` in `#if`,
-  `0b` literals, `1'000` digit separators, `[[...]]` attributes, `{}` initializers, `__VA_OPT__`,
-  `#elifdef`/`#elifndef`, `#warning`.
-- **C23, with `-std=c23` or no `-std=`:** `nullptr`, `bool`/`true`/`false` as keywords,
-  `typeof`/`typeof_unqual`, `constexpr`, `auto` type inference. `nullptr_t` needs `-std=c23`.
-- **Not there from C23:** `_BitInt`, enums with a chosen type, a label at the end of a block, `<stdckdint.h>`,
-  `<stdbit.h>`, and `%b` in `printf`.
-- **Preprocessor:** the C standard's macro examples (6.10.3.5) give the same result as Clang.
-  `#if` uses `intmax_t`/`uintmax_t` arithmetic. `#line` changes `__LINE__` and `__FILE__`.
-  `#pragma once`, `pack` (with `push`, `pop` and names), `push_macro` and `pop_macro` work, also as
-  `_Pragma`; other pragmas are ignored. The GNU forms `args...` and `, ## __VA_ARGS__` work. Clang's wasm32 predefined
-  macros are defined (`__wasm__`, `__wasm32__`, `__ILP32__`, `__SIZE_TYPE__`, `__INT_MAX__`, ...),
-  plus `__WASMICC__`.
-- **Attributes:** `packed`, `aligned`, `constructor`, `noreturn` and `weak` work. Attributes that would change
-  what the program means and are not supported (`vector_size`, `mode`, `alias`, `cleanup`, `destructor` and others)
-  are an error; the rest are ignored. Bit-fields in a packed struct are an error.
-- **Builtins:** `__builtin_offsetof`, `__builtin_nan`/`inf`/`huge_val`, and
-  `__builtin_sqrt`/`floor`/`ceil`/`trunc`/`rint`/`nearbyint`/`fabs`/`copysign` (and `f` forms),
-  which become single WebAssembly instructions.
-- **Not supported:** `_Complex` (clear error), inline `asm` (clear error), `setjmp`/`longjmp`.
-- **Difference from Clang:** `long double` is 64-bit (Clang uses 128-bit on wasm32).
-- **Conformance:** the tests also run the public
-  [c-testsuite](https://github.com/c-testsuite/c-testsuite). Tests 00124, 00199, 00201 and 00209 are
-  skipped because they fail (function-pointer declarators, `goto` into a nested block, a macro rescan
-  case). Tests 00210, 00213, 00214 and 00216 are skipped because they use GNU extensions.
-
-C++ has its own section: [C++ support](#5-c-support).
-
----
-
-## 5. C++ support
-
-`wasmicc++` compiles C++17 and C. The table below has the parts of C++17 that it leaves out, and
-[Known limitations](#15-known-limitations) has the known faults. For C files it gives the same output as `wasmicc`.
-
-```sh
-wasmicc++ main.cpp shapes.cpp -o app.wasm
-node platform/host_abi/wasmicc_run.mjs app.wasm
-```
-
-- `.cpp`, `.cc`, `.cxx` and `.C` files are C++; `.c` files are C, also when both are in one command.
-- The language is always C++17. Another `-std=` changes only the value of `__cplusplus`.
-- The C++ runtime (`-lstl_rt`) and the C library are linked by default.
-- In a web page, ask for the C++ compiler with `language: "c++"` ([section 9](#9-using-it-from-a-web-page)).
-
-### Not supported
-
-<!-- rows -->
-| Feature | What happens |
-| :--- | :--- |
-| Exceptions (`try`, `catch`, `throw`, `<stdexcept>`) | An error. The library prints a message and stops the program where the standard says it throws. |
-| RTTI (`dynamic_cast`, `typeid`, `<typeinfo>`) | An error. |
-| Multiple and virtual inheritance | An error. |
-| Threads (`<thread>`, `<mutex>`, `<atomic>`, `<future>`) | An error at the `#include`. `thread_local` variables work as static ones. |
-| `<regex>`, `<filesystem>`, `<locale>`, `<codecvt>`, `<memory_resource>`, `<execution>`, `<scoped_allocator>` | An error at the `#include`. |
-| The `noexcept` operator, the `is_nothrow_*` traits and `move_if_noexcept` | An error. `noexcept` on a function is accepted. |
-| C++20: concepts, coroutines, modules, `<=>`, `consteval`, designated initializers, `<ranges>`, `<format>` | An error. Of the C++20 headers only `<span>` is there. |
-| The special math functions of `<cmath>` (`beta`, `legendre`, `riemann_zeta` and the rest) | An error. |
-| Inline assembly | An error. |
-
-<!-- site-html: <p><a href="cpp-checks.html">C++ checks</a> lists every program that is checked.</p> -->
-
-### Language
-
-- namespaces, references, `enum class`, casts, `auto`, `decltype`, `static_assert`, raw strings;
-- classes: constructors, destructors, copy and move, `friend`, static members, operator overloading;
-- single inheritance, virtual functions, abstract classes, pointers to members;
-- `using Base::member` in a class, and inherited constructors (`using Base::Base`);
-- function and class templates, specialisation, variadic templates, fold expressions, deduction guides;
-- explicit instantiation (`template class Box<int>;`) and `extern template`, so template code can stay in one `.cpp` file;
-- lambdas, also in constant expressions and as function pointers, range-based `for`, `if constexpr`, and structured bindings of arrays, members and tuple-like classes;
-- class template arguments deduced from constructors and guides; `auto &`, `auto &&` and `decltype(auto)` results;
-- `constexpr` functions and variables of any literal type, with loops, objects, arrays, pointers and
-  references; overflow, a wrong index or division by zero in a constant is an error;
-- temporaries, returned objects and aggregate members are made and destroyed when C++17 says;
-- every form of `new` and `delete`: arrays, placement, `std::nothrow`, aligned, class-specific and replaced
-  global functions; `alignas` and `alignof`;
-- operator and conversion functions called by name;
-- user-defined literals of every form: cooked, raw, template, string and character;
-- members and namespace functions defined outside their class or namespace, including those of nested
-  classes and class templates; a definition that matches no declaration is an error;
-- global objects, C headers and `extern "C"`.
-
-### Standard library
-
-These headers work: `<algorithm>`, `<any>`, `<array>`, `<bitset>`, `<charconv>`, `<chrono>`, `<complex>`,
-`<deque>`, `<forward_list>`, `<fstream>`, `<functional>`, `<initializer_list>`, `<iomanip>`, `<ios>`,
-`<iosfwd>`, `<iostream>`, `<istream>`, `<iterator>`, `<limits>`, `<list>`, `<map>`, `<memory>`, `<new>`,
-`<numeric>`, `<optional>`, `<ostream>`, `<queue>`, `<random>`, `<ratio>`, `<set>`, `<span>`, `<sstream>`,
-`<stack>`, `<streambuf>`, `<string>`, `<string_view>`, `<system_error>`, `<tuple>`, `<type_traits>`,
-`<unordered_map>`, `<unordered_set>`, `<utility>`, `<valarray>`, `<variant>`, `<vector>`, and the C wrapper
-headers (`<cstdio>`, `<cmath>`, `<cwchar>` and so on) except `<csignal>`, `<ciso646>`, `<cstdalign>`, `<cstdbool>`,
-`<ccomplex>` and `<ctgmath>`. `<cwctype>` works only after `<cwchar>` or a header that includes it, such as `<string>`.
-
-**Where the standard library throws**, the program prints a message with the name of the function and what was wrong,
-such as `vector at: index 7 out of range for size 5` or `stoi: the text does not start with a number`, and stops.
-This holds with and without `-g`. `new` without enough memory prints `operator new: out of memory`.
-
-#### Details and differences
-
-- `long double`, `wchar_t`, `char16_t` and `char32_t` are types of their own, as C++ requires.
-  `long double` still has the size and precision of `double`, and `std::numeric_limits` reports that.
-- `<type_traits>` has every C++17 trait except the `is_nothrow_*` family.
-- `<memory>` leaves out `bad_weak_ptr` (exceptions), `get_deleter` and `dynamic_pointer_cast` (RTTI), the
-  atomic functions for `shared_ptr` (threads). Making a `shared_ptr`
-  from an expired `weak_ptr` prints `shared_ptr constructor: the weak_ptr has expired` and stops the program.
-- `<string>` and `<string_view>` have every C++17 member. A string keeps up to 10 characters inside the
-  object and grows as in libc++. `std::pmr` is left out, and `std::getline` needs `<istream>` or `<iostream>`.
-  `at` or `substr` with a bad position, and `stoi` and its relatives on bad input, print a message such as
-  `string at: index 6 out of range for size 5` and stop the program.
-- `<vector>`, including `vector<bool>`, and `<array>` have every C++17 member. `capacity()` grows as in libc++.
-  When a vector grows, it moves its elements if they can be moved. libc++ copies them when the move constructor is
-  not `noexcept`. `at` with a bad index prints a message and stops the program.
-- `<deque>`, `<list>` and `<forward_list>` have every C++17 member. `at` of a deque with a bad index prints a
-  message and stops the program. Sorting and merging lists compares elements in the same order as libc++.
-- `<stack>` and `<queue>` have every C++17 member. `priority_queue` returns equal elements in the same order as libc++.
-- `<map>` and `<set>`, with `multimap` and `multiset`, have every C++17 member, including node handles, `merge` and
-  lookup with other types than the key. They compare keys as often as libc++. `at` with a missing key prints
-  `map at: the key is not in the map` and stops the program.
-- `<unordered_map>` and `<unordered_set>`, with the `multi` versions, have every C++17 member. Buckets grow as in
-  libc++, so elements come in the same order there. `at` with a missing key prints
-  `unordered_map at: the key is not in the map` and stops the program.
-- `<bitset>` has every C++17 member. A position past the end, a wrong
-  character in the text or a value too large for `to_ulong` prints a message such as
-  `bitset set: position 9 out of range for size 8` and stops the program.
-- `<optional>` has every C++17 name except `bad_optional_access` (exceptions). `value` of an empty one prints
-  `optional value: the optional is empty` and stops the program.
-- `<variant>` has every C++17 name except `bad_variant_access` (exceptions). `get` of another alternative prints
-  `variant get: the variant holds another alternative` and stops the program. Assigning a value of another
-  alternative builds it in place; libc++ may first make a temporary and move it.
-- `<any>` has every C++17 name except `type()` (RTTI) and `bad_any_cast` (exceptions). `any_cast` to another type
-  prints `any_cast: the any holds another type` and stops the program. Moving an `any` never moves the value inside it;
-  libc++ does that for small types whose move is `noexcept`.
-- `<tuple>` has every C++17 name.
-- `<algorithm>` and `<numeric>` have every C++17 function except the forms that take an execution policy. `sort`, `nth_element`
-  and the heap functions leave equal elements in the same order as libc++, and `shuffle` and `sample` pick the
-  same elements.
-- `<functional>` leaves out `bad_function_call` (exceptions), and `target` and `target_type` (RTTI). Calling an empty `std::function` prints `function: it is empty, so it cannot be called`
-  and stops the program.
-- `<iostream>` has `cout`, `cin`, `cerr` and `clog`. All files of a program share them, and they are ready before
-  the first constructor of a global object runs. They write through `stdout`, `stdin` and `stderr`, so `printf` and
-  `cout` can be mixed. Numbers print digit for digit as with libc++.
-- A stream that reaches a state chosen with `exceptions` prints a message such as
-  `ios clear: failbit was set, and exceptions() asks to stop then` and stops the program. The stream classes leave out
-  `ios_base::failure` (exceptions) and `imbue` and `getloc` (locales). `wcout` and the other wide standard streams do not exist.
-- An `iostream` is built on `istream` alone, because multiple inheritance is not supported. A `stringstream` or
-  `fstream` can be passed as an `istream &` or an `ostream &`, but its address is not an `ostream *`.
-- `<iomanip>` has every C++17 name. `put_money`, `get_money`, `put_time` and `get_time` follow the C locale, so
-  amounts are whole numbers without a currency sign, and month and day names are English.
-- `<fstream>` reads and writes the files that `fopen` does. A wide file stream stores each `wchar_t` as 4 bytes.
-- `<charconv>` has every C++17 name, for all integer types, `float` and `double`. The shortest form reads back as the
-  same number, and all forms match libc++. A number out of range sets the value to 0 or infinity as in libc++, for
-  floating-point types only. A base outside 2 to 36 prints `to_chars: the base must be from 2 to 36` and stops the program.
-  With `chars_format::fixed`, libc++ misreads some long digit strings that an exponent follows; `wasmicc++` does not.
-- `<system_error>` has every C++17 name except the class `system_error` (exceptions). The numbers of `std::errc` are
-  those of Linux.
-- `<ratio>` has every C++17 name. A result that does not fit in `intmax_t` is an error.
-- `<chrono>` has every C++17 name. `system_clock` counts microseconds, `steady_clock` counts nanoseconds and
-  `high_resolution_clock` is `steady_clock`, as in libc++. How finely they tick depends on the host: its wall
-  clock counts milliseconds, and browsers round the steady clock.
-- `<random>` has every C++17 name. Engines and distributions give the same numbers as libc++ for the same seed.
-  The last digit of a `float` result can differ where it goes through `log`, because `logf` rounds differently.
-  `std::random_device` takes its numbers from the host (`sys_random`); `entropy()` returns 0.
-- `<complex>` has every C++17 name. Products and quotients with infinities follow Annex G of the C standard.
-  Results are as accurate as the functions of `math.h` ([section 6](#6-c-library)).
-- `<valarray>` has every C++17 name. Operators return a `valarray`, where libc++ returns an expression object that
-  points to its operands. Copying one masked part to another pairs up the elements that each mask chose; libc++
-  uses the places of the target for both.
-- A failed `assert` prints the same message as in C, `Assertion failed: n > 0 (main.cpp:5 in fill)`, and stops the
-  program. Each `#include <cassert>` switches `assert` on or off again, as `NDEBUG` says at that point.
-- The host headers (`wasm_sys.h`, `wasm_gfx.h` and the rest), `WASMICC_IMPORT` and `WASMICC_EXPORT` work in C++ as in C.
-- `<span>` is a C++20 header that `wasmicc++` also offers in C++17 mode.
-- `std::numeric_limits<float>::signaling_NaN()` gives a quiet NaN.
-- Classes have the same size and layout as with Clang, including empty bases and reused padding.
-- A class template is read only when a complete class is needed, so naming `C<int>` as a template
-  argument, in a function declaration, or behind a pointer or reference, is not an error by itself.
-- When there is no memory left, `new` prints `operator new: out of memory` and stops the program, unless a
-  new-handler is set or the `std::nothrow` form is used.
-- A local variable cannot be aligned to more than 16 bytes; globals and `new` objects can.
-- `<csetjmp>` can be included, but `setjmp` and `longjmp` are not supported.
-- Some functions of the C wrappers exist only in C++, because the C library lacks
-  them: `tmpfile`, `tmpnam` (both report failure), `mblen`, `quick_exit`, `at_quick_exit`, `strcoll`,
-  `strxfrm`, `asctime`, `ctime`, `timespec_get`, `wcstoimax`, `wcstoumax`, wide-character input and
-  output (`wprintf`, `wscanf`, `fgetws` and the rest), and the less common `wcs*` functions.
-- `printf`, `scanf` and `strftime` come from the C library ([section 6](#6-c-library)).
-
-### Start and end of a program
-
-- Global objects are made before `main` starts, in the order of the files on the command line.
-- Global and static objects are destroyed, and `atexit` functions called, in the reverse order of their making,
-  when `main` returns or `exit` is called. There is no limit to their number; C programs can have 32 `atexit` functions.
-- In a program that draws with `sys_on_frame`, this happens when the frame loop ends
-  ([section 9](#9-using-it-from-a-web-page)).
-
-### Error messages
-
-- a library name without its header or `std::` is reported once, with the header to include;
-- calling a function that can change its object on a `const` object says so;
-- warnings for: a condition that assigns, an unused `==`, copying only the base part of an object,
-  deleting through a base class without a virtual destructor, a missing `return`, a variable used
-  before it has a value, a returned address of a local variable, and a local variable that nothing uses
-  (write `[[maybe_unused]]` to keep one without the warning);
-- a lambda that does not fit a function pointer says why: captures, parameters or result type.
-
-### Compile-time limits
-
-They are the same in the native and the browser compiler.
-
-| What | Limit | Clang |
-| :--- | ---: | ---: |
-| Templates that need each other (classes, variables, functions with an `auto` result) | 256 levels | 1024 |
-| Function templates whose bodies call the next one | 1024 levels | 1024 |
-| Nested blocks, statements and expressions in all of those levels together | 800 | none |
-| Statements run by one constant evaluation (large objects count too) | 1,048,576 | 1,048,576 |
-| Nested calls in a constant evaluation | 512 | 512 |
-| Memory for one constant evaluation | 64 MB | none |
-
-Past a limit there is one error. For a constant evaluation, a note shows the line where it stopped, such as
-`the evaluation stopped here after 1048576 steps; it may never end`. The limits cannot be changed with an option.
-
----
-
-## 6. C library
-
-The C library is written in C, compiled by wasmicc, and builds with Clang from the same source.
-In the browser it is a separate cached file (the `libc` pack).
-
-Headers: `assert.h`, `complex.h` (error: not supported), `ctype.h`, `errno.h`, `fenv.h`,
-`inttypes.h`, `locale.h` (`"C"` only), `math.h`, `setjmp.h` (declared, not implemented),
-`stdatomic.h`, `stdio.h`, `stdlib.h`, `string.h`, `tgmath.h`, `time.h`, `uchar.h`, `wchar.h`,
-`wctype.h`. Built into the compiler: `stdint.h`, `stddef.h`, `stdbool.h`, `stdarg.h`,
-`stdalign.h`, `stdnoreturn.h`, `float.h`, `iso646.h`, `limits.h`, `wasmicc.h`.
-
-Missing on purpose: processes, signals, threads, sockets. `getenv` returns `NULL`.
-
-Missing so far: `tmpfile`, `tmpnam`, `mblen`, `mbtowc`, `wctomb`, `mbstowcs`, `wcstombs`, `quick_exit`, `strcoll`,
-`strxfrm`, `asctime`, `ctime`, `timespec_get`, wide-character input and output (`wprintf`, `fgetwc` and the rest),
-`wcstok`, `wcstof` and `wcsftime`.
-
-- **Memory:** `malloc`, `calloc`, `realloc`, `free`, `aligned_alloc`; 16-byte alignment; `NULL`
-  when memory runs out. The time of a call does not grow with the number of blocks in use.
-- **stdio:** `stdout` is line-buffered and `stderr` unbuffered; both go to the host. `stdin` reads
-  from the host (the runner's standard input, or the `stdin` option in a page). `fopen`
-  reads and writes the virtual file system. Output is flushed at exit.
-- **printf and scanf:** every C99 conversion, including `%a`, `%n`, `%[...]`, `%ls` and `%lc` (as UTF-8),
-  field widths and length modifiers. `printf` prints the exact decimal value of a double, correctly rounded.
-  `strtod`, `strtof` and `scanf` round correctly and accept hex floats, `inf` and `nan`.
-  `scanf` leaves the character that ends a field in the stream for the next read.
-- **math.h:** every C99 function, with `f` and `l` variants, and the classification macros.
-  `sqrt`, `floor`, `ceil`, `trunc`, `fabs`, `fmod`, `remainder`, `remquo`, `rint`, `round`,
-  `nextafter`, `ilogb`, `logb` and `scalbn` are exact. `exp`, `log`, `pow`, the trigonometric
-  and hyperbolic functions, `erf` and the gamma functions are accurate to about 12 significant
-  digits, not to the last bit, also for very large angles. Infinities, NaN and -0 give the values that C99 asks for.
-  `fma` rounds the product before the sum.
-- **inttypes.h:** all `PRI*` and `SCN*` macros. **wchar.h:** the common `wcs*` and `wmem*`
-  functions, `wcstol`, `wcstod`, `btowc`, `wctob`, `mbsinit`.
-- **time.h:** `time()` and `clock()` read the host's wall clock and monotonic clock.
-  Local time is UTC. `strftime` has every C17 field, in the `"C"` locale.
-
----
-
-## 7. Environment headers
-
-Plain C headers for what a program needs from its surroundings. They are part of the base
-download, add nothing to a program that does not include them, and declare WebAssembly imports
-that the host provides ([section 10](#10-host-abi)).
-
-<!-- rows -->
-| Header | Covers |
-| --- | --- |
-| `wasm_mem.h` | Memory size and growth, heap and stack bounds. |
-| `wasm_gfx.h` | A linear framebuffer and 2D canvas drawing. |
-| `wasm_input.h` | Keyboard, pointer and gamepad state and events. |
-| `wasm_audio.h` | A PCM sample buffer filled at a fixed rate. |
-| `wasm_sys.h` | Monotonic and wall clocks, random bytes, the frame callback (`sys_on_frame`), key-value storage. |
-| `wasm_js.h` | Calling page JavaScript and being called from it; passing UTF-8 strings and bytes. Not available in the command-line runner. |
-
-The function lists are in the headers themselves, in `runtime/env/`.
-
-`<wasmicc.h>` provides the import and export macros:
-
-```c
-#include <wasmicc.h>
-
-WASMICC_IMPORT("env", "log_number") void log_number(int n);
-
-WASMICC_EXPORT("add") int add(int a, int b) { return a + b; }
-```
-
-They expand to Clang's `import_module`, `import_name` and `export_name` attributes, so the same
-file builds with `clang --target=wasm32`. `__attribute__((weak))` also works on functions and global variables.
-
----
-
-## 8. Power pack: SIMD and GPU
-
-One optional pack (17.5 KB gzipped) with:
-
-- `wasm_simd.h` and `wasm_simd128.h` — 128-bit SIMD with the same names as Clang's
-  `wasm_simd128.h`. Needs `-msimd128`.
-- `wasm_gpu.h` — a small C GPU library. Built-in 2D and 3D pipelines run on WebGPU and on WebGL2;
-  custom WGSL shaders and compute need WebGPU.
-- `webgpu.h` — the standard C WebGPU header and implementation, for porting existing code.
-
-In a web page the pack is fetched the first time a source includes one of these headers. On the
-command line, add its folder: `-I runtime/simd`, `-I runtime/gpu` or `-I runtime/webgpu`
-(with `runtime/webgpu/webgpu.c` as one of the sources). The command-line runner has no GPU and refuses GPU
-imports with a message. GPU code has been tested in Chrome and Edge only.
-
----
-
-## 9. Using it from a web page
-
-### The package
-
-`node scripts/build_npm.mjs` builds the npm package in `build/npm/package` and packs it to
-`build/npm/wasmicc-<version>.tgz` (about 550 KB). It is not published to npm yet. Its `dist/`
-folder holds everything a page needs:
-
-```
-dist/wasmicc.wasm           the C compiler
-dist/wasmicc++.wasm         the C and C++ compiler
-dist/packs/                 manifest.json, libc, env, stl-rt (C++ only) and power packs
-dist/wasmicc_embed.mjs      the compiler API         (import "wasmicc")
-dist/wasmicc_host.mjs       runs compiled programs   (import "wasmicc/host")
-dist/wasmicc_gpu.mjs, dist/wasmicc_webgpu.mjs        GPU hosts ("wasmicc/gpu", "wasmicc/webgpu")
-dist/wasmicc_run.mjs        command-line runner      (npx wasmicc-run program.wasm)
-```
-
-A page loads only the compiler it asks for, and `stl-rt` only with the C++ compiler. Serve the
-`dist/` folder as it is from any static host; no special server headers and no backend are
-needed. Keep the compiler and the packs from the same version: the manifest records each pack's
-SHA-256 and version, and the compiler refuses packs that do not match.
-
-### Compiling and running
+The same for C++ takes one option, `language: "c++"`:
 
 ```html
 <script type="module">
-  import { wasmiccCreateCompiler } from "./dist/wasmicc_embed.mjs";
-  import { wasmiccCreateHost, runMain } from "./dist/wasmicc_host.mjs";
+  import { wasmiccCreateCompiler } from "./wasmicc/wasmicc_embed.mjs";
+  import { wasmiccCreateHost, runMain } from "./wasmicc/wasmicc_host.mjs";
 
-  // With no options, the compiler and packs are loaded from next to wasmicc_embed.mjs.
-  const cc = await wasmiccCreateCompiler({ useWorker: true });
-
+  const cc = await wasmiccCreateCompiler({ language: "c++", useWorker: true });
   const res = await cc.compile({
-    files: { "/main.c": '#include <stdio.h>\nint main(void) { puts("hi"); return 0; }\n' },
-    args: ["/main.c", "-o", "/out.wasm"],
+    files: {
+      "/main.cpp": '#include <iostream>\n#include "twice.h"\nint main() { std::cout << twice(21) << "\\n"; }\n',
+      "/twice.cpp": '#include "twice.h"\nint twice(int n) { return n * 2; }\n',
+      "/twice.h": "int twice(int n);\n",
+    },
+    args: ["/main.cpp", "/twice.cpp", "-o", "/out.wasm"],
   });
   if (!res.ok) throw new Error(res.stderr);
 
   const host = wasmiccCreateHost({ onStdout: (text) => console.log(text) });
   const { instance } = await WebAssembly.instantiate(res.wasm, host.importObject);
   host.bindMemory(instance.exports.memory);
-  const status = runMain(instance); // runs main and atexit handlers, flushes stdout
+  runMain(instance);
 </script>
 ```
 
-`wasmiccCreateCompiler(options)`:
+### Draw a frame
 
-- `language` — `"c"` (the default) or `"c++"`. `"c++"` loads `wasmicc++.wasm`, which compiles C and C++ files,
-  and the C++ runtime pack. With `wasmUrl` or `wasmBytes`, give the compiler that fits the language;
-- `wasmUrl` or `wasmBytes` — the compiler;
-- `manifestUrl` or `manifest` — the pack list (`baseUrl` overrides where packs are fetched from);
-- if none of these last four is given, `wasmicc.wasm` (or `wasmicc++.wasm`) and `packs/manifest.json` next to
-  `wasmicc_embed.mjs` are used. This works in browsers and in Node (where `file:` URLs are read
-  from disk). If only some are given, nothing is assumed: a missing manifest means no packs;
-- `useWorker` — compile in a Web Worker;
-- `autoLoadPacks` — set to `false` to stop automatic loading of the power pack.
+An animated program sets a frame function and returns from `main`. The page then calls that function once
+for every frame of the display.
 
-It returns `{ compile, loadPack, hasPack, terminate }`. `compile({ files, args })` returns
-`{ ok, rc, wasm, diags, stderr }`. Each entry of `diags` has `severity`, `file`, `line`, `col`,
-`length`, `message` and `fix`. One compiler instance can be reused for many compiles.
+```c
+/* main.c: a ball that the arrow keys move. */
+#include <wasm_gfx.h>
+#include <wasm_input.h>
+#include <wasm_sys.h>
 
-`wasmiccCreateHost(options)` takes `onStdout`, `onStderr`, `stdin` (a string or bytes the
-program reads as its input, or a function `(maxBytes) => string | bytes | null` called
-synchronously whenever the program needs more; `null` or empty means end of input), `canvas`, `kvStore`, `jsImports` and related options, and returns
-`importObject`, `bindMemory` and `pushEvent`. `runMain(instance)` returns the exit status;
-`exit()` inside the program ends it with that status. If the compiler itself fails, for example on a program that is
-nested too deeply, `compile` rejects with an `Error`, and the next `compile` works again.
+static int x = 160;
 
-A program that draws calls `sys_on_frame(fn)` from `wasm_sys.h` and returns from `main`. The page
-then calls `fn` once per display frame:
+static void frame(double ms) {
+    (void)ms; /* the time since the start, in milliseconds */
+    if (input_key_down(WASM_KEY_LEFT)) x -= 3;
+    if (input_key_down(WASM_KEY_RIGHT)) x += 3;
+    gfx_clear(wasm_rgba(20, 20, 30, 255));
+    gfx_fill_circle(x, 120, 16, wasm_rgba(255, 200, 0, 255));
+}
+
+int main(void) {
+    gfx_init(320, 240);
+    sys_on_frame(frame);
+    return 0;
+}
+```
+
+```html
+<canvas id="screen" width="320" height="240" tabindex="0"></canvas>
+<script type="module">
+  import { wasmiccCreateCompiler } from "./wasmicc/wasmicc_embed.mjs";
+  import { wasmiccCreateHost, runMain, startFrameLoop, wasmiccAttachInput } from "./wasmicc/wasmicc_host.mjs";
+
+  const cc = await wasmiccCreateCompiler({ useWorker: true });
+  const source = await (await fetch("./main.c")).text();
+  const res = await cc.compile({ files: { "/main.c": source }, args: ["/main.c", "-o", "/out.wasm"] });
+  if (!res.ok) throw new Error(res.stderr);
+
+  const canvas = document.getElementById("screen");
+  const host = wasmiccCreateHost({ canvas });
+  const { instance } = await WebAssembly.instantiate(res.wasm, host.importObject);
+  host.bindMemory(instance.exports.memory);
+
+  wasmiccAttachInput(canvas, host);           // keys and pointer; click the canvas first
+  runMain(instance, host);                    // main sets the frame function
+  const loop = startFrameLoop(instance, host); // calls it once per frame
+  // loop.stop() ends the program.
+</script>
+```
+
+### wasmicc_embed.mjs
+
+Loads the compiler and compiles programs. It works in browsers and in Node.
+
+#### wasmiccCreateCompiler(options)
+
+Loads a compiler with its headers and libraries, and returns a promise of a compiler object. Every option
+can be left out.
+
+<!-- api -->
+| Option | Meaning |
+| --- | --- |
+| `language` | `"c"` (the default) or `"c++"`. The C++ compiler compiles C files too, but is a larger download. |
+| `useWorker` | `true` compiles in a Web Worker, so that the page does not freeze. |
+| `wasmUrl`, `wasmBytes` | Where the compiler is, or its bytes. Needed only if it is not next to `wasmicc_embed.mjs`. |
+| `manifestUrl`, `manifest` | Where `packs/manifest.json` is, or its contents. If you set `wasmUrl` or `wasmBytes`, set one of these as well, or there are no headers and libraries. |
+| `baseUrl` | The folder that holds `packs/`, if it is not where the manifest is. |
+| `packs` | Packs that you have loaded already, by name. |
+| `loadBase` | `false` skips the C library and the environment headers. |
+| `autoLoadPacks` | `false` stops the loading of the power pack when a source includes a SIMD or GPU header. |
+| `fetchImpl` | A function to use instead of `fetch`. |
+
+#### The compiler object
+
+<!-- api -->
+| Member | Meaning |
+| --- | --- |
+| `compile({ files, args })` | Compiles and returns a promise of a result. `files` maps names to text or bytes. `args` is the [command line](#command-line) without the program name: list every source file, and the output with `-o`. |
+| `loadPack(name)` | Loads a pack now, such as `"power"` for the SIMD and GPU headers. |
+| `hasPack(name)` | Whether a pack is loaded. |
+| `terminate()` | Ends the worker. The compiler cannot be used after this. |
+
+#### The result of compile
+
+<!-- api -->
+| Field | Meaning |
+| --- | --- |
+| `ok` | `true` if there were no errors. |
+| `rc` | The exit status of the compiler: 0 if there were no errors. |
+| `wasm` | The output, as a `Uint8Array`: a program, an object file with `-c`, or text with `-E`. |
+| `stderr` | All messages as text, as on the command line. |
+| `diags` | The messages as a list, for an editor to show. |
+
+A missing `;` gives this entry in `diags`:
 
 ```js
-const status = runMain(instance, host);
-const loop = startFrameLoop(instance, host);   // from wasmicc_host.mjs; returns { stop, done }
-const result = await loop.done;                // { status } when the program stops or calls exit()
+{
+  severity: "error",         // or "warning" or "note"
+  file: "/main.c",
+  line: 4,
+  col: 15,
+  length: 1,                 // how many characters to underline
+  message: "expected ';' after expression",
+  fix: "insert ';'",         // a suggestion, if there is one
+}
 ```
 
-With the host as its second argument, `runMain` leaves the `atexit` handlers, the destructors of global C++ objects
-and the last flush of `stdout` to the end of the frame loop. Without it they run when `main` returns, and the
-frames of a C++ program would use destroyed objects. Text without a newline shows during the loop only after
-`fflush(stdout)` or `std::flush`.
+Mistakes in the program never throw; they are in the result. `compile` rejects with an `Error` only when the
+compiler itself fails, for example when a program is nested too deeply. The compiler still works after that.
 
-`wasmiccAttachInput(canvas, host)` feeds keyboard and pointer events on the canvas to
-`wasm_input.h`. The GPU hosts are separate modules: `wasmiccCreateGpuHost` (`wasm_gpu.h`) and
-`wasmiccCreateWebGpuHost` (`webgpu.h`); add their `imports` to the import object as
-`wasmicc_gpu` and `wasmicc_webgpu`.
+#### exportStandaloneHtml(options)
 
-To keep the page responsive, run the program in a Web Worker. Hand the canvas over with
-`canvas.transferControlToOffscreen()` and pass the result to the host as `canvas`. The host's
-`onResize(w, h)` option reports the canvas size. On the page, call
-`wasmiccAttachInput(canvas, { pushEvent: (...args) => worker.postMessage(args) }, { size: () => [w, h] })`
-and call `host.pushEvent(...args)` in the worker. `platform/playground/app.mjs` and
-`runner.worker.mjs` show all of this in use.
+Returns the text of one HTML page that holds a compiled program and runs when opened from disk.
 
-`exportStandaloneHtml({ title, wasmBytes, entry, stdin })` returns one HTML file that contains
-the program and runs when opened from disk. It works for C and C++ programs and supports the C and C++ libraries and `wasm_gfx.h`, including
-frame callbacks; it does not include the GPU hosts or `wasm_js.h`.
+```js
+import { exportStandaloneHtml } from "./wasmicc/wasmicc_embed.mjs";
 
-### The playground
-
-`platform/playground/` is the editor in the browser, and a worked example of the API above. It
-compiles C and C++. `wasmicc++.wasm` is downloaded the first time C++ is used, so C
-projects never load it.
-
-- The editor is [CodeMirror 6](https://codemirror.net/) (MIT) with its C and C++ modes: syntax colours,
-  bracket matching, auto-indent, search (Ctrl+F), undo per file and errors underlined in place.
-  It is bundled into `platform/playground/vendor/codemirror.mjs` by
-  `node scripts/vendor_codemirror.mjs`, with every bundled package's license next to it, so the
-  page loads nothing from other sites. The bundle is about 135 KB gzipped and only the playground
-  loads it.
-- The switch at the top picks C or C++. Each has a project of its own, which starts as a hello world
-  program and is kept when you switch.
-- A project is a tree of files and folders, kept in the browser's private file system. Every `.c`
-  and `.cpp` file in every folder is compiled and linked together, each in its own language. `#include "x.h"` looks next to the
-  including file first, then from the project folder (`-I /project`), so `#include "lib/x.h"`
-  works from anywhere.
-- Files open in tabs. The file panel opens with the button at the top left or Ctrl+B. The menu beside a
-  file or folder renames, moves, downloads or deletes it. Files with errors or warnings are marked in
-  the tree and the tabs.
-- The project menu starts a new project, imports files or a `.zip`, opens a local folder (Chromium
-  only), downloads the project as a `.zip`, and exports the program as one HTML file. A `.zip` or a
-  folder replaces the project. Dropping files, a folder or a `.zip` on the file list or the editor
-  imports them too. Imports keep text files only and skip hidden folders, `node_modules` and `build`.
-- Build options sets the C standard (C99, C11 or C17), the safety checks of `-g`, `-ftrapv` and
-  `-msimd128`, or takes any `wasmicc` flags as text, such as `-std=c23`. C++ is always C++17.
-- Output is a terminal, as on the command line: when the program reads input it waits, and you
-  type into the Output panel. Enter sends the line, Ctrl+D ends input (`EOF`) and Ctrl+C stops
-  the program. Pasting several lines sends each one. `stdout` is flushed before every read, so a
-  prompt printed without a newline shows before the program waits.
-- The other panels appear when there is something to show: Diagnostics (with a button for the fixes the
-  editor can make), Canvas (when the program draws) and Memory (with `-g`). The line under the output
-  gives the exit code; hover or press it for the compile time, the run time and the size.
-- Settings has the theme, the place of the output (beside or below the editor), hot reload (compile and
-  run again after each edit) and saving everything for offline use. Drag the line between the editor
-  and the output to resize them; double-click it to reset.
-- In a window up to 900 pixels wide the file panel slides over the editor, and the output sits below the
-  editor, or beside it when the window is also short. Up to 600 pixels wide, two tabs switch between the
-  code and the output.
-- Every program runs in a Web Worker, so the page never freezes and Stop ends a program that
-  never returns. Programs that draw get the canvas as an `OffscreenCanvas`.
-- A program in a worker cannot receive messages while it runs, so it cannot simply wait for a
-  line from the page. To read input it makes a synchronous request to `__stdin`, which the
-  playground's service worker (`sw.js`) holds open until you press Enter. This needs no special
-  server headers, so it works on GitHub Pages. Until the service worker has started (the first
-  seconds of a first visit) a program reads an empty input.
-- The C compiler and the packs C needs are cached on the first visit, and the C++ compiler when it is
-  first used. "Save for offline use" caches both compilers and every pack.
-
-### The site
-
-`node scripts/build_site.mjs` builds the docs site and the playground into `build/site/`:
-
-```
-index.html, <section>.html   this file, one page per section, and the list of C++ checks
-assets/                      site.css, theme.js, highlight.mjs, fonts/
-playground/                  the playground
-wasmicc/                     the npm package's dist/ folder: compiler, packs, host files
+const page = exportStandaloneHtml({ title: "My program", wasmBytes: res.wasm, stdin: "42\n" });
 ```
 
-The site ships its own fonts, Inter and JetBrains Mono (Latin subset), in `platform/site/fonts/`
-with their licenses (SIL Open Font License 1.1). It loads nothing from other sites.
+`title` is the heading, `wasmBytes` the program, `stdin` its input, and `entry` the function to call if it is not
+`main`. The page shows the output and `wasm_gfx.h` drawing, with frames. It has no keyboard, pointer or sound, saves no
+data, and cannot run programs that use the GPU or `wasm_js.h`.
 
-Every URL in the site is relative, so it works at a domain root or under a sub-path such as
-`https://<user>.github.io/wasmicc/`. To try it locally:
+### wasmicc_host.mjs
 
-```sh
-node scripts/serve_site.mjs --build    # http://127.0.0.1:8080/wasmicc/ (pass a port to change it)
-```
+Runs compiled programs. It works in browsers, in Web Workers and in Node.
 
-`.github/workflows/pages.yml` publishes `build/site` to GitHub Pages on every push to `main` that
-changes the docs or the sources the site is built from. It can also be run by hand.
+#### wasmiccCreateHost(options)
 
----
+Makes the functions that a program imports. Every option can be left out.
 
-## 10. Host ABI
-
-A compiled program talks to its host through a fixed, versioned set of WebAssembly imports in four
-groups: graphics, input, audio and system (clocks, frame callback, key-value storage), plus `env` for
-stdin, stdout, stderr and `exit`. The GPU
-libraries add optional groups. Values crossing the boundary are only integers, floats and pointers
-into linear memory.
-
-Hosts:
-
-- the browser shim, `platform/host_abi/wasmicc_host.mjs`;
-- the runner, `platform/host_abi/wasmicc_run.mjs`, which uses the same shim on Node or Bun.
-
-A host that lacks a group the program imports refuses it with one message naming the library.
-
----
-
-## 11. Debugging
-
-- **Diagnostics** give file, line and column, show macro expansion steps, and suggest a fix where
-  there is a likely one (for example a missing `;` on the right line). The compiler recovers and
-  reports up to 20 errors by default. In C++ one mistake normally gives one error, which names your
-  types, such as `cannot convert 'int' to 'P'` or `expected ';' after the class`.
-- **`-g`** adds a `name` section and debug records, and makes the program trap on: null pointer use, out-of-bounds access to arrays of known size, stack overflow,
-  and use of a stack variable after its function returned. The trap names the functions that were running,
-  not the line. In C++, `[]` on `vector`, `string`, `array` and `span` checks the index and prints,
-  for example, `vector []: index 7 out of range for size 5 (main.cpp:12:9)` before the trap.
-- **Names of C++ functions** are written as in the program, for example `Shape::area() const` or
-  `std::vector<int>::push_back(const int &)`, in the `name` section, the debug records and the linker's
-  errors (`unresolved symbol 'Shape::area() const'`). After a trap in a program built with `-g`,
-  `wasmicc_run.mjs` and the playground list the functions that were running, the innermost first;
-  `trapCalls(err)` in `wasmicc_host.mjs` gives the same list to other hosts.
-- **`-ftrapv`** traps on signed integer overflow.
-- Without these flags none of the checks are in the output.
-- With `-g`, the playground's Memory tab shows the program's global and static variables and, after a
-  trap, the variables of each running function that are kept in memory. In C++ it opens `this`, classes,
-  base classes, bit-fields and enums, the elements of `vector` and `string`, and what a pointer or
-  `unique_ptr` points to, as the class the object was made as. For a `struct` in C it shows only the
-  size. Below that are the size of memory, the stack pointer after the run and a hex view.
-- C++ object files made with `-c -g` keep these records through linking; C object files keep only the
-  names of functions and global variables.
-
----
-
-## 12. Compatibility with GCC and Clang
-
-- The same source builds with `clang --target=wasm32` using the sysroot in `build/dist/sysroot`.
-- Struct layout, padding, bitfields, varargs and the stack pointer follow the wasm32 C ABI that
-  Clang uses.
-- Generated WebAssembly uses only: the 1.0 core, sign-extension, non-trapping float-to-int, bulk
-  memory and mutable globals. SIMD only with `-msimd128`.
-- Known differences: 64-bit `long double`; [flags accepted without effect](#accepted-no-effect); `math.h`
-  accuracy ([section 6](#6-c-library)).
-
----
-
-## 13. Sizes and speed
-
-| File | Size (gzip) |
+<!-- api -->
+| Option | Meaning |
 | --- | --- |
-| `wasmicc.wasm` (C) | 69.5 KB (185,212 bytes raw) |
-| `wasmicc++.wasm` (C and C++, C++ headers built in) | 381.4 KB (1,415,335 bytes raw) |
-| `libc` pack | 51.1 KB |
-| environment headers pack | 3.9 KB |
-| `stl-rt` pack (C++ only) | 2.0 KB |
-| `wasmicc_host.mjs` | 6.8 KB |
-| `wasmicc_embed.mjs` | 5.9 KB |
-| power pack (optional) | 17.5 KB |
+| `onStdout(text)`, `onStderr(text)` | Called with what the program prints. `stdout` arrives a line at a time. |
+| `stdin` | The input of the program: a string, bytes, or a function `(maxBytes)` that returns the next string or bytes, and `null` at the end. The program waits while the function runs, so it cannot be `async`. |
+| `canvas` | A canvas or `OffscreenCanvas` for `wasm_gfx.h`. |
+| `onResize(width, height)` | Called when the program sets the size of its picture. |
+| `jsImports` | The JavaScript functions that the program calls through [`wasm_js.h`](#wasm_jsh). |
+| `kvStore` | An object with `get(key)`, `set(key, bytes)` and `del(key)` that keeps the saved data of `wasm_sys.h`. `get` returns a `Uint8Array` or `null`. The default is `localStorage`, or memory where that does not exist. |
+| `onHostError(message)` | Called when the program passes a bad pointer or size. The program itself gets an error value. |
 
-The base download is about 137 KB gzipped for C and about 450 KB for C++.
+#### The host object
 
-Program sizes: an empty program is 80 bytes. A hello world with `puts` is 5,876 bytes; one that
-calls `printf` is about 17.7 KB, because `printf` always includes the floating-point formatter.
+<!-- api -->
+| Member | Meaning |
+| --- | --- |
+| `importObject` | The second argument of `WebAssembly.instantiate`. |
+| `bindMemory(memory)` | Gives the host the memory of the program. Call it before `runMain`. |
+| `pushEvent(type, a, b)` | Sends an input event to the program. The types are those of [`wasm_input.h`](#wasm_inputh). `wasmiccAttachInput` does this for you. |
+| `getFramebuffer()` | The picture as `{ width, height, data }`, with four bytes per pixel. It works without a canvas. Text is not in it. |
+| `getAudioStats()` | `{ rate, channels, queuedFrames }` for `wasm_audio.h`. |
 
-C++ program sizes: an empty program is 80 bytes, and a hello world with `std::cout` is 11,198 bytes.
-Template code that is not used is not in the program, and code that several files make from the same
-template is there once.
+#### runMain(instance, host)
 
-Compile speed, with the browser build: loading the compiler takes under 5 ms; a 300-line program
-compiles in 5–9 ms; `stb_image.h` takes 180–200 ms; throughput is about 45,000–56,000 lines per
-second.
+Calls `main` and returns the exit status, also when the program calls `exit`. After `main` it runs the `atexit`
+functions and prints what is left in `stdout`. For a program that draws frames, pass `host` too: the program then stays
+alive until the frame loop ends. If the program crashes, `runMain` throws a `WebAssembly.RuntimeError`.
 
-Run-time speed: C programs of the benchmark set take on average about 1.2 times as long as native code
-from Clang `-O2` for a standard x86-64 processor. C++ programs take longer, about 4 times on average,
-because each small function stays a call for the WebAssembly engine to remove: about 3 times for
-sorting, 5 times for maps, 2 times for building strings and 9 times for a matrix class. The test
-harness fails when either average is above 5.
+#### startFrameLoop(instance, host, options)
 
----
+Calls the frame function that the program set with `sys_on_frame`, once per frame. It returns `{ stop, done }`.
 
-## 14. Building and testing
+<!-- api -->
+| Name | Meaning |
+| --- | --- |
+| `stop()` | Ends the program after the current frame. |
+| `done` | A promise of how the program ended: `{ status }`, `{ status, stopped: true }` after `stop()`, or `{ status: -1, error }` after a crash. |
+| `options.beforeFrame`, `options.afterFrame` | Functions to call around each frame. |
+| `options.requestFrame` | A function to use instead of `requestAnimationFrame`. |
 
-Source layout:
+#### wasmiccAttachInput(element, host, options)
+
+Sends the keys and the pointer on an element, usually the canvas, to `wasm_input.h`. It returns a function that stops
+this. The element gets keys only while it has the focus, so give it a `tabindex`. If the canvas belongs to a worker,
+`options.size` must be a function that returns its `[width, height]`.
+
+#### trapCalls(error)
+
+Returns the names of the functions that were running when the program crashed, the innermost first. The program must be
+compiled with `-g`.
+
+```js
+import { runMain, trapCalls } from "./wasmicc/wasmicc_host.mjs";
+
+try {
+  runMain(instance);
+} catch (error) {
+  console.log(error.message, "in", trapCalls(error).join(", called by "));
+}
+```
+
+`trapFrames(error)` returns the same functions as `{ index, name }`.
+
+#### validateModuleImports(module, options)
+
+Throws an `Error` that names the first library a program needs and your host does not have. Set `options.allowJs` if you
+give `jsImports`, and `options.extensions` to the GPU groups you offer, such as `["wasmicc_gpu"]`.
+
+#### createJsMemoryHelpers(memory, alloc, free)
+
+Reads and writes strings and bytes in the memory of a program, for use with [`wasm_js.h`](#wasm_jsh). `alloc` and `free`
+are functions of the program, and are needed only for writing.
+
+<!-- api -->
+| Member | Meaning |
+| --- | --- |
+| `readUtf8(ptr, len)` | The text at `ptr`. |
+| `readBytes(ptr, len)` | A copy of the bytes at `ptr`. |
+| `writeUtf8(text)`, `writeBytes(bytes)` | Copies into new memory of the program and returns `{ ptr, len }`. |
+| `free(ptr)` | Frees memory that `writeUtf8` or `writeBytes` made. |
+
+### Run in a worker
+
+A program that never ends freezes the page. In a Web Worker it does not, and the page can stop it. This page runs the
+`main.c` of [Draw a frame](#draw-a-frame) in a worker:
+
+```html
+<canvas id="screen" width="320" height="240" tabindex="0"></canvas>
+<button id="stop">Stop</button>
+<script type="module">
+  import { wasmiccCreateCompiler } from "./wasmicc/wasmicc_embed.mjs";
+  import { wasmiccAttachInput } from "./wasmicc/wasmicc_host.mjs";
+
+  const cc = await wasmiccCreateCompiler({ useWorker: true });
+  const source = await (await fetch("./main.c")).text();
+  const res = await cc.compile({ files: { "/main.c": source }, args: ["/main.c", "-o", "/out.wasm"] });
+  if (!res.ok) throw new Error(res.stderr);
+
+  const canvas = document.getElementById("screen");
+  const worker = new Worker("./worker.mjs", { type: "module" });
+  let size = [canvas.width, canvas.height];
+  worker.onmessage = ({ data }) => {
+    if (data.size) size = data.size;
+    if (data.text) console.log(data.text);
+  };
+
+  const screen = canvas.transferControlToOffscreen();
+  worker.postMessage({ wasm: res.wasm, screen }, [screen]);
+  wasmiccAttachInput(canvas, { pushEvent: (...event) => worker.postMessage({ event }) }, { size: () => size });
+  document.getElementById("stop").onclick = () => worker.terminate();
+</script>
+```
+
+```js
+// worker.mjs
+import { wasmiccCreateHost, runMain, startFrameLoop } from "./wasmicc/wasmicc_host.mjs";
+
+let host;
+onmessage = async ({ data }) => {
+  if (data.event) return host?.pushEvent(...data.event);
+  host = wasmiccCreateHost({
+    canvas: data.screen,
+    onStdout: (text) => postMessage({ text }),
+    onResize: (width, height) => postMessage({ size: [width, height] }),
+  });
+  const { instance } = await WebAssembly.instantiate(data.wasm, host.importObject);
+  host.bindMemory(instance.exports.memory);
+  runMain(instance, host);
+  await startFrameLoop(instance, host).done;
+  postMessage({ text: "the program ended" });
+};
+```
+
+There is no `localStorage` in a worker, so data saved with `wasm_sys.h` is lost when the program ends, unless you
+give a `kvStore`.
+
+### wasmicc.h
+
+Connects a program to functions outside it. Clang understands the same two macros.
+
+<!-- api -->
+| Macro | Meaning |
+| --- | --- |
+| `WASMICC_IMPORT(module, name)` | The function declared after it comes from the host. |
+| `WASMICC_EXPORT(name)` | The function defined after it can be called from JavaScript, as `instance.exports.name`. |
+
+```c
+#include <wasmicc.h>
+
+WASMICC_IMPORT("env", "log_number") void log_number(int n);
+
+WASMICC_EXPORT("add") int add(int a, int b) {
+    log_number(a + b);
+    return a + b;
+}
+```
+
+```js
+host.importObject.env.log_number = (n) => console.log(n);
+const { instance } = await WebAssembly.instantiate(res.wasm, host.importObject);
+instance.exports.add(2, 3);
+```
+
+Numbers pass as they are. A pointer arrives as a number, the position in `instance.exports.memory`. `long long` arrives
+as a `BigInt`. A program without `main` links as long as it exports something.
+
+### wasm_gfx.h
+
+Draws on a canvas. The picture is 320 by 240 pixels until `gfx_init` changes it. Positions are in pixels from the top left
+corner. A colour is `0xRRGGBBAA`, and `wasm_rgba` makes one. Functions that return an `int` give 0, or -1 for an error.
+
+<!-- api -->
+| Function | Meaning |
+| --- | --- |
+| `int gfx_init(int width, int height)` | Sets the size of the picture, at most 4096 by 4096, and clears it. |
+| `int gfx_width(void)`, `int gfx_height(void)` | The size of the picture. |
+| `void gfx_clear(uint32_t rgba)` | Fills the picture with one colour. |
+| `void gfx_fill_rect(int x, int y, int width, int height, uint32_t rgba)` | Draws a filled rectangle. |
+| `void gfx_stroke_rect(int x, int y, int width, int height, uint32_t rgba, int line_width)` | Draws the outline of a rectangle. |
+| `void gfx_draw_line(int x0, int y0, int x1, int y1, uint32_t rgba, int line_width)` | Draws a line. |
+| `void gfx_fill_circle(int cx, int cy, int radius, uint32_t rgba)` | Draws a filled circle around `cx`, `cy`. |
+| `int gfx_draw_text(const char *text, int len, int x, int y, int size, uint32_t rgba)` | Draws `len` bytes of text in a fixed-width font. `y` is the line that the letters stand on. The smallest size is 8. |
+| `int gfx_present(const uint32_t *fb, int width, int height)` | Shows a whole picture from an array of `width * height` pixels, the first row first. |
+| `uint32_t wasm_rgba(uint8_t r, uint8_t g, uint8_t b, uint8_t a)` | A colour for the drawing functions. |
+| `uint32_t wasm_rgba_le(uint8_t r, uint8_t g, uint8_t b, uint8_t a)` | A pixel for `gfx_present`, which has its bytes in another order. |
+
+To set every pixel yourself, fill an array and present it:
+
+```c
+#include <wasm_gfx.h>
+
+#define W 256
+#define H 256
+
+static uint32_t pixels[W * H];
+
+int main(void) {
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++)
+            pixels[y * W + x] = wasm_rgba_le((uint8_t)x, (uint8_t)y, 128, 255);
+    return gfx_present(pixels, W, H);
+}
+```
+
+### wasm_input.h
+
+Reads the keyboard and the pointer. Input arrives between frames, so read it in the frame function. The page must
+call `wasmiccAttachInput`.
+
+<!-- api -->
+| Function | Meaning |
+| --- | --- |
+| `int input_key_down(int code)` | 1 while a key is held down. |
+| `int input_key_pressed(int code)` | 1 once for each time a key goes down. |
+| `int input_pointer_x(void)`, `int input_pointer_y(void)` | The position of the pointer, in pixels of the picture. |
+| `int input_pointer_buttons(void)` | The buttons held down: `WASM_MOUSE_LEFT`, `WASM_MOUSE_RIGHT` and `WASM_MOUSE_MIDDLE`, added together. |
+| `int input_poll_events(wasm_input_event *out_events, int max_events)` | Takes the oldest waiting events, at most `max_events`, and returns how many. The host keeps up to 1024. |
+| `int input_gamepad_buttons(int pad)`, `float input_gamepad_axis(int pad, int axis)` | Always 0 for now: the host does not read gamepads. |
+
+The keys are `WASM_KEY_A` to `WASM_KEY_Z`, `WASM_KEY_0` to `WASM_KEY_9`, `WASM_KEY_LEFT`, `WASM_KEY_RIGHT`, `WASM_KEY_UP`,
+`WASM_KEY_DOWN`, `WASM_KEY_SPACE`, `WASM_KEY_ENTER` and `WASM_KEY_ESC`. Other keys have the number that browsers give as
+`keyCode`.
+
+Each `wasm_input_event` has a `type`, a `code` and a `value`:
+
+<!-- api -->
+| Type | Meaning |
+| --- | --- |
+| `WASM_EVT_KEY_DOWN`, `WASM_EVT_KEY_UP` | `code` is the key. A key that is held down repeats. |
+| `WASM_EVT_POINTER_MOVE` | `code` is x and `value` is y. |
+| `WASM_EVT_POINTER_DOWN`, `WASM_EVT_POINTER_UP` | `code` is the button: 0 left, 1 right, 2 middle. |
+
+```c
+#include <stdio.h>
+#include <wasm_input.h>
+#include <wasm_sys.h>
+
+static void frame(double ms) {
+    wasm_input_event events[16];
+    int n = input_poll_events(events, 16);
+    (void)ms;
+    for (int i = 0; i < n; i++)
+        if (events[i].type == WASM_EVT_POINTER_DOWN)
+            printf("button %d at %d, %d\n", events[i].code, input_pointer_x(), input_pointer_y());
+}
+
+int main(void) {
+    sys_on_frame(frame);
+    return 0;
+}
+```
+
+### wasm_sys.h
+
+Time, random numbers, frames and saved data.
+
+<!-- api -->
+| Function | Meaning |
+| --- | --- |
+| `void sys_on_frame(void (*fn)(double))` | Calls `fn` once per frame after `main` returns, with the milliseconds since the start. `NULL` ends the program. |
+| `double sys_monotonic_ms(void)` | Milliseconds since the start. Use it to measure time. |
+| `double sys_wall_time_ms(void)`, `int64_t sys_wall_time_sec(void)` | The time since 1 January 1970, in milliseconds or seconds. |
+| `int sys_random(void *out, int size)` | Fills `size` bytes, at most 65536, with random bytes. Returns 0, or -1 for an error. |
+| `int sys_kv_set(const char *key, int key_len, const void *val, int val_len)` | Saves up to 65536 bytes under a key. Returns 0, or -1 for an error. |
+| `int sys_kv_get(const char *key, int key_len, void *val_out, int val_cap)` | Copies at most `val_cap` saved bytes to `val_out`. Returns the full length, or -1 if the key does not exist. |
+| `int sys_kv_delete(const char *key, int key_len)` | Removes a key. |
+| `int sys_abi_version(void)` | The version of the host, now 1. |
+
+Saved data stays between runs. A page keeps it in `localStorage` as text, so save text and not raw bytes. The command-line
+runner keeps it in a file.
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+#include <wasm_sys.h>
+
+int main(void) {
+    char text[16] = "0";
+    int n = sys_kv_get("runs", 4, text, sizeof text - 1);
+    if (n > 0) text[n < 15 ? n : 15] = '\0';
+
+    int runs = atoi(text) + 1;
+    printf("run number %d\n", runs);
+
+    n = snprintf(text, sizeof text, "%d", runs);
+    return sys_kv_set("runs", 4, text, n);
+}
+```
+
+### wasm_js.h
+
+Calls JavaScript from C and C from JavaScript, with strings.
+
+<!-- api -->
+| Macro or function | Meaning |
+| --- | --- |
+| `WASM_JS_IMPORT(type, name, (parameters))` | Declares a function that the page gives in `jsImports`. |
+| `WASM_JS_EXPORT(name)` | The function defined after it can be called from JavaScript. |
+| `size_t wasm_js_str_len(const char *s)` | The length of a string, or 0 for `NULL`. |
+
+```c
+/* main.c */
+#include <stdlib.h>
+#include <wasm_js.h>
+
+WASM_JS_IMPORT(void, show, (const char *text, int len));
+
+WASM_JS_EXPORT(js_alloc) void *js_alloc(int size) { return malloc((size_t)size); }
+WASM_JS_EXPORT(js_free) void js_free(void *p) { free(p); }
+
+/* Turns lower-case letters into capitals and shows the result. */
+WASM_JS_EXPORT(shout) void shout(char *text, int len) {
+    for (int i = 0; i < len; i++)
+        if (text[i] >= 'a' && text[i] <= 'z') text[i] -= 'a' - 'A';
+    show(text, len);
+}
+
+int main(void) {
+    const char *hello = "hello from C";
+    show(hello, (int)wasm_js_str_len(hello));
+    return 0;
+}
+```
+
+```html
+<script type="module">
+  import { wasmiccCreateCompiler } from "./wasmicc/wasmicc_embed.mjs";
+  import { wasmiccCreateHost, runMain, createJsMemoryHelpers } from "./wasmicc/wasmicc_host.mjs";
+
+  const cc = await wasmiccCreateCompiler({ useWorker: true });
+  const source = await (await fetch("./main.c")).text();
+  const res = await cc.compile({ files: { "/main.c": source }, args: ["/main.c", "-o", "/out.wasm"] });
+  if (!res.ok) throw new Error(res.stderr);
+
+  let strings;
+  const host = wasmiccCreateHost({
+    jsImports: { show: (ptr, len) => console.log(strings.readUtf8(ptr, len)) },
+  });
+  const { instance } = await WebAssembly.instantiate(res.wasm, host.importObject);
+  const { memory, js_alloc, js_free, shout } = instance.exports;
+  host.bindMemory(memory);
+  strings = createJsMemoryHelpers(memory, js_alloc, js_free);
+
+  runMain(instance);                       // hello from C
+  const text = strings.writeUtf8("hello from JavaScript");
+  shout(text.ptr, text.len);               // HELLO FROM JAVASCRIPT
+  strings.free(text.ptr);
+</script>
+```
+
+The command-line runner has no page, so it refuses these programs.
+
+### wasm_mem.h
+
+Shows how the memory of a program is laid out, and gives out memory in bulk.
+
+<!-- api -->
+| Function | Meaning |
+| --- | --- |
+| `uint32_t wasm_mem_pages(void)` | The size of memory, in pages of `WASM_PAGE_SIZE` (65536) bytes. |
+| `int32_t wasm_mem_grow(uint32_t delta)` | Adds pages. Returns the old number of pages, or -1. `malloc` does this by itself. |
+| `uintptr_t wasm_mem_stack_low(void)`, `uintptr_t wasm_mem_stack_high(void)` | The ends of the stack. It starts at the high end and grows down to 0. |
+| `uintptr_t wasm_mem_data_end(void)` | The end of the global variables. |
+| `uintptr_t wasm_mem_heap_base(void)` | Where the memory of `malloc` starts. |
+| `void wasm_mem_arena_init(wasm_mem_arena *a, void *buf, size_t cap)` | Makes an arena: a block of `cap` bytes to hand out in pieces. |
+| `void *wasm_mem_arena_alloc(wasm_mem_arena *a, size_t size, size_t align)` | The next piece, or `NULL` if the arena is full. `align` is a power of two. |
+| `void wasm_mem_arena_reset(wasm_mem_arena *a)` | Takes all pieces back at once. |
+
+```c
+#include <stdio.h>
+#include <wasm_mem.h>
+
+static unsigned char block[1024];
+
+int main(void) {
+    wasm_mem_arena arena;
+    wasm_mem_arena_init(&arena, block, sizeof block);
+    int *squares = wasm_mem_arena_alloc(&arena, 10 * sizeof(int), _Alignof(int));
+    for (int i = 0; i < 10; i++) squares[i] = i * i;
+    printf("%d, %zu bytes used\n", squares[9], arena.offset);
+    return 0;
+}
+```
+
+### wasm_audio.h
+
+Takes sound as `float` samples from -1 to 1. **The host checks and counts the samples but does not play them yet.**
+
+<!-- api -->
+| Function | Meaning |
+| --- | --- |
+| `int audio_init(int sample_rate, int channels, int buffer_frames)` | Sets the format: 8000 to 192000 samples a second and 1 to 8 channels. Returns 0, or -1 for an error. |
+| `int audio_submit_pcm(const float *pcm, int frames)` | Hands over up to 65536 frames. A frame is one sample for each channel. Returns the number taken, or -1. |
+| `int audio_sample_rate(void)` | The sample rate, 44100 unless `audio_init` changed it. |
+| `int audio_queued_frames(void)` | How many frames were handed over. |
+
+### wasm_gpu.h
+
+Draws in 2D and 3D on the GPU. It uses WebGPU, or WebGL2 where a browser has no WebGPU. A page loads the header by itself
+when a source includes it.
+
+```c
+/* main.c */
+#include <wasm_gpu.h>
+#include <wasm_sys.h>
+
+static void frame(double ms) {
+    float x = 160.0f + (float)((int)(ms / 10.0) % 100);
+    wasm_gpu_begin_pass(0, 0x14141eff, 0);
+    wasm_gpu_2d_rect(20.0f, 20.0f, 80.0f, 60.0f, 0xff5050ff);
+    wasm_gpu_2d_tri(x, 60.0f, x - 40.0f, 140.0f, x + 40.0f, 140.0f, 0xffc800ff);
+    wasm_gpu_end_pass();
+}
+
+int main(void) {
+    if (wasm_gpu_backend() == WASM_GPU_BACKEND_NONE) return 1;
+    sys_on_frame(frame);
+    return 0;
+}
+```
+
+The page needs one more file, `wasmicc_gpu.mjs`:
+
+```html
+<canvas id="screen" width="320" height="240"></canvas>
+<script type="module">
+  import { wasmiccCreateCompiler } from "./wasmicc/wasmicc_embed.mjs";
+  import { wasmiccCreateHost, runMain, startFrameLoop } from "./wasmicc/wasmicc_host.mjs";
+  import { wasmiccCreateGpuHost } from "./wasmicc/wasmicc_gpu.mjs";
+
+  const cc = await wasmiccCreateCompiler({ useWorker: true });
+  const source = await (await fetch("./main.c")).text();
+  const res = await cc.compile({ files: { "/main.c": source }, args: ["/main.c", "-o", "/out.wasm"] });
+  if (!res.ok) throw new Error(res.stderr);
+
+  let instance;
+  const host = wasmiccCreateHost();
+  const gpu = wasmiccCreateGpuHost({
+    canvas: document.getElementById("screen"),
+    getMemory: () => instance.exports.memory,
+    getTable: () => instance.exports.__indirect_function_table,
+  });
+  await gpu.init();                        // picks WebGPU or WebGL2
+  ({ instance } = await WebAssembly.instantiate(res.wasm, { ...host.importObject, wasmicc_gpu: gpu.imports }));
+  host.bindMemory(instance.exports.memory);
+  runMain(instance, host);
+  startFrameLoop(instance, host, { beforeFrame: () => gpu.beginFrame() });
+</script>
+```
+
+`wasmiccCreateGpuHost` also takes `preferredBackend`, `"webgpu"` or `"webgl2"`, and `onStderr(text)`, which gets the
+errors after `wasm_gpu_set_debug(1)`. A canvas belongs either to `wasm_gfx.h` or to the GPU, not to both.
+
+Functions that return an `int` give 0, or -1 for an error. Functions that make something return its number, or 0 for an
+error. `wasm_gpu_last_error` has the reason. Colours are `0xRRGGBBAA`.
+
+**Passes and state**
+
+<!-- api -->
+| Function | Meaning |
+| --- | --- |
+| `int wasm_gpu_begin_pass(wasm_gpu_tex_t target, uint32_t clear_rgba, int clear_depth)` | Starts drawing on a texture, or on the canvas if `target` is 0, and clears it. Drawing works only between this and `wasm_gpu_end_pass`. 3D needs `clear_depth` 1. |
+| `int wasm_gpu_end_pass(void)` | Ends the drawing and shows it. |
+| `int wasm_gpu_viewport(int x, int y, int w, int h)` | Draws on a part of the target only. |
+| `int wasm_gpu_backend(void)` | `WASM_GPU_BACKEND_WEBGPU`, `WASM_GPU_BACKEND_WEBGL2` or `WASM_GPU_BACKEND_NONE`. |
+| `int wasm_gpu_has_compute(void)` | 1 if compute shaders work, which is with WebGPU. |
+| `int wasm_gpu_last_error(char *buf, uint32_t cap)` | Copies the last error message to `buf` and returns its length. |
+| `void wasm_gpu_set_debug(int enabled)` | Sends every error to `onStderr`. |
+| `int wasm_gpu_is_lost(void)`, `void wasm_gpu_set_lost_cb(wasm_gpu_lost_cb_t cb)` | Whether the browser took the GPU away, and a function to call when it does. |
+| `void wasm_gpu_release_all(void)` | Frees everything the program made. |
+
+**2D**
+
+<!-- api -->
+| Function | Meaning |
+| --- | --- |
+| `int wasm_gpu_2d_rect(float x, float y, float w, float h, uint32_t rgba)` | A filled rectangle, in pixels from the top left. |
+| `int wasm_gpu_2d_tri(float x0, float y0, float x1, float y1, float x2, float y2, uint32_t rgba)` | A filled triangle. |
+| `int wasm_gpu_2d_line(float x0, float y0, float x1, float y1, float width, uint32_t rgba)` | A line. |
+| `int wasm_gpu_2d_tex_rect(wasm_gpu_tex_t tex, float x, float y, float w, float h, float u0, float v0, float u1, float v1, uint32_t tint_rgba)` | A texture, or the part from `u0`, `v0` to `u1`, `v1`, where 0 to 1 is all of it. `0xffffffff` keeps its colours. |
+
+**3D**
+
+<!-- api -->
+| Function | Meaning |
+| --- | --- |
+| `int wasm_gpu_3d_set_view_proj(const float *mat4x4)` | Sets the camera: view and projection in one matrix of 16 numbers, column after column. |
+| `int wasm_gpu_3d_set_light(float dx, float dy, float dz, uint32_t dir_rgba, uint32_t ambient_rgba)` | Sets the direction and colour of the light, and the colour of the light that is everywhere. |
+| `int wasm_gpu_3d_draw_mesh(const wasm_gpu_3d_vertex_t *verts, uint32_t vert_count, const uint32_t *indices, uint32_t index_count, const float *model_mat4x4, wasm_gpu_tex_t tex)` | Draws triangles, three indices each. The matrix places the mesh; `NULL` leaves it where it is. `tex` can be 0. |
+
+A `wasm_gpu_3d_vertex_t` has a position `pos`, a direction `norm` for the light, a texture position `uv` and a colour
+`rgba`. The colour has its bytes in the order of `wasm_rgba_le` from `wasm_gfx.h`.
+
+**Buffers and textures**
+
+<!-- api -->
+| Function | Meaning |
+| --- | --- |
+| `wasm_gpu_tex_t wasm_gpu_tex_create(uint32_t w, uint32_t h, uint32_t format, const void *rgba_or_float)` | Makes a texture. `WASM_GPU_TEX_RGBA8` has four bytes per pixel. `WASM_GPU_TEX_R32F` and `WASM_GPU_TEX_RGBA32F` need WebGPU. |
+| `int wasm_gpu_tex_update(wasm_gpu_tex_t tex, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const void *data)` | Replaces a part of a texture. |
+| `wasm_gpu_buf_t wasm_gpu_buf_create(uint32_t usage, uint32_t size, const void *init_data)` | Makes a buffer for shaders. `usage` is `WASM_GPU_BUF_VERTEX`, `_INDEX`, `_UNIFORM` and `_STORAGE`, added together. |
+| `int wasm_gpu_buf_update(wasm_gpu_buf_t buf, uint32_t offset, uint32_t size, const void *data)` | Replaces a part of a buffer. |
+| `int wasm_gpu_tex_destroy(wasm_gpu_tex_t tex)`, `int wasm_gpu_buf_destroy(wasm_gpu_buf_t buf)` | Frees one. |
+
+**Shaders (WebGPU only)**
+
+<!-- api -->
+| Function | Meaning |
+| --- | --- |
+| `wasm_gpu_shader_t wasm_gpu_shader_create(uint32_t stage, const char *wgsl, uint32_t len)` | Compiles WGSL. The stage is `WASM_GPU_STAGE_VERTEX` or `WASM_GPU_STAGE_FRAGMENT`. |
+| `wasm_gpu_pipeline_t wasm_gpu_pipeline_create(wasm_gpu_shader_t vs, wasm_gpu_shader_t fs, uint32_t vertex_stride, const uint32_t *attr_formats, uint32_t attr_count, uint32_t prim, uint32_t blend, uint32_t depth)` | Joins two shaders. `attr_formats` has three numbers for each vertex input: its location, its offset, and its type (0 to 2 for two to four floats, 3 for a colour of four bytes). |
+| `int wasm_gpu_bind_buffer(uint32_t slot, wasm_gpu_buf_t buf, uint32_t offset)` | Connects a buffer: a vertex buffer to a vertex slot, any other to `@group(0) @binding(slot)`. |
+| `int wasm_gpu_draw(wasm_gpu_pipeline_t pipe, uint32_t vert_count, uint32_t index_count, wasm_gpu_buf_t index_buf)` | Draws with a pipeline. Without indices, the last two are 0. |
+| `wasm_gpu_compute_t wasm_gpu_compute_create(const char *wgsl, uint32_t len, uint32_t wg_x, uint32_t wg_y, uint32_t wg_z)` | Compiles a compute shader. Its function must be called `main`, and `@workgroup_size` in the shader sets the size. |
+| `int wasm_gpu_compute_dispatch(wasm_gpu_compute_t comp, uint32_t gx, uint32_t gy, uint32_t gz)` | Runs a compute shader. |
+| `int wasm_gpu_shader_destroy(...)`, `int wasm_gpu_pipeline_destroy(...)`, `int wasm_gpu_compute_destroy(...)` | Frees one. |
+
+**Reading back**
+
+<!-- api -->
+| Function | Meaning |
+| --- | --- |
+| `uint32_t wasm_gpu_readback_tex(wasm_gpu_tex_t tex, uint32_t x, uint32_t y, uint32_t w, uint32_t h, void *dst, wasm_gpu_readback_cb_t cb)` | Copies a part of a texture to memory. The data arrives in a later frame. |
+| `uint32_t wasm_gpu_readback_buf(wasm_gpu_buf_t buf, uint32_t offset, uint32_t size, void *dst, wasm_gpu_readback_cb_t cb)` | The same for a buffer, with WebGPU only. |
+| `int wasm_gpu_readback_poll(uint32_t req_id)` | `WASM_GPU_READBACK_PENDING`, `_DONE` or `_ERR` for the number that the two functions above return. Or pass a function `cb` to be called. |
+
+### webgpu.h
+
+The functions and types of the standard WebGPU header for C, for code that uses them already. It has the 56 functions
+for buffers, shaders, bind groups, render and compute pipelines, and drawing on a canvas. For new programs `wasm_gpu.h` is
+much shorter. Add `-lwebgpu` to the command line, after the source files. This program fills the canvas with one colour:
+
+```c
+/* main.c */
+#include <wasm_sys.h>
+#include <webgpu.h>
+
+static WGPUInstance instance;
+static WGPUSurface surface;
+static WGPUDevice device;
+
+static void on_device(WGPURequestDeviceStatus status, WGPUDevice d, WGPUStringView message, void *a, void *b) {
+    (void)message; (void)a; (void)b;
+    if (status != WGPURequestDeviceStatus_Success) return;
+    device = d;
+    WGPUSurfaceConfiguration config = { 0 };
+    config.device = device;
+    config.format = WGPUTextureFormat_BGRA8Unorm;
+    config.usage = WGPUTextureUsage_RenderAttachment;
+    config.width = 320;
+    config.height = 240;
+    config.alphaMode = WGPUCompositeAlphaMode_Premultiplied;
+    config.presentMode = WGPUPresentMode_Fifo;
+    wgpuSurfaceConfigure(surface, &config);
+}
+
+static void on_adapter(WGPURequestAdapterStatus status, WGPUAdapter adapter, WGPUStringView message, void *a, void *b) {
+    (void)message; (void)a; (void)b;
+    if (status != WGPURequestAdapterStatus_Success) return;
+    WGPURequestDeviceCallbackInfo info = { 0, WGPUCallbackMode_AllowProcessEvents, on_device, 0, 0 };
+    wgpuAdapterRequestDevice(adapter, 0, info);
+}
+
+static void frame(double ms) {
+    (void)ms;
+    wgpuInstanceProcessEvents(instance); /* calls on_adapter and on_device when they are ready */
+    if (!device) return;
+
+    WGPUSurfaceTexture target;
+    wgpuSurfaceGetCurrentTexture(surface, &target);
+    WGPURenderPassColorAttachment color = { 0 };
+    color.view = wgpuTextureCreateView(target.texture, 0);
+    color.loadOp = WGPULoadOp_Clear;
+    color.storeOp = WGPUStoreOp_Store;
+    color.clearValue = (WGPUColor){ 0.1, 0.4, 0.8, 1.0 };
+    WGPURenderPassDescriptor pass = { 0 };
+    pass.colorAttachmentCount = 1;
+    pass.colorAttachments = &color;
+
+    WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(device, 0);
+    WGPURenderPassEncoder draw = wgpuCommandEncoderBeginRenderPass(encoder, &pass);
+    wgpuRenderPassEncoderEnd(draw);
+    WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, 0);
+    wgpuQueueSubmit(wgpuDeviceGetQueue(device), 1, &commands);
+    wgpuSurfacePresent(surface);
+}
+
+int main(void) {
+    instance = wgpuCreateInstance(0);
+    WGPUSurfaceSourceCanvasHTMLSelector canvas = { 0 };
+    canvas.chain.sType = WGPUSType_SurfaceSourceCanvasHTMLSelector;
+    canvas.selector.data = "#screen";
+    canvas.selector.length = WGPU_STRLEN;
+    WGPUSurfaceDescriptor descriptor = { 0 };
+    descriptor.nextInChain = &canvas.chain;
+    surface = wgpuInstanceCreateSurface(instance, &descriptor);
+
+    WGPURequestAdapterCallbackInfo info = { 0, WGPUCallbackMode_AllowProcessEvents, on_adapter, 0, 0 };
+    wgpuInstanceRequestAdapter(instance, 0, info);
+    sys_on_frame(frame);
+    return 0;
+}
+```
+
+The page is that of `wasm_gpu.h` with another host. There is no `init` and no `beginFrame`:
+
+```js
+import { wasmiccCreateWebGpuHost } from "./wasmicc/wasmicc_webgpu.mjs";
+
+const wgpu = wasmiccCreateWebGpuHost({
+  canvas: document.getElementById("screen"),
+  getMemory: () => instance.exports.memory,
+  getTable: () => instance.exports.__indirect_function_table,
+});
+({ instance } = await WebAssembly.instantiate(res.wasm, { ...host.importObject, wasmicc_webgpu: wgpu.imports }));
+```
+
+If a page has more than one canvas, `resolveCanvas` is a function that gets the selector and returns the canvas.
+
+### wasm_simd.h
+
+Works on four floats, sixteen bytes and so on in one step. The names are those of Clang's `wasm_simd128.h`, and that file
+name works too. Compile with `-msimd128`.
+
+```c
+#include <stdio.h>
+#include <wasm_simd.h>
+
+int main(void) {
+    float a[4] = { 1, 2, 3, 4 };
+    float b[4] = { 10, 20, 30, 40 };
+    float sum[4];
+    wasm_v128_store(sum, wasm_f32x4_add(wasm_v128_load(a), wasm_v128_load(b)));
+    printf("%g %g %g %g\n", sum[0], sum[1], sum[2], sum[3]); /* 11 22 33 44 */
+    return 0;
+}
+```
+
+A `v128_t` holds 16 bytes, and the name of a function says how it reads them:
+
+<!-- api -->
+| Part of the name | Meaning |
+| --- | --- |
+| `i8x16`, `i16x8`, `i32x4`, `i64x2` | Signed integers; `u8x16` and so on are the unsigned ones. |
+| `f32x4`, `f64x2` | `float` and `double`. |
+| `wasm_v128_load`, `wasm_v128_store` | Memory to a vector and back. |
+| `_splat`, `_make`, `_const` | Makes a vector from one value or from several. |
+| `_extract_lane`, `_replace_lane` | Reads or changes one value. |
+| `_add`, `_sub`, `_mul`, `_div`, `_min`, `_max`, `_abs`, `_neg`, `_sqrt` | Arithmetic on every value. |
+| `_eq`, `_ne`, `_lt`, `_gt`, `_le`, `_ge` | Compares every value: all bits 1 for true, 0 for false. |
+| `_shuffle`, `_swizzle`, `wasm_v128_bitselect` | Reorders values, or picks bits from two vectors. |
+| `_extend_low`, `_narrow`, `_convert`, `_trunc_sat` | Changes the type of the values. |
+
+### The C library
+
+Always linked; no flag is needed. Only the functions that a program uses go into it.
 
 <!-- rows -->
-| Path | Contents |
+| Header | What it has |
 | --- | --- |
-| `core/` | Shared by C and C++: source and diagnostics, preprocessor, lowering, WebAssembly writer, linker, driver. No OS calls. |
-| `lang/c/` | The C frontend. `c_build.h` builds typed C trees for any producer; `c_ast.h` lists what lowering needs from them. |
-| `lang/cpp/` | The C++ frontend and the C++ standard library headers. |
-| `cli/` | The native command line (the only code that touches the file system). |
-| `runtime/` | C library, environment headers, `stl_rt`, SIMD, GPU and WebGPU libraries. |
-| `platform/` | Browser embed, host shim and runner, playground, docs site styles, and unfinished Rust bindings that do not match the host yet. |
-| `scripts/` | Browser build, packs, generators, guardrail checks. |
-| `tests/` | `harness.mjs` runs the main suite. The rest is in folders: `unit/` (C test programs), `compiler/`, `runtime/`, `features/` (the feature suite and its programs), `platform/`, `perf/`, `external/` (the GCC and libc++ suites), `support/` and `fixtures/`. |
+| `<stdio.h>` | `printf`, `scanf` and their relatives, and files. `stdin`, `stdout` and `stderr` go to the host. `fopen` works on files that live in memory and are gone when the program ends. |
+| `<stdlib.h>` | `malloc`, `free`, `qsort`, `bsearch`, `strtol`, `strtod`, `rand`, `atexit`, `exit`. `malloc` returns `NULL` when memory runs out. `getenv` always returns `NULL`. |
+| `<string.h>`, `<ctype.h>` | Strings, bytes and characters. |
+| `<math.h>`, `<fenv.h>`, `<tgmath.h>` | Every function of C99. |
+| `<time.h>` | `time`, `clock`, `gmtime`, `localtime`, `mktime`, `strftime`. Local time is UTC. |
+| `<wchar.h>`, `<wctype.h>`, `<uchar.h>` | Wide strings and UTF-8 conversion, but no wide input and output. |
+| `<assert.h>`, `<errno.h>`, `<locale.h>`, `<stdatomic.h>` | As in the C standard. The only locale is `"C"`. |
+| `<stdint.h>`, `<inttypes.h>`, `<stddef.h>`, `<limits.h>`, `<float.h>`, `<stdarg.h>`, `<stdbool.h>`, `<stdalign.h>`, `<stdnoreturn.h>`, `<iso646.h>` | Types, limits and macros. |
 
-Tests:
+### The C++ library
 
-```sh
-node tests/harness.mjs                   # everything: unit tests, corpora, libc, linker, self-hosting, stb_image,
-                                         # c-testsuite, diagnostics, debug checks, packs, feature suite, sizes
-node tests/features/feature_tests.mjs    # the feature suite only; add a filter, e.g. "c23" or "pp_"
+The C++17 standard library, linked when a program has a C++ file:
+
+<!-- rows -->
+| Kind | Headers |
+| --- | --- |
+| Containers | `<vector>`, `<string>`, `<array>`, `<deque>`, `<list>`, `<forward_list>`, `<map>`, `<set>`, `<unordered_map>`, `<unordered_set>`, `<stack>`, `<queue>`, `<bitset>`, `<valarray>`, and `<span>` from C++20 |
+| Values | `<optional>`, `<variant>`, `<any>`, `<tuple>`, `<utility>`, `<string_view>`, `<initializer_list>`, `<complex>`, `<ratio>` |
+| Algorithms | `<algorithm>`, `<numeric>`, `<functional>`, `<iterator>`, `<random>`, `<charconv>` |
+| Memory and types | `<memory>`, `<new>`, `<type_traits>`, `<limits>` |
+| Input and output | `<iostream>`, `<istream>`, `<ostream>`, `<sstream>`, `<fstream>`, `<iomanip>`, `<ios>`, `<iosfwd>`, `<streambuf>` |
+| Time and errors | `<chrono>`, `<system_error>` |
+| C headers | `<cstdio>`, `<cmath>`, `<cstring>` and the others |
+
+Where the library would throw an exception, the program prints a message and stops:
+
+```cpp
+#include <vector>
+
+int main() {
+    std::vector<int> v = {1, 2, 3, 4, 5};
+    return v.at(7); // vector at: index 7 out of range for size 5
+}
 ```
 
-Changes to the C frontend that should not change its output are checked with
-`node scripts/check_c_identical.mjs`. Run it with `--save` on a known-good build first: it compiles
-every C program the tests use, libc, `stb_image.h` and a copy of the compiler's own sources, with and
-without `-g`, and records a hash of each output and of the messages. Run it again after the change: it
-lists every output that differs, and checks that `wasmicc++` compiles every C file to the same bytes as
-`wasmicc`.
-
-The harness needs `zig`, `wasm-tools` and Node on the path, and runs the c-testsuite cases only
-if `tests/fixtures/c-testsuite` has been cloned from
-[c-testsuite](https://github.com/c-testsuite/c-testsuite). The scripts find the compiler in
-`build/<platform>/<arch>/release/`; set `WASMICC_BIN_DIR` to use another folder.
-
-Browser tests need Playwright: `npm ci` and `npx playwright install chromium` in
-`tests/platform/browser_deps/`. Then:
+### Command line
 
 ```sh
-node tests/platform/platform_tests.mjs    # Rust bindings (needs cargo), the docs site and the playground under a sub-path in Chromium
-node tests/platform/browser_tests.mjs     # embed API in Chromium
-node tests/platform/gpu_tests.mjs         # GPU and WebGPU; needs a real GPU and Chrome (not run in CI)
-node tests/platform/webgpu_tests.mjs
-node tests/compiler/sanitizer_tests.mjs   # GCC or Clang ASan + UBSan build, run over every test program (set CC)
-node tests/platform/npm_tests.mjs         # builds the npm package, installs it in a fresh project, uses it from Node and Chromium
+wasmicc hello.c -o hello.wasm
+node platform/host_abi/wasmicc_run.mjs hello.wasm
 ```
 
-CI (`.github/workflows/ci.yml`) runs on Windows (zig cc), Linux (GCC) and macOS on Apple silicon
-(Apple Clang). Each job builds with warnings as errors, then runs the guardrails, the packs, the
-harness, the platform and browser tests, the npm package test, and a CMake build. A separate Linux job runs the
-sanitizer check. CI does not run the GPU tests.
+`xmake` puts `wasmicc` and `wasmicc++` in `build/<platform>/<arch>/release/`. They take any number of files: `.c` files are C, and
+`.cpp`, `.cc`, `.cxx` and `.C` files are C++. To compile the files one by one, make object files and link them:
 
-Rules for contributions:
+```sh
+wasmicc++ -c shapes.cpp -o shapes.o
+wasmicc++ -c main.cpp -o main.o
+wasmicc++ main.o shapes.o -o app.wasm
+```
 
-- The compiler and runtime: plain C99, no third-party code, no warnings with `-Wall -Wextra`.
-- The site and the playground may ship third-party files only as committed copies with their
-  licenses next to them (CodeMirror, the fonts), never loaded from other sites.
-- No `<stdio.h>` or OS calls in `core/` or `lang/`.
-- No C++ concepts in `core/` or `lang/c/`; the C-only build must contain no C++ code.
-- The only spellings of the name are `wasmicc` and `WASMICC`.
-- The C compiler compiles itself, and that build must give byte-identical output.
+The flags are those of GCC and Clang, and `compile` takes the same ones.
 
-To add a feature check, add an entry to the matching `tests/features/corpus/feature_corpus_*.mjs` file with a
-status. When something starts working, change its status from `limitation` to `supported` and
-update this file in the same change.
+<!-- api -->
+| Flag | Meaning |
+| --- | --- |
+| `-o FILE` | The output file. Without it: `a.out`. |
+| `-c` | Makes an object file. Only the same version of wasmicc can read it. |
+| `-E`, `-E -dM` | Stops after the preprocessor, or lists all macros. |
+| `-fsyntax-only` | Only looks for mistakes. |
+| `-I DIR`, `-isystem DIR`, `-iquote DIR`, `-idirafter DIR` | Looks for headers in a folder. |
+| `-D NAME`, `-D NAME=VALUE`, `-U NAME` | Defines a macro, or removes one. |
+| `-include FILE` | Includes a file before the source. |
+| `-std=STD` | The language standard. C: `c99`, `c11`, `c17`, `c23`; without the flag, C17 with the new words of C23. C++: `wasmicc++` always compiles C++17, and an older standard changes only `__cplusplus`. |
+| `-x c`, `-x c++`, `-x none` | The language of the files after it, whatever their names are. |
+| `-g` | Stops the program at common mistakes and names the functions. See [Find a crash](#find-a-crash). |
+| `-ftrapv` | Stops the program when a signed integer overflows. |
+| `-msimd128` | Allows SIMD instructions. |
+| `-Wl,-z,stack-size=N` | The size of the stack in bytes: a multiple of 16, 65536 without the flag. |
+| `-ferror-limit=N`, `-fmax-errors=N` | Stops after N errors; 20 without the flag. |
+| `-ftemplate-backtrace-limit=N` | Shows at most N steps that led to an error in a C++ template; 3 without the flag, and 0 for all. |
+| `-l NAME`, `-L DIR` | Links a library, or looks for libraries in a folder. |
+| `-nostdlib` | Leaves out the C and C++ libraries. |
+| `--sysroot DIR` | Where the headers and libraries are. The compiler finds them itself while it is in `build/`. |
+| `-M`, `-MM`, `-MD`, `-MMD`, `-MF`, `-MT`, `-MQ`, `-MP` | Writes dependency files for Make. |
+| `--version`, `-v`, `--help` | Prints the version or the usage. |
+
+`-O2`, `-Wall`, `-Werror`, `-fPIC`, `-pthread` and similar flags are accepted and do nothing. Any other flag is an error.
+For the SIMD and GPU headers, add `-I runtime/simd`, `-I runtime/gpu` or `-I runtime/webgpu`. For `webgpu.h`, also compile
+`runtime/webgpu/webgpu.c` with your files.
+
+`wasmicc_run.mjs` runs a program with Node. It passes on standard input and ends with the exit status of the program.
+`--entry=NAME` calls another exported function, and `--kv=FILE` sets the file for saved data. It has no window: drawing
+is not shown, and frame functions are not called.
+
+### Find a crash
+
+Compile with `-g`. The program then stops when it uses a null pointer, goes past the end of an array of known size, runs out of
+stack, or uses a variable of a function that has ended. The runner and the playground show the functions that were running:
+
+```c
+/* shop.c */
+#include <stdio.h>
+#include <stdlib.h>
+
+struct item { int price; };
+
+static int price_of(const struct item *it) {
+    return it->price;
+}
+
+int main(void) {
+    printf("%d\n", price_of(NULL));
+    return 0;
+}
+```
+
+```text
+wasmicc_run: error: unreachable
+    in price_of
+    in main
+```
+
+In C++, `[]` on `vector`, `string`, `array` and `span` is checked too, and says where: `vector []: index 7 out of range for size 3
+(list.cpp:4:13)`. `-ftrapv` adds signed overflow. Without these flags the checks are not in the program.
 
 ---
 
-## 15. Known limitations
+## 3. Limitations
 
-- The C compiler does not check everything the standard asks for. Assigning to a `const`, a pointer
-  assigned to an `int`, too many arguments in a call, and even calling an `int` compile without a message.
-- `goto` into a nested block or loop compiles without a message, and the program does not load. This holds for C++ too.
-- C++: no exceptions, RTTI, multiple or virtual inheritance, or C++20; see [section 5](#5-c-support).
-- Only the first dimension of a VLA may be a runtime value.
-- No `_Complex`, inline `asm`, `setjmp`/`longjmp` or threads.
-- In C, a function that returns a function pointer needs a `typedef` for it, and `(**f)()` is refused.
-- `#ifdef __has_include` is false, though `#if __has_include(...)` works.
-- A local variable cannot be aligned to more than 16 bytes. There is no message.
+What wasmicc does not support or does differently.
+
+### C features that wasmicc does not support
+
+- `_Complex` numbers.
+- `setjmp` and `longjmp`.
+- Threads: there is no `<threads.h>`. `_Atomic` and `_Thread_local` variables work as ordinary ones.
+- Signals, processes and sockets.
+- Inline assembly.
+- Variable length arrays with more than one size known only at run time, such as `int a[n][m]`.
+- Arrays of function pointers and functions that return function pointers, unless a `typedef` names the pointer type.
+- `(**f)()`, which calls through a function pointer with more than one `*`.
+- Bit-fields in a packed struct.
+- Local variables aligned to more than 16 bytes. There is no message.
+- From C23: `_BitInt`, enums with a chosen type, a label at the end of a block, `<stdbit.h>`, `<stdckdint.h>`, and `%b` in
+  `printf`.
+- From GNU C: statement expressions, nested functions, case ranges, computed `goto`, `a ?: b`, `__builtin_expect`, and the attributes
+  `vector_size`, `mode`, `alias`, `cleanup` and `destructor`.
+- These library functions: `tmpfile`, `tmpnam`, `mblen`, `quick_exit`, `strcoll`, `strxfrm`, `asctime`, `ctime`, `timespec_get`, and
+  wide-character input and output.
+
+### C++ features that wasmicc++ does not support
+
+- Exceptions are not supported: `try`, `catch`, `throw`, `<stdexcept>`, the `noexcept` operator and the `is_nothrow` traits are errors.
+- RTTI is not supported: `dynamic_cast`, `typeid` and `<typeinfo>` are errors.
+- Multiple and virtual inheritance are not supported. A class can have one base class.
+- The C++20 language is not supported: concepts, `<=>`, `consteval`, designated initializers and modules.
+- The C++20 and C++23 libraries are not supported, such as `<ranges>`, `<format>` and `<expected>`. Only `<span>` is there.
+- Coroutines are not supported.
+- Threads and atomics are not supported: `<thread>`, `<mutex>`, `<atomic>` and `<future>` are errors.
+- Some of the C++17 library is missing: `<filesystem>`, `<regex>`, `<locale>`, `<codecvt>`, `<memory_resource>`, `<execution>`,
+  `wcout`, and the special functions of `<cmath>` such as `std::beta`.
+- C++ code is not optimised: small functions are called and not inlined, so C++ programs take four to five times as long as native code.
+- There are no C++ classes for the graphics, input and audio headers, no help for passing `std::string` or objects to
+  JavaScript, and no GNU extensions such as `__builtin_expect`.
+
+### Things that work differently
+
+- `long double` has the size and precision of `double`.
+- `exp`, `log`, `pow`, `sin` and similar functions are right to about 12 digits, not to the last one.
+- `main` gets no arguments: `argc` is 0.
 - `fopen` with `"r+"` makes a missing file instead of failing.
-- C++: a `std::tuple` of more than about 200 elements does not compile.
-- More than about 1,000 nested blocks or parentheses stop the compiler.
-- `-w`, `-Werror` and `-pedantic` have no effect.
-- `math.h` transcendental functions: about 12 significant digits.
-- Hello world programs are larger than they should be (about 6–18 KB).
-- Large files compile slowly (`stb_image.h`: about a fifth of a second).
-- Browser testing has covered Chromium and Edge only.
-- The runner is a Node/Bun script, not a native binary.
+- `-Werror` does not turn warnings into errors, and `-w` does not hide them.
+- More than about 1,000 blocks or parentheses inside each other stop the compiler.
+- Sound is not played, and gamepads are not read.
+- In `wasm_gpu.h`, a custom shader cannot read a texture, a custom pipeline has no depth test, and a lost GPU cannot be started again.
+- Pages have been tested in Chrome and Edge only.
+
+### How it is tested
+
+wasmicc is developed against the [c-testsuite](https://github.com/c-testsuite/c-testsuite), the C and C++ tests of
+[GCC](https://gcc.gnu.org), including its torture tests, and the [libc++](https://libcxx.llvm.org) tests of LLVM. It does not pass
+all of them. Any program that wasmicc accepts should compile without errors on GCC and Clang, except for the headers that only
+wasmicc has. It is "should" because wasmicc still has rough edges.

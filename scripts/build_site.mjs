@@ -1,4 +1,4 @@
-// Builds the static site in build/site: docs.md rendered as one page per section, the C++ checks, the playground,
+// Builds the static site in build/site: docs.md rendered as one page per section, the playground,
 // and the compiler files (the npm package's dist/ folder) under wasmicc/.
 // Every URL in the site is relative, so it works at a domain root or under a sub-path such as
 // https://<user>.github.io/wasmicc/.
@@ -7,9 +7,9 @@
 // for the site's components:
 //   <!-- lead -->          the next paragraph is a large lead line
 //   <!-- rows -->          the next table is shown as rows without a header
+//   <!-- api -->           the same, with the text below the term (for long names)
 //   <!-- cards -->         the next list is shown as cards ("`name` — text")
 //   <!-- features -->      the next list is shown as rows ("**Title.** text")
-//   <!-- checks -->        the next list is shown as plain lines
 //   <!-- pipeline -->      the next code block ("a -> b -> c") is shown as boxes
 //   <!-- site-html: ... --> raw HTML that only the site shows
 import fs from "node:fs";
@@ -17,21 +17,11 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { ROOT } from "./paths.mjs";
 import { buildNpm } from "./build_npm.mjs";
-import { cppChecksPage } from "./gen_cpp_limitations.mjs";
 import { highlight, escapeHtml } from "../platform/site/highlight.mjs";
 
 const OUT = path.join(ROOT, "build", "site");
 const SITE_SRC = path.join(ROOT, "platform", "site");
 const PLAYGROUND_SRC = path.join(ROOT, "platform", "playground");
-
-/** The page list: every page by title, in reading order. */
-const GROUPS = [
-    ["Start", ["Overview", "Getting started"]],
-    ["Use", ["Command line", "Using it from a web page", "Debugging"]],
-    ["Language", ["Language support", "C++ support", "C library", "Environment headers", "Power pack: SIMD and GPU"]],
-    ["Reference", ["Host ABI", "Compatibility with GCC and Clang", "Sizes and speed", "Known limitations", "C++ checks"]],
-    ["Contribute", ["Building and testing"]],
-];
 
 /** GitHub's heading anchor: lowercase, punctuation dropped, spaces to hyphens. */
 function githubSlug(text) {
@@ -127,8 +117,8 @@ function renderList(block, ctx) {
 }
 
 /** Two columns: a term and its text. */
-function renderPairs(pairs) {
-    return `<dl class="rows">${pairs.map(([t, d]) => `<div><dt>${t}</dt><dd>${d}</dd></div>`).join("")}</dl>`;
+function renderPairs(pairs, cls = "rows") {
+    return `<dl class="${cls}">${pairs.map(([t, d]) => `<div><dt>${t}</dt><dd>${d}</dd></div>`).join("")}</dl>`;
 }
 
 function renderBlock(block, directive, ctx) {
@@ -138,8 +128,8 @@ function renderBlock(block, directive, ctx) {
             return directive === "lead" ? `<p class="lead">${inline(block.text, ctx)}</p>` : `<p>${inline(block.text, ctx)}</p>`;
         case "quote": return `<blockquote class="callout"><p>${inline(block.text, ctx)}</p></blockquote>`;
         case "table":
-            if (directive === "rows") {
-                return renderPairs(block.rows.map((r) => [inline(r[0], ctx), inline(r.slice(1).join(" "), ctx)]));
+            if (directive === "rows" || directive === "api") {
+                return renderPairs(block.rows.map((r) => [inline(r[0], ctx), inline(r.slice(1).join(" "), ctx)]), directive === "api" ? "rows api" : "rows");
             }
             return `<div class="table-wrap"><table class="data"><thead><tr>${block.head.map((h) => `<th>${inline(h, ctx)}</th>`).join("")}</tr></thead><tbody>${
                 block.rows.map((r) => `<tr>${r.map((c) => `<td>${inline(c, ctx)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
@@ -158,7 +148,6 @@ function renderBlock(block, directive, ctx) {
                     return [inline(m[1], ctx), inline(m[2], ctx)];
                 }));
             }
-            if (directive === "checks") return `<ul class="checks">${listItems(block.lines).map((it) => `<li>${inline(it.text, ctx)}</li>`).join("")}</ul>`;
             return renderList(block, ctx);
         case "code":
             if (directive === "pipeline") {
@@ -187,10 +176,7 @@ const THEME_CHOICE = `<fieldset class="seg"><legend class="sr-only">Theme</legen
 
 function pageHtml({ title, pages, page, body }) {
     const link = (p) => `<a href="${p.file}"${p === page ? ' class="current" aria-current="page"' : ""}>${escapeHtml(p.title)}</a>`;
-    const side = GROUPS.map(([name, titles]) => {
-        const inGroup = titles.map((x) => pages.find((p) => p.title === x));
-        return `<details${inGroup.includes(page) ? " open" : ""}><summary>${name}${CARET}</summary>${inGroup.map(link).join("")}</details>`;
-    }).join("\n        ");
+    const side = pages.map(link).join("\n        ");
     const toc = page.subs.map((s) => `<a href="#${s.id}">${escapeHtml(s.title)}</a>`).join("");
     const inlineToc = toc && page.file !== "index.html" ? `<details class="toc-inline"><summary>On this page${CARET}</summary>${toc}</details>\n` : "";
     const idx = pages.indexOf(page);
@@ -271,12 +257,6 @@ export function renderDocs(markdown) {
         else cur.blocks.push(b);
     }
 
-    // The page list's order; every page is in it once.
-    const order = GROUPS.flatMap(([, titles]) => titles);
-    for (const p of pages) if (!order.includes(p.title)) throw new Error(`the page "${p.title}" is not in GROUPS`);
-    for (const x of order) if (!pages.some((p) => p.title === x)) throw new Error(`GROUPS lists "${x}", which is not a page`);
-    pages.sort((a, b) => order.indexOf(a.title) - order.indexOf(b.title));
-
     for (const page of pages) {
         const ctx = {
             title: (h) => escapeHtml(idPage.get(h.slice(1)).title),
@@ -308,7 +288,7 @@ export function renderDocs(markdown) {
             out.push(`<div class="hero">
         <h1>wasmicc</h1>
         <p>${inline(blocks[tag].text, ctx)}</p>
-        <div class="actions"><a class="btn" href="playground/">Open the playground</a><a class="btn outline" href="#using-it">Use it in a page</a></div>
+        <div class="actions"><a class="btn" href="playground/">Open the playground</a><a class="btn outline" href="api-reference.html">API reference</a></div>
       </div>`);
             blocks = blocks.filter((_, i) => i !== tag);
         } else {
@@ -348,7 +328,7 @@ function copyDir(src, dst, skip = () => false) {
 
 /** Builds build/site; needs build/dist from scripts/build_packs.mjs. */
 export function buildSite() {
-    const pages = renderDocs(`${fs.readFileSync(path.join(ROOT, "docs.md"), "utf8")}\n${cppChecksPage("##")}`);
+    const pages = renderDocs(fs.readFileSync(path.join(ROOT, "docs.md"), "utf8"));
     const { packageDir, version } = buildNpm({ pack: false });
 
     fs.rmSync(OUT, { recursive: true, force: true });
