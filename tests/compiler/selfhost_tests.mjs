@@ -15,7 +15,7 @@ function collectCFiles(dir) {
     return out;
 }
 
-export async function runSelfhostTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
+export async function runSelfhostTests({ WASMCC, OUT_DIR, FEATURES, fail }) {
     const ROOT = process.cwd();
     const coreInc = path.join(ROOT, "core");
     const cInc = path.join(ROOT, "lang", "c");
@@ -35,7 +35,7 @@ export async function runSelfhostTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
         const rel = path.relative(ROOT, src).replace(/[\\/]/g, "_");
         const objPath = path.join(outDir, `${rel}.o`);
         const r = spawnSync(
-            WASMICC,
+            WASMCC,
             ["-c", "-I", coreInc, "-I", cInc, "-I", libcInc, src, "-o", objPath],
             { encoding: "utf8" }
         );
@@ -46,8 +46,8 @@ export async function runSelfhostTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
         objs.push(objPath);
     }
 
-    const stage1Wasm = path.join(outDir, "wasmicc_stage1.wasm");
-    const linkRes = spawnSync(WASMICC, [...objs, "-o", stage1Wasm], { encoding: "utf8" });
+    const stage1Wasm = path.join(outDir, "wasmcc_stage1.wasm");
+    const linkRes = spawnSync(WASMCC, [...objs, "-o", stage1Wasm], { encoding: "utf8" });
     if (linkRes.status !== 0) {
         fail(`selfhost link failed:\n${linkRes.stderr}`);
         return;
@@ -63,8 +63,8 @@ export async function runSelfhostTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
     let mem = null;
     const { instance } = await WebAssembly.instantiate(stage1Bytes, {
         env: {
-            wasmicc_read_fd: () => 0, wasmicc_write_fd: (_fd, _ptr, len) => len,
-            wasmicc_exit: (code) => { throw new Error(`exit(${code})`); },
+            wasmcc_read_fd: () => 0, wasmcc_write_fd: (_fd, _ptr, len) => len,
+            wasmcc_exit: (code) => { throw new Error(`exit(${code})`); },
         },
     });
     mem = instance.exports.memory;
@@ -79,9 +79,9 @@ export async function runSelfhostTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
 
     const sampleC =
         "#include <stdint.h>\n" +
-        "#include <wasmicc.h>\n" +
+        "#include <wasmcc.h>\n" +
         "static int32_t fib(int32_t n) { return n <= 1 ? n : fib(n - 1) + fib(n - 2); }\n" +
-        "WASMICC_EXPORT(\"entry\") int32_t entry(void) {\n" +
+        "WASMCC_EXPORT(\"entry\") int32_t entry(void) {\n" +
         "    int32_t arr[4] = { 1, 2, 3, 4 };\n" +
         "    return fib(7) + arr[2];\n" +
         "}\n";
@@ -114,7 +114,7 @@ export async function runSelfhostTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
     const nativeIn = path.join(outDir, "sample.c");
     const nativeOut = path.join(outDir, "sample_native.wasm");
     fs.writeFileSync(nativeIn, sampleC);
-    const nr = spawnSync(WASMICC, [nativeIn, "-o", nativeOut], { encoding: "utf8" });
+    const nr = spawnSync(WASMCC, [nativeIn, "-o", nativeOut], { encoding: "utf8" });
     if (nr.status !== 0) {
         fail(`selfhost native compile failed:\n${nr.stderr}`);
         return;

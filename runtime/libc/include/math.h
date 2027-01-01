@@ -1,5 +1,5 @@
-#ifndef _WASMICC_MATH_H
-#define _WASMICC_MATH_H
+#ifndef _WASMCC_MATH_H
+#define _WASMCC_MATH_H
 
 #ifdef __cplusplus
 extern "C" {
@@ -41,19 +41,19 @@ typedef double double_t;
 #define M_SQRT2    1.41421356237309504880
 #define M_SQRT1_2  0.70710678118654752440
 
-int __wasmicc_isnan(double x);
-int __wasmicc_isinf(double x);
-int __wasmicc_isfinite(double x);
-int __wasmicc_signbit(double x);
-int __wasmicc_fpclassify(double x);
-int __wasmicc_fpclassifyf(float x);
+int __wasmcc_isnan(double x);
+int __wasmcc_isinf(double x);
+int __wasmcc_isfinite(double x);
+int __wasmcc_signbit(double x);
+int __wasmcc_fpclassify(double x);
+int __wasmcc_fpclassifyf(float x);
 
-#define isnan(x)       __wasmicc_isnan((double)(x))
-#define isinf(x)       __wasmicc_isinf((double)(x))
-#define isfinite(x)    __wasmicc_isfinite((double)(x))
-#define signbit(x)     __wasmicc_signbit((double)(x))
+#define isnan(x)       __wasmcc_isnan((double)(x))
+#define isinf(x)       __wasmcc_isinf((double)(x))
+#define isfinite(x)    __wasmcc_isfinite((double)(x))
+#define signbit(x)     __wasmcc_signbit((double)(x))
 #define fpclassify(x) \
-    (sizeof(x) == sizeof(float) ? __wasmicc_fpclassifyf((float)(x)) : __wasmicc_fpclassify((double)(x)))
+    (sizeof(x) == sizeof(float) ? __wasmcc_fpclassifyf((float)(x)) : __wasmcc_fpclassify((double)(x)))
 #define isnormal(x)    (fpclassify(x) == FP_NORMAL)
 
 #define isunordered(x, y)    (isnan(x) || isnan(y))
@@ -63,56 +63,56 @@ int __wasmicc_fpclassifyf(float x);
 #define islessequal(x, y)    (!isunordered(x, y) && (x) <= (y))
 #define islessgreater(x, y)  (!isunordered(x, y) && ((x) < (y) || (x) > (y)))
 
-#define __WASMICC_MATH3(name) \
+#define __WASMCC_MATH3(name) \
     double name(double x); float name##f(float x); long double name##l(long double x);
-#define __WASMICC_MATH3_2(name) \
+#define __WASMCC_MATH3_2(name) \
     double name(double x, double y); float name##f(float x, float y); \
     long double name##l(long double x, long double y);
 
-__WASMICC_MATH3(fabs)
-__WASMICC_MATH3(floor)
-__WASMICC_MATH3(ceil)
-__WASMICC_MATH3(trunc)
-__WASMICC_MATH3(round)
-__WASMICC_MATH3(rint)
-__WASMICC_MATH3(nearbyint)
-__WASMICC_MATH3(sqrt)
-__WASMICC_MATH3(cbrt)
-__WASMICC_MATH3(sin)
-__WASMICC_MATH3(cos)
-__WASMICC_MATH3(tan)
-__WASMICC_MATH3(asin)
-__WASMICC_MATH3(acos)
-__WASMICC_MATH3(atan)
-__WASMICC_MATH3(sinh)
-__WASMICC_MATH3(cosh)
-__WASMICC_MATH3(tanh)
-__WASMICC_MATH3(asinh)
-__WASMICC_MATH3(acosh)
-__WASMICC_MATH3(atanh)
-__WASMICC_MATH3(exp)
-__WASMICC_MATH3(exp2)
-__WASMICC_MATH3(expm1)
-__WASMICC_MATH3(log)
-__WASMICC_MATH3(log2)
-__WASMICC_MATH3(log10)
-__WASMICC_MATH3(log1p)
-__WASMICC_MATH3(logb)
-__WASMICC_MATH3(erf)
-__WASMICC_MATH3(erfc)
-__WASMICC_MATH3(tgamma)
-__WASMICC_MATH3(lgamma)
+__WASMCC_MATH3(fabs)
+__WASMCC_MATH3(floor)
+__WASMCC_MATH3(ceil)
+__WASMCC_MATH3(trunc)
+__WASMCC_MATH3(round)
+__WASMCC_MATH3(rint)
+__WASMCC_MATH3(nearbyint)
+__WASMCC_MATH3(sqrt)
+__WASMCC_MATH3(cbrt)
+__WASMCC_MATH3(sin)
+__WASMCC_MATH3(cos)
+__WASMCC_MATH3(tan)
+__WASMCC_MATH3(asin)
+__WASMCC_MATH3(acos)
+__WASMCC_MATH3(atan)
+__WASMCC_MATH3(sinh)
+__WASMCC_MATH3(cosh)
+__WASMCC_MATH3(tanh)
+__WASMCC_MATH3(asinh)
+__WASMCC_MATH3(acosh)
+__WASMCC_MATH3(atanh)
+__WASMCC_MATH3(exp)
+__WASMCC_MATH3(exp2)
+__WASMCC_MATH3(expm1)
+__WASMCC_MATH3(log)
+__WASMCC_MATH3(log2)
+__WASMCC_MATH3(log10)
+__WASMCC_MATH3(log1p)
+__WASMCC_MATH3(logb)
+__WASMCC_MATH3(erf)
+__WASMCC_MATH3(erfc)
+__WASMCC_MATH3(tgamma)
+__WASMCC_MATH3(lgamma)
 
-__WASMICC_MATH3_2(fmod)
-__WASMICC_MATH3_2(remainder)
-__WASMICC_MATH3_2(copysign)
-__WASMICC_MATH3_2(fmin)
-__WASMICC_MATH3_2(fmax)
-__WASMICC_MATH3_2(fdim)
-__WASMICC_MATH3_2(hypot)
-__WASMICC_MATH3_2(atan2)
-__WASMICC_MATH3_2(pow)
-__WASMICC_MATH3_2(nextafter)
+__WASMCC_MATH3_2(fmod)
+__WASMCC_MATH3_2(remainder)
+__WASMCC_MATH3_2(copysign)
+__WASMCC_MATH3_2(fmin)
+__WASMCC_MATH3_2(fmax)
+__WASMCC_MATH3_2(fdim)
+__WASMCC_MATH3_2(hypot)
+__WASMCC_MATH3_2(atan2)
+__WASMCC_MATH3_2(pow)
+__WASMCC_MATH3_2(nextafter)
 
 double fma(double x, double y, double z);
 float fmaf(float x, float y, float z);
@@ -158,8 +158,8 @@ double nexttoward(double x, long double y);
 float nexttowardf(float x, long double y);
 long double nexttowardl(long double x, long double y);
 
-#undef __WASMICC_MATH3
-#undef __WASMICC_MATH3_2
+#undef __WASMCC_MATH3
+#undef __WASMCC_MATH3_2
 
 
 #ifdef __cplusplus
@@ -169,4 +169,4 @@ long double nexttowardl(long double x, long double y);
 #ifdef __cplusplus
 #include <cmath>
 #endif
-#endif /* _WASMICC_MATH_H */
+#endif /* _WASMCC_MATH_H */

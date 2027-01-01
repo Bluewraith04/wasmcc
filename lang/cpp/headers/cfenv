@@ -1,5 +1,5 @@
-#ifndef WASMICC_CPP_CFENV
-#define WASMICC_CPP_CFENV
+#ifndef WASMCC_CPP_CFENV
+#define WASMCC_CPP_CFENV
 #include <fenv.h>
 namespace std {
 using ::fenv_t;

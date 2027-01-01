@@ -1,5 +1,5 @@
-#ifndef WASMICC_CPP_CSTRING
-#define WASMICC_CPP_CSTRING
+#ifndef WASMCC_CPP_CSTRING
+#define WASMCC_CPP_CSTRING
 #include <string.h>
 
 /* The functions below are missing from the C library, so C++ defines them here. */

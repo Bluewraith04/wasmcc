@@ -1,4 +1,4 @@
-#ifndef WASMICC_CPP_CLIMITS
-#define WASMICC_CPP_CLIMITS
+#ifndef WASMCC_CPP_CLIMITS
+#define WASMCC_CPP_CLIMITS
 #include <limits.h>
 #endif

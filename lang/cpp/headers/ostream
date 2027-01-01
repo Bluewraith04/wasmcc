@@ -1,5 +1,5 @@
-#ifndef WASMICC_CPP_OSTREAM
-#define WASMICC_CPP_OSTREAM
+#ifndef WASMCC_CPP_OSTREAM
+#define WASMCC_CPP_OSTREAM
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -10,7 +10,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace __wasmicc {
+namespace __wasmcc {
 /* Writes s with the fill characters that the width asks for before s[split]. */
 template <typename C, typename Traits, typename From>
 void write_padded(std::basic_ostream<C, Traits> &out, const From *s, std::size_t n, std::size_t split) {
@@ -117,7 +117,7 @@ namespace std {
 template <typename C, typename Traits>
 class basic_ostream : public basic_ios<C, Traits> {
     using ios_type = basic_ios<C, Traits>;
-    basic_ostream &integer(ios_base::fmtflags flags, long v) { return __wasmicc::write_integer(*this, v, flags); }
+    basic_ostream &integer(ios_base::fmtflags flags, long v) { return __wasmcc::write_integer(*this, v, flags); }
     bool prints_bits() const {
         const ios_base::fmtflags field = this->flags() & ios_base::basefield;
         return field == ios_base::oct || field == ios_base::hex;
@@ -172,15 +172,15 @@ public:
     basic_ostream &operator<<(int v) { return integer(this->flags(), v); }
     basic_ostream &operator<<(unsigned int v) { return *this << static_cast<unsigned long>(v); }
     basic_ostream &operator<<(long v) { return integer(this->flags(), v); }
-    basic_ostream &operator<<(unsigned long v) { return __wasmicc::write_integer(*this, v, this->flags()); }
-    basic_ostream &operator<<(long long v) { return __wasmicc::write_integer(*this, v, this->flags()); }
-    basic_ostream &operator<<(unsigned long long v) { return __wasmicc::write_integer(*this, v, this->flags()); }
+    basic_ostream &operator<<(unsigned long v) { return __wasmcc::write_integer(*this, v, this->flags()); }
+    basic_ostream &operator<<(long long v) { return __wasmcc::write_integer(*this, v, this->flags()); }
+    basic_ostream &operator<<(unsigned long long v) { return __wasmcc::write_integer(*this, v, this->flags()); }
     basic_ostream &operator<<(float v) { return *this << static_cast<double>(v); }
-    basic_ostream &operator<<(double v) { return __wasmicc::write_float(*this, v); }
-    basic_ostream &operator<<(long double v) { return __wasmicc::write_float(*this, v); }
+    basic_ostream &operator<<(double v) { return __wasmcc::write_float(*this, v); }
+    basic_ostream &operator<<(long double v) { return __wasmcc::write_float(*this, v); }
     basic_ostream &operator<<(const void *p) {
         const ios_base::fmtflags flags = this->flags() & ~(ios_base::basefield | ios_base::uppercase);
-        return __wasmicc::write_integer(*this, reinterpret_cast<uintptr_t>(p), flags | ios_base::hex | ios_base::showbase);
+        return __wasmcc::write_integer(*this, reinterpret_cast<uintptr_t>(p), flags | ios_base::hex | ios_base::showbase);
     }
     basic_ostream &operator<<(nullptr_t) { return *this << "nullptr"; }
     basic_ostream &operator<<(basic_streambuf<C, Traits> *from) {
@@ -239,25 +239,25 @@ protected:
 /* ---------- Characters and text ---------- */
 
 template <typename C, typename Traits>
-basic_ostream<C, Traits> &operator<<(basic_ostream<C, Traits> &out, C c) { return __wasmicc::write_text(out, &c, 1); }
+basic_ostream<C, Traits> &operator<<(basic_ostream<C, Traits> &out, C c) { return __wasmcc::write_text(out, &c, 1); }
 template <typename C, typename Traits>
-basic_ostream<C, Traits> &operator<<(basic_ostream<C, Traits> &out, char c) { return __wasmicc::write_text(out, &c, 1); }
+basic_ostream<C, Traits> &operator<<(basic_ostream<C, Traits> &out, char c) { return __wasmcc::write_text(out, &c, 1); }
 template <typename Traits>
-basic_ostream<char, Traits> &operator<<(basic_ostream<char, Traits> &out, char c) { return __wasmicc::write_text(out, &c, 1); }
+basic_ostream<char, Traits> &operator<<(basic_ostream<char, Traits> &out, char c) { return __wasmcc::write_text(out, &c, 1); }
 template <typename Traits>
 basic_ostream<char, Traits> &operator<<(basic_ostream<char, Traits> &out, signed char c) { return out << static_cast<char>(c); }
 template <typename Traits>
 basic_ostream<char, Traits> &operator<<(basic_ostream<char, Traits> &out, unsigned char c) { return out << static_cast<char>(c); }
 
 template <typename C, typename Traits>
-basic_ostream<C, Traits> &operator<<(basic_ostream<C, Traits> &out, const C *s) { return __wasmicc::write_text(out, s, Traits::length(s)); }
+basic_ostream<C, Traits> &operator<<(basic_ostream<C, Traits> &out, const C *s) { return __wasmcc::write_text(out, s, Traits::length(s)); }
 template <typename C, typename Traits>
 basic_ostream<C, Traits> &operator<<(basic_ostream<C, Traits> &out, const char *s) {
-    return __wasmicc::write_text(out, s, char_traits<char>::length(s));
+    return __wasmcc::write_text(out, s, char_traits<char>::length(s));
 }
 template <typename Traits>
 basic_ostream<char, Traits> &operator<<(basic_ostream<char, Traits> &out, const char *s) {
-    return __wasmicc::write_text(out, s, Traits::length(s));
+    return __wasmcc::write_text(out, s, Traits::length(s));
 }
 template <typename Traits>
 basic_ostream<char, Traits> &operator<<(basic_ostream<char, Traits> &out, const signed char *s) {
@@ -269,11 +269,11 @@ basic_ostream<char, Traits> &operator<<(basic_ostream<char, Traits> &out, const 
 }
 template <typename C, typename Traits, typename Alloc>
 basic_ostream<C, Traits> &operator<<(basic_ostream<C, Traits> &out, const basic_string<C, Traits, Alloc> &s) {
-    return __wasmicc::write_text(out, s.data(), s.size());
+    return __wasmcc::write_text(out, s.data(), s.size());
 }
 template <typename C, typename Traits>
 basic_ostream<C, Traits> &operator<<(basic_ostream<C, Traits> &out, basic_string_view<C, Traits> s) {
-    return __wasmicc::write_text(out, s.data(), s.size());
+    return __wasmcc::write_text(out, s.data(), s.size());
 }
 
 /* Writes to a stream that is itself a temporary. */

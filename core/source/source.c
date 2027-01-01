@@ -3,21 +3,21 @@
 
 #include <string.h>
 
-static wasmicc_file_id wasmicc_source_find(const wasmicc_source_mgr *mgr, const char *filename)
+static wasmcc_file_id wasmcc_source_find(const wasmcc_source_mgr *mgr, const char *filename)
 {
     size_t i;
     if (mgr == NULL || filename == NULL) {
-        return WASMICC_FILE_INVALID;
+        return WASMCC_FILE_INVALID;
     }
     for (i = 0u; i < mgr->file_count; ++i) {
         if (strcmp(mgr->files[i].filename, filename) == 0) {
             return mgr->files[i].id;
         }
     }
-    return WASMICC_FILE_INVALID;
+    return WASMCC_FILE_INVALID;
 }
 
-static int wasmicc_source_build_lines(wasmicc_arena *arena, const char *data, size_t len, uint32_t **out_offsets, uint32_t *out_count)
+static int wasmcc_source_build_lines(wasmcc_arena *arena, const char *data, size_t len, uint32_t **out_offsets, uint32_t *out_count)
 {
     uint32_t count = 1u;
     size_t i;
@@ -30,7 +30,7 @@ static int wasmicc_source_build_lines(wasmicc_arena *arena, const char *data, si
         }
     }
 
-    offsets = (uint32_t *)wasmicc_arena_alloc(arena, (size_t)count * sizeof(uint32_t));
+    offsets = (uint32_t *)wasmcc_arena_alloc(arena, (size_t)count * sizeof(uint32_t));
     if (offsets == NULL) {
         return 0;
     }
@@ -45,7 +45,7 @@ static int wasmicc_source_build_lines(wasmicc_arena *arena, const char *data, si
     return 1;
 }
 
-void wasmicc_source_init(wasmicc_source_mgr *mgr, wasmicc_arena *arena, const wasmicc_loader *loader)
+void wasmcc_source_init(wasmcc_source_mgr *mgr, wasmcc_arena *arena, const wasmcc_loader *loader)
 {
     if (mgr == NULL) {
         return;
@@ -62,20 +62,20 @@ void wasmicc_source_init(wasmicc_source_mgr *mgr, wasmicc_arena *arena, const wa
     mgr->file_cap = 0u;
 }
 
-wasmicc_file_id wasmicc_source_add_buffer(wasmicc_source_mgr *mgr, const char *filename, const char *data, size_t len)
+wasmcc_file_id wasmcc_source_add_buffer(wasmcc_source_mgr *mgr, const char *filename, const char *data, size_t len)
 {
-    wasmicc_file_id existing;
+    wasmcc_file_id existing;
     char *name_copy;
     char *data_copy;
     uint32_t *line_offsets = NULL;
     uint32_t line_count = 0u;
-    wasmicc_source_file *file;
+    wasmcc_source_file *file;
 
     if (mgr == NULL || mgr->arena == NULL || filename == NULL) {
-        return WASMICC_FILE_INVALID;
+        return WASMCC_FILE_INVALID;
     }
-    existing = wasmicc_source_find(mgr, filename);
-    if (existing != WASMICC_FILE_INVALID) {
+    existing = wasmcc_source_find(mgr, filename);
+    if (existing != WASMCC_FILE_INVALID) {
         return existing;
     }
     if (data == NULL) {
@@ -83,31 +83,31 @@ wasmicc_file_id wasmicc_source_add_buffer(wasmicc_source_mgr *mgr, const char *f
         len = 0u;
     }
 
-    name_copy = wasmicc_arena_strndup(mgr->arena, filename, strlen(filename));
-    data_copy = wasmicc_arena_strndup(mgr->arena, data, len);
+    name_copy = wasmcc_arena_strndup(mgr->arena, filename, strlen(filename));
+    data_copy = wasmcc_arena_strndup(mgr->arena, data, len);
     if (name_copy == NULL || data_copy == NULL) {
-        return WASMICC_FILE_INVALID;
+        return WASMCC_FILE_INVALID;
     }
-    if (!wasmicc_source_build_lines(mgr->arena, data_copy, len, &line_offsets, &line_count)) {
-        return WASMICC_FILE_INVALID;
+    if (!wasmcc_source_build_lines(mgr->arena, data_copy, len, &line_offsets, &line_count)) {
+        return WASMCC_FILE_INVALID;
     }
 
     if (mgr->file_count == mgr->file_cap) {
         size_t new_cap = mgr->file_cap == 0u ? 16u : mgr->file_cap * 2u;
-        wasmicc_source_file *new_files = (wasmicc_source_file *)wasmicc_arena_alloc(
-            mgr->arena, new_cap * sizeof(wasmicc_source_file));
+        wasmcc_source_file *new_files = (wasmcc_source_file *)wasmcc_arena_alloc(
+            mgr->arena, new_cap * sizeof(wasmcc_source_file));
         if (new_files == NULL) {
-            return WASMICC_FILE_INVALID;
+            return WASMCC_FILE_INVALID;
         }
         if (mgr->file_count > 0u) {
-            memcpy(new_files, mgr->files, mgr->file_count * sizeof(wasmicc_source_file));
+            memcpy(new_files, mgr->files, mgr->file_count * sizeof(wasmcc_source_file));
         }
         mgr->files = new_files;
         mgr->file_cap = new_cap;
     }
 
     file = &mgr->files[mgr->file_count];
-    file->id = (wasmicc_file_id)(mgr->file_count + 1u);
+    file->id = (wasmcc_file_id)(mgr->file_count + 1u);
     file->filename = name_copy;
     file->data = data_copy;
     file->len = len;
@@ -119,74 +119,74 @@ wasmicc_file_id wasmicc_source_add_buffer(wasmicc_source_mgr *mgr, const char *f
 }
 
 /* Adds a header that comes with the compiler. */
-wasmicc_file_id wasmicc_source_add_library(wasmicc_source_mgr *mgr, const char *name, const char *data, size_t len)
+wasmcc_file_id wasmcc_source_add_library(wasmcc_source_mgr *mgr, const char *name, const char *data, size_t len)
 {
-    const wasmicc_file_id id = wasmicc_source_add_buffer(mgr, name, data, len);
-    if (id != WASMICC_FILE_INVALID) mgr->files[(size_t)id - 1u].is_library = 1;
+    const wasmcc_file_id id = wasmcc_source_add_buffer(mgr, name, data, len);
+    if (id != WASMCC_FILE_INVALID) mgr->files[(size_t)id - 1u].is_library = 1;
     return id;
 }
 
 /* Says whether span lies in a header that comes with the compiler. */
-int wasmicc_source_is_library(const wasmicc_source_mgr *mgr, wasmicc_span span)
+int wasmcc_source_is_library(const wasmcc_source_mgr *mgr, wasmcc_span span)
 {
-    const wasmicc_source_file *file = wasmicc_source_get_file(mgr, span.file_id);
+    const wasmcc_source_file *file = wasmcc_source_get_file(mgr, span.file_id);
     return file != NULL && file->is_library;
 }
 
-wasmicc_file_id wasmicc_source_load_embedded(wasmicc_source_mgr *mgr, const char *name)
+wasmcc_file_id wasmcc_source_load_embedded(wasmcc_source_mgr *mgr, const char *name)
 {
-    wasmicc_file_id existing;
+    wasmcc_file_id existing;
     const char *content;
     size_t len = 0u;
 
     if (mgr == NULL || name == NULL) {
-        return WASMICC_FILE_INVALID;
+        return WASMCC_FILE_INVALID;
     }
-    existing = wasmicc_source_find(mgr, name);
-    if (existing != WASMICC_FILE_INVALID) {
+    existing = wasmcc_source_find(mgr, name);
+    if (existing != WASMCC_FILE_INVALID) {
         return existing;
     }
-    content = wasmicc_embedded_header_lookup(name, &len);
+    content = wasmcc_embedded_header_lookup(name, &len);
     if (content == NULL) {
-        return WASMICC_FILE_INVALID;
+        return WASMCC_FILE_INVALID;
     }
-    return wasmicc_source_add_library(mgr, name, content, len);
+    return wasmcc_source_add_library(mgr, name, content, len);
 }
 
-wasmicc_file_id wasmicc_source_load(wasmicc_source_mgr *mgr, const char *path)
+wasmcc_file_id wasmcc_source_load(wasmcc_source_mgr *mgr, const char *path)
 {
-    wasmicc_file_id existing;
+    wasmcc_file_id existing;
     const char *data = NULL;
     size_t len = 0u;
 
     if (mgr == NULL || path == NULL) {
-        return WASMICC_FILE_INVALID;
+        return WASMCC_FILE_INVALID;
     }
-    existing = wasmicc_source_find(mgr, path);
-    if (existing != WASMICC_FILE_INVALID) {
+    existing = wasmcc_source_find(mgr, path);
+    if (existing != WASMCC_FILE_INVALID) {
         return existing;
     }
     if (mgr->loader.read_file == NULL) {
-        return WASMICC_FILE_INVALID;
+        return WASMCC_FILE_INVALID;
     }
     if (mgr->loader.read_file(mgr->loader.user_data, path, &data, &len) != 0 || data == NULL) {
-        return WASMICC_FILE_INVALID;
+        return WASMCC_FILE_INVALID;
     }
-    return wasmicc_source_add_buffer(mgr, path, data, len);
+    return wasmcc_source_add_buffer(mgr, path, data, len);
 }
 
-const wasmicc_source_file *wasmicc_source_get_file(const wasmicc_source_mgr *mgr, wasmicc_file_id id)
+const wasmcc_source_file *wasmcc_source_get_file(const wasmcc_source_mgr *mgr, wasmcc_file_id id)
 {
-    if (mgr == NULL || id == WASMICC_FILE_INVALID || (size_t)id > mgr->file_count) {
+    if (mgr == NULL || id == WASMCC_FILE_INVALID || (size_t)id > mgr->file_count) {
         return NULL;
     }
     return &mgr->files[(size_t)id - 1u];
 }
 
-wasmicc_loc wasmicc_source_locate(const wasmicc_source_mgr *mgr, wasmicc_span span)
+wasmcc_loc wasmcc_source_locate(const wasmcc_source_mgr *mgr, wasmcc_span span)
 {
-    wasmicc_loc loc;
-    const wasmicc_source_file *file;
+    wasmcc_loc loc;
+    const wasmcc_source_file *file;
     uint32_t offset;
     uint32_t lo;
     uint32_t hi;
@@ -196,7 +196,7 @@ wasmicc_loc wasmicc_source_locate(const wasmicc_source_mgr *mgr, wasmicc_span sp
     loc.line = 1u;
     loc.col = 1u;
 
-    file = wasmicc_source_get_file(mgr, span.file_id);
+    file = wasmcc_source_get_file(mgr, span.file_id);
     if (file == NULL) {
         return loc;
     }

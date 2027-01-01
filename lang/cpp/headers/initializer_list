@@ -1,5 +1,5 @@
-#ifndef WASMICC_CPP_INITIALIZER_LIST
-#define WASMICC_CPP_INITIALIZER_LIST
+#ifndef WASMCC_CPP_INITIALIZER_LIST
+#define WASMCC_CPP_INITIALIZER_LIST
 #include <cstddef>
 namespace std {
 template <typename T>

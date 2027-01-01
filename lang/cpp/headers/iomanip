@@ -1,5 +1,5 @@
-#ifndef WASMICC_CPP_IOMANIP
-#define WASMICC_CPP_IOMANIP
+#ifndef WASMCC_CPP_IOMANIP
+#define WASMCC_CPP_IOMANIP
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
@@ -9,7 +9,7 @@
 #include <string>
 #include <string_view>
 
-namespace __wasmicc {
+namespace __wasmcc {
 /* A change to the format of a stream, made when it is written to or read from. */
 struct flags_change {
     std::ios_base::fmtflags flags, mask;
@@ -334,37 +334,37 @@ std::basic_istream<C, Traits> &operator>>(std::basic_istream<C, Traits> &in, con
 }
 
 namespace std {
-inline __wasmicc::flags_change setiosflags(ios_base::fmtflags flags) { return { flags, flags }; }
-inline __wasmicc::flags_change resetiosflags(ios_base::fmtflags flags) { return { 0, flags }; }
-inline __wasmicc::flags_change setbase(int base) {
+inline __wasmcc::flags_change setiosflags(ios_base::fmtflags flags) { return { flags, flags }; }
+inline __wasmcc::flags_change resetiosflags(ios_base::fmtflags flags) { return { 0, flags }; }
+inline __wasmcc::flags_change setbase(int base) {
     return { base == 8 ? ios_base::oct : base == 10 ? ios_base::dec : base == 16 ? ios_base::hex : 0, ios_base::basefield };
 }
-inline __wasmicc::precision_change setprecision(int digits) { return { digits }; }
-inline __wasmicc::width_change setw(int width) { return { width }; }
+inline __wasmcc::precision_change setprecision(int digits) { return { digits }; }
+inline __wasmcc::width_change setw(int width) { return { width }; }
 template <typename C>
-__wasmicc::fill_change<C> setfill(C c) { return { c }; }
+__wasmcc::fill_change<C> setfill(C c) { return { c }; }
 
 template <typename C>
-__wasmicc::quoted_text<C, basic_string_view<C>> quoted(const C *s, C mark = C('"'), C escape = C('\\')) { return { s, mark, escape }; }
+__wasmcc::quoted_text<C, basic_string_view<C>> quoted(const C *s, C mark = C('"'), C escape = C('\\')) { return { s, mark, escape }; }
 template <typename C, typename Traits, typename Alloc>
-__wasmicc::quoted_text<C, const basic_string<C, Traits, Alloc> &> quoted(
+__wasmcc::quoted_text<C, const basic_string<C, Traits, Alloc> &> quoted(
     const basic_string<C, Traits, Alloc> &s, C mark = C('"'), C escape = C('\\')) { return { s, mark, escape }; }
 template <typename C, typename Traits, typename Alloc>
-__wasmicc::quoted_target<C, Traits, Alloc> quoted(basic_string<C, Traits, Alloc> &s, C mark = C('"'), C escape = C('\\')) {
+__wasmcc::quoted_target<C, Traits, Alloc> quoted(basic_string<C, Traits, Alloc> &s, C mark = C('"'), C escape = C('\\')) {
     return { s, mark, escape };
 }
 template <typename C, typename Traits>
-__wasmicc::quoted_text<C, basic_string_view<C, Traits>> quoted(basic_string_view<C, Traits> s, C mark = C('"'), C escape = C('\\')) {
+__wasmcc::quoted_text<C, basic_string_view<C, Traits>> quoted(basic_string_view<C, Traits> s, C mark = C('"'), C escape = C('\\')) {
     return { s, mark, escape };
 }
 
 template <typename Money>
-__wasmicc::money_text<Money> put_money(const Money &amount, bool = false) { return { amount }; }
+__wasmcc::money_text<Money> put_money(const Money &amount, bool = false) { return { amount }; }
 template <typename Money>
-__wasmicc::money_target<Money> get_money(Money &amount, bool = false) { return { amount }; }
+__wasmcc::money_target<Money> get_money(Money &amount, bool = false) { return { amount }; }
 template <typename C>
-__wasmicc::time_text<C> put_time(const tm *time, const C *format) { return { time, format }; }
+__wasmcc::time_text<C> put_time(const tm *time, const C *format) { return { time, format }; }
 template <typename C>
-__wasmicc::time_target<C> get_time(tm *time, const C *format) { return { time, format }; }
+__wasmcc::time_target<C> get_time(tm *time, const C *format) { return { time, format }; }
 }
 #endif

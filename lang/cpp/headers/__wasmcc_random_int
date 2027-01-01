@@ -1,9 +1,9 @@
-#ifndef WASMICC_CPP_RANDOM_INT
-#define WASMICC_CPP_RANDOM_INT
+#ifndef WASMCC_CPP_RANDOM_INT
+#define WASMCC_CPP_RANDOM_INT
 #include <cstddef>
 #include <type_traits>
 /* Whole numbers from a random engine, made with the same steps as in libc++, so the results are the same. */
-namespace __wasmicc {
+namespace __wasmcc {
 /* The number of bits in the unsigned type U. */
 template <typename U>
 inline constexpr std::size_t bits_of = sizeof(U) * 8;

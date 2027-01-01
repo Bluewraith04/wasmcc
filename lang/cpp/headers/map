@@ -1,9 +1,9 @@
-#ifndef WASMICC_CPP_MAP
-#define WASMICC_CPP_MAP
-#include <__wasmicc_element_iterator>
-#include <__wasmicc_fail>
-#include <__wasmicc_node_handle>
-#include <__wasmicc_tree>
+#ifndef WASMCC_CPP_MAP
+#define WASMCC_CPP_MAP
+#include <__wasmcc_element_iterator>
+#include <__wasmcc_fail>
+#include <__wasmcc_node_handle>
+#include <__wasmcc_tree>
 #include <cstddef>
 #include <functional>
 #include <initializer_list>
@@ -13,7 +13,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace __wasmicc {
+namespace __wasmcc {
 /* What map and multimap add to a tree. */
 template <typename K, typename V, typename Less, typename A, bool Many>
 class map_tree : public tree<map_rules<K, V>, Less, A, Many> {
@@ -50,17 +50,17 @@ public:
 
 namespace std {
 template <typename K, typename V, typename Less = less<K>, typename A = allocator<pair<const K, V>>>
-class map : public __wasmicc::map_tree<K, V, Less, A, false> {
-    using base = __wasmicc::map_tree<K, V, Less, A, false>;
+class map : public __wasmcc::map_tree<K, V, Less, A, false> {
+    using base = __wasmcc::map_tree<K, V, Less, A, false>;
     using added = typename base::added;
 
     template <typename Key, typename... Args>
-    added try_add(__wasmicc::tree_end *hint, Key &&key, Args &&...args) {
+    added try_add(__wasmcc::tree_end *hint, Key &&key, Args &&...args) {
         return this->add(hint, piecewise_construct, forward_as_tuple(std::forward<Key>(key)),
                          forward_as_tuple(std::forward<Args>(args)...));
     }
     template <typename Key, typename U>
-    added set_value(__wasmicc::tree_end *hint, Key &&key, U &&value) {
+    added set_value(__wasmcc::tree_end *hint, Key &&key, U &&value) {
         added result = this->add(hint, std::forward<Key>(key), std::forward<U>(value));
         if (!result.second) result.first->second = std::forward<U>(value);
         return result;
@@ -88,7 +88,7 @@ public:
     V &operator[](K &&key) { return try_add(nullptr, std::move(key)).first->second; }
     V &at(const K &key) {
         const iterator found = this->find(key);
-        if (found == this->end()) __wasmicc::fail("map at", "the key is not in the map");
+        if (found == this->end()) __wasmcc::fail("map at", "the key is not in the map");
         return found->second;
     }
     const V &at(const K &key) const { return const_cast<map *>(this)->at(key); }
@@ -120,8 +120,8 @@ public:
 };
 
 template <typename K, typename V, typename Less = less<K>, typename A = allocator<pair<const K, V>>>
-class multimap : public __wasmicc::map_tree<K, V, Less, A, true> {
-    using base = __wasmicc::map_tree<K, V, Less, A, true>;
+class multimap : public __wasmcc::map_tree<K, V, Less, A, true> {
+    using base = __wasmcc::map_tree<K, V, Less, A, true>;
 public:
     using typename base::value_type;
 
@@ -139,31 +139,31 @@ public:
     }
 };
 
-template <typename It, typename Less = less<__wasmicc::key_of_pairs<It>>, typename A = __wasmicc::pair_allocator<It>,
-          typename = __wasmicc::need_iterator<It>, typename = __wasmicc::need_no_allocator<Less>,
-          typename = __wasmicc::need_allocator<A>>
-map(It, It, Less = Less(), A = A()) -> map<__wasmicc::key_of_pairs<It>, __wasmicc::mapped_of_pairs<It>, Less, A>;
+template <typename It, typename Less = less<__wasmcc::key_of_pairs<It>>, typename A = __wasmcc::pair_allocator<It>,
+          typename = __wasmcc::need_iterator<It>, typename = __wasmcc::need_no_allocator<Less>,
+          typename = __wasmcc::need_allocator<A>>
+map(It, It, Less = Less(), A = A()) -> map<__wasmcc::key_of_pairs<It>, __wasmcc::mapped_of_pairs<It>, Less, A>;
 template <typename K, typename V, typename Less = less<remove_const_t<K>>, typename A = allocator<pair<const K, V>>,
-          typename = __wasmicc::need_no_allocator<Less>, typename = __wasmicc::need_allocator<A>>
+          typename = __wasmcc::need_no_allocator<Less>, typename = __wasmcc::need_allocator<A>>
 map(initializer_list<pair<K, V>>, Less = Less(), A = A()) -> map<remove_const_t<K>, V, Less, A>;
-template <typename It, typename A, typename = __wasmicc::need_iterator<It>, typename = __wasmicc::need_allocator<A>>
+template <typename It, typename A, typename = __wasmcc::need_iterator<It>, typename = __wasmcc::need_allocator<A>>
 map(It, It, A)
-    -> map<__wasmicc::key_of_pairs<It>, __wasmicc::mapped_of_pairs<It>, less<__wasmicc::key_of_pairs<It>>, A>;
-template <typename K, typename V, typename A, typename = __wasmicc::need_allocator<A>>
+    -> map<__wasmcc::key_of_pairs<It>, __wasmcc::mapped_of_pairs<It>, less<__wasmcc::key_of_pairs<It>>, A>;
+template <typename K, typename V, typename A, typename = __wasmcc::need_allocator<A>>
 map(initializer_list<pair<K, V>>, A) -> map<remove_const_t<K>, V, less<remove_const_t<K>>, A>;
 
-template <typename It, typename Less = less<__wasmicc::key_of_pairs<It>>, typename A = __wasmicc::pair_allocator<It>,
-          typename = __wasmicc::need_iterator<It>, typename = __wasmicc::need_no_allocator<Less>,
-          typename = __wasmicc::need_allocator<A>>
+template <typename It, typename Less = less<__wasmcc::key_of_pairs<It>>, typename A = __wasmcc::pair_allocator<It>,
+          typename = __wasmcc::need_iterator<It>, typename = __wasmcc::need_no_allocator<Less>,
+          typename = __wasmcc::need_allocator<A>>
 multimap(It, It, Less = Less(), A = A())
-    -> multimap<__wasmicc::key_of_pairs<It>, __wasmicc::mapped_of_pairs<It>, Less, A>;
+    -> multimap<__wasmcc::key_of_pairs<It>, __wasmcc::mapped_of_pairs<It>, Less, A>;
 template <typename K, typename V, typename Less = less<remove_const_t<K>>, typename A = allocator<pair<const K, V>>,
-          typename = __wasmicc::need_no_allocator<Less>, typename = __wasmicc::need_allocator<A>>
+          typename = __wasmcc::need_no_allocator<Less>, typename = __wasmcc::need_allocator<A>>
 multimap(initializer_list<pair<K, V>>, Less = Less(), A = A()) -> multimap<remove_const_t<K>, V, Less, A>;
-template <typename It, typename A, typename = __wasmicc::need_iterator<It>, typename = __wasmicc::need_allocator<A>>
+template <typename It, typename A, typename = __wasmcc::need_iterator<It>, typename = __wasmcc::need_allocator<A>>
 multimap(It, It, A)
-    -> multimap<__wasmicc::key_of_pairs<It>, __wasmicc::mapped_of_pairs<It>, less<__wasmicc::key_of_pairs<It>>, A>;
-template <typename K, typename V, typename A, typename = __wasmicc::need_allocator<A>>
+    -> multimap<__wasmcc::key_of_pairs<It>, __wasmcc::mapped_of_pairs<It>, less<__wasmcc::key_of_pairs<It>>, A>;
+template <typename K, typename V, typename A, typename = __wasmcc::need_allocator<A>>
 multimap(initializer_list<pair<K, V>>, A) -> multimap<remove_const_t<K>, V, less<remove_const_t<K>>, A>;
 
 template <typename K, typename V, typename Less, typename A>

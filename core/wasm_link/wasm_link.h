@@ -1,5 +1,5 @@
-#ifndef WASMICC_WASM_LINK_H
-#define WASMICC_WASM_LINK_H
+#ifndef WASMCC_WASM_LINK_H
+#define WASMCC_WASM_LINK_H
 
 #include "ir/ir.h"
 #include "source/arena.h"
@@ -7,20 +7,20 @@
 
 #include <stddef.h>
 
-typedef struct wasmicc_link_input {
+typedef struct wasmcc_link_input {
     const char *filename;
-    const wasmicc_ir_module *mod;
+    const wasmcc_ir_module *mod;
     int is_library; /* from -l: definitions yield to earlier ones (archive semantics) */
-} wasmicc_link_input;
+} wasmcc_link_input;
 
-int wasmicc_link(
-    wasmicc_arena *arena,
-    const wasmicc_link_input *inputs,
+int wasmcc_link(
+    wasmcc_arena *arena,
+    const wasmcc_link_input *inputs,
     size_t input_count,
-    wasmicc_ir_module *out_mod,
-    wasmicc_readable_name_fn readable_name, /* for messages and debug data; may be NULL */
-    wasmicc_write_fn err_write,
+    wasmcc_ir_module *out_mod,
+    wasmcc_readable_name_fn readable_name, /* for messages and debug data; may be NULL */
+    wasmcc_write_fn err_write,
     void *err_user_data
 );
 
-#endif /* WASMICC_WASM_LINK_H */
+#endif /* WASMCC_WASM_LINK_H */

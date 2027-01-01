@@ -1,5 +1,5 @@
-#ifndef WASMICC_CPP_CSTDIO
-#define WASMICC_CPP_CSTDIO
+#ifndef WASMCC_CPP_CSTDIO
+#define WASMCC_CPP_CSTDIO
 #include <stdio.h>
 
 /* There are no temporary files, so both functions report failure. */

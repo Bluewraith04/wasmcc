@@ -1,11 +1,11 @@
-#ifndef WASMICC_CPP_SPECIAL_MEMBERS
-#define WASMICC_CPP_SPECIAL_MEMBERS
+#ifndef WASMCC_CPP_SPECIAL_MEMBERS
+#define WASMCC_CPP_SPECIAL_MEMBERS
 #include <type_traits>
 #include <utility>
 
 /* Copy and move operations of a class that stores values of other types: each is trivial, written out or deleted,
    as those types allow. Base has make_from and assign_from, and a constructor from holds_nothing. */
-namespace __wasmicc {
+namespace __wasmcc {
 struct holds_nothing {};
 
 enum class member_kind { trivial, written, deleted };
@@ -117,14 +117,14 @@ template <typename Base, typename... T>
 using with_special_members = with_move_assign<
     with_copy_assign<
         with_move<
-            with_copy<Base, __wasmicc::kind_of((std::is_trivially_copy_constructible<T>::value && ...),
+            with_copy<Base, __wasmcc::kind_of((std::is_trivially_copy_constructible<T>::value && ...),
                                                (std::is_copy_constructible<T>::value && ...))>,
-            __wasmicc::kind_of((std::is_trivially_move_constructible<T>::value && ...),
+            __wasmcc::kind_of((std::is_trivially_move_constructible<T>::value && ...),
                                (std::is_move_constructible<T>::value && ...))>,
-        __wasmicc::kind_of(((std::is_trivially_copy_constructible<T>::value && std::is_trivially_copy_assignable<T>::value &&
+        __wasmcc::kind_of(((std::is_trivially_copy_constructible<T>::value && std::is_trivially_copy_assignable<T>::value &&
                              std::is_trivially_destructible<T>::value) && ...),
                            ((std::is_copy_constructible<T>::value && std::is_copy_assignable<T>::value) && ...))>,
-    __wasmicc::kind_of(((std::is_trivially_move_constructible<T>::value && std::is_trivially_move_assignable<T>::value &&
+    __wasmcc::kind_of(((std::is_trivially_move_constructible<T>::value && std::is_trivially_move_assignable<T>::value &&
                          std::is_trivially_destructible<T>::value) && ...),
                        ((std::is_move_constructible<T>::value && std::is_move_assignable<T>::value) && ...))>;
 }

@@ -9,20 +9,20 @@
 #include <uchar.h>
 #include <wchar.h>
 #include <wctype.h>
-#ifdef __WASMICC__
-#include <wasmicc.h>
+#ifdef __WASMCC__
+#include <wasmcc.h>
 #endif
 
 /* ---------- errno & assert ---------- */
 
 static int g_errno_val = 0;
 
-int *__wasmicc_errno_loc(void)
+int *__wasmcc_errno_loc(void)
 {
     return &g_errno_val;
 }
 
-void __wasmicc_assert_fail(const char *expr, const char *file, int line, const char *func)
+void __wasmcc_assert_fail(const char *expr, const char *file, int line, const char *func)
 {
     fprintf(stderr, "Assertion failed: %s (%s:%d in %s)\n", expr, file, line, func);
     abort();
@@ -142,32 +142,32 @@ static int is_leap(int year)
     return (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
 }
 
-#ifdef WASMICC_LIBC_EMBEDDED
+#ifdef WASMCC_LIBC_EMBEDDED
 /* Embedded compiler build: no host clock imports. */
-static double wasmicc_clock_ms(void) { return 0.0; }
-static long long wasmicc_wall_sec(void) { return 0; }
+static double wasmcc_clock_ms(void) { return 0.0; }
+static long long wasmcc_wall_sec(void) { return 0; }
 #else
-#ifdef __WASMICC__
-WASMICC_IMPORT("wasmicc_sys", "sys_monotonic_ms")
+#ifdef __WASMCC__
+WASMCC_IMPORT("wasmcc_sys", "sys_monotonic_ms")
 #else
-__attribute__((import_module("wasmicc_sys"), import_name("sys_monotonic_ms")))
+__attribute__((import_module("wasmcc_sys"), import_name("sys_monotonic_ms")))
 #endif
-double __wasmicc_sys_monotonic_ms(void);
-#ifdef __WASMICC__
-WASMICC_IMPORT("wasmicc_sys", "sys_wall_time_sec")
+double __wasmcc_sys_monotonic_ms(void);
+#ifdef __WASMCC__
+WASMCC_IMPORT("wasmcc_sys", "sys_wall_time_sec")
 #else
-__attribute__((import_module("wasmicc_sys"), import_name("sys_wall_time_sec")))
+__attribute__((import_module("wasmcc_sys"), import_name("sys_wall_time_sec")))
 #endif
-long long __wasmicc_sys_wall_time_sec(void);
-static double wasmicc_clock_ms(void) { return __wasmicc_sys_monotonic_ms(); }
-static long long wasmicc_wall_sec(void) { return __wasmicc_sys_wall_time_sec(); }
+long long __wasmcc_sys_wall_time_sec(void);
+static double wasmcc_clock_ms(void) { return __wasmcc_sys_monotonic_ms(); }
+static long long wasmcc_wall_sec(void) { return __wasmcc_sys_wall_time_sec(); }
 #endif
 
-clock_t clock(void) { return (clock_t)(wasmicc_clock_ms() * (CLOCKS_PER_SEC / 1000)); }
+clock_t clock(void) { return (clock_t)(wasmcc_clock_ms() * (CLOCKS_PER_SEC / 1000)); }
 
 time_t time(time_t *tloc)
 {
-    time_t t = (time_t)wasmicc_wall_sec();
+    time_t t = (time_t)wasmcc_wall_sec();
     if (tloc != NULL) *tloc = t;
     return t;
 }

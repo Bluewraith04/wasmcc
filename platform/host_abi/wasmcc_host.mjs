@@ -1,10 +1,10 @@
-export const WASMICC_HOST_ABI_VERSION = 1;
+export const WASMCC_HOST_ABI_VERSION = 1;
 
 const CORE_MODULES = new Set([
-    "wasmicc_gfx",
-    "wasmicc_input",
-    "wasmicc_audio",
-    "wasmicc_sys",
+    "wasmcc_gfx",
+    "wasmcc_input",
+    "wasmcc_audio",
+    "wasmcc_sys",
     "env",
 ]);
 
@@ -13,10 +13,10 @@ export function validateModuleImports(mod, options = {}) {
     const extensions = new Set(options.extensions || []);
     const imports = WebAssembly.Module.imports(mod);
     for (const imp of imports) {
-        if (imp.module === "wasmicc_js") {
+        if (imp.module === "wasmcc_js") {
             if (!allowJs) {
                 throw new Error(
-                    "unsupported host module 'wasmicc_js': JavaScript interop requires a browser page host"
+                    "unsupported host module 'wasmcc_js': JavaScript interop requires a browser page host"
                 );
             }
             continue;
@@ -24,17 +24,17 @@ export function validateModuleImports(mod, options = {}) {
         if (CORE_MODULES.has(imp.module) || extensions.has(imp.module)) {
             continue;
         }
-        if (imp.module === "wasmicc_gpu") {
+        if (imp.module === "wasmcc_gpu") {
             throw new Error(
-                "module imports wasmicc_gpu (gpu library), which is not supported by this host"
+                "module imports wasmcc_gpu (gpu library), which is not supported by this host"
             );
         }
-        if (imp.module === "wasmicc_webgpu") {
+        if (imp.module === "wasmcc_webgpu") {
             throw new Error(
-                "module imports wasmicc_webgpu (webgpu library), which is not supported by this host"
+                "module imports wasmcc_webgpu (webgpu library), which is not supported by this host"
             );
         }
-        if (imp.module.startsWith("wasmicc_")) {
+        if (imp.module.startsWith("wasmcc_")) {
             throw new Error(
                 `unsupported host extension group '${imp.module}': not loaded in this host`
             );
@@ -92,11 +92,11 @@ function silentAudio() {
 }
 
 /**
- * Plays the sound of wasm_audio.h on a page: pass it to wasmiccCreateHost as audio. For a program in a worker,
+ * Plays the sound of wasm_audio.h on a page: pass it to wasmccCreateHost as audio. For a program in a worker,
  * call open and submit with what the worker posts; onPlayed(frames) says how much has been played since open.
  */
-export function wasmiccCreateAudio({ onPlayed = null } = {}) {
-    if (typeof AudioContext === "undefined") throw new Error("wasmiccCreateAudio needs a page: there is no AudioContext here");
+export function wasmccCreateAudio({ onPlayed = null } = {}) {
+    if (typeof AudioContext === "undefined") throw new Error("wasmccCreateAudio needs a page: there is no AudioContext here");
     const gestures = ["pointerdown", "pointerup", "keydown"];
     let context = null, queue = null, rate = 0, channels = 0, timer = 0;
     // Browsers keep a page silent until the user clicks or presses a key; the sound waits for that.
@@ -147,7 +147,7 @@ export function wasmiccCreateAudio({ onPlayed = null } = {}) {
     return player;
 }
 
-export function wasmiccCreateHost(options = {}) {
+export function wasmccCreateHost(options = {}) {
     let memory = options.memory || null;
     const decoder = new TextDecoder();
     const encoder = new TextEncoder();
@@ -165,21 +165,21 @@ export function wasmiccCreateHost(options = {}) {
     const kv = options.kvStore || {
         get(key) {
             if (typeof localStorage !== "undefined") {
-                const v = localStorage.getItem(`wasmicc_kv:${key}`);
+                const v = localStorage.getItem(`wasmcc_kv:${key}`);
                 return v === null ? null : encoder.encode(v);
             }
             return memKv.has(key) ? memKv.get(key) : null;
         },
         set(key, bytes) {
             if (typeof localStorage !== "undefined") {
-                localStorage.setItem(`wasmicc_kv:${key}`, decoder.decode(bytes));
+                localStorage.setItem(`wasmcc_kv:${key}`, decoder.decode(bytes));
                 return;
             }
             memKv.set(key, new Uint8Array(bytes));
         },
         del(key) {
             if (typeof localStorage !== "undefined") {
-                localStorage.removeItem(`wasmicc_kv:${key}`);
+                localStorage.removeItem(`wasmcc_kv:${key}`);
                 return;
             }
             memKv.delete(key);
@@ -243,7 +243,7 @@ export function wasmiccCreateHost(options = {}) {
         framebuffer[idx + 3] = a;
     };
 
-    const wasmicc_gfx = {
+    const wasmcc_gfx = {
         gfx_init: safe((w, h) => resizeGfx(w | 0, h | 0), -1),
         gfx_width: safe(() => gfxW, 0),
         gfx_height: safe(() => gfxH, 0),
@@ -400,7 +400,7 @@ export function wasmiccCreateHost(options = {}) {
         }
     };
 
-    const wasmicc_input = {
+    const wasmcc_input = {
         input_key_down: safe((code) => (keysDown.has(code | 0) ? 1 : 0), 0),
         input_key_pressed: safe((code) => {
             const c = code | 0;
@@ -445,7 +445,7 @@ export function wasmiccCreateHost(options = {}) {
     };
     const queuedFrames = () => (audioOpen ? Math.max(0, audioSubmitted - audio.played()) : 0);
 
-    const wasmicc_audio = {
+    const wasmcc_audio = {
         audio_init: safe((rate, channels, bufFrames) => {
             const r = rate | 0;
             const ch = channels | 0;
@@ -474,8 +474,8 @@ export function wasmiccCreateHost(options = {}) {
     const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
     let frameCbIdx = -1;
 
-    const wasmicc_sys = {
-        sys_abi_version: safe(() => WASMICC_HOST_ABI_VERSION, WASMICC_HOST_ABI_VERSION),
+    const wasmcc_sys = {
+        sys_abi_version: safe(() => WASMCC_HOST_ABI_VERSION, WASMCC_HOST_ABI_VERSION),
         sys_monotonic_ms: safe(() => (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0, 0.0),
         sys_wall_time_sec: safe(() => BigInt(Math.floor(Date.now() / 1000)), 0n),
         sys_wall_time_ms: safe(() => Number(Date.now()), 0.0),
@@ -537,7 +537,7 @@ export function wasmiccCreateHost(options = {}) {
     };
 
     const env = {
-        wasmicc_read_fd: safe((fd, ptr, len) => {
+        wasmcc_read_fd: safe((fd, ptr, len) => {
             const ilen = len | 0;
             if ((fd | 0) !== 0 || ilen < 0) return -1;
             if (!checkRange(ptr >>> 0, ilen)) return -1;
@@ -548,7 +548,7 @@ export function wasmiccCreateHost(options = {}) {
             stdinPos += n;
             return n;
         }, -1),
-        wasmicc_write_fd: safe((fd, ptr, len) => {
+        wasmcc_write_fd: safe((fd, ptr, len) => {
             const ilen = len | 0;
             if (ilen < 0) return -1;
             if (!checkRange(ptr >>> 0, ilen)) return -1;
@@ -561,14 +561,14 @@ export function wasmiccCreateHost(options = {}) {
             return ilen;
         }, -1),
         // Not wrapped in safe(): the throw is how exit() ends the program.
-        wasmicc_exit: (status) => { throw new wasmicc_exit_signal(status | 0); },
+        wasmcc_exit: (status) => { throw new wasmcc_exit_signal(status | 0); },
     };
 
     const importObject = {
-        wasmicc_gfx,
-        wasmicc_input,
-        wasmicc_audio,
-        wasmicc_sys,
+        wasmcc_gfx,
+        wasmcc_input,
+        wasmcc_audio,
+        wasmcc_sys,
         env,
     };
 
@@ -579,7 +579,7 @@ export function wasmiccCreateHost(options = {}) {
                 safeJs[k] = safe(v, 0);
             }
         }
-        importObject.wasmicc_js = safeJs;
+        importObject.wasmcc_js = safeJs;
     }
 
     return {
@@ -595,7 +595,7 @@ export function wasmiccCreateHost(options = {}) {
 }
 
 /** Thrown by the exit() import to end a program with a status. */
-export class wasmicc_exit_signal extends Error {
+export class wasmcc_exit_signal extends Error {
     constructor(status) {
         super(`exit(${status})`);
         this.status = status;
@@ -633,12 +633,12 @@ export function runMain(instance, host = null) {
     const main = ex.main;
     if (typeof main !== "function") throw new Error("missing entry function 'main'");
     try {
-        if (typeof ex.__wasmicc_init === "function") ex.__wasmicc_init();
+        if (typeof ex.__wasmcc_init === "function") ex.__wasmcc_init();
         const rc = main.length >= 2 ? main(0, 0) : main();
-        if (!(host?.getFrameCallbackIndex() > 0)) ex.__wasmicc_finish?.();
+        if (!(host?.getFrameCallbackIndex() > 0)) ex.__wasmcc_finish?.();
         return typeof rc === "number" ? rc | 0 : 0;
     } catch (err) {
-        if (err instanceof wasmicc_exit_signal) return err.status;
+        if (err instanceof wasmcc_exit_signal) return err.status;
         throw err;
     }
 }
@@ -658,11 +658,11 @@ export function startFrameLoop(instance, host, options = {}) {
     let stopped = false, stopping = false, inFrame = false, settle;
     const done = new Promise((resolve) => { settle = resolve; });
     const end = (result) => { if (!stopped) { stopped = true; settle(result); } };
-    const failure = (err) => (err instanceof wasmicc_exit_signal ? { status: err.status } : { status: -1, error: err });
+    const failure = (err) => (err instanceof wasmcc_exit_signal ? { status: err.status } : { status: -1, error: err });
     const close = (result) => {
         if (stopped) return;
         stopped = true;
-        try { ex.__wasmicc_finish?.(); } catch (err) { result = failure(err); }
+        try { ex.__wasmcc_finish?.(); } catch (err) { result = failure(err); }
         settle(result);
     };
     const tick = () => {
@@ -694,7 +694,7 @@ export function startFrameLoop(instance, host, options = {}) {
  * can forward both to a worker. options.size() gives the
  * canvas size in pixels when the element cannot (a canvas handed to a worker with transferControlToOffscreen).
  */
-export function wasmiccAttachInput(element, host, options = {}) {
+export function wasmccAttachInput(element, host, options = {}) {
     const pos = (e) => {
         const r = element.getBoundingClientRect();
         const [w, h] = options.size ? options.size() : [element.width, element.height];

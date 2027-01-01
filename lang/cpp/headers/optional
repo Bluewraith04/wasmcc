@@ -1,8 +1,8 @@
-#ifndef WASMICC_CPP_OPTIONAL
-#define WASMICC_CPP_OPTIONAL
-#include <__wasmicc_fail>
-#include <__wasmicc_hash>
-#include <__wasmicc_special_members>
+#ifndef WASMCC_CPP_OPTIONAL
+#define WASMCC_CPP_OPTIONAL
+#include <__wasmcc_fail>
+#include <__wasmcc_hash>
+#include <__wasmcc_special_members>
 #include <cstddef>
 #include <initializer_list>
 #include <memory>
@@ -20,7 +20,7 @@ struct nullopt_t {
 inline constexpr nullopt_t nullopt{nullopt_t::only::one};
 }
 
-namespace __wasmicc {
+namespace __wasmcc {
 /* ---------- Storage ---------- */
 
 /* Room for a T that may be absent. */
@@ -104,7 +104,7 @@ constexpr int optional_takes() {
     using plain = std::remove_cv_t<std::remove_reference_t<U>>;
     if (std::is_same<plain, std::in_place_t>::value || std::is_same<plain, std::optional<T>>::value) return 0;
     if (std::is_same<std::remove_cv_t<T>, bool>::value && is_optional<plain>::value) return 0;
-    return __wasmicc::optional_makes<T, U>();
+    return __wasmcc::optional_makes<T, U>();
 }
 
 /* True if a T can be made from an optional<U> itself. */
@@ -119,9 +119,9 @@ inline constexpr bool wants_optional =
 template <typename T, typename U, typename From>
 constexpr int optional_converts() {
     if constexpr (std::is_same<T, U>::value) return 0;
-    else if constexpr (std::is_same<std::remove_cv_t<T>, bool>::value) return __wasmicc::optional_makes<T, From>();
+    else if constexpr (std::is_same<std::remove_cv_t<T>, bool>::value) return __wasmcc::optional_makes<T, From>();
     else if constexpr (wants_optional<T, U>) return 0;
-    else return __wasmicc::optional_makes<T, From>();
+    else return __wasmcc::optional_makes<T, From>();
 }
 
 template <typename T, typename U>
@@ -145,8 +145,8 @@ using comparison = std::enable_if_t<std::is_convertible<R, bool>::value, bool>;
 
 namespace std {
 template <typename T>
-class optional : private __wasmicc::with_special_members<__wasmicc::optional_operations<T>, T> {
-    using base = __wasmicc::with_special_members<__wasmicc::optional_operations<T>, T>;
+class optional : private __wasmcc::with_special_members<__wasmcc::optional_operations<T>, T> {
+    using base = __wasmcc::with_special_members<__wasmcc::optional_operations<T>, T>;
 
     static_assert(is_object<T>::value && !is_array<T>::value && is_destructible<T>::value,
                   "optional needs an object type that is not an array");
@@ -154,7 +154,7 @@ class optional : private __wasmicc::with_special_members<__wasmicc::optional_ope
                   "optional cannot hold in_place_t or nullopt_t");
 
     constexpr void check() const {
-        if (!this->has_) __wasmicc::fail("optional value", "the optional is empty");
+        if (!this->has_) __wasmcc::fail("optional value", "the optional is empty");
     }
 public:
     using value_type = T;
@@ -168,23 +168,23 @@ public:
     template <typename U, typename... Args, enable_if_t<is_constructible<T, initializer_list<U> &, Args...>::value, int> = 0>
     constexpr explicit optional(in_place_t, initializer_list<U> list, Args &&...args)
         : base(in_place, list, std::forward<Args>(args)...) {}
-    template <typename U = remove_cv_t<T>, enable_if_t<__wasmicc::optional_takes<T, U &&>() == 2, int> = 0>
+    template <typename U = remove_cv_t<T>, enable_if_t<__wasmcc::optional_takes<T, U &&>() == 2, int> = 0>
     constexpr optional(U &&value) : base(in_place, std::forward<U>(value)) {}
-    template <typename U = remove_cv_t<T>, enable_if_t<__wasmicc::optional_takes<T, U &&>() == 1, int> = 0>
+    template <typename U = remove_cv_t<T>, enable_if_t<__wasmcc::optional_takes<T, U &&>() == 1, int> = 0>
     constexpr explicit optional(U &&value) : base(in_place, std::forward<U>(value)) {}
-    template <typename U, enable_if_t<__wasmicc::optional_converts<T, U, const U &>() == 2, int> = 0>
+    template <typename U, enable_if_t<__wasmcc::optional_converts<T, U, const U &>() == 2, int> = 0>
     optional(const optional<U> &other) {
         if (other) this->build(*other);
     }
-    template <typename U, enable_if_t<__wasmicc::optional_converts<T, U, const U &>() == 1, int> = 0>
+    template <typename U, enable_if_t<__wasmcc::optional_converts<T, U, const U &>() == 1, int> = 0>
     explicit optional(const optional<U> &other) {
         if (other) this->build(*other);
     }
-    template <typename U, enable_if_t<__wasmicc::optional_converts<T, U, U &&>() == 2, int> = 0>
+    template <typename U, enable_if_t<__wasmcc::optional_converts<T, U, U &&>() == 2, int> = 0>
     optional(optional<U> &&other) {
         if (other) this->build(*std::move(other));
     }
-    template <typename U, enable_if_t<__wasmicc::optional_converts<T, U, U &&>() == 1, int> = 0>
+    template <typename U, enable_if_t<__wasmcc::optional_converts<T, U, U &&>() == 1, int> = 0>
     explicit optional(optional<U> &&other) {
         if (other) this->build(*std::move(other));
     }
@@ -195,20 +195,20 @@ public:
     }
     optional &operator=(const optional &) = default;
     optional &operator=(optional &&) = default;
-    template <typename U = remove_cv_t<T>, enable_if_t<__wasmicc::optional_assigns<T, U>(), int> = 0>
+    template <typename U = remove_cv_t<T>, enable_if_t<__wasmcc::optional_assigns<T, U>(), int> = 0>
     optional &operator=(U &&value) {
         if (this->has_) this->value_ = std::forward<U>(value);
         else this->build(std::forward<U>(value));
         return *this;
     }
-    template <typename U, enable_if_t<__wasmicc::optional_assigns_other<T, U, const U &>(), int> = 0>
+    template <typename U, enable_if_t<__wasmcc::optional_assigns_other<T, U, const U &>(), int> = 0>
     optional &operator=(const optional<U> &other) {
         if (!other) this->clear();
         else if (this->has_) this->value_ = *other;
         else this->build(*other);
         return *this;
     }
-    template <typename U, enable_if_t<__wasmicc::optional_assigns_other<T, U, U>(), int> = 0>
+    template <typename U, enable_if_t<__wasmcc::optional_assigns_other<T, U, U>(), int> = 0>
     optional &operator=(optional<U> &&other) {
         if (!other) this->clear();
         else if (this->has_) this->value_ = *std::move(other);
@@ -285,27 +285,27 @@ optional(T) -> optional<T>;
 /* ---------- Comparisons: an empty optional comes before every value ---------- */
 
 template <typename T, typename U>
-constexpr __wasmicc::comparison<decltype(declval<const T &>() == declval<const U &>())> operator==(const optional<T> &a, const optional<U> &b) {
+constexpr __wasmcc::comparison<decltype(declval<const T &>() == declval<const U &>())> operator==(const optional<T> &a, const optional<U> &b) {
     return a.has_value() == b.has_value() && (!a.has_value() || static_cast<bool>(*a == *b));
 }
 template <typename T, typename U>
-constexpr __wasmicc::comparison<decltype(declval<const T &>() != declval<const U &>())> operator!=(const optional<T> &a, const optional<U> &b) {
+constexpr __wasmcc::comparison<decltype(declval<const T &>() != declval<const U &>())> operator!=(const optional<T> &a, const optional<U> &b) {
     return a.has_value() != b.has_value() || (a.has_value() && static_cast<bool>(*a != *b));
 }
 template <typename T, typename U>
-constexpr __wasmicc::comparison<decltype(declval<const T &>() < declval<const U &>())> operator<(const optional<T> &a, const optional<U> &b) {
+constexpr __wasmcc::comparison<decltype(declval<const T &>() < declval<const U &>())> operator<(const optional<T> &a, const optional<U> &b) {
     return b.has_value() && (!a.has_value() || static_cast<bool>(*a < *b));
 }
 template <typename T, typename U>
-constexpr __wasmicc::comparison<decltype(declval<const T &>() > declval<const U &>())> operator>(const optional<T> &a, const optional<U> &b) {
+constexpr __wasmcc::comparison<decltype(declval<const T &>() > declval<const U &>())> operator>(const optional<T> &a, const optional<U> &b) {
     return a.has_value() && (!b.has_value() || static_cast<bool>(*a > *b));
 }
 template <typename T, typename U>
-constexpr __wasmicc::comparison<decltype(declval<const T &>() <= declval<const U &>())> operator<=(const optional<T> &a, const optional<U> &b) {
+constexpr __wasmcc::comparison<decltype(declval<const T &>() <= declval<const U &>())> operator<=(const optional<T> &a, const optional<U> &b) {
     return !a.has_value() || (b.has_value() && static_cast<bool>(*a <= *b));
 }
 template <typename T, typename U>
-constexpr __wasmicc::comparison<decltype(declval<const T &>() >= declval<const U &>())> operator>=(const optional<T> &a, const optional<U> &b) {
+constexpr __wasmcc::comparison<decltype(declval<const T &>() >= declval<const U &>())> operator>=(const optional<T> &a, const optional<U> &b) {
     return !b.has_value() || (a.has_value() && static_cast<bool>(*a >= *b));
 }
 
@@ -335,51 +335,51 @@ template <typename T>
 constexpr bool operator>=(nullopt_t, const optional<T> &a) noexcept { return !a.has_value(); }
 
 template <typename T, typename U>
-constexpr __wasmicc::comparison<decltype(declval<const T &>() == declval<const U &>())> operator==(const optional<T> &a, const U &b) {
+constexpr __wasmcc::comparison<decltype(declval<const T &>() == declval<const U &>())> operator==(const optional<T> &a, const U &b) {
     return a.has_value() && static_cast<bool>(*a == b);
 }
 template <typename T, typename U>
-constexpr __wasmicc::comparison<decltype(declval<const T &>() == declval<const U &>())> operator==(const T &a, const optional<U> &b) {
+constexpr __wasmcc::comparison<decltype(declval<const T &>() == declval<const U &>())> operator==(const T &a, const optional<U> &b) {
     return b.has_value() && static_cast<bool>(a == *b);
 }
 template <typename T, typename U>
-constexpr __wasmicc::comparison<decltype(declval<const T &>() != declval<const U &>())> operator!=(const optional<T> &a, const U &b) {
+constexpr __wasmcc::comparison<decltype(declval<const T &>() != declval<const U &>())> operator!=(const optional<T> &a, const U &b) {
     return !a.has_value() || static_cast<bool>(*a != b);
 }
 template <typename T, typename U>
-constexpr __wasmicc::comparison<decltype(declval<const T &>() != declval<const U &>())> operator!=(const T &a, const optional<U> &b) {
+constexpr __wasmcc::comparison<decltype(declval<const T &>() != declval<const U &>())> operator!=(const T &a, const optional<U> &b) {
     return !b.has_value() || static_cast<bool>(a != *b);
 }
 template <typename T, typename U>
-constexpr __wasmicc::comparison<decltype(declval<const T &>() < declval<const U &>())> operator<(const optional<T> &a, const U &b) {
+constexpr __wasmcc::comparison<decltype(declval<const T &>() < declval<const U &>())> operator<(const optional<T> &a, const U &b) {
     return !a.has_value() || static_cast<bool>(*a < b);
 }
 template <typename T, typename U>
-constexpr __wasmicc::comparison<decltype(declval<const T &>() < declval<const U &>())> operator<(const T &a, const optional<U> &b) {
+constexpr __wasmcc::comparison<decltype(declval<const T &>() < declval<const U &>())> operator<(const T &a, const optional<U> &b) {
     return b.has_value() && static_cast<bool>(a < *b);
 }
 template <typename T, typename U>
-constexpr __wasmicc::comparison<decltype(declval<const T &>() <= declval<const U &>())> operator<=(const optional<T> &a, const U &b) {
+constexpr __wasmcc::comparison<decltype(declval<const T &>() <= declval<const U &>())> operator<=(const optional<T> &a, const U &b) {
     return !a.has_value() || static_cast<bool>(*a <= b);
 }
 template <typename T, typename U>
-constexpr __wasmicc::comparison<decltype(declval<const T &>() <= declval<const U &>())> operator<=(const T &a, const optional<U> &b) {
+constexpr __wasmcc::comparison<decltype(declval<const T &>() <= declval<const U &>())> operator<=(const T &a, const optional<U> &b) {
     return b.has_value() && static_cast<bool>(a <= *b);
 }
 template <typename T, typename U>
-constexpr __wasmicc::comparison<decltype(declval<const T &>() > declval<const U &>())> operator>(const optional<T> &a, const U &b) {
+constexpr __wasmcc::comparison<decltype(declval<const T &>() > declval<const U &>())> operator>(const optional<T> &a, const U &b) {
     return a.has_value() && static_cast<bool>(*a > b);
 }
 template <typename T, typename U>
-constexpr __wasmicc::comparison<decltype(declval<const T &>() > declval<const U &>())> operator>(const T &a, const optional<U> &b) {
+constexpr __wasmcc::comparison<decltype(declval<const T &>() > declval<const U &>())> operator>(const T &a, const optional<U> &b) {
     return !b.has_value() || static_cast<bool>(a > *b);
 }
 template <typename T, typename U>
-constexpr __wasmicc::comparison<decltype(declval<const T &>() >= declval<const U &>())> operator>=(const optional<T> &a, const U &b) {
+constexpr __wasmcc::comparison<decltype(declval<const T &>() >= declval<const U &>())> operator>=(const optional<T> &a, const U &b) {
     return a.has_value() && static_cast<bool>(*a >= b);
 }
 template <typename T, typename U>
-constexpr __wasmicc::comparison<decltype(declval<const T &>() >= declval<const U &>())> operator>=(const T &a, const optional<U> &b) {
+constexpr __wasmcc::comparison<decltype(declval<const T &>() >= declval<const U &>())> operator>=(const T &a, const optional<U> &b) {
     return !b.has_value() || static_cast<bool>(a >= *b);
 }
 
@@ -396,7 +396,7 @@ constexpr optional<T> make_optional(initializer_list<U> list, Args &&...args) {
 }
 }
 
-namespace __wasmicc {
+namespace __wasmcc {
 /* The hash of an optional exists when the hash of its value does. */
 template <typename T, bool = std::is_default_constructible<std::hash<std::remove_const_t<T>>>::value>
 struct optional_hash {
@@ -414,6 +414,6 @@ struct optional_hash<T, true> : hash_types<std::optional<T>> {
 
 namespace std {
 template <typename T>
-struct hash<optional<T>> : __wasmicc::optional_hash<T> {};
+struct hash<optional<T>> : __wasmcc::optional_hash<T> {};
 }
 #endif

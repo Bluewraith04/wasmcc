@@ -1,6 +1,6 @@
-#ifndef WASMICC_CPP_IOSFWD
-#define WASMICC_CPP_IOSFWD
-#include <__wasmicc_char_traits>
+#ifndef WASMCC_CPP_IOSFWD
+#define WASMCC_CPP_IOSFWD
+#include <__wasmcc_char_traits>
 
 namespace std {
 template <typename T>

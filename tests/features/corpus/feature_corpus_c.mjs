@@ -1,5 +1,5 @@
 // C feature corpus for tests/features/feature_tests.mjs. Each program prints its results and returns 0.
-// Programs avoid unspecified behavior so wasmicc and Clang must print the same text.
+// Programs avoid unspecified behavior so wasmcc and Clang must print the same text.
 import { C_SUITE_FEATURES } from "./feature_corpus_c_suites.mjs";
 
 const c = String.raw;

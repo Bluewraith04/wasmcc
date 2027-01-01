@@ -5,13 +5,13 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { chromium } from "./browser_deps/node_modules/playwright/index.mjs";
 import { buildPacks } from "../../scripts/build_packs.mjs";
-import { WASMICC, WASMICCPP } from "../../scripts/paths.mjs";
-import { wasmiccCreateWebGpuHost } from "../../platform/host_abi/wasmicc_webgpu.mjs";
+import { WASMCC, WASMCCPP } from "../../scripts/paths.mjs";
+import { wasmccCreateWebGpuHost } from "../../platform/host_abi/wasmcc_webgpu.mjs";
 
 const ROOT = process.cwd();
 const OUT_DIR = path.join(ROOT, "build", "test_out", "webgpu");
 
-function compileWgpu(srcName, code, compiler = WASMICC) {
+function compileWgpu(srcName, code, compiler = WASMCC) {
     const srcPath = path.join(OUT_DIR, srcName);
     const wasmPath = path.join(OUT_DIR, srcName.replace(/\.(c|cpp)$/, ".wasm"));
     fs.writeFileSync(srcPath, code);
@@ -301,14 +301,14 @@ __attribute__((export_name("check_map"))) int check_map(uint32_t fid, WGPUBuffer
 `);
 
     // C++ compile check (LIB-WGPU-01 header usable from C++)
-    compileWgpu("wgpu_cpp.cpp", `#include <webgpu.h>\nextern "C" int ok(void) { return (int)WGPUStatus_Success; }\n`, WASMICCPP);
+    compileWgpu("wgpu_cpp.cpp", `#include <webgpu.h>\nextern "C" int ok(void) { return (int)WGPUStatus_Success; }\n`, WASMCCPP);
 
-    // LIB-WGPU-09: Native runner refuses wasmicc_webgpu with message naming webgpu
-    const rNative = spawnSync("node", [path.join(ROOT, "platform", "host_abi", "wasmicc_run.mjs"), path.join(OUT_DIR, "wgpu_01_clear.wasm")], { encoding: "utf8" });
-    assert.notEqual(rNative.status, 0, "LIB-WGPU-09: native runner must refuse wasmicc_webgpu");
+    // LIB-WGPU-09: Native runner refuses wasmcc_webgpu with message naming webgpu
+    const rNative = spawnSync("node", [path.join(ROOT, "platform", "host_abi", "wasmcc_run.mjs"), path.join(OUT_DIR, "wgpu_01_clear.wasm")], { encoding: "utf8" });
+    assert.notEqual(rNative.status, 0, "LIB-WGPU-09: native runner must refuse wasmcc_webgpu");
     assert.ok(/webgpu/i.test(rNative.stderr), `LIB-WGPU-09: expected message naming webgpu, got: ${rNative.stderr}`);
 
-    // Run all 5 samples against wasmicc_webgpu.mjs (mock WebGPU + unavailable-adapter check)
+    // Run all 5 samples against wasmcc_webgpu.mjs (mock WebGPU + unavailable-adapter check)
     const prevNav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
     try {
         // Check LIB-WGPU-05: absent navigator.gpu completes with Unavailable (-99)
@@ -316,8 +316,8 @@ __attribute__((export_name("check_map"))) int check_map(uint32_t fid, WGPUBuffer
         {
             const { canvas } = makeMockWebGpuEnv();
             let mem = null, tbl = null;
-            const wh = wasmiccCreateWebGpuHost({ canvas, getMemory: () => mem, getTable: () => tbl });
-            const inst = (await WebAssembly.instantiate(s1, { wasmicc_webgpu: wh.imports })).instance;
+            const wh = wasmccCreateWebGpuHost({ canvas, getMemory: () => mem, getTable: () => tbl });
+            const inst = (await WebAssembly.instantiate(s1, { wasmcc_webgpu: wh.imports })).instance;
             mem = inst.exports.memory; tbl = inst.exports.__indirect_function_table;
             assert.equal(inst.exports.step1(), 1);
             assert.equal(inst.exports.step2(), -99, "LIB-WGPU-05: expected Unavailable status");
@@ -337,8 +337,8 @@ __attribute__((export_name("check_map"))) int check_map(uint32_t fid, WGPUBuffer
             ["wgpu_05_compute", s5, false, true],
         ]) {
             let mem = null, tbl = null;
-            const wh = wasmiccCreateWebGpuHost({ canvas: env.canvas, getMemory: () => mem, getTable: () => tbl });
-            const inst = (await WebAssembly.instantiate(bytes, { wasmicc_webgpu: wh.imports })).instance;
+            const wh = wasmccCreateWebGpuHost({ canvas: env.canvas, getMemory: () => mem, getTable: () => tbl });
+            const inst = (await WebAssembly.instantiate(bytes, { wasmcc_webgpu: wh.imports })).instance;
             mem = inst.exports.memory; tbl = inst.exports.__indirect_function_table;
             if (isS1) {
                 assert.equal(inst.exports.step1(), 1);
@@ -392,7 +392,7 @@ __attribute__((export_name("check_map"))) int check_map(uint32_t fid, WGPUBuffer
             const page = await browser.newPage();
             await page.goto(`${baseUrl}/wgpu_test.html`);
             const liveRes = await page.evaluate(async () => {
-                const { wasmiccCreateWebGpuHost } = await import("/platform/host_abi/wasmicc_webgpu.mjs");
+                const { wasmccCreateWebGpuHost } = await import("/platform/host_abi/wasmcc_webgpu.mjs");
                 const cv = document.getElementById("cv");
                 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
                 const samples = [
@@ -406,8 +406,8 @@ __attribute__((export_name("check_map"))) int check_map(uint32_t fid, WGPUBuffer
                 for (const [name, url, isS1, isS5] of samples) {
                     const bytes = new Uint8Array(await (await fetch(url)).arrayBuffer());
                     let mem = null, tbl = null;
-                    const wh = wasmiccCreateWebGpuHost({ canvas: cv, getMemory: () => mem, getTable: () => tbl });
-                    const inst = (await WebAssembly.instantiate(bytes, { wasmicc_webgpu: wh.imports })).instance;
+                    const wh = wasmccCreateWebGpuHost({ canvas: cv, getMemory: () => mem, getTable: () => tbl });
+                    const inst = (await WebAssembly.instantiate(bytes, { wasmcc_webgpu: wh.imports })).instance;
                     mem = inst.exports.memory; tbl = inst.exports.__indirect_function_table;
                     if (isS1) {
                         const r1 = inst.exports.step1();

@@ -1,7 +1,7 @@
-#ifndef WASMICC_CPP_MEMORY
-#define WASMICC_CPP_MEMORY
-#include <__wasmicc_fail>
-#include <__wasmicc_hash>
+#ifndef WASMCC_CPP_MEMORY
+#define WASMCC_CPP_MEMORY
+#include <__wasmcc_fail>
+#include <__wasmcc_hash>
 #include <cstddef>
 #include <cstdint>
 #include <iosfwd>
@@ -19,7 +19,7 @@ template <typename T>
 const T *addressof(const T &&) = delete;
 }
 
-namespace __wasmicc {
+namespace __wasmcc {
 /* The first template argument of P, and P with that argument replaced by U. */
 template <typename P>
 struct first_argument {};
@@ -55,11 +55,11 @@ namespace std {
 template <typename P>
 struct pointer_traits {
     using pointer = P;
-    using element_type = typename __wasmicc::element_of<P>::type;
-    using difference_type = typename __wasmicc::difference_of<P>::type;
+    using element_type = typename __wasmcc::element_of<P>::type;
+    using difference_type = typename __wasmcc::difference_of<P>::type;
     template <typename U>
-    using rebind = typename __wasmicc::rebind_pointer<P, U>::type;
-    static pointer pointer_to(__wasmicc::object_or_none<element_type> &object) { return P::pointer_to(object); }
+    using rebind = typename __wasmcc::rebind_pointer<P, U>::type;
+    static pointer pointer_to(__wasmcc::object_or_none<element_type> &object) { return P::pointer_to(object); }
 };
 template <typename T>
 struct pointer_traits<T *> {
@@ -68,7 +68,7 @@ struct pointer_traits<T *> {
     using difference_type = ptrdiff_t;
     template <typename U>
     using rebind = U *;
-    static pointer pointer_to(__wasmicc::object_or_none<T> &object) noexcept { return std::addressof(object); }
+    static pointer pointer_to(__wasmcc::object_or_none<T> &object) noexcept { return std::addressof(object); }
 };
 
 inline void *align(size_t alignment, size_t size, void *&ptr, size_t &space) {
@@ -96,7 +96,7 @@ struct allocator_arg_t { explicit allocator_arg_t() = default; };
 inline constexpr allocator_arg_t allocator_arg{};
 }
 
-namespace __wasmicc {
+namespace __wasmcc {
 template <typename T, typename A, typename = void>
 struct takes_allocator : std::false_type {};
 template <typename T, typename A>
@@ -115,7 +115,7 @@ using need_no_allocator = std::enable_if_t<!is_allocator<T>::value>;
 
 namespace std {
 template <typename T, typename A>
-struct uses_allocator : __wasmicc::takes_allocator<T, A> {};
+struct uses_allocator : __wasmcc::takes_allocator<T, A> {};
 template <typename T, typename A>
 inline constexpr bool uses_allocator_v = uses_allocator<T, A>::value;
 
@@ -161,7 +161,7 @@ public:
     size_type max_size() const noexcept { return static_cast<size_type>(-1) / sizeof(T); }
 
     [[nodiscard]] T *allocate(size_t n) {
-        if (n > static_cast<size_t>(-1) / sizeof(T)) __wasmicc::fail("allocator allocate: the size is too large");
+        if (n > static_cast<size_t>(-1) / sizeof(T)) __wasmcc::fail("allocator allocate: the size is too large");
         if constexpr (alignof(T) > __STDCPP_DEFAULT_NEW_ALIGNMENT__) {
             return static_cast<T *>(::operator new(n * sizeof(T), align_val_t(alignof(T))));
         } else {
@@ -191,7 +191,7 @@ inline bool operator!=(const allocator<T> &, const allocator<U> &) noexcept { re
 
 /* ---------- allocator_traits ---------- */
 
-namespace __wasmicc {
+namespace __wasmcc {
 template <typename A, typename = void>
 struct pointer_of { using type = typename A::value_type *; };
 template <typename A>
@@ -286,44 +286,44 @@ template <typename A>
 struct allocator_traits {
     using allocator_type = A;
     using value_type = typename A::value_type;
-    using pointer = typename __wasmicc::pointer_of<A>::type;
-    using const_pointer = typename __wasmicc::const_pointer_of<A, pointer>::type;
-    using void_pointer = typename __wasmicc::void_pointer_of<A, pointer>::type;
-    using const_void_pointer = typename __wasmicc::const_void_pointer_of<A, pointer>::type;
-    using difference_type = typename __wasmicc::alloc_difference<A, pointer>::type;
-    using size_type = typename __wasmicc::alloc_size<A, difference_type>::type;
-    using propagate_on_container_copy_assignment = typename __wasmicc::on_copy_assignment<A>::type;
-    using propagate_on_container_move_assignment = typename __wasmicc::on_move_assignment<A>::type;
-    using propagate_on_container_swap = typename __wasmicc::on_swap<A>::type;
-    using is_always_equal = typename __wasmicc::always_equal<A>::type;
+    using pointer = typename __wasmcc::pointer_of<A>::type;
+    using const_pointer = typename __wasmcc::const_pointer_of<A, pointer>::type;
+    using void_pointer = typename __wasmcc::void_pointer_of<A, pointer>::type;
+    using const_void_pointer = typename __wasmcc::const_void_pointer_of<A, pointer>::type;
+    using difference_type = typename __wasmcc::alloc_difference<A, pointer>::type;
+    using size_type = typename __wasmcc::alloc_size<A, difference_type>::type;
+    using propagate_on_container_copy_assignment = typename __wasmcc::on_copy_assignment<A>::type;
+    using propagate_on_container_move_assignment = typename __wasmcc::on_move_assignment<A>::type;
+    using propagate_on_container_swap = typename __wasmcc::on_swap<A>::type;
+    using is_always_equal = typename __wasmcc::always_equal<A>::type;
     template <typename U>
-    using rebind_alloc = typename __wasmicc::rebind_allocator<A, U>::type;
+    using rebind_alloc = typename __wasmcc::rebind_allocator<A, U>::type;
     template <typename U>
     using rebind_traits = allocator_traits<rebind_alloc<U>>;
 
     [[nodiscard]] static pointer allocate(A &a, size_type n) { return a.allocate(n); }
     [[nodiscard]] static pointer allocate(A &a, size_type n, const_void_pointer hint) {
-        if constexpr (__wasmicc::has_allocate_hint<A, size_type, const_void_pointer>::value) return a.allocate(n, hint);
+        if constexpr (__wasmcc::has_allocate_hint<A, size_type, const_void_pointer>::value) return a.allocate(n, hint);
         else return a.allocate(n);
     }
     static void deallocate(A &a, pointer p, size_type n) noexcept { a.deallocate(p, n); }
 
     template <typename T, typename... Args>
     static void construct(A &a, T *p, Args &&...args) {
-        if constexpr (__wasmicc::has_construct<void, A, T *, Args...>::value) a.construct(p, std::forward<Args>(args)...);
+        if constexpr (__wasmcc::has_construct<void, A, T *, Args...>::value) a.construct(p, std::forward<Args>(args)...);
         else ::new (static_cast<void *>(p)) T(std::forward<Args>(args)...);
     }
     template <typename T>
     static void destroy(A &a, T *p) {
-        if constexpr (__wasmicc::has_destroy<A, T *>::value) a.destroy(p);
+        if constexpr (__wasmcc::has_destroy<A, T *>::value) a.destroy(p);
         else p->~T();
     }
     static size_type max_size(const A &a) noexcept {
-        if constexpr (__wasmicc::has_max_size<A>::value) return a.max_size();
+        if constexpr (__wasmcc::has_max_size<A>::value) return a.max_size();
         else return static_cast<size_type>(-1) / sizeof(value_type);
     }
     static A select_on_container_copy_construction(const A &a) {
-        if constexpr (__wasmicc::has_select<A>::value) return a.select_on_container_copy_construction();
+        if constexpr (__wasmcc::has_select<A>::value) return a.select_on_container_copy_construction();
         else return a;
     }
 };
@@ -343,7 +343,7 @@ inline It destroy_n(It first, Size n) {
 }
 }
 
-namespace __wasmicc {
+namespace __wasmcc {
 /* The memory an iterator points to, for placement new. */
 template <typename It>
 inline void *memory_at(It &it) {
@@ -356,51 +356,51 @@ using value_of = typename std::iterator_traits<It>::value_type;
 namespace std {
 template <typename In, typename Out>
 inline Out uninitialized_copy(In first, In last, Out out) {
-    for (; first != last; ++first, (void)++out) ::new (__wasmicc::memory_at(out)) __wasmicc::value_of<Out>(*first);
+    for (; first != last; ++first, (void)++out) ::new (__wasmcc::memory_at(out)) __wasmcc::value_of<Out>(*first);
     return out;
 }
 template <typename In, typename Size, typename Out>
 inline Out uninitialized_copy_n(In first, Size n, Out out) {
-    for (; n > 0; ++first, (void)++out, (void)--n) ::new (__wasmicc::memory_at(out)) __wasmicc::value_of<Out>(*first);
+    for (; n > 0; ++first, (void)++out, (void)--n) ::new (__wasmcc::memory_at(out)) __wasmcc::value_of<Out>(*first);
     return out;
 }
 template <typename In, typename Out>
 inline Out uninitialized_move(In first, In last, Out out) {
-    for (; first != last; ++first, (void)++out) ::new (__wasmicc::memory_at(out)) __wasmicc::value_of<Out>(std::move(*first));
+    for (; first != last; ++first, (void)++out) ::new (__wasmcc::memory_at(out)) __wasmcc::value_of<Out>(std::move(*first));
     return out;
 }
 template <typename In, typename Size, typename Out>
 inline pair<In, Out> uninitialized_move_n(In first, Size n, Out out) {
     for (; n > 0; ++first, (void)++out, (void)--n) {
-        ::new (__wasmicc::memory_at(out)) __wasmicc::value_of<Out>(std::move(*first));
+        ::new (__wasmcc::memory_at(out)) __wasmcc::value_of<Out>(std::move(*first));
     }
     return pair<In, Out>(first, out);
 }
 template <typename It, typename T>
 inline void uninitialized_fill(It first, It last, const T &value) {
-    for (; first != last; ++first) ::new (__wasmicc::memory_at(first)) __wasmicc::value_of<It>(value);
+    for (; first != last; ++first) ::new (__wasmcc::memory_at(first)) __wasmcc::value_of<It>(value);
 }
 template <typename It, typename Size, typename T>
 inline It uninitialized_fill_n(It first, Size n, const T &value) {
-    for (; n > 0; ++first, (void)--n) ::new (__wasmicc::memory_at(first)) __wasmicc::value_of<It>(value);
+    for (; n > 0; ++first, (void)--n) ::new (__wasmcc::memory_at(first)) __wasmcc::value_of<It>(value);
     return first;
 }
 template <typename It>
 inline void uninitialized_default_construct(It first, It last) {
-    for (; first != last; ++first) ::new (__wasmicc::memory_at(first)) __wasmicc::value_of<It>;
+    for (; first != last; ++first) ::new (__wasmcc::memory_at(first)) __wasmcc::value_of<It>;
 }
 template <typename It, typename Size>
 inline It uninitialized_default_construct_n(It first, Size n) {
-    for (; n > 0; ++first, (void)--n) ::new (__wasmicc::memory_at(first)) __wasmicc::value_of<It>;
+    for (; n > 0; ++first, (void)--n) ::new (__wasmcc::memory_at(first)) __wasmcc::value_of<It>;
     return first;
 }
 template <typename It>
 inline void uninitialized_value_construct(It first, It last) {
-    for (; first != last; ++first) ::new (__wasmicc::memory_at(first)) __wasmicc::value_of<It>();
+    for (; first != last; ++first) ::new (__wasmcc::memory_at(first)) __wasmcc::value_of<It>();
 }
 template <typename It, typename Size>
 inline It uninitialized_value_construct_n(It first, Size n) {
-    for (; n > 0; ++first, (void)--n) ::new (__wasmicc::memory_at(first)) __wasmicc::value_of<It>();
+    for (; n > 0; ++first, (void)--n) ::new (__wasmcc::memory_at(first)) __wasmcc::value_of<It>();
     return first;
 }
 
@@ -417,11 +417,11 @@ public:
     explicit raw_storage_iterator(Out at) : at_(at) {}
     raw_storage_iterator &operator*() { return *this; }
     raw_storage_iterator &operator=(const T &value) {
-        ::new (__wasmicc::memory_at(at_)) T(value);
+        ::new (__wasmcc::memory_at(at_)) T(value);
         return *this;
     }
     raw_storage_iterator &operator=(T &&value) {
-        ::new (__wasmicc::memory_at(at_)) T(std::move(value));
+        ::new (__wasmcc::memory_at(at_)) T(std::move(value));
         return *this;
     }
     raw_storage_iterator &operator++() {
@@ -493,7 +493,7 @@ class enable_shared_from_this;
 
 /* ---------- unique_ptr ---------- */
 
-namespace __wasmicc {
+namespace __wasmcc {
 /* A pointer with its deleter; an empty deleter takes no room. */
 template <typename P, typename D, bool = std::is_empty<D>::value && !std::is_final<D>::value>
 struct owned {
@@ -566,18 +566,18 @@ class unique_ptr {
 public:
     using element_type = T;
     using deleter_type = D;
-    using pointer = typename __wasmicc::deleter_pointer<T, D>::type;
+    using pointer = typename __wasmcc::deleter_pointer<T, D>::type;
 
 private:
-    using args = __wasmicc::deleter_args<D>;
-    __wasmicc::owned<pointer, D> own_;
+    using args = __wasmcc::deleter_args<D>;
+    __wasmcc::owned<pointer, D> own_;
 
 public:
-    template <typename E = D, __wasmicc::can_default_delete<E> = 0>
+    template <typename E = D, __wasmcc::can_default_delete<E> = 0>
     constexpr unique_ptr() noexcept : own_() {}
-    template <typename E = D, __wasmicc::can_default_delete<E> = 0>
+    template <typename E = D, __wasmcc::can_default_delete<E> = 0>
     constexpr unique_ptr(nullptr_t) noexcept : own_() {}
-    template <typename E = D, __wasmicc::can_default_delete<E> = 0>
+    template <typename E = D, __wasmcc::can_default_delete<E> = 0>
     explicit unique_ptr(pointer p) noexcept : own_(p) {}
     template <typename A = args, enable_if_t<is_constructible<D, typename A::by_ref>::value, int> = 0>
     unique_ptr(pointer p, typename A::by_ref d) noexcept : own_(p, d) {}
@@ -588,7 +588,7 @@ public:
     unique_ptr(unique_ptr &&o) noexcept : own_(o.release(), std::forward<D>(o.get_deleter())) {}
     template <typename U, typename E,
               enable_if_t<is_convertible<typename unique_ptr<U, E>::pointer, pointer>::value && !is_array<U>::value &&
-                          __wasmicc::deleter_converts<D, E>::value, int> = 0>
+                          __wasmcc::deleter_converts<D, E>::value, int> = 0>
     unique_ptr(unique_ptr<U, E> &&o) noexcept : own_(o.release(), std::forward<E>(o.get_deleter())) {}
     unique_ptr(const unique_ptr &) = delete;
     ~unique_ptr() { reset(); }
@@ -641,24 +641,24 @@ class unique_ptr<T[], D> {
 public:
     using element_type = T;
     using deleter_type = D;
-    using pointer = typename __wasmicc::deleter_pointer<T, D>::type;
+    using pointer = typename __wasmcc::deleter_pointer<T, D>::type;
 
 private:
-    using args = __wasmicc::deleter_args<D>;
+    using args = __wasmcc::deleter_args<D>;
     template <typename U>
-    using fits = enable_if_t<__wasmicc::array_pointer_fits<U, pointer, T>::value, int>;
+    using fits = enable_if_t<__wasmcc::array_pointer_fits<U, pointer, T>::value, int>;
     template <typename U, typename E>
     using from = enable_if_t<is_array<U>::value && is_same<pointer, T *>::value &&
                              is_same<typename unique_ptr<U, E>::pointer, typename unique_ptr<U, E>::element_type *>::value &&
                              is_convertible<typename unique_ptr<U, E>::element_type (*)[], T (*)[]>::value, int>;
-    __wasmicc::owned<pointer, D> own_;
+    __wasmcc::owned<pointer, D> own_;
 
 public:
-    template <typename E = D, __wasmicc::can_default_delete<E> = 0>
+    template <typename E = D, __wasmcc::can_default_delete<E> = 0>
     constexpr unique_ptr() noexcept : own_() {}
-    template <typename E = D, __wasmicc::can_default_delete<E> = 0>
+    template <typename E = D, __wasmcc::can_default_delete<E> = 0>
     constexpr unique_ptr(nullptr_t) noexcept : own_() {}
-    template <typename U, typename E = D, __wasmicc::can_default_delete<E> = 0, fits<U> = 0>
+    template <typename U, typename E = D, __wasmcc::can_default_delete<E> = 0, fits<U> = 0>
     explicit unique_ptr(U p) noexcept : own_(p) {}
     template <typename U, typename A = args, fits<U> = 0, enable_if_t<is_constructible<D, typename A::by_ref>::value, int> = 0>
     unique_ptr(U p, typename A::by_ref d) noexcept : own_(p, d) {}
@@ -667,7 +667,7 @@ public:
     template <typename U, typename A = args, fits<U> = 0, enable_if_t<is_constructible<D, typename A::refused>::value, int> = 0>
     unique_ptr(U p, typename A::refused d) = delete;
     unique_ptr(unique_ptr &&o) noexcept : own_(o.release(), std::forward<D>(o.get_deleter())) {}
-    template <typename U, typename E, from<U, E> = 0, enable_if_t<__wasmicc::deleter_converts<D, E>::value, int> = 0>
+    template <typename U, typename E, from<U, E> = 0, enable_if_t<__wasmcc::deleter_converts<D, E>::value, int> = 0>
     unique_ptr(unique_ptr<U, E> &&o) noexcept : own_(o.release(), std::forward<E>(o.get_deleter())) {}
     unique_ptr(const unique_ptr &) = delete;
     ~unique_ptr() { reset(); }
@@ -772,7 +772,7 @@ void make_unique(Args &&...) = delete;
 
 /* ---------- shared_ptr ---------- */
 
-namespace __wasmicc {
+namespace __wasmcc {
 /* Counts the owners of an object. The owners together hold one of the weak references. */
 class shared_block {
     long owners_ = 1;
@@ -892,15 +892,15 @@ private:
     friend shared_ptr<U> allocate_shared(const A &a, Args &&...args);
 
     element_type *ptr_;
-    __wasmicc::shared_block *block_;
+    __wasmcc::shared_block *block_;
 
     struct adopt {};
-    shared_ptr(adopt, element_type *p, __wasmicc::shared_block *block) noexcept : ptr_(p), block_(block) {}
+    shared_ptr(adopt, element_type *p, __wasmcc::shared_block *block) noexcept : ptr_(p), block_(block) {}
 
     template <typename U, typename D, typename A>
     void own(U p, D &&d, const A &a) {
-        using Block = __wasmicc::outside_block<U, remove_cv_t<remove_reference_t<D>>, A>;
-        block_ = __wasmicc::new_block<Block>(a, p, std::forward<D>(d), a);
+        using Block = __wasmcc::outside_block<U, remove_cv_t<remove_reference_t<D>>, A>;
+        block_ = __wasmcc::new_block<Block>(a, p, std::forward<D>(d), a);
     }
 
     /* Tells an object that derives from enable_shared_from_this who owns it. */
@@ -917,19 +917,19 @@ public:
     constexpr shared_ptr() noexcept : ptr_(nullptr), block_(nullptr) {}
     constexpr shared_ptr(nullptr_t) noexcept : ptr_(nullptr), block_(nullptr) {}
 
-    template <typename U, enable_if_t<__wasmicc::may_own<U, T>::value, int> = 0>
+    template <typename U, enable_if_t<__wasmcc::may_own<U, T>::value, int> = 0>
     explicit shared_ptr(U *p) : ptr_(p) {
         using Object = conditional_t<is_array<T>::value, U[], U>;
         own(p, default_delete<Object>(), allocator<U>());
         tell(p, p);
     }
-    template <typename U, typename D, enable_if_t<__wasmicc::may_own<U, T>::value && is_move_constructible<D>::value, int> = 0>
+    template <typename U, typename D, enable_if_t<__wasmcc::may_own<U, T>::value && is_move_constructible<D>::value, int> = 0>
     shared_ptr(U *p, D d) : ptr_(p) {
         own(p, std::move(d), allocator<U>());
         tell(p, p);
     }
     template <typename U, typename D, typename A,
-              enable_if_t<__wasmicc::may_own<U, T>::value && is_move_constructible<D>::value, int> = 0>
+              enable_if_t<__wasmcc::may_own<U, T>::value && is_move_constructible<D>::value, int> = 0>
     shared_ptr(U *p, D d, A a) : ptr_(p) {
         own(p, std::move(d), a);
         tell(p, p);
@@ -946,7 +946,7 @@ public:
     shared_ptr(const shared_ptr &o) noexcept : ptr_(o.ptr_), block_(o.block_) {
         if (block_ != nullptr) block_->add_owner();
     }
-    template <typename U, enable_if_t<__wasmicc::shares_with<U, T>::value, int> = 0>
+    template <typename U, enable_if_t<__wasmcc::shares_with<U, T>::value, int> = 0>
     shared_ptr(const shared_ptr<U> &o) noexcept : ptr_(o.ptr_), block_(o.block_) {
         if (block_ != nullptr) block_->add_owner();
     }
@@ -954,23 +954,23 @@ public:
         o.ptr_ = nullptr;
         o.block_ = nullptr;
     }
-    template <typename U, enable_if_t<__wasmicc::shares_with<U, T>::value, int> = 0>
+    template <typename U, enable_if_t<__wasmcc::shares_with<U, T>::value, int> = 0>
     shared_ptr(shared_ptr<U> &&o) noexcept : ptr_(o.ptr_), block_(o.block_) {
         o.ptr_ = nullptr;
         o.block_ = nullptr;
     }
-    template <typename U, enable_if_t<__wasmicc::shares_with<U, T>::value, int> = 0>
+    template <typename U, enable_if_t<__wasmcc::shares_with<U, T>::value, int> = 0>
     explicit shared_ptr(const weak_ptr<U> &o) : ptr_(o.ptr_), block_(o.block_) {
-        if (o.expired()) __wasmicc::fail("shared_ptr constructor: the weak_ptr has expired");
+        if (o.expired()) __wasmcc::fail("shared_ptr constructor: the weak_ptr has expired");
         block_->add_owner();
     }
     template <typename U, typename D,
-              enable_if_t<__wasmicc::shares_with<U, T>::value &&
+              enable_if_t<__wasmcc::shares_with<U, T>::value &&
                           is_convertible<typename unique_ptr<U, D>::pointer, element_type *>::value, int> = 0>
     shared_ptr(unique_ptr<U, D> &&o) : ptr_(o.get()), block_(nullptr) {
-        using Block = __wasmicc::outside_block<typename unique_ptr<U, D>::pointer, D, allocator<char>>;
+        using Block = __wasmcc::outside_block<typename unique_ptr<U, D>::pointer, D, allocator<char>>;
         if (ptr_ == nullptr) return;
-        block_ = __wasmicc::new_block<Block>(allocator<char>(), o.get(), std::forward<D>(o.get_deleter()), allocator<char>());
+        block_ = __wasmcc::new_block<Block>(allocator<char>(), o.get(), std::forward<D>(o.get_deleter()), allocator<char>());
         tell(o.get(), o.get());
         o.release();
     }
@@ -982,7 +982,7 @@ public:
         shared_ptr(o).swap(*this);
         return *this;
     }
-    template <typename U, enable_if_t<__wasmicc::shares_with<U, T>::value, int> = 0>
+    template <typename U, enable_if_t<__wasmcc::shares_with<U, T>::value, int> = 0>
     shared_ptr &operator=(const shared_ptr<U> &o) noexcept {
         shared_ptr(o).swap(*this);
         return *this;
@@ -991,13 +991,13 @@ public:
         shared_ptr(std::move(o)).swap(*this);
         return *this;
     }
-    template <typename U, enable_if_t<__wasmicc::shares_with<U, T>::value, int> = 0>
+    template <typename U, enable_if_t<__wasmcc::shares_with<U, T>::value, int> = 0>
     shared_ptr &operator=(shared_ptr<U> &&o) noexcept {
         shared_ptr(std::move(o)).swap(*this);
         return *this;
     }
     template <typename U, typename D,
-              enable_if_t<__wasmicc::shares_with<U, T>::value &&
+              enable_if_t<__wasmcc::shares_with<U, T>::value &&
                           is_convertible<typename unique_ptr<U, D>::pointer, element_type *>::value, int> = 0>
     shared_ptr &operator=(unique_ptr<U, D> &&o) {
         shared_ptr(std::move(o)).swap(*this);
@@ -1009,11 +1009,11 @@ public:
         std::swap(block_, o.block_);
     }
     void reset() noexcept { shared_ptr().swap(*this); }
-    template <typename U, enable_if_t<__wasmicc::may_own<U, T>::value, int> = 0>
+    template <typename U, enable_if_t<__wasmcc::may_own<U, T>::value, int> = 0>
     void reset(U *p) { shared_ptr(p).swap(*this); }
-    template <typename U, typename D, enable_if_t<__wasmicc::may_own<U, T>::value, int> = 0>
+    template <typename U, typename D, enable_if_t<__wasmcc::may_own<U, T>::value, int> = 0>
     void reset(U *p, D d) { shared_ptr(p, std::move(d)).swap(*this); }
-    template <typename U, typename D, typename A, enable_if_t<__wasmicc::may_own<U, T>::value, int> = 0>
+    template <typename U, typename D, typename A, enable_if_t<__wasmcc::may_own<U, T>::value, int> = 0>
     void reset(U *p, D d, A a) { shared_ptr(p, std::move(d), a).swap(*this); }
 
     element_type *get() const noexcept { return ptr_; }
@@ -1043,7 +1043,7 @@ private:
     friend class weak_ptr;
 
     element_type *ptr_;
-    __wasmicc::shared_block *block_;
+    __wasmcc::shared_block *block_;
 
     void hold() noexcept {
         if (block_ != nullptr) block_->add_weak();
@@ -1052,15 +1052,15 @@ private:
 public:
     constexpr weak_ptr() noexcept : ptr_(nullptr), block_(nullptr) {}
     weak_ptr(const weak_ptr &o) noexcept : ptr_(o.ptr_), block_(o.block_) { hold(); }
-    template <typename U, enable_if_t<__wasmicc::shares_with<U, T>::value, int> = 0>
+    template <typename U, enable_if_t<__wasmcc::shares_with<U, T>::value, int> = 0>
     weak_ptr(const weak_ptr<U> &o) noexcept : ptr_(o.ptr_), block_(o.block_) { hold(); }
-    template <typename U, enable_if_t<__wasmicc::shares_with<U, T>::value, int> = 0>
+    template <typename U, enable_if_t<__wasmcc::shares_with<U, T>::value, int> = 0>
     weak_ptr(const shared_ptr<U> &o) noexcept : ptr_(o.ptr_), block_(o.block_) { hold(); }
     weak_ptr(weak_ptr &&o) noexcept : ptr_(o.ptr_), block_(o.block_) {
         o.ptr_ = nullptr;
         o.block_ = nullptr;
     }
-    template <typename U, enable_if_t<__wasmicc::shares_with<U, T>::value, int> = 0>
+    template <typename U, enable_if_t<__wasmcc::shares_with<U, T>::value, int> = 0>
     weak_ptr(weak_ptr<U> &&o) noexcept : ptr_(o.ptr_), block_(o.block_) {
         o.ptr_ = nullptr;
         o.block_ = nullptr;
@@ -1073,12 +1073,12 @@ public:
         weak_ptr(o).swap(*this);
         return *this;
     }
-    template <typename U, enable_if_t<__wasmicc::shares_with<U, T>::value, int> = 0>
+    template <typename U, enable_if_t<__wasmcc::shares_with<U, T>::value, int> = 0>
     weak_ptr &operator=(const weak_ptr<U> &o) noexcept {
         weak_ptr(o).swap(*this);
         return *this;
     }
-    template <typename U, enable_if_t<__wasmicc::shares_with<U, T>::value, int> = 0>
+    template <typename U, enable_if_t<__wasmcc::shares_with<U, T>::value, int> = 0>
     weak_ptr &operator=(const shared_ptr<U> &o) noexcept {
         weak_ptr(o).swap(*this);
         return *this;
@@ -1087,7 +1087,7 @@ public:
         weak_ptr(std::move(o)).swap(*this);
         return *this;
     }
-    template <typename U, enable_if_t<__wasmicc::shares_with<U, T>::value, int> = 0>
+    template <typename U, enable_if_t<__wasmcc::shares_with<U, T>::value, int> = 0>
     weak_ptr &operator=(weak_ptr<U> &&o) noexcept {
         weak_ptr(std::move(o)).swap(*this);
         return *this;
@@ -1140,8 +1140,8 @@ template <typename T, typename A, typename... Args>
 inline shared_ptr<T> allocate_shared(const A &a, Args &&...args) {
     static_assert(!is_array<T>::value, "make_shared and allocate_shared of an array need C++20");
     using Object = remove_cv_t<T>;
-    using Block = __wasmicc::inside_block<Object, A>;
-    Block *block = __wasmicc::new_block<Block>(a, a, std::forward<Args>(args)...);
+    using Block = __wasmcc::inside_block<Object, A>;
+    Block *block = __wasmcc::new_block<Block>(a, a, std::forward<Args>(args)...);
     Object *p = block->object();
     shared_ptr<T> made(typename shared_ptr<T>::adopt(), p, block);
     made.tell(p, p);
@@ -1241,11 +1241,11 @@ struct owner_less<void> {
 };
 
 template <typename T, typename D>
-struct hash<unique_ptr<T, D>> : __wasmicc::hash_types<unique_ptr<T, D>> {
+struct hash<unique_ptr<T, D>> : __wasmcc::hash_types<unique_ptr<T, D>> {
     size_t operator()(const unique_ptr<T, D> &p) const { return hash<typename unique_ptr<T, D>::pointer>()(p.get()); }
 };
 template <typename T>
-struct hash<shared_ptr<T>> : __wasmicc::hash_types<shared_ptr<T>> {
+struct hash<shared_ptr<T>> : __wasmcc::hash_types<shared_ptr<T>> {
     size_t operator()(const shared_ptr<T> &p) const noexcept {
         return hash<typename shared_ptr<T>::element_type *>()(p.get());
     }

@@ -18,21 +18,21 @@ static double bits_to_f64(uint64_t u)
 }
 
 /* Long-double and float forms forward to double (long double is double on wasm32 here). */
-#define WASMICC_F_L_1(name) \
+#define WASMCC_F_L_1(name) \
     float name##f(float x) { return (float)name((double)x); } \
     long double name##l(long double x) { return (long double)name((double)x); }
-#define WASMICC_F_L_2(name) \
+#define WASMCC_F_L_2(name) \
     float name##f(float x, float y) { return (float)name((double)x, (double)y); } \
     long double name##l(long double x, long double y) { return (long double)name((double)x, (double)y); }
 
 /* ---------- Classification ---------- */
 
-int __wasmicc_isnan(double x) { return (f64_to_bits(x) & 0x7fffffffffffffffULL) > 0x7ff0000000000000ULL; }
-int __wasmicc_isinf(double x) { return (f64_to_bits(x) & 0x7fffffffffffffffULL) == 0x7ff0000000000000ULL; }
-int __wasmicc_isfinite(double x) { return (f64_to_bits(x) & 0x7fffffffffffffffULL) < 0x7ff0000000000000ULL; }
-int __wasmicc_signbit(double x) { return (f64_to_bits(x) >> 63) != 0ULL; }
+int __wasmcc_isnan(double x) { return (f64_to_bits(x) & 0x7fffffffffffffffULL) > 0x7ff0000000000000ULL; }
+int __wasmcc_isinf(double x) { return (f64_to_bits(x) & 0x7fffffffffffffffULL) == 0x7ff0000000000000ULL; }
+int __wasmcc_isfinite(double x) { return (f64_to_bits(x) & 0x7fffffffffffffffULL) < 0x7ff0000000000000ULL; }
+int __wasmcc_signbit(double x) { return (f64_to_bits(x) >> 63) != 0ULL; }
 
-int __wasmicc_fpclassify(double x)
+int __wasmcc_fpclassify(double x)
 {
     uint64_t u = f64_to_bits(x);
     int e = (int)((u >> 52) & 0x7ffu);
@@ -42,10 +42,10 @@ int __wasmicc_fpclassify(double x)
     return FP_NORMAL;
 }
 
-int __wasmicc_fpclassifyf(float x)
+int __wasmcc_fpclassifyf(float x)
 {
     if (x != 0.0f && __builtin_fabsf(x) < 1.17549435e-38f) return FP_SUBNORMAL;
-    return __wasmicc_fpclassify((double)x);
+    return __wasmcc_fpclassify((double)x);
 }
 
 /* ---------- Exact operations (single wasm instructions) ---------- */
@@ -81,7 +81,7 @@ double round(double x)
     if (__builtin_fabs(x - t) >= 0.5) t += __builtin_copysign(1.0, x);
     return t;
 }
-WASMICC_F_L_1(round)
+WASMCC_F_L_1(round)
 
 long lround(double x) { return (long)round(x); }
 long lroundf(float x) { return (long)round((double)x); }
@@ -98,28 +98,28 @@ long long llrintl(long double x) { return (long long)__builtin_rint((double)x); 
 
 double fmin(double x, double y)
 {
-    if (__wasmicc_isnan(x)) return y;
-    if (__wasmicc_isnan(y)) return x;
-    if (x == y) return __wasmicc_signbit(x) ? x : y;
+    if (__wasmcc_isnan(x)) return y;
+    if (__wasmcc_isnan(y)) return x;
+    if (x == y) return __wasmcc_signbit(x) ? x : y;
     return x < y ? x : y;
 }
-WASMICC_F_L_2(fmin)
+WASMCC_F_L_2(fmin)
 
 double fmax(double x, double y)
 {
-    if (__wasmicc_isnan(x)) return y;
-    if (__wasmicc_isnan(y)) return x;
-    if (x == y) return __wasmicc_signbit(x) ? y : x;
+    if (__wasmcc_isnan(x)) return y;
+    if (__wasmcc_isnan(y)) return x;
+    if (x == y) return __wasmcc_signbit(x) ? y : x;
     return x > y ? x : y;
 }
-WASMICC_F_L_2(fmax)
+WASMCC_F_L_2(fmax)
 
 double fdim(double x, double y)
 {
-    if (__wasmicc_isnan(x) || __wasmicc_isnan(y)) return x + y;
+    if (__wasmcc_isnan(x) || __wasmcc_isnan(y)) return x + y;
     return x > y ? (x - y) : 0.0;
 }
-WASMICC_F_L_2(fdim)
+WASMCC_F_L_2(fdim)
 
 double nan(const char *tag) { (void)tag; return __builtin_nan(""); }
 float nanf(const char *tag) { (void)tag; return __builtin_nanf(""); }
@@ -129,7 +129,7 @@ long double nanl(const char *tag) { (void)tag; return __builtin_nan(""); }
 
 double ldexp(double x, int exp)
 {
-    if (x == 0.0 || !__wasmicc_isfinite(x)) return x;
+    if (x == 0.0 || !__wasmcc_isfinite(x)) return x;
     if (exp > 3000) exp = 3000;
     if (exp < -3000) exp = -3000;
     while (exp > 1023) { x *= bits_to_f64(0x7fe0000000000000ULL); exp -= 1023; }
@@ -149,7 +149,7 @@ double frexp(double x, int *exp)
 {
     uint64_t u;
     int e;
-    if (x == 0.0 || !__wasmicc_isfinite(x)) {
+    if (x == 0.0 || !__wasmcc_isfinite(x)) {
         if (exp != NULL) *exp = 0;
         return x;
     }
@@ -171,8 +171,8 @@ int ilogb(double x)
 {
     int e = 0;
     if (x == 0.0) return FP_ILOGB0;
-    if (__wasmicc_isnan(x)) return FP_ILOGBNAN;
-    if (__wasmicc_isinf(x)) return INT_MAX;
+    if (__wasmcc_isnan(x)) return FP_ILOGBNAN;
+    if (__wasmcc_isinf(x)) return INT_MAX;
     (void)frexp(x, &e);
     return e - 1;
 }
@@ -182,16 +182,16 @@ int ilogbl(long double x) { return ilogb((double)x); }
 double logb(double x)
 {
     if (x == 0.0) return -1.0 / __builtin_fabs(x);
-    if (!__wasmicc_isfinite(x)) return x * x;
+    if (!__wasmcc_isfinite(x)) return x * x;
     return (double)ilogb(x);
 }
-WASMICC_F_L_1(logb)
+WASMCC_F_L_1(logb)
 
 double modf(double x, double *iptr)
 {
     double t = __builtin_trunc(x);
     if (iptr != NULL) *iptr = t;
-    if (__wasmicc_isinf(x)) return __builtin_copysign(0.0, x);
+    if (__wasmcc_isinf(x)) return __builtin_copysign(0.0, x);
     return __builtin_copysign(x - t, x);
 }
 float modff(float x, float *iptr)
@@ -212,7 +212,7 @@ long double modfl(long double x, long double *iptr)
 double nextafter(double x, double y)
 {
     uint64_t u;
-    if (__wasmicc_isnan(x) || __wasmicc_isnan(y)) return x + y;
+    if (__wasmcc_isnan(x) || __wasmcc_isnan(y)) return x + y;
     if (x == y) return y;
     if (x == 0.0) return __builtin_copysign(bits_to_f64(1u), y);
     u = f64_to_bits(x);
@@ -220,13 +220,13 @@ double nextafter(double x, double y)
     else u--;
     return bits_to_f64(u);
 }
-WASMICC_F_L_2(nextafter)
+WASMCC_F_L_2(nextafter)
 double nexttoward(double x, long double y) { return nextafter(x, (double)y); }
 float nexttowardf(float x, long double y)
 {
     uint32_t u;
     float r;
-    if (__wasmicc_isnan(x) || __wasmicc_isnan((double)y)) return (float)(x + y);
+    if (__wasmcc_isnan(x) || __wasmcc_isnan((double)y)) return (float)(x + y);
     if ((double)x == (double)y) return (float)y;
     if (x == 0.0f) { u = 1u; memcpy(&r, &u, 4u); return __builtin_copysignf(r, (float)y); }
     memcpy(&u, &x, 4u);
@@ -245,7 +245,7 @@ double fmod(double x, double y)
     int ex = (int)((ux >> 52) & 0x7ffu), ey = (int)((uy >> 52) & 0x7ffu);
     uint64_t sx = ux & 0x8000000000000000ULL;
     uint64_t i;
-    if ((uy << 1) == 0u || __wasmicc_isnan(y) || ex == 0x7ff) return (x * y) / (x * y);
+    if ((uy << 1) == 0u || __wasmcc_isnan(y) || ex == 0x7ff) return (x * y) / (x * y);
     if ((ux << 1) <= (uy << 1)) {
         if ((ux << 1) == (uy << 1)) return 0.0 * x;
         return x;
@@ -273,14 +273,14 @@ double fmod(double x, double y)
     else { ux >>= -ex + 1; }
     return bits_to_f64(ux | sx);
 }
-WASMICC_F_L_2(fmod)
+WASMCC_F_L_2(fmod)
 
 double remquo(double x, double y, int *quo)
 {
     double ax = __builtin_fabs(x), ay = __builtin_fabs(y), r;
     int q = 0, k;
-    int neg_q = __wasmicc_signbit(x) != __wasmicc_signbit(y);
-    if (__wasmicc_isnan(x) || __wasmicc_isnan(y) || __wasmicc_isinf(x) || y == 0.0) {
+    int neg_q = __wasmcc_signbit(x) != __wasmcc_signbit(y);
+    if (__wasmcc_isnan(x) || __wasmcc_isnan(y) || __wasmcc_isinf(x) || y == 0.0) {
         if (quo != NULL) *quo = 0;
         return (x * y) / (x * y);
     }
@@ -291,13 +291,13 @@ double remquo(double x, double y, int *quo)
     }
     if (r > ay - r || (r == ay - r && (q & 1))) { r -= ay; q++; }
     if (quo != NULL) *quo = neg_q ? -(q & 7) : (q & 7);
-    return __wasmicc_signbit(x) ? -r : r;
+    return __wasmcc_signbit(x) ? -r : r;
 }
 float remquof(float x, float y, int *quo) { return (float)remquo((double)x, (double)y, quo); }
 long double remquol(long double x, long double y, int *quo) { return (long double)remquo((double)x, (double)y, quo); }
 
 double remainder(double x, double y) { return remquo(x, y, NULL); }
-WASMICC_F_L_2(remainder)
+WASMCC_F_L_2(remainder)
 
 double fma(double x, double y, double z) { return x * y + z; }
 float fmaf(float x, float y, float z) { return (float)((double)x * (double)y + (double)z); }
@@ -309,7 +309,7 @@ double cbrt(double x)
 {
     double ax = __builtin_fabs(x), y;
     int e = 0, i;
-    if (ax == 0.0 || !__wasmicc_isfinite(ax)) return x;
+    if (ax == 0.0 || !__wasmcc_isfinite(ax)) return x;
     y = frexp(ax, &e);
     while (e % 3 != 0) { y *= 2.0; e--; }
     ax = y;
@@ -317,20 +317,20 @@ double cbrt(double x)
     for (i = 0; i < 8; ++i) y = y - (y * y * y - ax) / (3.0 * y * y);
     return __builtin_copysign(ldexp(y, e / 3), x);
 }
-WASMICC_F_L_1(cbrt)
+WASMCC_F_L_1(cbrt)
 
 double hypot(double x, double y)
 {
     double ax = __builtin_fabs(x), ay = __builtin_fabs(y), hi, lo, r;
-    if (__wasmicc_isinf(ax) || __wasmicc_isinf(ay)) return 1.0 / 0.0;
-    if (__wasmicc_isnan(ax) || __wasmicc_isnan(ay)) return ax + ay;
+    if (__wasmcc_isinf(ax) || __wasmcc_isinf(ay)) return 1.0 / 0.0;
+    if (__wasmcc_isnan(ax) || __wasmcc_isnan(ay)) return ax + ay;
     hi = ax > ay ? ax : ay;
     lo = ax > ay ? ay : ax;
     if (hi == 0.0) return 0.0;
     r = lo / hi;
     return hi * __builtin_sqrt(1.0 + r * r);
 }
-WASMICC_F_L_2(hypot)
+WASMCC_F_L_2(hypot)
 
 /* ---------- Exponentials and logarithms ---------- */
 
@@ -353,31 +353,31 @@ static double expm1_small(double r)
 double exp(double x)
 {
     double k, r;
-    if (__wasmicc_isnan(x)) return x;
+    if (__wasmcc_isnan(x)) return x;
     if (x > 709.782712893384) return 1.0 / 0.0;
     if (x < -745.1332191019412) return 0.0;
     k = __builtin_rint(x * M_LOG2E);
     r = (x - k * LN2_HI) - k * LN2_LO;
     return ldexp(1.0 + expm1_small(r), (int)k);
 }
-WASMICC_F_L_1(exp)
+WASMCC_F_L_1(exp)
 
 double expm1(double x)
 {
     if (__builtin_fabs(x) < 0.34657359) return expm1_small(x);
     return exp(x) - 1.0;
 }
-WASMICC_F_L_1(expm1)
+WASMCC_F_L_1(expm1)
 
 double exp2(double x)
 {
     double k = __builtin_rint(x);
-    if (__wasmicc_isnan(x)) return x;
+    if (__wasmcc_isnan(x)) return x;
     if (x > 1024.0) return 1.0 / 0.0;
     if (x < -1080.0) return 0.0;
     return ldexp(exp((x - k) * M_LN2), (int)k);
 }
-WASMICC_F_L_1(exp2)
+WASMCC_F_L_1(exp2)
 
 /** log(1 + f) for f in [sqrt(1/2)-1, sqrt(2)-1] via atanh series. */
 static double log1p_core(double f)
@@ -395,20 +395,20 @@ double log(double x)
 {
     int k = 0;
     double m;
-    if (x < 0.0 || __wasmicc_isnan(x)) return (x - x) / (x - x);
+    if (x < 0.0 || __wasmcc_isnan(x)) return (x - x) / (x - x);
     if (x == 0.0) return -1.0 / 0.0;
-    if (__wasmicc_isinf(x)) return x;
+    if (__wasmcc_isinf(x)) return x;
     m = frexp(x, &k);
     if (m < M_SQRT1_2) { m *= 2.0; k--; }
     return log1p_core(m - 1.0) + (double)k * LN2_LO + (double)k * LN2_HI;
 }
-WASMICC_F_L_1(log)
+WASMCC_F_L_1(log)
 
 double log1p(double x)
 {
     if (x == -1.0) return -1.0 / 0.0;
-    if (x < -1.0 || __wasmicc_isnan(x)) return (x - x) / (x - x);
-    if (__wasmicc_isinf(x) || __builtin_fabs(x) < 1e-17) return x;
+    if (x < -1.0 || __wasmcc_isnan(x)) return (x - x) / (x - x);
+    if (__wasmcc_isinf(x) || __builtin_fabs(x) < 1e-17) return x;
     if (x > -0.29289 && x < 0.41421) return log1p_core(x);
     {
         double u = 1.0 + x;
@@ -416,19 +416,19 @@ double log1p(double x)
         return log(u) - ((u - 1.0) - x) / u;
     }
 }
-WASMICC_F_L_1(log1p)
+WASMCC_F_L_1(log1p)
 
 double log2(double x)
 {
     int k = 0;
     double m;
-    if (x <= 0.0 || !__wasmicc_isfinite(x)) return log(x);
+    if (x <= 0.0 || !__wasmcc_isfinite(x)) return log(x);
     m = frexp(x, &k);
     if (m == 0.5) return (double)(k - 1);
     if (m < M_SQRT1_2) { m *= 2.0; k--; }
     return log1p_core(m - 1.0) * M_LOG2E + (double)k;
 }
-WASMICC_F_L_1(log2)
+WASMCC_F_L_1(log2)
 
 double log10(double x)
 {
@@ -442,13 +442,13 @@ double log10(double x)
     }
     return r;
 }
-WASMICC_F_L_1(log10)
+WASMCC_F_L_1(log10)
 
 double pow(double x, double y)
 {
     double iy = __builtin_trunc(y);
     if (y == 0.0 || x == 1.0) return 1.0;
-    if (__wasmicc_isnan(x) || __wasmicc_isnan(y)) return x + y;
+    if (__wasmcc_isnan(x) || __wasmcc_isnan(y)) return x + y;
     if (iy == y && __builtin_fabs(y) <= 1024.0) {
         /* Integer exponent: binary powering (exact when the result is representable). */
         double base = x, r = 1.0;
@@ -456,12 +456,12 @@ double pow(double x, double y)
         while (n > 0) { if (n & 1) r *= base; base *= base; n >>= 1; }
         return y < 0.0 ? 1.0 / r : r;
     }
-    if (x == 0.0 || __wasmicc_isinf(x)) {
+    if (x == 0.0 || __wasmcc_isinf(x)) {
         const double r = (x == 0.0) == (y < 0.0) ? 1.0 / 0.0 : 0.0;
-        const int is_odd = iy == y && !__wasmicc_isinf(y) && __builtin_fabs(__builtin_trunc(iy * 0.5) * 2.0 - iy) == 1.0;
+        const int is_odd = iy == y && !__wasmcc_isinf(y) && __builtin_fabs(__builtin_trunc(iy * 0.5) * 2.0 - iy) == 1.0;
         return is_odd ? __builtin_copysign(r, x) : r;
     }
-    if (__wasmicc_isinf(y)) {
+    if (__wasmcc_isinf(y)) {
         double ax = __builtin_fabs(x);
         if (ax == 1.0) return 1.0;
         return ((ax > 1.0) == (y > 0.0)) ? 1.0 / 0.0 : 0.0;
@@ -484,7 +484,7 @@ double pow(double x, double y)
         return exp(yh) * (1.0 + yl);
     }
 }
-WASMICC_F_L_2(pow)
+WASMCC_F_L_2(pow)
 
 /* ---------- Trigonometry ---------- */
 
@@ -583,7 +583,7 @@ double sin(double x)
 {
     int q = 0;
     double r = 0.0;
-    if (!__wasmicc_isfinite(x)) return (x - x) / (x - x);
+    if (!__wasmcc_isfinite(x)) return (x - x) / (x - x);
     if (__builtin_fabs(x) < 0.785) return poly_sin(x);
     reduce_trig(x, &q, &r);
     switch (q) {
@@ -593,13 +593,13 @@ double sin(double x)
     default: return -poly_cos(r);
     }
 }
-WASMICC_F_L_1(sin)
+WASMCC_F_L_1(sin)
 
 double cos(double x)
 {
     int q = 0;
     double r = 0.0;
-    if (!__wasmicc_isfinite(x)) return (x - x) / (x - x);
+    if (!__wasmcc_isfinite(x)) return (x - x) / (x - x);
     if (__builtin_fabs(x) < 0.785) return poly_cos(x);
     reduce_trig(x, &q, &r);
     switch (q) {
@@ -609,18 +609,18 @@ double cos(double x)
     default: return poly_sin(r);
     }
 }
-WASMICC_F_L_1(cos)
+WASMCC_F_L_1(cos)
 
 double tan(double x)
 {
     int q = 0;
     double r = 0.0;
-    if (!__wasmicc_isfinite(x)) return (x - x) / (x - x);
+    if (!__wasmcc_isfinite(x)) return (x - x) / (x - x);
     if (__builtin_fabs(x) < 0.785) return poly_sin(x) / poly_cos(x);
     reduce_trig(x, &q, &r);
     return (q & 1) ? -poly_cos(r) / poly_sin(r) : poly_sin(r) / poly_cos(r);
 }
-WASMICC_F_L_1(tan)
+WASMCC_F_L_1(tan)
 
 static double atan_unit(double x)
 {
@@ -636,49 +636,49 @@ static double atan_unit(double x)
 double atan(double x)
 {
     double ax = __builtin_fabs(x), r;
-    if (__wasmicc_isnan(x)) return x;
+    if (__wasmcc_isnan(x)) return x;
     if (ax > 2.414213562373095) r = M_PI_2 - atan_unit(1.0 / ax);
     else if (ax > 0.414213562373095) r = M_PI_4 + atan_unit((ax - 1.0) / (ax + 1.0));
     else r = atan_unit(ax);
     return __builtin_copysign(r, x);
 }
-WASMICC_F_L_1(atan)
+WASMCC_F_L_1(atan)
 
 double atan2(double y, double x)
 {
-    if (__wasmicc_isnan(x) || __wasmicc_isnan(y)) return x + y;
+    if (__wasmcc_isnan(x) || __wasmcc_isnan(y)) return x + y;
     if (y == 0.0) {
-        if (__wasmicc_signbit(x)) return __builtin_copysign(M_PI, y);
+        if (__wasmcc_signbit(x)) return __builtin_copysign(M_PI, y);
         return y;
     }
     if (x == 0.0) return __builtin_copysign(M_PI_2, y);
-    if (__wasmicc_isinf(x)) {
-        if (__wasmicc_isinf(y)) return __builtin_copysign(x > 0.0 ? M_PI_4 : 3.0 * M_PI_4, y);
+    if (__wasmcc_isinf(x)) {
+        if (__wasmcc_isinf(y)) return __builtin_copysign(x > 0.0 ? M_PI_4 : 3.0 * M_PI_4, y);
         return x > 0.0 ? __builtin_copysign(0.0, y) : __builtin_copysign(M_PI, y);
     }
     if (x > 0.0) return atan(y / x);
     return y >= 0.0 ? atan(y / x) + M_PI : atan(y / x) - M_PI;
 }
-WASMICC_F_L_2(atan2)
+WASMCC_F_L_2(atan2)
 
 double asin(double x)
 {
     double ax = __builtin_fabs(x);
-    if (ax > 1.0 || __wasmicc_isnan(x)) return (x - x) / (x - x);
+    if (ax > 1.0 || __wasmcc_isnan(x)) return (x - x) / (x - x);
     if (ax == 1.0) return __builtin_copysign(M_PI_2, x);
     return atan(x / __builtin_sqrt((1.0 - x) * (1.0 + x)));
 }
-WASMICC_F_L_1(asin)
+WASMCC_F_L_1(asin)
 
 double acos(double x)
 {
     double ax = __builtin_fabs(x);
-    if (ax > 1.0 || __wasmicc_isnan(x)) return (x - x) / (x - x);
+    if (ax > 1.0 || __wasmcc_isnan(x)) return (x - x) / (x - x);
     if (x == 1.0) return 0.0;
     if (x == -1.0) return M_PI;
     return 2.0 * atan(__builtin_sqrt((1.0 - x) / (1.0 + x)));
 }
-WASMICC_F_L_1(acos)
+WASMCC_F_L_1(acos)
 
 /* ---------- Hyperbolic ---------- */
 
@@ -699,14 +699,14 @@ double sinh(double x)
     e = expm1(ax);
     return __builtin_copysign(0.5 * (e + e / (e + 1.0)), x);
 }
-WASMICC_F_L_1(sinh)
+WASMCC_F_L_1(sinh)
 
 double cosh(double x)
 {
     double ax = __builtin_fabs(x), e = exp(ax > 700.0 ? 0.5 * ax : ax);
     return ax > 700.0 ? 0.5 * e * e : 0.5 * (e + 1.0 / e);
 }
-WASMICC_F_L_1(cosh)
+WASMCC_F_L_1(cosh)
 
 double tanh(double x)
 {
@@ -715,41 +715,41 @@ double tanh(double x)
     e = expm1(2.0 * ax);
     return __builtin_copysign(e / (e + 2.0), x);
 }
-WASMICC_F_L_1(tanh)
+WASMCC_F_L_1(tanh)
 
 double asinh(double x)
 {
     double ax = __builtin_fabs(x), r;
-    if (!__wasmicc_isfinite(x)) return x;
+    if (!__wasmcc_isfinite(x)) return x;
     if (ax > 1e8) r = log(ax) + M_LN2;
     else r = log1p(ax + ax * ax / (1.0 + __builtin_sqrt(1.0 + ax * ax)));
     return __builtin_copysign(r, x);
 }
-WASMICC_F_L_1(asinh)
+WASMCC_F_L_1(asinh)
 
 double acosh(double x)
 {
-    if (x < 1.0 || __wasmicc_isnan(x)) return (x - x) / (x - x);
+    if (x < 1.0 || __wasmcc_isnan(x)) return (x - x) / (x - x);
     if (x > 1e8) return log(x) + M_LN2;
     return log1p((x - 1.0) + __builtin_sqrt((x - 1.0) * (x + 1.0)));
 }
-WASMICC_F_L_1(acosh)
+WASMCC_F_L_1(acosh)
 
 double atanh(double x)
 {
     double ax = __builtin_fabs(x);
-    if (ax > 1.0 || __wasmicc_isnan(x)) return (x - x) / (x - x);
+    if (ax > 1.0 || __wasmcc_isnan(x)) return (x - x) / (x - x);
     if (ax == 1.0) return __builtin_copysign(1.0 / 0.0, x);
     return __builtin_copysign(0.5 * log1p(2.0 * ax / (1.0 - ax)), x);
 }
-WASMICC_F_L_1(atanh)
+WASMCC_F_L_1(atanh)
 
 /* ---------- Error and gamma functions ---------- */
 
 double erf(double x)
 {
     double ax = __builtin_fabs(x);
-    if (__wasmicc_isnan(x) || x == 0.0) return x;
+    if (__wasmcc_isnan(x) || x == 0.0) return x;
     if (ax < 2.5) {
         /* Maclaurin series: erf x = 2/sqrt(pi) * sum (-1)^n x^(2n+1) / (n! (2n+1)) */
         double x2 = x * x, term = x, sum = 0.0;
@@ -764,13 +764,13 @@ double erf(double x)
     }
     return __builtin_copysign(1.0 - erfc(ax), x);
 }
-WASMICC_F_L_1(erf)
+WASMCC_F_L_1(erf)
 
 double erfc(double x)
 {
     double ax = __builtin_fabs(x), f;
     int k;
-    if (__wasmicc_isnan(x)) return x;
+    if (__wasmcc_isnan(x)) return x;
     if (x < 1.0) return 1.0 - erf(x);
     if (ax > 27.0) return 0.0;
     /* Continued fraction: erfc x = exp(-x^2)/sqrt(pi) * 1/(x + (1/2)/(x + 1/(x + (3/2)/(x + ...)))) */
@@ -778,7 +778,7 @@ double erfc(double x)
     for (k = 120; k >= 1; --k) f = ax + (0.5 * (double)k) / f;
     return exp(-ax * ax) / (f * 1.7724538509055160273);
 }
-WASMICC_F_L_1(erfc)
+WASMCC_F_L_1(erfc)
 
 /* Lanczos approximation (g = 7, n = 9). */
 static const double lanczos_c[9] = {
@@ -791,7 +791,7 @@ double tgamma(double x)
 {
     double a, t;
     int i;
-    if (__wasmicc_isnan(x)) return x;
+    if (__wasmcc_isnan(x)) return x;
     if (x == 0.0) return __builtin_copysign(1.0 / 0.0, x);
     if (x < 0.0 && __builtin_trunc(x) == x) return (x - x) / (x - x);
     if (x > 171.7) return 1.0 / 0.0;
@@ -808,16 +808,16 @@ double tgamma(double x)
     t = pow(t, 0.5 * (x + 0.5)) * exp(-0.5 * t); /* half of the power, which fits when the result does */
     return 2.5066282746310005024 * t * a * t;
 }
-WASMICC_F_L_1(tgamma)
+WASMCC_F_L_1(tgamma)
 
 double lgamma(double x)
 {
     double a, t;
     int i;
-    if (__wasmicc_isnan(x)) return x;
+    if (__wasmcc_isnan(x)) return x;
     if (x <= 0.0 && __builtin_trunc(x) == x) return 1.0 / 0.0;
     if (x == 1.0 || x == 2.0) return 0.0;
-    if (__wasmicc_isinf(x)) return x;
+    if (__wasmcc_isinf(x)) return x;
     if (__builtin_fabs(x) < 1e-17) return -log(__builtin_fabs(x));
     if (x < 0.5) return log(M_PI / __builtin_fabs(sin(M_PI * x))) - lgamma(1.0 - x);
     if (x < 15.0) return log(__builtin_fabs(tgamma(x)));
@@ -827,4 +827,4 @@ double lgamma(double x)
     for (i = 1; i < 9; ++i) a += lanczos_c[i] / (x + (double)i);
     return 0.91893853320467274178 + (x + 0.5) * log(t) - t + log(a);
 }
-WASMICC_F_L_1(lgamma)
+WASMCC_F_L_1(lgamma)

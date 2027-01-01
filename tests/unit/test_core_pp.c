@@ -55,23 +55,23 @@ static void dump_write(void *user_data, int is_error, const char *text, size_t l
 
 static void test_lexer_tables_and_splices(void)
 {
-    wasmicc_arena arena;
-    wasmicc_diag_list diags;
-    wasmicc_tok *toks = NULL;
+    wasmcc_arena arena;
+    wasmcc_diag_list diags;
+    wasmcc_tok *toks = NULL;
     size_t count;
     const char src[] =
         "/* block\ncomment */ int x = 1\\\n+ 2;\n"
         "a::b\n";
 
-    wasmicc_arena_init(&arena, 0u);
-    wasmicc_diag_init(&diags, &arena, 0u);
+    wasmcc_arena_init(&arena, 0u);
+    wasmcc_diag_init(&diags, &arena, 0u);
 
-    count = wasmicc_lex_buffer(
-        &arena, &diags, 1u, src, sizeof(src) - 1u, wasmicc_c_lex_tables(), &toks);
-    TEST_ASSERT(wasmicc_diag_error_count(&diags) == 0u);
+    count = wasmcc_lex_buffer(
+        &arena, &diags, 1u, src, sizeof(src) - 1u, wasmcc_c_lex_tables(), &toks);
+    TEST_ASSERT(wasmcc_diag_error_count(&diags) == 0u);
     TEST_ASSERT(count > 8u);
     /* 'int' is lexed as IDENT before PP keyword pass */
-    TEST_ASSERT(toks[0].kind == WASMICC_TOK_IDENT);
+    TEST_ASSERT(toks[0].kind == WASMCC_TOK_IDENT);
     TEST_ASSERT(strcmp(toks[0].text, "int") == 0);
     /* '::' must lex as two ':' punctuators in C mode (FR-PP-06) */
     TEST_ASSERT(strcmp(toks[6].text, ";") == 0);
@@ -80,18 +80,18 @@ static void test_lexer_tables_and_splices(void)
     TEST_ASSERT(strcmp(toks[9].text, ":") == 0);
     TEST_ASSERT(strcmp(toks[10].text, "b") == 0);
 
-    wasmicc_arena_destroy(&arena);
+    wasmcc_arena_destroy(&arena);
 }
 
 static void test_macros_and_dump(void)
 {
-    wasmicc_arena arena;
-    wasmicc_source_mgr src;
-    wasmicc_diag_list diags;
-    wasmicc_pp pp;
-    wasmicc_pp_opts opts;
-    wasmicc_file_id fid;
-    wasmicc_tok *toks = NULL;
+    wasmcc_arena arena;
+    wasmcc_source_mgr src;
+    wasmcc_diag_list diags;
+    wasmcc_pp pp;
+    wasmcc_pp_opts opts;
+    wasmcc_file_id fid;
+    wasmcc_tok *toks = NULL;
     size_t count = 0u;
     dump_buf out;
     const char code[] =
@@ -109,25 +109,25 @@ static void test_macros_and_dump(void)
         "int bad = 1;\n"
         "#endif\n";
 
-    wasmicc_arena_init(&arena, 0u);
-    wasmicc_source_init(&src, &arena, NULL);
-    wasmicc_diag_init(&diags, &arena, 0u);
+    wasmcc_arena_init(&arena, 0u);
+    wasmcc_source_init(&src, &arena, NULL);
+    wasmcc_diag_init(&diags, &arena, 0u);
 
     memset(&opts, 0, sizeof(opts));
-    opts.tables = wasmicc_c_lex_tables();
-    wasmicc_pp_init(&pp, &arena, &src, &diags, &opts);
+    opts.tables = wasmcc_c_lex_tables();
+    wasmcc_pp_init(&pp, &arena, &src, &diags, &opts);
 
-    fid = wasmicc_source_add_buffer(&src, "macros.c", code, sizeof(code) - 1u);
-    TEST_ASSERT(wasmicc_pp_process_file(&pp, fid, &toks, &count) == 1);
-    TEST_ASSERT(wasmicc_diag_error_count(&diags) == 0u);
+    fid = wasmcc_source_add_buffer(&src, "macros.c", code, sizeof(code) - 1u);
+    TEST_ASSERT(wasmcc_pp_process_file(&pp, fid, &toks, &count) == 1);
+    TEST_ASSERT(wasmcc_diag_error_count(&diags) == 0u);
 
-    /* First token 'int' must be classified as KEYWORD with WASMICC_CKW_INT */
-    TEST_ASSERT(toks[0].kind == WASMICC_TOK_KEYWORD);
-    TEST_ASSERT(toks[0].subkind == WASMICC_CKW_INT);
+    /* First token 'int' must be classified as KEYWORD with WASMCC_CKW_INT */
+    TEST_ASSERT(toks[0].kind == WASMCC_TOK_KEYWORD);
+    TEST_ASSERT(toks[0].subkind == WASMCC_CKW_INT);
 
     out.len = 0u;
     out.data[0] = '\0';
-    wasmicc_pp_dump(toks, count, dump_write, &out);
+    wasmcc_pp_dump(toks, count, dump_write, &out);
 
     TEST_ASSERT(strstr(out.data, "int myvar = ((1) + (2));") != NULL);
     TEST_ASSERT(strstr(out.data, "\"hello world\"") != NULL);
@@ -135,22 +135,22 @@ static void test_macros_and_dump(void)
     TEST_ASSERT(strstr(out.data, "call(\"%d\", 42)") != NULL);
     TEST_ASSERT(strstr(out.data, "bad") == NULL);
 
-    wasmicc_arena_destroy(&arena);
+    wasmcc_arena_destroy(&arena);
 }
 
 static void test_conditionals_and_predefined(void)
 {
-    wasmicc_arena arena;
-    wasmicc_source_mgr src;
-    wasmicc_diag_list diags;
-    wasmicc_pp pp;
-    wasmicc_pp_opts opts;
-    wasmicc_file_id fid;
-    wasmicc_tok *toks = NULL;
+    wasmcc_arena arena;
+    wasmcc_source_mgr src;
+    wasmcc_diag_list diags;
+    wasmcc_pp pp;
+    wasmcc_pp_opts opts;
+    wasmcc_file_id fid;
+    wasmcc_tok *toks = NULL;
     size_t count = 0u;
     dump_buf out;
     const char code[] =
-        "#if defined(__wasm32__) && WASMICC == 1 && (__SIZEOF_POINTER__ << 1) == 8\n"
+        "#if defined(__wasm32__) && WASMCC == 1 && (__SIZEOF_POINTER__ << 1) == 8\n"
         "int ok_wasm = 1;\n"
         "#else\n"
         "int ok_wasm = 0;\n"
@@ -164,27 +164,27 @@ static void test_conditionals_and_predefined(void)
         "const char *fname = __FILE__;\n"
         "#endif\n";
 
-    wasmicc_arena_init(&arena, 0u);
-    wasmicc_source_init(&src, &arena, NULL);
-    wasmicc_diag_init(&diags, &arena, 0u);
+    wasmcc_arena_init(&arena, 0u);
+    wasmcc_source_init(&src, &arena, NULL);
+    wasmcc_diag_init(&diags, &arena, 0u);
 
     memset(&opts, 0, sizeof(opts));
-    opts.tables = wasmicc_c_lex_tables();
-    wasmicc_pp_init(&pp, &arena, &src, &diags, &opts);
+    opts.tables = wasmcc_c_lex_tables();
+    wasmcc_pp_init(&pp, &arena, &src, &diags, &opts);
 
-    fid = wasmicc_source_add_buffer(&src, "cond.c", code, sizeof(code) - 1u);
-    TEST_ASSERT(wasmicc_pp_process_file(&pp, fid, &toks, &count) == 1);
+    fid = wasmcc_source_add_buffer(&src, "cond.c", code, sizeof(code) - 1u);
+    TEST_ASSERT(wasmcc_pp_process_file(&pp, fid, &toks, &count) == 1);
 
     out.len = 0u;
     out.data[0] = '\0';
-    wasmicc_pp_dump(toks, count, dump_write, &out);
+    wasmcc_pp_dump(toks, count, dump_write, &out);
 
     TEST_ASSERT(strstr(out.data, "int ok_wasm = 1;") != NULL);
     TEST_ASSERT(strstr(out.data, "skipped") == NULL);
     TEST_ASSERT(strstr(out.data, "int line_num = 11;") != NULL);
     TEST_ASSERT(strstr(out.data, "\"cond.c\"") != NULL);
 
-    wasmicc_arena_destroy(&arena);
+    wasmcc_arena_destroy(&arena);
 }
 
 static void test_includes_once_and_limits(void)
@@ -194,14 +194,14 @@ static void test_includes_once_and_limits(void)
         {"inc/loop.h", "#include \"loop.h\"\n"},
         {NULL, NULL}
     };
-    wasmicc_arena arena;
-    wasmicc_source_mgr src;
-    wasmicc_diag_list diags;
-    wasmicc_loader loader;
-    wasmicc_pp pp;
-    wasmicc_pp_opts opts;
-    wasmicc_file_id fid;
-    wasmicc_tok *toks = NULL;
+    wasmcc_arena arena;
+    wasmcc_source_mgr src;
+    wasmcc_diag_list diags;
+    wasmcc_loader loader;
+    wasmcc_pp pp;
+    wasmcc_pp_opts opts;
+    wasmcc_file_id fid;
+    wasmcc_tok *toks = NULL;
     size_t count = 0u;
     dump_buf out;
     const char main_code[] =
@@ -213,20 +213,20 @@ static void test_includes_once_and_limits(void)
     loader.read_file = vfs_read_file;
     loader.user_data = (void *)files;
 
-    wasmicc_arena_init(&arena, 0u);
-    wasmicc_source_init(&src, &arena, &loader);
-    wasmicc_diag_init(&diags, &arena, 0u);
+    wasmcc_arena_init(&arena, 0u);
+    wasmcc_source_init(&src, &arena, &loader);
+    wasmcc_diag_init(&diags, &arena, 0u);
 
     memset(&opts, 0, sizeof(opts));
-    opts.tables = wasmicc_c_lex_tables();
-    wasmicc_pp_init(&pp, &arena, &src, &diags, &opts);
+    opts.tables = wasmcc_c_lex_tables();
+    wasmcc_pp_init(&pp, &arena, &src, &diags, &opts);
 
-    fid = wasmicc_source_add_buffer(&src, "main.c", main_code, sizeof(main_code) - 1u);
-    TEST_ASSERT(wasmicc_pp_process_file(&pp, fid, &toks, &count) == 1);
+    fid = wasmcc_source_add_buffer(&src, "main.c", main_code, sizeof(main_code) - 1u);
+    TEST_ASSERT(wasmcc_pp_process_file(&pp, fid, &toks, &count) == 1);
 
     out.len = 0u;
     out.data[0] = '\0';
-    wasmicc_pp_dump(toks, count, dump_write, &out);
+    wasmcc_pp_dump(toks, count, dump_write, &out);
     TEST_ASSERT(strstr(out.data, "typedef unsigned int uint32_t;") != NULL);
     /* once.h must appear only once */
     {
@@ -234,19 +234,19 @@ static void test_includes_once_and_limits(void)
         TEST_ASSERT(first != NULL);
         TEST_ASSERT(strstr(first + 1, "int once_val = 7;") == NULL);
     }
-    wasmicc_arena_destroy(&arena);
+    wasmcc_arena_destroy(&arena);
 
     /* Test #include recursion limit (NFR-ROB-02) & #error */
-    wasmicc_arena_init(&arena, 0u);
-    wasmicc_source_init(&src, &arena, &loader);
-    wasmicc_diag_init(&diags, &arena, 0u);
-    wasmicc_pp_init(&pp, &arena, &src, &diags, &opts);
+    wasmcc_arena_init(&arena, 0u);
+    wasmcc_source_init(&src, &arena, &loader);
+    wasmcc_diag_init(&diags, &arena, 0u);
+    wasmcc_pp_init(&pp, &arena, &src, &diags, &opts);
 
-    fid = wasmicc_source_add_buffer(&src, "bad.c", "#include \"inc/loop.h\"\n#error stop\n", 35u);
-    TEST_ASSERT(wasmicc_pp_process_file(&pp, fid, &toks, &count) == 0);
-    TEST_ASSERT(wasmicc_diag_error_count(&diags) >= 2u);
+    fid = wasmcc_source_add_buffer(&src, "bad.c", "#include \"inc/loop.h\"\n#error stop\n", 35u);
+    TEST_ASSERT(wasmcc_pp_process_file(&pp, fid, &toks, &count) == 0);
+    TEST_ASSERT(wasmcc_diag_error_count(&diags) >= 2u);
 
-    wasmicc_arena_destroy(&arena);
+    wasmcc_arena_destroy(&arena);
 }
 
 static void test_c23_pp_and_std(void)
@@ -256,14 +256,14 @@ static void test_c23_pp_and_std(void)
         {"inc/empty.bin", ""},
         {NULL, NULL}
     };
-    wasmicc_arena arena;
-    wasmicc_source_mgr src;
-    wasmicc_diag_list diags;
-    wasmicc_loader loader;
-    wasmicc_pp pp;
-    wasmicc_pp_opts opts;
-    wasmicc_file_id fid;
-    wasmicc_tok *toks = NULL;
+    wasmcc_arena arena;
+    wasmcc_source_mgr src;
+    wasmcc_diag_list diags;
+    wasmcc_loader loader;
+    wasmcc_pp pp;
+    wasmcc_pp_opts opts;
+    wasmcc_file_id fid;
+    wasmcc_tok *toks = NULL;
     size_t count = 0u;
     dump_buf out;
     const char code[] =
@@ -290,20 +290,20 @@ static void test_c23_pp_and_std(void)
     loader.read_file = vfs_read_file;
     loader.user_data = (void *)files;
 
-    wasmicc_arena_init(&arena, 0u);
-    wasmicc_source_init(&src, &arena, &loader);
-    wasmicc_diag_init(&diags, &arena, 0u);
+    wasmcc_arena_init(&arena, 0u);
+    wasmcc_source_init(&src, &arena, &loader);
+    wasmcc_diag_init(&diags, &arena, 0u);
     memset(&opts, 0, sizeof(opts));
-    opts.tables = wasmicc_c_lex_tables();
+    opts.tables = wasmcc_c_lex_tables();
     opts.std_name = "c23";
-    wasmicc_pp_init(&pp, &arena, &src, &diags, &opts);
+    wasmcc_pp_init(&pp, &arena, &src, &diags, &opts);
 
-    fid = wasmicc_source_add_buffer(&src, "c23pp.c", code, sizeof(code) - 1u);
-    TEST_ASSERT(wasmicc_pp_process_file(&pp, fid, &toks, &count) == 1);
+    fid = wasmcc_source_add_buffer(&src, "c23pp.c", code, sizeof(code) - 1u);
+    TEST_ASSERT(wasmcc_pp_process_file(&pp, fid, &toks, &count) == 1);
 
     out.len = 0u;
     out.data[0] = '\0';
-    wasmicc_pp_dump(toks, count, dump_write, &out);
+    wasmcc_pp_dump(toks, count, dump_write, &out);
 
     TEST_ASSERT(strstr(out.data, "int has_inc = 1;") != NULL);
     TEST_ASSERT(strstr(out.data, "int has_emb = 1;") != NULL);
@@ -313,42 +313,42 @@ static void test_c23_pp_and_std(void)
     TEST_ASSERT(strstr(out.data, "42") != NULL);
     TEST_ASSERT(strstr(out.data, "202311L") != NULL);
 
-    wasmicc_arena_destroy(&arena);
+    wasmcc_arena_destroy(&arena);
 }
 
 static void test_raw_string_lexing(void)
 {
-    wasmicc_arena arena;
-    wasmicc_diag_list diags;
-    wasmicc_lex_tables raw_tbl;
-    wasmicc_tok *toks = NULL;
+    wasmcc_arena arena;
+    wasmcc_diag_list diags;
+    wasmcc_lex_tables raw_tbl;
+    wasmcc_tok *toks = NULL;
     size_t count;
     const char src[] =
         "const char *a = R\"(line1\\nline2)\";\n"
         "const char *b = R\"delim(x)\"y)delim\";\n"
         "const char *c = u8R\"tag(hi\nthere)tag\";\n";
 
-    wasmicc_arena_init(&arena, 0u);
-    wasmicc_diag_init(&diags, &arena, 0u);
+    wasmcc_arena_init(&arena, 0u);
+    wasmcc_diag_init(&diags, &arena, 0u);
 
     /* C tables (allow_raw_strings == 0) must NOT lex R"(...)" as a single raw string. */
-    count = wasmicc_lex_buffer(
-        &arena, &diags, 1u, "R\"(x)\"", 6u, wasmicc_c_lex_tables(), &toks);
+    count = wasmcc_lex_buffer(
+        &arena, &diags, 1u, "R\"(x)\"", 6u, wasmcc_c_lex_tables(), &toks);
     TEST_ASSERT(count >= 3u);
-    TEST_ASSERT(toks[0].kind == WASMICC_TOK_IDENT && strcmp(toks[0].text, "R") == 0);
-    TEST_ASSERT(toks[1].kind == WASMICC_TOK_STR_LIT && strcmp(toks[1].text, "\"(x)\"") == 0);
+    TEST_ASSERT(toks[0].kind == WASMCC_TOK_IDENT && strcmp(toks[0].text, "R") == 0);
+    TEST_ASSERT(toks[1].kind == WASMCC_TOK_STR_LIT && strcmp(toks[1].text, "\"(x)\"") == 0);
 
     /* With allow_raw_strings == 1, all raw string forms lex as single STR_LIT tokens. */
-    raw_tbl = *wasmicc_c_lex_tables();
+    raw_tbl = *wasmcc_c_lex_tables();
     raw_tbl.allow_raw_strings = 1;
-    count = wasmicc_lex_buffer(&arena, &diags, 2u, src, sizeof(src) - 1u, &raw_tbl, &toks);
-    TEST_ASSERT(wasmicc_diag_error_count(&diags) == 0u);
+    count = wasmcc_lex_buffer(&arena, &diags, 2u, src, sizeof(src) - 1u, &raw_tbl, &toks);
+    TEST_ASSERT(wasmcc_diag_error_count(&diags) == 0u);
     TEST_ASSERT(count >= 21u);
-    TEST_ASSERT(toks[5].kind == WASMICC_TOK_STR_LIT && strcmp(toks[5].text, "R\"(line1\\nline2)\"") == 0);
-    TEST_ASSERT(toks[12].kind == WASMICC_TOK_STR_LIT && strcmp(toks[12].text, "R\"delim(x)\"y)delim\"") == 0);
-    TEST_ASSERT(toks[19].kind == WASMICC_TOK_STR_LIT && strcmp(toks[19].text, "u8R\"tag(hi\nthere)tag\"") == 0);
+    TEST_ASSERT(toks[5].kind == WASMCC_TOK_STR_LIT && strcmp(toks[5].text, "R\"(line1\\nline2)\"") == 0);
+    TEST_ASSERT(toks[12].kind == WASMCC_TOK_STR_LIT && strcmp(toks[12].text, "R\"delim(x)\"y)delim\"") == 0);
+    TEST_ASSERT(toks[19].kind == WASMCC_TOK_STR_LIT && strcmp(toks[19].text, "u8R\"tag(hi\nthere)tag\"") == 0);
 
-    wasmicc_arena_destroy(&arena);
+    wasmcc_arena_destroy(&arena);
 }
 
 int main(void)
@@ -361,9 +361,9 @@ int main(void)
     test_raw_string_lexing();
 
     if (g_failures != 0) {
-        fprintf(stderr, "wasmicc_pp_tests: %d failure(s)\n", g_failures);
+        fprintf(stderr, "wasmcc_pp_tests: %d failure(s)\n", g_failures);
         return 1;
     }
-    printf("wasmicc_pp_tests: all CP 1.2 checks passed\n");
+    printf("wasmcc_pp_tests: all CP 1.2 checks passed\n");
     return 0;
 }

@@ -27,16 +27,16 @@ function sh(cmd, cwd) {
 
 /** Script run inside the consumer project: zero-option compile and run through the package. */
 const CONSUMER = `
-import { wasmiccCreateCompiler } from "wasmicc";
-import { wasmiccCreateHost, runMain } from "wasmicc/host";
+import { wasmccCreateCompiler } from "wasmcc";
+import { wasmccCreateHost, runMain } from "wasmcc/host";
 import fs from "node:fs";
 const [src, simd, cpp] = JSON.parse(process.argv[2]);
-const cc = await wasmiccCreateCompiler();
+const cc = await wasmccCreateCompiler();
 async function run(code, flags, compiler = cc, file = "/main.c") {
     const res = await compiler.compile({ files: { [file]: code }, args: [...flags, file, "-o", "/out.wasm"] });
     if (!res.ok) throw new Error(res.stderr);
     let out = "";
-    const host = wasmiccCreateHost({ onStdout: (t) => { out += t; } });
+    const host = wasmccCreateHost({ onStdout: (t) => { out += t; } });
     const { instance } = await WebAssembly.instantiate(res.wasm, host.importObject);
     host.bindMemory(instance.exports.memory);
     const rc = runMain(instance);
@@ -45,10 +45,10 @@ async function run(code, flags, compiler = cc, file = "/main.c") {
 const a = await run(src, []);
 fs.writeFileSync("hello.wasm", a.wasm);
 const b = await run(simd, ["-msimd128"]);
-const cxx = await wasmiccCreateCompiler({ language: "c++" });
+const cxx = await wasmccCreateCompiler({ language: "c++" });
 const c = await run(cpp, [], cxx, "/main.cpp");
 const same = await run(src, [], cxx);
-const refused = await wasmiccCreateCompiler({ language: "rust" }).then(() => "accepted", (e) => e.message);
+const refused = await wasmccCreateCompiler({ language: "rust" }).then(() => "accepted", (e) => e.message);
 const noCpp = await cc.compile({ files: { "/main.cpp": cpp }, args: ["/main.cpp", "-o", "/out.wasm"] });
 console.log(JSON.stringify({
     hello: a.out, helloRc: a.rc, simd: b.out, power: cc.hasPack("power"), cpp: c.out, refused, noCpp: noCpp.ok, noCppText: noCpp.stderr,
@@ -63,7 +63,7 @@ async function browserCheck(pkgDir, version) {
     }
     const { chromium } = await import(pathToFileURL(PLAYWRIGHT_ENTRY).href);
     // Serve the package under a CDN-style sub-path, as jsDelivr does.
-    const prefix = `/npm/wasmicc@${version}/`;
+    const prefix = `/npm/wasmcc@${version}/`;
     const server = http.createServer((req, res) => {
         const url = (req.url || "/").split("?")[0];
         if (url === "/") {
@@ -89,13 +89,13 @@ async function browserCheck(pkgDir, version) {
         const urls = [];
         page.on("request", (q) => urls.push(q.url()));
         const runIn = (language, file, src) => page.evaluate(async ({ base, src, language, file }) => {
-            const { wasmiccCreateCompiler } = await import(`${base}dist/wasmicc_embed.mjs`);
-            const { wasmiccCreateHost, runMain } = await import(`${base}dist/wasmicc_host.mjs`);
-            const cc = await wasmiccCreateCompiler(language ? { language } : {});
+            const { wasmccCreateCompiler } = await import(`${base}dist/wasmcc_embed.mjs`);
+            const { wasmccCreateHost, runMain } = await import(`${base}dist/wasmcc_host.mjs`);
+            const cc = await wasmccCreateCompiler(language ? { language } : {});
             const res = await cc.compile({ files: { [file]: src }, args: [file, "-o", "/out.wasm"] });
             if (!res.ok) return `compile error: ${res.stderr}`;
             let text = "";
-            const host = wasmiccCreateHost({ onStdout: (t) => { text += t; } });
+            const host = wasmccCreateHost({ onStdout: (t) => { text += t; } });
             const { instance } = await WebAssembly.instantiate(res.wasm, host.importObject);
             host.bindMemory(instance.exports.memory);
             runMain(instance);
@@ -103,7 +103,7 @@ async function browserCheck(pkgDir, version) {
         }, { base: `http://127.0.0.1:${port}${prefix}`, src, language, file });
         const out = await runIn(null, "/main.c", HELLO);
         if (out !== "hello 42\n") fail(`browser zero-option compile printed ${JSON.stringify(out)}`);
-        if (urls.some((u) => /wasmicc\+\+|stl-rt/.test(u))) fail("the C compiler loads files of the C++ compiler");
+        if (urls.some((u) => /wasmcc\+\+|stl-rt/.test(u))) fail("the C compiler loads files of the C++ compiler");
         console.log("  [npm] Chromium, CDN-style sub-path, zero options: PASSED");
         const cpp = await runIn("c++", "/main.cpp", HELLO_CPP);
         if (cpp !== "C++ 42\n") fail(`browser C++ compile printed ${JSON.stringify(cpp)}`);
@@ -133,15 +133,15 @@ export async function runNpmTests() {
     if (got.cpp !== "C++ 42\n" || String(got.cppPack) !== "false,true") fail(`language "c++": printed ${JSON.stringify(got.cpp)}, runtime pack ${got.cppPack}`);
     if (!got.sameC) fail("the C++ compiler gives a different result for a C file");
     if (!/language must be "c" or "c\+\+"/.test(got.refused)) fail(`an unknown language: ${got.refused}`);
-    if (got.noCpp || !got.noCppText.includes("wasmicc++")) fail(`a C++ file given to the C compiler: ${got.noCppText}`);
+    if (got.noCpp || !got.noCppText.includes("wasmcc++")) fail(`a C++ file given to the C compiler: ${got.noCppText}`);
     console.log("  [npm] Node, language option, C++ program: PASSED");
 
-    const runOut = sh("npx --no-install wasmicc-run hello.wasm", consumer);
-    if (runOut !== "hello 42\n") fail(`wasmicc-run printed ${JSON.stringify(runOut)}`);
-    console.log("  [npm] wasmicc-run bin: PASSED");
+    const runOut = sh("npx --no-install wasmcc-run hello.wasm", consumer);
+    if (runOut !== "hello 42\n") fail(`wasmcc-run printed ${JSON.stringify(runOut)}`);
+    console.log("  [npm] wasmcc-run bin: PASSED");
 
     await browserCheck(packageDir, version);
-    console.log(`[npm] wasmicc@${version}: ALL PASSED`);
+    console.log(`[npm] wasmcc@${version}: ALL PASSED`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.join(ROOT, "tests", "platform", "npm_tests.mjs")) {

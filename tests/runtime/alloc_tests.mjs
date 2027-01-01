@@ -120,24 +120,24 @@ const WRONG = {
 /** Counts of live blocks and bytes in a -g build. */
 const COUNTS = `
 #include <stdlib.h>
-size_t __wasmicc_heap_live_blocks(void);
-size_t __wasmicc_heap_live_bytes(void);
+size_t __wasmcc_heap_live_blocks(void);
+size_t __wasmcc_heap_live_bytes(void);
 int main(void) {
-    size_t blocks = __wasmicc_heap_live_blocks(), bytes = __wasmicc_heap_live_bytes();
+    size_t blocks = __wasmcc_heap_live_blocks(), bytes = __wasmcc_heap_live_bytes();
     char *a = malloc(30u), *b = aligned_alloc(256u, 64u), *c = realloc(NULL, 100u);
-    if (__wasmicc_heap_live_blocks() != blocks + 3u || __wasmicc_heap_live_bytes() < bytes + 194u) return 1;
+    if (__wasmcc_heap_live_blocks() != blocks + 3u || __wasmcc_heap_live_bytes() < bytes + 194u) return 1;
     c = realloc(c, 5000u);
-    if (__wasmicc_heap_live_blocks() != blocks + 3u || __wasmicc_heap_live_bytes() < bytes + 5094u) return 2;
+    if (__wasmcc_heap_live_blocks() != blocks + 3u || __wasmcc_heap_live_bytes() < bytes + 5094u) return 2;
     c = realloc(c, 10u);
     free(a);
     free(b);
     free(c);
-    return __wasmicc_heap_live_blocks() != blocks || __wasmicc_heap_live_bytes() != bytes ? 3 : 0;
+    return __wasmcc_heap_live_blocks() != blocks || __wasmcc_heap_live_bytes() != bytes ? 3 : 0;
 }
 `;
 
 /** Checks the allocator of the C library: contents, alignment, reuse, refused sizes, speed and the checks of -g. */
-export function runAllocTests({ WASMICC, OUT_DIR, fail }) {
+export function runAllocTests({ WASMCC, OUT_DIR, fail }) {
     const dir = path.join(OUT_DIR, "alloc");
     fs.mkdirSync(dir, { recursive: true });
     /* The packed library is a normal build; with -g its sources are compiled into the program instead. */
@@ -145,9 +145,9 @@ export function runAllocTests({ WASMICC, OUT_DIR, fail }) {
     const run = (name, code, args = []) => {
         const src = path.join(dir, `${name}.c`), out = path.join(dir, `${name}${args[0] ?? ""}.wasm`);
         fs.writeFileSync(src, code, "utf8");
-        const c = spawnSync(WASMICC, [...args, src, "--sysroot", path.resolve("build/dist/sysroot"), "-o", out], { encoding: "utf8" });
+        const c = spawnSync(WASMCC, [...args, src, "--sysroot", path.resolve("build/dist/sysroot"), "-o", out], { encoding: "utf8" });
         if (c.status !== 0) { fail(`${name}: compile failed:\n${c.stderr}`); return null; }
-        return spawnSync("node", ["--no-warnings", "platform/host_abi/wasmicc_run.mjs", out], { encoding: "utf8", timeout: 10000 });
+        return spawnSync("node", ["--no-warnings", "platform/host_abi/wasmcc_run.mjs", out], { encoding: "utf8", timeout: 10000 });
     };
     const expectEnd = (name, code, args) => {
         const r = run(name, code, args);

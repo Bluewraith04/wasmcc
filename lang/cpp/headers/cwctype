@@ -1,5 +1,5 @@
-#ifndef WASMICC_CPP_CWCTYPE
-#define WASMICC_CPP_CWCTYPE
+#ifndef WASMCC_CPP_CWCTYPE
+#define WASMCC_CPP_CWCTYPE
 #include <wctype.h>
 namespace std {
 using ::wint_t;

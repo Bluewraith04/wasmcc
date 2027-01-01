@@ -7,33 +7,33 @@
 #include <string.h>
 #include <wchar.h>
 
-#ifdef __WASMICC__
-#include <wasmicc.h>
-WASMICC_IMPORT("env", "wasmicc_write_fd")
+#ifdef __WASMCC__
+#include <wasmcc.h>
+WASMCC_IMPORT("env", "wasmcc_write_fd")
 #else
-__attribute__((import_module("env"), import_name("wasmicc_write_fd")))
+__attribute__((import_module("env"), import_name("wasmcc_write_fd")))
 #endif
-int32_t wasmicc_write_fd(int32_t fd, const uint8_t *buf, uint32_t len);
+int32_t wasmcc_write_fd(int32_t fd, const uint8_t *buf, uint32_t len);
 
 /* Reads up to len bytes of stdin from the host; returns the count, 0 at end of input. */
-#ifdef __WASMICC__
-WASMICC_IMPORT("env", "wasmicc_read_fd")
+#ifdef __WASMCC__
+WASMCC_IMPORT("env", "wasmcc_read_fd")
 #else
-__attribute__((import_module("env"), import_name("wasmicc_read_fd")))
+__attribute__((import_module("env"), import_name("wasmcc_read_fd")))
 #endif
-int32_t wasmicc_read_fd(int32_t fd, uint8_t *buf, uint32_t len);
+int32_t wasmcc_read_fd(int32_t fd, uint8_t *buf, uint32_t len);
 
 #define MAX_VFILES 16
 
-typedef struct wasmicc_vfile {
+typedef struct wasmcc_vfile {
     char name[64];
     uint8_t *data;
     size_t size;
     size_t cap;
     int used;
-} wasmicc_vfile;
+} wasmcc_vfile;
 
-struct _WASMICC_FILE {
+struct _WASMCC_FILE {
     int fd;        /* 0=stdin, 1=stdout, 2=stderr, >=3=vfile */
     int vfile_idx; /* -1 for std streams */
     int is_open;
@@ -50,16 +50,16 @@ struct _WASMICC_FILE {
     int unbuffered;
 };
 
-static wasmicc_vfile g_vfiles[MAX_VFILES];
+static wasmcc_vfile g_vfiles[MAX_VFILES];
 
 static FILE g_stdin_file  = { 0, -1, 1, 1, 0, 0, 0, 0, -1, 0u, {0}, 0u, 0, 1 };
 static FILE g_stdout_file = { 1, -1, 1, 0, 1, 0, 0, 0, -1, 0u, {0}, 0u, 1, 0 };
 static FILE g_stderr_file = { 2, -1, 1, 0, 1, 0, 0, 0, -1, 0u, {0}, 0u, 0, 1 };
 static FILE g_file_pool[FOPEN_MAX];
 
-FILE *__wasmicc_stdin(void) { return &g_stdin_file; }
-FILE *__wasmicc_stdout(void) { return &g_stdout_file; }
-FILE *__wasmicc_stderr(void) { return &g_stderr_file; }
+FILE *__wasmcc_stdin(void) { return &g_stdin_file; }
+FILE *__wasmcc_stdout(void) { return &g_stdout_file; }
+FILE *__wasmcc_stderr(void) { return &g_stderr_file; }
 
 static int find_vfile(const char *name)
 {
@@ -99,7 +99,7 @@ int fflush(FILE *stream)
         return 0;
     }
     if (stream->vfile_idx < 0 && stream->can_write && stream->buf_len > 0u) {
-        wasmicc_write_fd(stream->fd, stream->buf, (uint32_t)stream->buf_len);
+        wasmcc_write_fd(stream->fd, stream->buf, (uint32_t)stream->buf_len);
         stream->buf_len = 0u;
     }
     return 0;
@@ -216,7 +216,7 @@ size_t fread(void *ptr, size_t size, size_t nmemb, FILE *stream)
     size_t avail;
     size_t got = 0u;
     uint8_t *dst = (uint8_t *)ptr;
-    wasmicc_vfile *vf;
+    wasmcc_vfile *vf;
 
     if (stream == NULL || !stream->can_read || size == 0u || nmemb == 0u) return 0u;
     total = size * nmemb;
@@ -238,7 +238,7 @@ size_t fread(void *ptr, size_t size, size_t nmemb, FILE *stream)
                 continue;
             }
             fflush(stdout); /* show any prompt before waiting for input */
-            n = wasmicc_read_fd(stream->fd, stream->buf, (uint32_t)sizeof(stream->buf));
+            n = wasmcc_read_fd(stream->fd, stream->buf, (uint32_t)sizeof(stream->buf));
             if (n <= 0) {
                 stream->eof = 1;
                 break;
@@ -275,7 +275,7 @@ size_t fwrite(const void *ptr, size_t size, size_t nmemb, FILE *stream)
 
     if (stream->vfile_idx < 0) {
         if (stream->unbuffered) {
-            wasmicc_write_fd(stream->fd, src, (uint32_t)total);
+            wasmcc_write_fd(stream->fd, src, (uint32_t)total);
             return nmemb;
         }
         for (i = 0u; i < total; ++i) {
@@ -289,7 +289,7 @@ size_t fwrite(const void *ptr, size_t size, size_t nmemb, FILE *stream)
     }
 
     {
-        wasmicc_vfile *vf = &g_vfiles[stream->vfile_idx];
+        wasmcc_vfile *vf = &g_vfiles[stream->vfile_idx];
         size_t end_pos;
         if (stream->append) stream->pos = vf->size;
         end_pos = stream->pos + total;
@@ -315,7 +315,7 @@ size_t fwrite(const void *ptr, size_t size, size_t nmemb, FILE *stream)
 int fseek(FILE *stream, long offset, int whence)
 {
     long target;
-    wasmicc_vfile *vf;
+    wasmcc_vfile *vf;
     if (stream == NULL || stream->vfile_idx < 0) return -1;
     vf = &g_vfiles[stream->vfile_idx];
     if (whence == SEEK_SET) target = offset;
@@ -958,7 +958,7 @@ int vsnprintf(char *s, size_t n, const char *format, va_list ap)
     return vsnprintf_core(s, n, format, ap, 1);
 }
 
-int __wasmicc_vsnprintf_nofp(char *s, size_t n, const char *format, va_list ap)
+int __wasmcc_vsnprintf_nofp(char *s, size_t n, const char *format, va_list ap)
 {
     return vsnprintf_core(s, n, format, ap, 0);
 }

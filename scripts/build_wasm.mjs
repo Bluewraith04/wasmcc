@@ -4,7 +4,7 @@ import zlib from "node:zlib";
 import { spawnSync } from "node:child_process";
 
 const ROOT = process.cwd();
-const OUT_WASM = path.join(ROOT, "build", "wasmicc.wasm");
+const OUT_WASM = path.join(ROOT, "build", "wasmcc.wasm");
 const FEATURES = "mvp,sign-extension,saturating-float-to-int,bulk-memory,mutable-global";
 const WASM_OPT_FLAGS = [
     "-Oz",
@@ -53,7 +53,7 @@ export function buildWasmCompiler() {
         "--target=wasm32-freestanding",
         "-mcpu=mvp+sign_ext+bulk_memory+mutable_globals+nontrapping_fptoint",
         "-std=c99",
-        "-DWASMICC_LIBC_EMBEDDED=1",
+        "-DWASMCC_LIBC_EMBEDDED=1",
         "-Oz",
         "-fno-sanitize=undefined",
         "-nostdlib",
@@ -94,7 +94,7 @@ export function buildWasmCompiler() {
 }
 
 export function buildWasmCppCompiler() {
-    const outCpp = path.join(ROOT, "build", "wasmicc++.wasm");
+    const outCpp = path.join(ROOT, "build", "wasmcc++.wasm");
     fs.mkdirSync(path.dirname(outCpp), { recursive: true });
     const sources = [
         ...collectCFiles(path.join(ROOT, "core")),
@@ -108,9 +108,9 @@ export function buildWasmCppCompiler() {
         "--target=wasm32-freestanding",
         "-mcpu=mvp+sign_ext+bulk_memory+mutable_globals+nontrapping_fptoint",
         "-std=c99",
-        "-DWASMICC_LIBC_EMBEDDED=1",
+        "-DWASMCC_LIBC_EMBEDDED=1",
         "-Oz",
-        "-DWASMICC_WITH_CPP=1",
+        "-DWASMCC_WITH_CPP=1",
         "-fno-sanitize=undefined",
         "-nostdlib",
         "-Wl,--no-entry",
@@ -135,7 +135,7 @@ export function buildWasmCppCompiler() {
     const usedWasmOpt = runWasmOpt(outCpp);
     const val = spawnSync("wasm-tools", ["validate", `--features=${FEATURES}`, outCpp], { encoding: "utf8" });
     if (val.status !== 0) {
-        throw new Error(`wasm-tools validate wasmicc++.wasm failed:\n${val.stderr}`);
+        throw new Error(`wasm-tools validate wasmcc++.wasm failed:\n${val.stderr}`);
     }
     const rawBytes = fs.readFileSync(outCpp);
     const gzBytes = zlib.gzipSync(rawBytes, { level: 9 });

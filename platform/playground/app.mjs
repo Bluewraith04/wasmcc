@@ -1,25 +1,26 @@
-// The wasmicc playground.
+// The wasmcc playground.
 //
-// This file is also the worked example of using wasmicc in a web page. The parts that use wasmicc
-// are marked "wasmicc:"; everything else is the editor and the page.
+// This file is also the worked example of using wasmcc in a web page. The parts that use wasmcc
+// are marked "wasmcc:"; everything else is the editor and the page.
 //
-//   1. Create the compiler once:          wasmiccCreateCompiler({ language })
+//   1. Create the compiler once:          wasmccCreateCompiler({ language })
 //   2. Compile the project on every Run:  compiler.compile({ files, args })
-//   3. Run the result:                    runner.worker.mjs: wasmiccCreateHost() + runMain(), then
+//   3. Run the result:                    runner.worker.mjs: wasmccCreateHost() + runMain(), then
 //                                         startFrameLoop() for programs that draw with sys_on_frame()
 //
 // All URLs are relative to this file, so the site works at a domain root or under a sub-path
-// (for example https://<user>.github.io/wasmicc/playground/).
-import { exportStandaloneHtml, wasmiccCreateCompiler } from "../wasmicc/wasmicc_embed.mjs";
-import { wasmiccAttachInput, wasmiccCreateAudio } from "../wasmicc/wasmicc_host.mjs";
-import { wasmicc_vfs } from "./vfs.mjs";
+// (for example https://<user>.github.io/wasmcc/playground/).
+import "./old_name.mjs"; // first: the settings below may come from the old name
+import { exportStandaloneHtml, wasmccCreateCompiler } from "../wasmcc/wasmcc_embed.mjs";
+import { wasmccAttachInput, wasmccCreateAudio } from "../wasmcc/wasmcc_host.mjs";
+import { wasmcc_vfs } from "./vfs.mjs";
 import { createEditor } from "./editor.mjs";
 import { createFilesUi, downloadBlob } from "./files.mjs";
 import { renderMemoryView } from "./memview.mjs";
 import { isSource, projectLanguage, STARTERS } from "./languages.mjs";
 
 const $ = (id) => document.getElementById(id);
-const SETTINGS_KEY = "wasmicc-playground";
+const SETTINGS_KEY = "wasmcc-playground";
 
 // ---------------------------------------------------------------------------------------------
 // Settings kept between visits (the files themselves are kept by the vfs).
@@ -33,7 +34,7 @@ if (settings.layout === "side") settings.layout = ""; // was the default; now th
 const saveSettings = () => { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* storage blocked */ } };
 
 // C and C++ each have a project of their own. settings holds the open one's values; the other's wait in settings.saved.
-const FOLDERS = { "c": "wasmicc_project", "c++": "wasmicc_project_cpp" };
+const FOLDERS = { "c": "wasmcc_project", "c++": "wasmcc_project_cpp" };
 const newProject = (lang) => ({ flags: STARTERS[lang].flags, name: "My project", active: "", tabs: [], folders: [], collapsed: [], pristine: "" });
 
 /** A short hash of the project files, to tell whether the user changed the project. */
@@ -44,20 +45,20 @@ function filesHash(files) {
     return (h >>> 0).toString(16);
 }
 
-const vfs = new wasmicc_vfs();
+const vfs = new wasmcc_vfs();
 const currentFiles = () => Object.fromEntries(vfs.listFiles().map((f) => [f, vfs.readFile(f)]));
 const isDirty = () => vfs.listFiles().length > 0 && filesHash(currentFiles()) !== settings.pristine;
 
 // ---------------------------------------------------------------------------------------------
-// wasmicc: the compilers. Each is created when a project first needs it and reused for every compile.
-// language "c" loads wasmicc.wasm; "c++" loads wasmicc++.wasm, which is larger and also compiles C. Both
-// and packs/manifest.json come from next to wasmicc_embed.mjs (here ../wasmicc/).
+// wasmcc: the compilers. Each is created when a project first needs it and reused for every compile.
+// language "c" loads wasmcc.wasm; "c++" loads wasmcc++.wasm, which is larger and also compiles C. Both
+// and packs/manifest.json come from next to wasmcc_embed.mjs (here ../wasmcc/).
 // useWorker compiles in a Web Worker, so a large file does not freeze the page.
 
 const compilers = new Map(); // language -> promise of the compiler
 function compilerFor(language) {
     if (!compilers.has(language)) {
-        const loading = wasmiccCreateCompiler({ language, useWorker: true });
+        const loading = wasmccCreateCompiler({ language, useWorker: true });
         compilers.set(language, loading);
         loading.catch(() => compilers.delete(language)); // the next Run tries again
     }
@@ -84,7 +85,7 @@ const currentLanguage = () => (settings.lang === "c++" ? "c++" : projectLanguage
 
 /** Compiles every C and C++ file of the project; returns the compiler's result plus the time taken. */
 async function compileProject() {
-    const failed = (message) => ({ ok: false, wasm: null, ms: 0, diags: [], stderr: `wasmicc: error: ${message}\n` });
+    const failed = (message) => ({ ok: false, wasm: null, ms: 0, diags: [], stderr: `wasmcc: error: ${message}\n` });
     const language = currentLanguage();
     let compiler;
     try {
@@ -92,14 +93,14 @@ async function compileProject() {
     } catch (err) {
         return failed(`the compiler could not be loaded: ${err.message}`);
     }
-    // wasmicc: the compiler reads files from this map instead of the disk. Paths are absolute;
+    // wasmcc: the compiler reads files from this map instead of the disk. Paths are absolute;
     // the project lives under /project so that #include "util.h" finds its neighbours.
     const files = vfs.toVirtualFilesMap("/project");
     const sources = vfs.listFiles().filter(isSource).map((f) => `/project/${f}`);
     if (!sources.length) return failed("the project has no .c or .cpp files");
     const args = [...projectFlags(), "-I", "/project", ...sources, "-o", "/out.wasm"];
     const t0 = performance.now();
-    // wasmicc: compile() returns { ok, rc, wasm, diags, stderr }. If a source includes a power
+    // wasmcc: compile() returns { ok, rc, wasm, diags, stderr }. If a source includes a power
     // pack header (wasm_simd.h, wasm_gpu.h, webgpu.h) the pack is fetched first, once.
     try {
         return { ...(await compiler.compile({ files, args })), ms: performance.now() - t0 };
@@ -123,14 +124,14 @@ async function runProgram(wasmBytes, out) {
     sound?.close();
     const mod = await WebAssembly.compile(wasmBytes);
     const imports = new Set(WebAssembly.Module.imports(mod).map((i) => i.module));
-    const draws = imports.has("wasmicc_gfx") || imports.has("wasmicc_gpu") || imports.has("wasmicc_webgpu");
+    const draws = imports.has("wasmcc_gfx") || imports.has("wasmcc_gpu") || imports.has("wasmcc_webgpu");
     const wantMemory = hasDebug(projectFlags());
     showTab("canvas", draws);
     showTab("memory", wantMemory);
 
     const worker = new Worker(new URL("./runner.worker.mjs", import.meta.url), { type: "module" });
-    // wasmicc: only a page can play sound, so the worker sends it here.
-    const player = wasmiccCreateAudio({ onPlayed: (frames) => worker.postMessage({ type: "played", frames }) });
+    // wasmcc: only a page can play sound, so the worker sends it here.
+    const player = wasmccCreateAudio({ onPlayed: (frames) => worker.postMessage({ type: "played", frames }) });
     sound = player;
     let canvas = null, offscreen = null, detachInput = () => {};
     let size = [320, 240];
@@ -146,8 +147,8 @@ async function runProgram(wasmBytes, out) {
         selectTab("canvas");
         if (focusInput) canvas.focus({ preventScroll: true });
         offscreen = canvas.transferControlToOffscreen();
-        // wasmicc: wasmiccAttachInput only needs these two functions, so input can be posted to the worker.
-        detachInput = wasmiccAttachInput(canvas, {
+        // wasmcc: wasmccAttachInput only needs these two functions, so input can be posted to the worker.
+        detachInput = wasmccAttachInput(canvas, {
             pushEvent: (...args) => worker.postMessage({ type: "input", args }),
             setGamepads: (pads) => worker.postMessage({ type: "gamepads", pads }),
         }, { size: () => size });
@@ -194,7 +195,7 @@ async function runProgram(wasmBytes, out) {
             else if (data.type === "trap") finish({ ...data, status: null, trap: data.message });
         };
         worker.onerror = (e) => finish({ status: null, trap: e.message || "the runner failed to start" });
-        // wasmicc: the program reads stdin through the host's stdin callback (in the worker).
+        // wasmcc: the program reads stdin through the host's stdin callback (in the worker).
         worker.postMessage({ type: "run", wasm: wasmBytes, stdinUrl, runId, wantMemory, canvas: offscreen },
             offscreen ? [offscreen] : []);
     });
@@ -330,7 +331,7 @@ function showDiagnostics(diags) {
         }
         return li;
     }));
-    // wasmicc: each diagnostic has file, line, col, severity, message and (often) fix.
+    // wasmcc: each diagnostic has file, line, col, severity, message and (often) fix.
     const byFile = {}, worst = {};
     for (const d of lastDiags) {
         if (!d.file) continue;
@@ -568,7 +569,7 @@ const SWITCHES = {
     "opt-simd": { on: (flags) => flags.filter((f) => /^-m(no-)?simd128$/.test(f)).pop() === "-msimd128", mine: (f) => /^-m(no-)?simd128$/.test(f), flag: "-msimd128" },
 };
 function isTrapv(f) { return f === "-ftrapv" || f === "-fsanitize=signed-integer-overflow"; }
-const C_STANDARDS = ["c99", "c11", "c17"]; // C++ has no choice: wasmicc++ always compiles C++17
+const C_STANDARDS = ["c99", "c11", "c17"]; // C++ has no choice: wasmcc++ always compiles C++17
 
 function setFlags(flags) {
     settings.flags = flags;
@@ -610,8 +611,8 @@ async function exportHtml() {
         if (lastDiags.length) { selectTab("diags"); setView("output"); }
         return;
     }
-    // wasmicc: exportStandaloneHtml supports these groups of imports.
-    const known = new Set(["env", "wasmicc_gfx", "wasmicc_input", "wasmicc_audio", "wasmicc_sys"]);
+    // wasmcc: exportStandaloneHtml supports these groups of imports.
+    const known = new Set(["env", "wasmcc_gfx", "wasmcc_input", "wasmcc_audio", "wasmcc_sys"]);
     const other = WebAssembly.Module.imports(await WebAssembly.compile(res.wasm)).find((i) => !known.has(i.module));
     if (other) { toast(`This program cannot be exported: one HTML file has no support for ${other.module}.`); return; }
     downloadBlob(`${files.fileName()}.html`, exportStandaloneHtml({ title: settings.name, wasmBytes: res.wasm }), "text/html");
@@ -751,7 +752,7 @@ async function boot() {
             await vfs.open(FOLDERS["c++"]);
             for (const [path, text] of Object.entries(old)) await vfs.writeFile(path, text);
             // The old copy goes only when the new one is on the disk.
-            const copy = new wasmicc_vfs();
+            const copy = new wasmcc_vfs();
             await copy.init(FOLDERS["c++"]);
             if (Object.entries(old).every(([path, text]) => copy.readFile(path) === text)) {
                 await vfs.open(FOLDERS.c);

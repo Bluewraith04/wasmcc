@@ -1,7 +1,7 @@
-#ifndef WASMICC_CPP_LIST
-#define WASMICC_CPP_LIST
-#include <__wasmicc_element_iterator>
-#include <__wasmicc_links>
+#ifndef WASMCC_CPP_LIST
+#define WASMCC_CPP_LIST
+#include <__wasmcc_element_iterator>
+#include <__wasmcc_links>
 #include <cstddef>
 #include <initializer_list>
 #include <iterator>
@@ -9,7 +9,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace __wasmicc {
+namespace __wasmcc {
 struct list_link {
     list_link *prev;
     list_link *next;
@@ -53,8 +53,8 @@ namespace std {
 template <typename T, typename A = allocator<T>>
 class list {
     using memory = allocator_traits<A>;
-    using link = __wasmicc::list_link;
-    using node = __wasmicc::list_node<T>;
+    using link = __wasmcc::list_link;
+    using node = __wasmcc::list_node<T>;
     using nodes = typename memory::template rebind_traits<node>;
     using node_allocator = typename nodes::allocator_type;
 public:
@@ -66,8 +66,8 @@ public:
     using const_reference = const T &;
     using pointer = typename memory::pointer;
     using const_pointer = typename memory::const_pointer;
-    using iterator = __wasmicc::list_iterator<T>;
-    using const_iterator = __wasmicc::list_iterator<const T>;
+    using iterator = __wasmcc::list_iterator<T>;
+    using const_iterator = __wasmcc::list_iterator<const T>;
     using reverse_iterator = std::reverse_iterator<iterator>;
     using const_reverse_iterator = std::reverse_iterator<const_iterator>;
 
@@ -164,7 +164,7 @@ public:
     explicit list(const A &a) : my_(node_allocator(a)) {}
     explicit list(size_type n, const A &a = A()) : my_(node_allocator(a)) { resize(n); }
     list(size_type n, const T &value, const A &a = A()) : my_(node_allocator(a)) { insert(cend(), n, value); }
-    template <typename It, typename = __wasmicc::need_iterator<It>>
+    template <typename It, typename = __wasmcc::need_iterator<It>>
     list(It first, It last, const A &a = A()) : my_(node_allocator(a)) { insert(cend(), first, last); }
     list(const list &other) : my_(nodes::select_on_container_copy_construction(other.alloc())) {
         insert(cend(), other.begin(), other.end());
@@ -210,7 +210,7 @@ public:
         if (n > 0) insert(cend(), n, value);
         else erase(to, cend());
     }
-    template <typename It, typename = __wasmicc::need_iterator<It>>
+    template <typename It, typename = __wasmcc::need_iterator<It>>
     void assign(It first, It last) {
         iterator to = begin();
         for (; first != last && to != end(); ++first, (void)++to) *to = *first;
@@ -280,7 +280,7 @@ public:
         for (; n > 0; --n) put_new(at.link(), value);
         return iterator(before->next);
     }
-    template <typename It, typename = __wasmicc::need_iterator<It>>
+    template <typename It, typename = __wasmcc::need_iterator<It>>
     iterator insert(const_iterator at, It first, It last) {
         link *const before = at.link()->prev;
         for (; first != last; ++first) put_new(at.link(), *first);
@@ -381,7 +381,7 @@ public:
         auto before = by_value(less);
         const size_type n = other.my_.size;
         link *const rest = other.open();
-        close(__wasmicc::merge_links(open(), rest, before));
+        close(__wasmcc::merge_links(open(), rest, before));
         my_.size += n;
         other.my_.reset();
     }
@@ -391,7 +391,7 @@ public:
     template <typename Less>
     void sort(Less less) {
         auto before = by_value(less);
-        close(__wasmicc::sort_links(open(), my_.size, before));
+        close(__wasmcc::sort_links(open(), my_.size, before));
     }
     void reverse() noexcept {
         link *at = &my_.end;
@@ -404,7 +404,7 @@ public:
     }
 };
 
-template <typename It, typename A = allocator<typename iterator_traits<It>::value_type>, typename = __wasmicc::need_iterator<It>>
+template <typename It, typename A = allocator<typename iterator_traits<It>::value_type>, typename = __wasmcc::need_iterator<It>>
 list(It, It, A = A()) -> list<typename iterator_traits<It>::value_type, A>;
 
 /* ---------- Comparison ---------- */

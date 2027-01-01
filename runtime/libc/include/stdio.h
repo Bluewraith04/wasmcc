@@ -1,5 +1,5 @@
-#ifndef _WASMICC_STDIO_H
-#define _WASMICC_STDIO_H
+#ifndef _WASMCC_STDIO_H
+#define _WASMCC_STDIO_H
 
 #include <stdarg.h>
 #include <stddef.h>
@@ -19,16 +19,16 @@ extern "C" {
 #define FILENAME_MAX 256
 #define FOPEN_MAX 32
 
-typedef struct _WASMICC_FILE FILE;
+typedef struct _WASMCC_FILE FILE;
 typedef long fpos_t;
 
-extern FILE *__wasmicc_stdin(void);
-extern FILE *__wasmicc_stdout(void);
-extern FILE *__wasmicc_stderr(void);
+extern FILE *__wasmcc_stdin(void);
+extern FILE *__wasmcc_stdout(void);
+extern FILE *__wasmcc_stderr(void);
 
-#define stdin  (__wasmicc_stdin())
-#define stdout (__wasmicc_stdout())
-#define stderr (__wasmicc_stderr())
+#define stdin  (__wasmcc_stdin())
+#define stdout (__wasmcc_stdout())
+#define stderr (__wasmcc_stderr())
 
 FILE *fopen(const char *filename, const char *mode);
 FILE *freopen(const char *filename, const char *mode, FILE *stream);
@@ -69,7 +69,7 @@ int vprintf(const char *format, va_list ap);
 int vfprintf(FILE *stream, const char *format, va_list ap);
 int vsprintf(char *s, const char *format, va_list ap);
 int vsnprintf(char *s, size_t n, const char *format, va_list ap);
-int __wasmicc_vsnprintf_nofp(char *s, size_t n, const char *format, va_list ap);
+int __wasmcc_vsnprintf_nofp(char *s, size_t n, const char *format, va_list ap);
 
 int scanf(const char *format, ...);
 int fscanf(FILE *stream, const char *format, ...);
@@ -90,4 +90,4 @@ void perror(const char *s);
 #ifdef __cplusplus
 #include <cstdio>
 #endif
-#endif /* _WASMICC_STDIO_H */
+#endif /* _WASMCC_STDIO_H */

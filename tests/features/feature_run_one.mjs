@@ -3,17 +3,17 @@
 import fs from "node:fs";
 import path from "node:path";
 import { WASI } from "node:wasi";
-import { wasmiccCreateHost, runMain } from "../../platform/host_abi/wasmicc_host.mjs";
+import { wasmccCreateHost, runMain } from "../../platform/host_abi/wasmcc_host.mjs";
 
 const [mode, wasmPath, dir] = process.argv.slice(2);
 const stdinPath = path.join(dir, "stdin.txt");
 const hasStdin = fs.existsSync(stdinPath);
 
-/** Runs a wasmicc-built module on the wasmicc host. */
+/** Runs a wasmcc-built module on the wasmcc host. */
 async function runOurs() {
     let out = "";
     const stdin = hasStdin ? fs.readFileSync(stdinPath, "utf8") : "";
-    const host = wasmiccCreateHost({ stdin, onStdout: (t) => { out += t; }, onStderr: () => {} });
+    const host = wasmccCreateHost({ stdin, onStdout: (t) => { out += t; }, onStderr: () => {} });
     try {
         const { instance } = await WebAssembly.instantiate(fs.readFileSync(wasmPath), host.importObject);
         if (instance.exports.memory) host.bindMemory(instance.exports.memory);

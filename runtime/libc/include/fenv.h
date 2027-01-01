@@ -1,5 +1,5 @@
-#ifndef _WASMICC_FENV_H
-#define _WASMICC_FENV_H
+#ifndef _WASMCC_FENV_H
+#define _WASMCC_FENV_H
 
 #ifdef __cplusplus
 extern "C" {
@@ -38,4 +38,4 @@ int feupdateenv(const fenv_t *envp);
 #ifdef __cplusplus
 }
 #endif
-#endif /* _WASMICC_FENV_H */
+#endif /* _WASMCC_FENV_H */

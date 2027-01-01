@@ -1,5 +1,5 @@
-#ifndef WASMICC_CPP_ITERATOR
-#define WASMICC_CPP_ITERATOR
+#ifndef WASMCC_CPP_ITERATOR
+#define WASMCC_CPP_ITERATOR
 #include <cstddef>
 #include <initializer_list>
 #include <iosfwd>
@@ -24,7 +24,7 @@ struct iterator {
 
 }
 
-namespace __wasmicc {
+namespace __wasmcc {
 /* The five member types of an iterator, or none if one of them is missing. */
 template <typename It, typename = void>
 struct iterator_types {};
@@ -41,7 +41,7 @@ struct iterator_types<It, std::void_t<typename It::iterator_category, typename I
 
 namespace std {
 template <typename Iter>
-struct iterator_traits : __wasmicc::iterator_types<Iter> {};
+struct iterator_traits : __wasmcc::iterator_types<Iter> {};
 
 template <typename T>
 struct iterator_traits<T *> {
@@ -267,7 +267,7 @@ insert_iterator<Container> inserter(Container &c, typename Container::iterator a
 
 /* ---------- Steps ---------- */
 
-namespace __wasmicc {
+namespace __wasmcc {
 template <typename Diff, typename It>
 constexpr Diff count_steps(It from, It to, std::random_access_iterator_tag) { return to - from; }
 template <typename Diff, typename It>
@@ -292,7 +292,7 @@ constexpr void advance(It &it, Distance distance) {
 }
 template <typename It>
 constexpr typename iterator_traits<It>::difference_type distance(It from, It to) {
-    return __wasmicc::count_steps<typename iterator_traits<It>::difference_type>(
+    return __wasmcc::count_steps<typename iterator_traits<It>::difference_type>(
         from, to, typename iterator_traits<It>::iterator_category());
 }
 template <typename It>

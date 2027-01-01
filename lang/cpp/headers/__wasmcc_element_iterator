@@ -1,10 +1,10 @@
-#ifndef WASMICC_CPP_ELEMENT_ITERATOR
-#define WASMICC_CPP_ELEMENT_ITERATOR
+#ifndef WASMCC_CPP_ELEMENT_ITERATOR
+#define WASMCC_CPP_ELEMENT_ITERATOR
 #include <cstddef>
 #include <iterator>
 #include <type_traits>
 
-namespace __wasmicc {
+namespace __wasmcc {
 /* Iterator over elements of type T that lie next to each other in a container of type Owner. */
 template <typename T, typename Owner>
 class element_iterator {

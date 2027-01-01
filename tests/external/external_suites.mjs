@@ -1,5 +1,5 @@
-// Finds the tests of the public suites (GCC, libc++) that apply to wasmicc, from each suite's own annotations.
-// A test that does not apply gets a `skip` reason; nothing is skipped because wasmicc fails it.
+// Finds the tests of the public suites (GCC, libc++) that apply to wasmcc, from each suite's own annotations.
+// A test that does not apply gets a `skip` reason; nothing is skipped because wasmcc fails it.
 import fs from "node:fs";
 import path from "node:path";
 import { ROOT } from "../../scripts/paths.mjs";

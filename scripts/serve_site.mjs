@@ -1,5 +1,5 @@
 // Serves build/site under a sub-path, the way GitHub Pages serves a project site.
-// Usage: node scripts/serve_site.mjs [port] [--base=/wasmicc/] [--build]
+// Usage: node scripts/serve_site.mjs [port] [--base=/wasmcc/] [--build]
 import fs from "node:fs";
 import path from "node:path";
 import http from "node:http";
@@ -20,7 +20,7 @@ const MIME = {
 };
 
 /** Starts a static server for build/site at base; resolves to { server, port, url }. */
-export function startSiteServer({ port = 0, base = "/wasmicc/" } = {}) {
+export function startSiteServer({ port = 0, base = "/wasmcc/" } = {}) {
     const prefix = base.endsWith("/") ? base : base + "/";
     const server = http.createServer((req, res) => {
         const url = decodeURIComponent((req.url || "/").split("?")[0]);
@@ -55,7 +55,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
         process.exit(1);
     }
     const port = Number(args.find((a) => /^\d+$/.test(a)) || 8080);
-    const base = (args.find((a) => a.startsWith("--base=")) || "--base=/wasmicc/").slice(7);
+    const base = (args.find((a) => a.startsWith("--base=")) || "--base=/wasmcc/").slice(7);
     const { url } = await startSiteServer({ port, base });
-    console.log(`wasmicc site: ${url} (playground: ${url}playground/)`);
+    console.log(`wasmcc site: ${url} (playground: ${url}playground/)`);
 }

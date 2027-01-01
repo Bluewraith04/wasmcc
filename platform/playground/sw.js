@@ -2,30 +2,30 @@
 // All URLs are relative to this file, so the site works under any sub-path.
 // Requests go to the network first and fall back to the cache, so an online visit always gets the
 // current compiler, and an offline visit gets the last one seen.
-const CACHE = "wasmicc-playground-v7";
+const CACHE = "wasmcc-playground-v7";
 const HERE = new URL("./", self.location.href);
-const WASMICC = new URL("../wasmicc/", HERE);
+const WASMCC = new URL("../wasmcc/", HERE);
 const rel = (p, base = HERE) => new URL(p, base).href;
 
 // Cached on install: the page, the compiler and the packs every C program needs.
 const CORE = [
-    "./", "index.html", "app.mjs", "editor.mjs", "files.mjs", "zip.mjs", "languages.mjs", "memview.mjs", "debuginfo.mjs", "vfs.mjs",
+    "./", "index.html", "app.mjs", "editor.mjs", "files.mjs", "zip.mjs", "languages.mjs", "memview.mjs", "debuginfo.mjs", "vfs.mjs", "old_name.mjs",
     "runner.worker.mjs", "vendor/codemirror.mjs",
     "playground.css", "manifest.webmanifest", "../assets/site.css", "../assets/theme.js", "../assets/highlight.mjs", "../assets/favicon.svg",
     "../assets/fonts/inter-latin.woff2", "../assets/fonts/inter-latin-italic.woff2",
     "../assets/fonts/jetbrains-mono-latin.woff2", "../assets/fonts/jetbrains-mono-latin-italic.woff2",
-    "../wasmicc/wasmicc_embed.mjs", "../wasmicc/wasmicc_host.mjs", "../wasmicc/wasmicc.wasm", "../wasmicc/packs/manifest.json",
+    "../wasmcc/wasmcc_embed.mjs", "../wasmcc/wasmcc_host.mjs", "../wasmcc/wasmcc.wasm", "../wasmcc/packs/manifest.json",
 ].map((p) => rel(p));
 // Added by "Save for offline use": the C++ compiler, the GPU hosts and every pack.
-const EXTRA = ["../wasmicc/wasmicc++.wasm", "../wasmicc/wasmicc_gpu.mjs", "../wasmicc/wasmicc_webgpu.mjs"].map((p) => rel(p));
+const EXTRA = ["../wasmcc/wasmcc++.wasm", "../wasmcc/wasmcc_gpu.mjs", "../wasmcc/wasmcc_webgpu.mjs"].map((p) => rel(p));
 
 async function packUrls(all) {
-    const resp = await fetch(rel("packs/manifest.json", WASMICC));
+    const resp = await fetch(rel("packs/manifest.json", WASMCC));
     if (!resp.ok) throw new Error(`manifest: HTTP ${resp.status}`);
     const manifest = await resp.json();
     return Object.values(manifest.packs || {})
         .filter((p) => all || (p.tier !== "on-demand" && !p.cppOnly))
-        .map((p) => rel(p.url, WASMICC));
+        .map((p) => rel(p.url, WASMCC));
 }
 
 async function cacheUrls(urls) {

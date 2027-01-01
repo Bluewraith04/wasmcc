@@ -1,5 +1,5 @@
-#ifndef _WASMICC_LOCALE_H
-#define _WASMICC_LOCALE_H
+#ifndef _WASMCC_LOCALE_H
+#define _WASMCC_LOCALE_H
 
 #include <stddef.h>
 
@@ -42,4 +42,4 @@ struct lconv *localeconv(void);
 #ifdef __cplusplus
 }
 #endif
-#endif /* _WASMICC_LOCALE_H */
+#endif /* _WASMCC_LOCALE_H */

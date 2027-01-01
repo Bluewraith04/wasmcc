@@ -1,7 +1,7 @@
-#ifndef WASMICC_SIMD_H
-#define WASMICC_SIMD_H
+#ifndef WASMCC_SIMD_H
+#define WASMCC_SIMD_H
 
-#if defined(__clang__) && !defined(__WASMICC__)
+#if defined(__clang__) && !defined(__WASMCC__)
 #include_next <wasm_simd128.h>
 #else
 
@@ -14,57 +14,57 @@
 
 typedef __v128_t v128_t;
 
-#define __WS_U(op, a) __wasmicc_simd_u(op, a)
-#define __WS_U32(op, a) __wasmicc_simd_u_i32(op, a)
-#define __WS_B(op, a, b) __wasmicc_simd_b(op, a, b)
-#define __WS_T(op, a, b, c) __wasmicc_simd_t(op, a, b, c)
+#define __WS_U(op, a) __wasmcc_simd_u(op, a)
+#define __WS_U32(op, a) __wasmcc_simd_u_i32(op, a)
+#define __WS_B(op, a, b) __wasmcc_simd_b(op, a, b)
+#define __WS_T(op, a, b, c) __wasmcc_simd_t(op, a, b, c)
 
-#define wasm_v128_load(m) __wasmicc_simd_load(0x00, 4, m)
-#define wasm_v128_store(m, a) __wasmicc_simd_store(0x0b, 4, m, a)
-#define wasm_i16x8_load8x8(m) __wasmicc_simd_load(0x01, 3, m)
-#define wasm_u16x8_load8x8(m) __wasmicc_simd_load(0x02, 3, m)
-#define wasm_i32x4_load16x4(m) __wasmicc_simd_load(0x03, 3, m)
-#define wasm_u32x4_load16x4(m) __wasmicc_simd_load(0x04, 3, m)
-#define wasm_i64x2_load32x2(m) __wasmicc_simd_load(0x05, 3, m)
-#define wasm_u64x2_load32x2(m) __wasmicc_simd_load(0x06, 3, m)
-#define wasm_v128_load8x8_s(m) __wasmicc_simd_load(0x01, 3, m)
-#define wasm_v128_load8x8_u(m) __wasmicc_simd_load(0x02, 3, m)
-#define wasm_v128_load16x4_s(m) __wasmicc_simd_load(0x03, 3, m)
-#define wasm_v128_load16x4_u(m) __wasmicc_simd_load(0x04, 3, m)
-#define wasm_v128_load32x2_s(m) __wasmicc_simd_load(0x05, 3, m)
-#define wasm_v128_load32x2_u(m) __wasmicc_simd_load(0x06, 3, m)
-#define wasm_v128_load8_splat(m) __wasmicc_simd_load(0x07, 0, m)
-#define wasm_v128_load16_splat(m) __wasmicc_simd_load(0x08, 1, m)
-#define wasm_v128_load32_splat(m) __wasmicc_simd_load(0x09, 2, m)
-#define wasm_v128_load64_splat(m) __wasmicc_simd_load(0x0a, 3, m)
-#define wasm_v128_load32_zero(m) __wasmicc_simd_load(0x5c, 2, m)
-#define wasm_v128_load64_zero(m) __wasmicc_simd_load(0x5d, 3, m)
+#define wasm_v128_load(m) __wasmcc_simd_load(0x00, 4, m)
+#define wasm_v128_store(m, a) __wasmcc_simd_store(0x0b, 4, m, a)
+#define wasm_i16x8_load8x8(m) __wasmcc_simd_load(0x01, 3, m)
+#define wasm_u16x8_load8x8(m) __wasmcc_simd_load(0x02, 3, m)
+#define wasm_i32x4_load16x4(m) __wasmcc_simd_load(0x03, 3, m)
+#define wasm_u32x4_load16x4(m) __wasmcc_simd_load(0x04, 3, m)
+#define wasm_i64x2_load32x2(m) __wasmcc_simd_load(0x05, 3, m)
+#define wasm_u64x2_load32x2(m) __wasmcc_simd_load(0x06, 3, m)
+#define wasm_v128_load8x8_s(m) __wasmcc_simd_load(0x01, 3, m)
+#define wasm_v128_load8x8_u(m) __wasmcc_simd_load(0x02, 3, m)
+#define wasm_v128_load16x4_s(m) __wasmcc_simd_load(0x03, 3, m)
+#define wasm_v128_load16x4_u(m) __wasmcc_simd_load(0x04, 3, m)
+#define wasm_v128_load32x2_s(m) __wasmcc_simd_load(0x05, 3, m)
+#define wasm_v128_load32x2_u(m) __wasmcc_simd_load(0x06, 3, m)
+#define wasm_v128_load8_splat(m) __wasmcc_simd_load(0x07, 0, m)
+#define wasm_v128_load16_splat(m) __wasmcc_simd_load(0x08, 1, m)
+#define wasm_v128_load32_splat(m) __wasmcc_simd_load(0x09, 2, m)
+#define wasm_v128_load64_splat(m) __wasmcc_simd_load(0x0a, 3, m)
+#define wasm_v128_load32_zero(m) __wasmcc_simd_load(0x5c, 2, m)
+#define wasm_v128_load64_zero(m) __wasmcc_simd_load(0x5d, 3, m)
 
-#define wasm_v128_load8_lane(m, v, lane) __wasmicc_simd_load_lane(0x54, 0, m, v, lane)
-#define wasm_v128_load16_lane(m, v, lane) __wasmicc_simd_load_lane(0x55, 1, m, v, lane)
-#define wasm_v128_load32_lane(m, v, lane) __wasmicc_simd_load_lane(0x56, 2, m, v, lane)
-#define wasm_v128_load64_lane(m, v, lane) __wasmicc_simd_load_lane(0x57, 3, m, v, lane)
-#define wasm_v128_store8_lane(m, v, lane) __wasmicc_simd_store_lane(0x58, 0, m, v, lane)
-#define wasm_v128_store16_lane(m, v, lane) __wasmicc_simd_store_lane(0x59, 1, m, v, lane)
-#define wasm_v128_store32_lane(m, v, lane) __wasmicc_simd_store_lane(0x5a, 2, m, v, lane)
-#define wasm_v128_store64_lane(m, v, lane) __wasmicc_simd_store_lane(0x5b, 3, m, v, lane)
+#define wasm_v128_load8_lane(m, v, lane) __wasmcc_simd_load_lane(0x54, 0, m, v, lane)
+#define wasm_v128_load16_lane(m, v, lane) __wasmcc_simd_load_lane(0x55, 1, m, v, lane)
+#define wasm_v128_load32_lane(m, v, lane) __wasmcc_simd_load_lane(0x56, 2, m, v, lane)
+#define wasm_v128_load64_lane(m, v, lane) __wasmcc_simd_load_lane(0x57, 3, m, v, lane)
+#define wasm_v128_store8_lane(m, v, lane) __wasmcc_simd_store_lane(0x58, 0, m, v, lane)
+#define wasm_v128_store16_lane(m, v, lane) __wasmcc_simd_store_lane(0x59, 1, m, v, lane)
+#define wasm_v128_store32_lane(m, v, lane) __wasmcc_simd_store_lane(0x5a, 2, m, v, lane)
+#define wasm_v128_store64_lane(m, v, lane) __wasmcc_simd_store_lane(0x5b, 3, m, v, lane)
 
 #define wasm_i8x16_const(a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15) \
-    __wasmicc_simd_const((a0)&255,(a1)&255,(a2)&255,(a3)&255,(a4)&255,(a5)&255,(a6)&255,(a7)&255, \
+    __wasmcc_simd_const((a0)&255,(a1)&255,(a2)&255,(a3)&255,(a4)&255,(a5)&255,(a6)&255,(a7)&255, \
                          (a8)&255,(a9)&255,(a10)&255,(a11)&255,(a12)&255,(a13)&255,(a14)&255,(a15)&255)
 #define wasm_u8x16_const(a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15) wasm_i8x16_const(a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15)
 #define wasm_i16x8_const(a0,a1,a2,a3,a4,a5,a6,a7) \
-    __wasmicc_simd_const((a0)&255,((a0)>>8)&255,(a1)&255,((a1)>>8)&255,(a2)&255,((a2)>>8)&255,(a3)&255,((a3)>>8)&255, \
+    __wasmcc_simd_const((a0)&255,((a0)>>8)&255,(a1)&255,((a1)>>8)&255,(a2)&255,((a2)>>8)&255,(a3)&255,((a3)>>8)&255, \
                          (a4)&255,((a4)>>8)&255,(a5)&255,((a5)>>8)&255,(a6)&255,((a6)>>8)&255,(a7)&255,((a7)>>8)&255)
 #define wasm_u16x8_const(a0,a1,a2,a3,a4,a5,a6,a7) wasm_i16x8_const(a0,a1,a2,a3,a4,a5,a6,a7)
 #define wasm_i32x4_const(a0,a1,a2,a3) \
-    __wasmicc_simd_const((a0)&255,((a0)>>8)&255,((a0)>>16)&255,((a0)>>24)&255, \
+    __wasmcc_simd_const((a0)&255,((a0)>>8)&255,((a0)>>16)&255,((a0)>>24)&255, \
                          (a1)&255,((a1)>>8)&255,((a1)>>16)&255,((a1)>>24)&255, \
                          (a2)&255,((a2)>>8)&255,((a2)>>16)&255,((a2)>>24)&255, \
                          (a3)&255,((a3)>>8)&255,((a3)>>16)&255,((a3)>>24)&255)
 #define wasm_u32x4_const(a0,a1,a2,a3) wasm_i32x4_const(a0,a1,a2,a3)
 #define wasm_i64x2_const(a0,a1) \
-    __wasmicc_simd_const((a0)&255,((a0)>>8)&255,((a0)>>16)&255,((a0)>>24)&255, \
+    __wasmcc_simd_const((a0)&255,((a0)>>8)&255,((a0)>>16)&255,((a0)>>24)&255, \
                          (((uint64_t)(a0))>>32)&255,(((uint64_t)(a0))>>40)&255,(((uint64_t)(a0))>>48)&255,(((uint64_t)(a0))>>56)&255, \
                          (a1)&255,((a1)>>8)&255,((a1)>>16)&255,((a1)>>24)&255, \
                          (((uint64_t)(a1))>>32)&255,(((uint64_t)(a1))>>40)&255,(((uint64_t)(a1))>>48)&255,(((uint64_t)(a1))>>56)&255)
@@ -78,38 +78,38 @@ typedef __v128_t v128_t;
 #define wasm_i64x2_const_splat(v) wasm_i64x2_const(v,v)
 #define wasm_u64x2_const_splat(v) wasm_i64x2_const_splat(v)
 
-static inline v128_t wasm_i8x16_splat(int8_t __a) { return __wasmicc_simd_splat_i32(0x0f, (int32_t)__a); }
-static inline v128_t wasm_u8x16_splat(uint8_t __a) { return __wasmicc_simd_splat_i32(0x0f, (int32_t)__a); }
-static inline v128_t wasm_i16x8_splat(int16_t __a) { return __wasmicc_simd_splat_i32(0x10, (int32_t)__a); }
-static inline v128_t wasm_u16x8_splat(uint16_t __a) { return __wasmicc_simd_splat_i32(0x10, (int32_t)__a); }
-static inline v128_t wasm_i32x4_splat(int32_t __a) { return __wasmicc_simd_splat_i32(0x11, __a); }
-static inline v128_t wasm_u32x4_splat(uint32_t __a) { return __wasmicc_simd_splat_i32(0x11, (int32_t)__a); }
-static inline v128_t wasm_i64x2_splat(int64_t __a) { return __wasmicc_simd_splat_i64(0x12, __a); }
-static inline v128_t wasm_u64x2_splat(uint64_t __a) { return __wasmicc_simd_splat_i64(0x12, (int64_t)__a); }
-static inline v128_t wasm_f32x4_splat(float __a) { return __wasmicc_simd_splat_f32(0x13, __a); }
-static inline v128_t wasm_f64x2_splat(double __a) { return __wasmicc_simd_splat_f64(0x14, __a); }
+static inline v128_t wasm_i8x16_splat(int8_t __a) { return __wasmcc_simd_splat_i32(0x0f, (int32_t)__a); }
+static inline v128_t wasm_u8x16_splat(uint8_t __a) { return __wasmcc_simd_splat_i32(0x0f, (int32_t)__a); }
+static inline v128_t wasm_i16x8_splat(int16_t __a) { return __wasmcc_simd_splat_i32(0x10, (int32_t)__a); }
+static inline v128_t wasm_u16x8_splat(uint16_t __a) { return __wasmcc_simd_splat_i32(0x10, (int32_t)__a); }
+static inline v128_t wasm_i32x4_splat(int32_t __a) { return __wasmcc_simd_splat_i32(0x11, __a); }
+static inline v128_t wasm_u32x4_splat(uint32_t __a) { return __wasmcc_simd_splat_i32(0x11, (int32_t)__a); }
+static inline v128_t wasm_i64x2_splat(int64_t __a) { return __wasmcc_simd_splat_i64(0x12, __a); }
+static inline v128_t wasm_u64x2_splat(uint64_t __a) { return __wasmcc_simd_splat_i64(0x12, (int64_t)__a); }
+static inline v128_t wasm_f32x4_splat(float __a) { return __wasmcc_simd_splat_f32(0x13, __a); }
+static inline v128_t wasm_f64x2_splat(double __a) { return __wasmcc_simd_splat_f64(0x14, __a); }
 
-#define wasm_i8x16_extract_lane(v, lane) ((int8_t)__wasmicc_simd_extract_i32(0x15, v, lane))
-#define wasm_u8x16_extract_lane(v, lane) ((uint8_t)__wasmicc_simd_extract_i32(0x16, v, lane))
-#define wasm_i16x8_extract_lane(v, lane) ((int16_t)__wasmicc_simd_extract_i32(0x18, v, lane))
-#define wasm_u16x8_extract_lane(v, lane) ((uint16_t)__wasmicc_simd_extract_i32(0x19, v, lane))
-#define wasm_i32x4_extract_lane(v, lane) ((int32_t)__wasmicc_simd_extract_i32(0x1b, v, lane))
-#define wasm_u32x4_extract_lane(v, lane) ((uint32_t)__wasmicc_simd_extract_i32(0x1b, v, lane))
-#define wasm_i64x2_extract_lane(v, lane) ((int64_t)__wasmicc_simd_extract_i64(0x1d, v, lane))
-#define wasm_u64x2_extract_lane(v, lane) ((uint64_t)__wasmicc_simd_extract_i64(0x1d, v, lane))
-#define wasm_f32x4_extract_lane(v, lane) __wasmicc_simd_extract_f32(0x1f, v, lane)
-#define wasm_f64x2_extract_lane(v, lane) __wasmicc_simd_extract_f64(0x21, v, lane)
+#define wasm_i8x16_extract_lane(v, lane) ((int8_t)__wasmcc_simd_extract_i32(0x15, v, lane))
+#define wasm_u8x16_extract_lane(v, lane) ((uint8_t)__wasmcc_simd_extract_i32(0x16, v, lane))
+#define wasm_i16x8_extract_lane(v, lane) ((int16_t)__wasmcc_simd_extract_i32(0x18, v, lane))
+#define wasm_u16x8_extract_lane(v, lane) ((uint16_t)__wasmcc_simd_extract_i32(0x19, v, lane))
+#define wasm_i32x4_extract_lane(v, lane) ((int32_t)__wasmcc_simd_extract_i32(0x1b, v, lane))
+#define wasm_u32x4_extract_lane(v, lane) ((uint32_t)__wasmcc_simd_extract_i32(0x1b, v, lane))
+#define wasm_i64x2_extract_lane(v, lane) ((int64_t)__wasmcc_simd_extract_i64(0x1d, v, lane))
+#define wasm_u64x2_extract_lane(v, lane) ((uint64_t)__wasmcc_simd_extract_i64(0x1d, v, lane))
+#define wasm_f32x4_extract_lane(v, lane) __wasmcc_simd_extract_f32(0x1f, v, lane)
+#define wasm_f64x2_extract_lane(v, lane) __wasmcc_simd_extract_f64(0x21, v, lane)
 
-#define wasm_i8x16_replace_lane(v, lane, x) __wasmicc_simd_replace_i32(0x17, v, lane, (int32_t)(x))
-#define wasm_u8x16_replace_lane(v, lane, x) __wasmicc_simd_replace_i32(0x17, v, lane, (int32_t)(x))
-#define wasm_i16x8_replace_lane(v, lane, x) __wasmicc_simd_replace_i32(0x1a, v, lane, (int32_t)(x))
-#define wasm_u16x8_replace_lane(v, lane, x) __wasmicc_simd_replace_i32(0x1a, v, lane, (int32_t)(x))
-#define wasm_i32x4_replace_lane(v, lane, x) __wasmicc_simd_replace_i32(0x1c, v, lane, (int32_t)(x))
-#define wasm_u32x4_replace_lane(v, lane, x) __wasmicc_simd_replace_i32(0x1c, v, lane, (int32_t)(x))
-#define wasm_i64x2_replace_lane(v, lane, x) __wasmicc_simd_replace_i64(0x1e, v, lane, (int64_t)(x))
-#define wasm_u64x2_replace_lane(v, lane, x) __wasmicc_simd_replace_i64(0x1e, v, lane, (int64_t)(x))
-#define wasm_f32x4_replace_lane(v, lane, x) __wasmicc_simd_replace_f32(0x20, v, lane, (float)(x))
-#define wasm_f64x2_replace_lane(v, lane, x) __wasmicc_simd_replace_f64(0x22, v, lane, (double)(x))
+#define wasm_i8x16_replace_lane(v, lane, x) __wasmcc_simd_replace_i32(0x17, v, lane, (int32_t)(x))
+#define wasm_u8x16_replace_lane(v, lane, x) __wasmcc_simd_replace_i32(0x17, v, lane, (int32_t)(x))
+#define wasm_i16x8_replace_lane(v, lane, x) __wasmcc_simd_replace_i32(0x1a, v, lane, (int32_t)(x))
+#define wasm_u16x8_replace_lane(v, lane, x) __wasmcc_simd_replace_i32(0x1a, v, lane, (int32_t)(x))
+#define wasm_i32x4_replace_lane(v, lane, x) __wasmcc_simd_replace_i32(0x1c, v, lane, (int32_t)(x))
+#define wasm_u32x4_replace_lane(v, lane, x) __wasmcc_simd_replace_i32(0x1c, v, lane, (int32_t)(x))
+#define wasm_i64x2_replace_lane(v, lane, x) __wasmcc_simd_replace_i64(0x1e, v, lane, (int64_t)(x))
+#define wasm_u64x2_replace_lane(v, lane, x) __wasmcc_simd_replace_i64(0x1e, v, lane, (int64_t)(x))
+#define wasm_f32x4_replace_lane(v, lane, x) __wasmcc_simd_replace_f32(0x20, v, lane, (float)(x))
+#define wasm_f64x2_replace_lane(v, lane, x) __wasmcc_simd_replace_f64(0x22, v, lane, (double)(x))
 
 static inline v128_t wasm_f32x4_make(float __a, float __b, float __c, float __d) {
     v128_t __v = wasm_f32x4_splat(__a);
@@ -137,19 +137,19 @@ static inline v128_t wasm_i64x2_make(int64_t __a, int64_t __b) {
 #define wasm_u64x2_make(a,b) wasm_i64x2_make((int64_t)(a),(int64_t)(b))
 
 #define wasm_i8x16_shuffle(a,b,l0,l1,l2,l3,l4,l5,l6,l7,l8,l9,l10,l11,l12,l13,l14,l15) \
-    __wasmicc_simd_shuffle(a,b,l0,l1,l2,l3,l4,l5,l6,l7,l8,l9,l10,l11,l12,l13,l14,l15)
+    __wasmcc_simd_shuffle(a,b,l0,l1,l2,l3,l4,l5,l6,l7,l8,l9,l10,l11,l12,l13,l14,l15)
 #define wasm_u8x16_shuffle wasm_i8x16_shuffle
 #define wasm_i16x8_shuffle(a,b,l0,l1,l2,l3,l4,l5,l6,l7) \
-    __wasmicc_simd_shuffle(a,b,(l0)*2,(l0)*2+1,(l1)*2,(l1)*2+1,(l2)*2,(l2)*2+1,(l3)*2,(l3)*2+1, \
+    __wasmcc_simd_shuffle(a,b,(l0)*2,(l0)*2+1,(l1)*2,(l1)*2+1,(l2)*2,(l2)*2+1,(l3)*2,(l3)*2+1, \
                            (l4)*2,(l4)*2+1,(l5)*2,(l5)*2+1,(l6)*2,(l6)*2+1,(l7)*2,(l7)*2+1)
 #define wasm_u16x8_shuffle wasm_i16x8_shuffle
 #define wasm_i32x4_shuffle(a,b,l0,l1,l2,l3) \
-    __wasmicc_simd_shuffle(a,b,(l0)*4,(l0)*4+1,(l0)*4+2,(l0)*4+3,(l1)*4,(l1)*4+1,(l1)*4+2,(l1)*4+3, \
+    __wasmcc_simd_shuffle(a,b,(l0)*4,(l0)*4+1,(l0)*4+2,(l0)*4+3,(l1)*4,(l1)*4+1,(l1)*4+2,(l1)*4+3, \
                            (l2)*4,(l2)*4+1,(l2)*4+2,(l2)*4+3,(l3)*4,(l3)*4+1,(l3)*4+2,(l3)*4+3)
 #define wasm_u32x4_shuffle wasm_i32x4_shuffle
 #define wasm_f32x4_shuffle wasm_i32x4_shuffle
 #define wasm_i64x2_shuffle(a,b,l0,l1) \
-    __wasmicc_simd_shuffle(a,b,(l0)*8,(l0)*8+1,(l0)*8+2,(l0)*8+3,(l0)*8+4,(l0)*8+5,(l0)*8+6,(l0)*8+7, \
+    __wasmcc_simd_shuffle(a,b,(l0)*8,(l0)*8+1,(l0)*8+2,(l0)*8+3,(l0)*8+4,(l0)*8+5,(l0)*8+6,(l0)*8+7, \
                            (l1)*8,(l1)*8+1,(l1)*8+2,(l1)*8+3,(l1)*8+4,(l1)*8+5,(l1)*8+6,(l1)*8+7)
 #define wasm_u64x2_shuffle wasm_i64x2_shuffle
 #define wasm_f64x2_shuffle wasm_i64x2_shuffle
@@ -167,7 +167,7 @@ static inline bool wasm_v128_any_true(v128_t __a) { return __WS_U32(0x53, __a) !
 
 #define __WS_DEF_U(name, op) static inline v128_t name(v128_t __a) { return __WS_U(op, __a); }
 #define __WS_DEF_B(name, op) static inline v128_t name(v128_t __a, v128_t __b) { return __WS_B(op, __a, __b); }
-#define __WS_DEF_SH(name, op) static inline v128_t name(v128_t __a, uint32_t __s) { return __wasmicc_simd_shift(op, __a, __s); }
+#define __WS_DEF_SH(name, op) static inline v128_t name(v128_t __a, uint32_t __s) { return __wasmcc_simd_shift(op, __a, __s); }
 #define __WS_DEF_PRED(name, op) static inline bool name(v128_t __a) { return __WS_U32(op, __a) != 0; }
 #define __WS_DEF_MASK(name, op) static inline int32_t name(v128_t __a) { return __WS_U32(op, __a); }
 
@@ -309,4 +309,4 @@ __WS_DEF_U(wasm_f32x4_demote_f64x2_zero, 0x5e) __WS_DEF_U(wasm_f64x2_promote_low
 #undef __WS_DEF_MASK
 
 #endif
-#endif /* WASMICC_SIMD_H */
+#endif /* WASMCC_SIMD_H */

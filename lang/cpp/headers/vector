@@ -1,8 +1,8 @@
-#ifndef WASMICC_CPP_VECTOR
-#define WASMICC_CPP_VECTOR
-#include <__wasmicc_element_iterator>
-#include <__wasmicc_fail>
-#include <__wasmicc_hash>
+#ifndef WASMCC_CPP_VECTOR
+#define WASMCC_CPP_VECTOR
+#include <__wasmcc_element_iterator>
+#include <__wasmcc_fail>
+#include <__wasmcc_hash>
 #include <cstddef>
 #include <cstring>
 #include <initializer_list>
@@ -25,8 +25,8 @@ public:
     using const_reference = const T &;
     using pointer = typename memory::pointer;
     using const_pointer = typename memory::const_pointer;
-    using iterator = __wasmicc::element_iterator<T, vector>;
-    using const_iterator = __wasmicc::element_iterator<const T, vector>;
+    using iterator = __wasmcc::element_iterator<T, vector>;
+    using const_iterator = __wasmcc::element_iterator<const T, vector>;
     using reverse_iterator = std::reverse_iterator<iterator>;
     using const_reverse_iterator = std::reverse_iterator<const_iterator>;
 
@@ -58,7 +58,7 @@ private:
     }
     /* Gives an empty vector memory for exactly n elements. */
     void start(const char *function, size_type n) {
-        if (n > max_size()) __wasmicc::fail(function, "the size is too large");
+        if (n > max_size()) __wasmcc::fail(function, "the size is too large");
         if (n == 0) return;
         my_.first = my_.last = allocate(n);
         my_.limit = my_.first + n;
@@ -72,7 +72,7 @@ private:
     /* The new capacity when n elements must fit: at least twice the old one. */
     size_type room_for(const char *function, size_type n) const {
         const size_type most = max_size(), old = capacity();
-        if (n > most) __wasmicc::fail(function, "the size is too large");
+        if (n > most) __wasmcc::fail(function, "the size is too large");
         if (old >= most / 2) return most;
         return 2 * old > n ? 2 * old : n;
     }
@@ -184,9 +184,9 @@ public:
         start("vector constructor", n);
         append(n, value);
     }
-    template <typename It, typename = __wasmicc::need_iterator<It>>
+    template <typename It, typename = __wasmcc::need_iterator<It>>
     vector(It first, It last, const A &a = A()) : my_(a) {
-        if constexpr (__wasmicc::is_forward_iterator<It>) {
+        if constexpr (__wasmcc::is_forward_iterator<It>) {
             start("vector constructor", static_cast<size_type>(std::distance(first, last)));
             append_range(first, last);
         } else {
@@ -252,9 +252,9 @@ public:
         if (n > kept) append(n - kept, value);
         else cut(my_.first + n);
     }
-    template <typename It, typename = __wasmicc::need_iterator<It>>
+    template <typename It, typename = __wasmcc::need_iterator<It>>
     void assign(It first, It last) {
-        if constexpr (__wasmicc::is_forward_iterator<It>) {
+        if constexpr (__wasmcc::is_forward_iterator<It>) {
             assign_counted(first, last, static_cast<size_type>(std::distance(first, last)));
         } else {
             T *p = my_.first;
@@ -283,23 +283,23 @@ public:
     const_reverse_iterator crend() const noexcept { return rend(); }
 
     T &operator[](size_type i) noexcept {
-#ifdef __WASMICC_DEBUG__
-        if (i >= size()) __wasmicc::fail_index("vector", i, size());
+#ifdef __WASMCC_DEBUG__
+        if (i >= size()) __wasmcc::fail_index("vector", i, size());
 #endif
         return my_.first[i];
     }
     const T &operator[](size_type i) const noexcept {
-#ifdef __WASMICC_DEBUG__
-        if (i >= size()) __wasmicc::fail_index("vector", i, size());
+#ifdef __WASMCC_DEBUG__
+        if (i >= size()) __wasmcc::fail_index("vector", i, size());
 #endif
         return my_.first[i];
     }
     T &at(size_type i) {
-        if (i >= size()) __wasmicc::fail_range("vector at: index", i, size());
+        if (i >= size()) __wasmcc::fail_range("vector at: index", i, size());
         return my_.first[i];
     }
     const T &at(size_type i) const {
-        if (i >= size()) __wasmicc::fail_range("vector at: index", i, size());
+        if (i >= size()) __wasmcc::fail_range("vector at: index", i, size());
         return my_.first[i];
     }
     T &front() { return *my_.first; }
@@ -320,7 +320,7 @@ public:
     }
     void reserve(size_type n) {
         if (n <= capacity()) return;
-        if (n > max_size()) __wasmicc::fail("vector reserve", "the size is too large");
+        if (n > max_size()) __wasmcc::fail("vector reserve", "the size is too large");
         adopt(allocate(n), n, size(), 0);
     }
     void shrink_to_fit() {
@@ -435,9 +435,9 @@ public:
         }
         return iterator(p);
     }
-    template <typename It, typename = __wasmicc::need_iterator<It>>
+    template <typename It, typename = __wasmcc::need_iterator<It>>
     iterator insert(const_iterator at, It first, It last) {
-        if constexpr (__wasmicc::is_forward_iterator<It>) {
+        if constexpr (__wasmcc::is_forward_iterator<It>) {
             return iterator(insert_counted(place(at), first, last, static_cast<size_type>(std::distance(first, last))));
         } else {
             vector read(first, last, alloc());
@@ -474,7 +474,7 @@ public:
 
 /* ---------- Bits ---------- */
 
-namespace __wasmicc {
+namespace __wasmcc {
 inline constexpr unsigned word_bits = sizeof(std::size_t) * 8;
 
 /* Stands for one bit of a vector<bool>, which has no address of its own. */
@@ -613,17 +613,17 @@ public:
     using allocator_type = A;
     using size_type = typename words::size_type;
     using difference_type = typename words::difference_type;
-    using reference = __wasmicc::bit_reference<vector>;
+    using reference = __wasmcc::bit_reference<vector>;
     using const_reference = bool;
-    using iterator = __wasmicc::bit_iterator<vector, false>;
-    using const_iterator = __wasmicc::bit_iterator<vector, true>;
+    using iterator = __wasmcc::bit_iterator<vector, false>;
+    using const_iterator = __wasmcc::bit_iterator<vector, true>;
     using pointer = iterator;
     using const_pointer = const_iterator;
     using reverse_iterator = std::reverse_iterator<iterator>;
     using const_reverse_iterator = std::reverse_iterator<const_iterator>;
 
 private:
-    static constexpr size_type bits = __wasmicc::word_bits;
+    static constexpr size_type bits = __wasmcc::word_bits;
     struct storage : word_allocator {
         size_t *data = nullptr;
         size_type size = 0;
@@ -645,7 +645,7 @@ private:
         my_.size = my_.words = 0;
     }
     void start(const char *function, size_type n) {
-        if (n > max_size()) __wasmicc::fail(function, "the size is too large");
+        if (n > max_size()) __wasmcc::fail(function, "the size is too large");
         if (n == 0) return;
         my_.words = words_for(n);
         my_.data = std::addressof(*words::allocate(alloc(), my_.words));
@@ -664,7 +664,7 @@ private:
     }
     size_type room_for(const char *function, size_type n) const {
         const size_type most = max_size(), old = capacity(), full = words_for(n) * bits;
-        if (n > most) __wasmicc::fail(function, "the size is too large");
+        if (n > most) __wasmcc::fail(function, "the size is too large");
         if (old >= most / 2) return most;
         return 2 * old > full ? 2 * old : full;
     }
@@ -695,9 +695,9 @@ public:
         my_.size = n;
         fill(0, n, on);
     }
-    template <typename It, typename = __wasmicc::need_iterator<It>>
+    template <typename It, typename = __wasmcc::need_iterator<It>>
     vector(It first, It last, const A &a = A()) : my_(word_allocator(a)) {
-        if constexpr (__wasmicc::is_forward_iterator<It>) start("vector constructor", static_cast<size_type>(std::distance(first, last)));
+        if constexpr (__wasmcc::is_forward_iterator<It>) start("vector constructor", static_cast<size_type>(std::distance(first, last)));
         append_range(first, last);
     }
     vector(const vector &v) : my_(words::select_on_container_copy_construction(v.alloc())) {
@@ -760,10 +760,10 @@ public:
         my_.size = n;
         fill(0, n, value);
     }
-    template <typename It, typename = __wasmicc::need_iterator<It>>
+    template <typename It, typename = __wasmcc::need_iterator<It>>
     void assign(It first, It last) {
         my_.size = 0;
-        if constexpr (__wasmicc::is_forward_iterator<It>) {
+        if constexpr (__wasmcc::is_forward_iterator<It>) {
             const size_type n = static_cast<size_type>(std::distance(first, last));
             if (n > capacity()) {
                 release();
@@ -790,23 +790,23 @@ public:
     const_reverse_iterator crend() const noexcept { return rend(); }
 
     reference operator[](size_type i) {
-#ifdef __WASMICC_DEBUG__
-        if (i >= my_.size) __wasmicc::fail_index("vector", i, my_.size);
+#ifdef __WASMCC_DEBUG__
+        if (i >= my_.size) __wasmcc::fail_index("vector", i, my_.size);
 #endif
         return reference(my_.data + i / bits, static_cast<unsigned>(i % bits));
     }
     bool operator[](size_type i) const {
-#ifdef __WASMICC_DEBUG__
-        if (i >= my_.size) __wasmicc::fail_index("vector", i, my_.size);
+#ifdef __WASMCC_DEBUG__
+        if (i >= my_.size) __wasmcc::fail_index("vector", i, my_.size);
 #endif
         return (my_.data[i / bits] >> i % bits & 1) != 0;
     }
     reference at(size_type i) {
-        if (i >= my_.size) __wasmicc::fail_range("vector at: index", i, my_.size);
+        if (i >= my_.size) __wasmcc::fail_range("vector at: index", i, my_.size);
         return (*this)[i];
     }
     bool at(size_type i) const {
-        if (i >= my_.size) __wasmicc::fail_range("vector at: index", i, my_.size);
+        if (i >= my_.size) __wasmcc::fail_range("vector at: index", i, my_.size);
         return (*this)[i];
     }
     reference front() { return (*this)[0]; }
@@ -861,10 +861,10 @@ public:
         fill(i, i + n, value);
         return iterator(my_.data, i);
     }
-    template <typename It, typename = __wasmicc::need_iterator<It>>
+    template <typename It, typename = __wasmcc::need_iterator<It>>
     iterator insert(const_iterator at, It first, It last) {
         const size_type i = index_of(at);
-        if constexpr (__wasmicc::is_forward_iterator<It>) {
+        if constexpr (__wasmcc::is_forward_iterator<It>) {
             open_gap(i, static_cast<size_type>(std::distance(first, last)));
             for (iterator to(my_.data, i); first != last; ++first, (void)++to) *to = static_cast<bool>(*first);
         } else {
@@ -904,7 +904,7 @@ public:
     friend struct hash<vector>;
 };
 
-template <typename It, typename A = allocator<typename iterator_traits<It>::value_type>, typename = __wasmicc::need_iterator<It>>
+template <typename It, typename A = allocator<typename iterator_traits<It>::value_type>, typename = __wasmcc::need_iterator<It>>
 vector(It, It, A = A()) -> vector<typename iterator_traits<It>::value_type, A>;
 
 /* ---------- Comparison ---------- */
@@ -939,12 +939,12 @@ template <typename T, typename A>
 inline void swap(vector<T, A> &a, vector<T, A> &b) noexcept { a.swap(b); }
 
 template <typename A>
-struct hash<vector<bool, A>> : __wasmicc::hash_types<vector<bool, A>> {
+struct hash<vector<bool, A>> : __wasmcc::hash_types<vector<bool, A>> {
     size_t operator()(const vector<bool, A> &v) const noexcept {
-        const size_t n = v.my_.size, whole = n / __wasmicc::word_bits, rest = n % __wasmicc::word_bits;
+        const size_t n = v.my_.size, whole = n / __wasmcc::word_bits, rest = n % __wasmcc::word_bits;
         size_t h = 0;
         for (size_t i = 0; i < whole; ++i) h ^= v.my_.data[i];
-        if (rest != 0) h ^= v.my_.data[whole] & (~size_t(0) >> (__wasmicc::word_bits - rest));
+        if (rest != 0) h ^= v.my_.data[whole] & (~size_t(0) >> (__wasmcc::word_bits - rest));
         return h;
     }
 };

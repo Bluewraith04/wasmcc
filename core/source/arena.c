@@ -4,29 +4,29 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define WASMICC_ARENA_DEFAULT_BLOCK_SIZE 4096u
-#define WASMICC_ARENA_MAX_BLOCK_SIZE (1024u * 1024u)
-#define WASMICC_ARENA_ALIGN 8u
+#define WASMCC_ARENA_DEFAULT_BLOCK_SIZE 4096u
+#define WASMCC_ARENA_MAX_BLOCK_SIZE (1024u * 1024u)
+#define WASMCC_ARENA_ALIGN 8u
 
 static void (*stop_when_full)(void);
 
-void wasmicc_arena_when_full(void (*stop)(void))
+void wasmcc_arena_when_full(void (*stop)(void))
 {
     stop_when_full = stop;
 }
 
-static size_t wasmicc_align_up(size_t n, size_t align)
+static size_t wasmcc_align_up(size_t n, size_t align)
 {
     return (n + align - 1u) & ~(align - 1u);
 }
 
-static wasmicc_arena_block *wasmicc_arena_new_block(size_t cap)
+static wasmcc_arena_block *wasmcc_arena_new_block(size_t cap)
 {
-    wasmicc_arena_block *block;
-    if (cap > SIZE_MAX - sizeof(wasmicc_arena_block)) {
+    wasmcc_arena_block *block;
+    if (cap > SIZE_MAX - sizeof(wasmcc_arena_block)) {
         return NULL;
     }
-    block = (wasmicc_arena_block *)malloc(sizeof(wasmicc_arena_block) + cap);
+    block = (wasmcc_arena_block *)malloc(sizeof(wasmcc_arena_block) + cap);
     if (block == NULL) {
         return NULL;
     }
@@ -36,20 +36,20 @@ static wasmicc_arena_block *wasmicc_arena_new_block(size_t cap)
     return block;
 }
 
-void wasmicc_arena_init(wasmicc_arena *arena, size_t block_size)
+void wasmcc_arena_init(wasmcc_arena *arena, size_t block_size)
 {
     if (arena == NULL) {
         return;
     }
     arena->head = NULL;
     arena->current = NULL;
-    arena->default_block_size = block_size != 0u ? block_size : WASMICC_ARENA_DEFAULT_BLOCK_SIZE;
+    arena->default_block_size = block_size != 0u ? block_size : WASMCC_ARENA_DEFAULT_BLOCK_SIZE;
 }
 
-void *wasmicc_arena_alloc(wasmicc_arena *arena, size_t size)
+void *wasmcc_arena_alloc(wasmcc_arena *arena, size_t size)
 {
     size_t aligned;
-    wasmicc_arena_block *block;
+    wasmcc_arena_block *block;
     void *ptr;
 
     if (arena == NULL) {
@@ -58,10 +58,10 @@ void *wasmicc_arena_alloc(wasmicc_arena *arena, size_t size)
     if (size == 0u) {
         size = 1u;
     }
-    if (size > SIZE_MAX - (WASMICC_ARENA_ALIGN - 1u)) {
+    if (size > SIZE_MAX - (WASMCC_ARENA_ALIGN - 1u)) {
         return NULL;
     }
-    aligned = wasmicc_align_up(size, WASMICC_ARENA_ALIGN);
+    aligned = wasmcc_align_up(size, WASMCC_ARENA_ALIGN);
 
     if (arena->current != NULL) {
         /* Try current block and any already-allocated subsequent blocks (after reset). */
@@ -86,18 +86,18 @@ void *wasmicc_arena_alloc(wasmicc_arena *arena, size_t size)
         if (aligned > new_cap) {
             new_cap = aligned;
         }
-        block = wasmicc_arena_new_block(new_cap);
+        block = wasmcc_arena_new_block(new_cap);
         if (block == NULL) {
             if (stop_when_full != NULL) stop_when_full();
             return NULL;
         }
-        if (arena->default_block_size < WASMICC_ARENA_MAX_BLOCK_SIZE) {
+        if (arena->default_block_size < WASMCC_ARENA_MAX_BLOCK_SIZE) {
             arena->default_block_size *= 2u; /* large programs need few blocks */
         }
         if (arena->head == NULL) {
             arena->head = block;
         } else if (arena->current != NULL) {
-            wasmicc_arena_block *tail = arena->current;
+            wasmcc_arena_block *tail = arena->current;
             while (tail->next != NULL) {
                 tail = tail->next;
             }
@@ -110,32 +110,32 @@ void *wasmicc_arena_alloc(wasmicc_arena *arena, size_t size)
     }
 }
 
-void *wasmicc_arena_calloc(wasmicc_arena *arena, size_t count, size_t size)
+void *wasmcc_arena_calloc(wasmcc_arena *arena, size_t count, size_t size)
 {
     size_t total;
     void *ptr;
 
     if (count == 0u || size == 0u) {
-        return wasmicc_arena_alloc(arena, 1u);
+        return wasmcc_arena_alloc(arena, 1u);
     }
     if (count > SIZE_MAX / size) {
         return NULL;
     }
     total = count * size;
-    ptr = wasmicc_arena_alloc(arena, total);
+    ptr = wasmcc_arena_alloc(arena, total);
     if (ptr != NULL) {
         memset(ptr, 0, total);
     }
     return ptr;
 }
 
-char *wasmicc_arena_strndup(wasmicc_arena *arena, const char *s, size_t len)
+char *wasmcc_arena_strndup(wasmcc_arena *arena, const char *s, size_t len)
 {
     char *copy;
     if (arena == NULL || s == NULL) {
         return NULL;
     }
-    copy = (char *)wasmicc_arena_alloc(arena, len + 1u);
+    copy = (char *)wasmcc_arena_alloc(arena, len + 1u);
     if (copy == NULL) {
         return NULL;
     }
@@ -146,21 +146,21 @@ char *wasmicc_arena_strndup(wasmicc_arena *arena, const char *s, size_t len)
     return copy;
 }
 
-void *wasmicc_arena_grow(wasmicc_arena *arena, void *items, size_t count, size_t *cap, size_t item_size, size_t first_cap)
+void *wasmcc_arena_grow(wasmcc_arena *arena, void *items, size_t count, size_t *cap, size_t item_size, size_t first_cap)
 {
     const size_t nc = *cap == 0u ? first_cap : *cap * 2u;
     void *bigger;
     if (count < *cap) return items;
-    bigger = wasmicc_arena_alloc(arena, nc * item_size);
+    bigger = wasmcc_arena_alloc(arena, nc * item_size);
     if (bigger == NULL) return NULL;
     if (count > 0u) memcpy(bigger, items, count * item_size);
     *cap = nc;
     return bigger;
 }
 
-void wasmicc_arena_reset(wasmicc_arena *arena)
+void wasmcc_arena_reset(wasmcc_arena *arena)
 {
-    wasmicc_arena_block *block;
+    wasmcc_arena_block *block;
     if (arena == NULL) {
         return;
     }
@@ -170,15 +170,15 @@ void wasmicc_arena_reset(wasmicc_arena *arena)
     arena->current = arena->head;
 }
 
-void wasmicc_arena_destroy(wasmicc_arena *arena)
+void wasmcc_arena_destroy(wasmcc_arena *arena)
 {
-    wasmicc_arena_block *block;
+    wasmcc_arena_block *block;
     if (arena == NULL) {
         return;
     }
     block = arena->head;
     while (block != NULL) {
-        wasmicc_arena_block *next = block->next;
+        wasmcc_arena_block *next = block->next;
         free(block);
         block = next;
     }

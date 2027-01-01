@@ -66,7 +66,7 @@ static const trait_info traits[] = {
 };
 
 typedef struct type_list {
-    const wasmicc_cx_type **v;
+    const wasmcc_cx_type **v;
     size_t cnt;
     size_t cap;
 } type_list;
@@ -74,24 +74,24 @@ typedef struct type_list {
 /* ---------- Trial expressions ---------- */
 
 /* Makes a value like std::declval<ty>(), for checks that never run; NULL for void. */
-static wasmicc_cx_expr *declval_of(cx_parser *p, const wasmicc_cx_type *ty, wasmicc_span sp)
+static wasmcc_cx_expr *declval_of(cx_parser *p, const wasmcc_cx_type *ty, wasmcc_span sp)
 {
-    const wasmicc_cx_type *obj = wasmicc_cx_type_strip_ref(ty);
-    wasmicc_cx_expr *e;
-    if (obj->kind == WASMICC_CX_VOID) return NULL;
-    e = cx_alloc_expr(p, WASMICC_CXEXPR_UNARY, sp);
-    e->as.unary.op = WASMICC_CUNOP_DEREF;
-    e->as.unary.operand = cx_ident_of(p, cx_new_local(p, "_val", wasmicc_cx_type_ptr(p->arena, obj)), sp);
+    const wasmcc_cx_type *obj = wasmcc_cx_type_strip_ref(ty);
+    wasmcc_cx_expr *e;
+    if (obj->kind == WASMCC_CX_VOID) return NULL;
+    e = cx_alloc_expr(p, WASMCC_CXEXPR_UNARY, sp);
+    e->as.unary.op = WASMCC_CUNOP_DEREF;
+    e->as.unary.operand = cx_ident_of(p, cx_new_local(p, "_val", wasmcc_cx_type_ptr(p->arena, obj)), sp);
     e->type = obj;
-    if (ty->kind != WASMICC_CX_LREF && obj->kind != WASMICC_CX_FUNC) e->is_xvalue = 1;
+    if (ty->kind != WASMCC_CX_LREF && obj->kind != WASMCC_CX_FUNC) e->is_xvalue = 1;
     return e;
 }
 
 /* State saved while a check tries an expression as code outside every class. */
 typedef struct trial {
     cx_soft_ctx soft;
-    const wasmicc_cx_type *cur_class;
-    wasmicc_cx_sym *cur_this_sym;
+    const wasmcc_cx_type *cur_class;
+    wasmcc_cx_sym *cur_this_sym;
     const char *cur_func_name;
     cx_scope *scope;
     size_t mark;
@@ -127,59 +127,59 @@ static int trial_leave(cx_parser *p, const trial *t)
 
 /* ---------- Checks ---------- */
 
-static const wasmicc_cx_type *unqual(const wasmicc_cx_type *t)
+static const wasmcc_cx_type *unqual(const wasmcc_cx_type *t)
 {
     return t->unqual_self != NULL ? t->unqual_self : t;
 }
 
-static int is_object_type(const wasmicc_cx_type *t)
+static int is_object_type(const wasmcc_cx_type *t)
 {
-    return t->kind != WASMICC_CX_VOID && t->kind != WASMICC_CX_FUNC &&
-           !(t->kind == WASMICC_CX_ARRAY && t->array_len == 0u);
+    return t->kind != WASMCC_CX_VOID && t->kind != WASMCC_CX_FUNC &&
+           !(t->kind == WASMCC_CX_ARRAY && t->array_len == 0u);
 }
 
-static int class_is_destructible(const wasmicc_cx_type *t);
+static int class_is_destructible(const wasmcc_cx_type *t);
 
-int cx_is_destructible_ty(const wasmicc_cx_type *t)
+int cx_is_destructible_ty(const wasmcc_cx_type *t)
 {
     int known;
-    if (wasmicc_cx_type_is_ref(t)) return 1;
+    if (wasmcc_cx_type_is_ref(t)) return 1;
     if (!is_object_type(t)) return 0;
-    while (t->kind == WASMICC_CX_ARRAY) t = t->elem;
+    while (t->kind == WASMCC_CX_ARRAY) t = t->elem;
     t = unqual(t);
     if (!cx_type_is_record(t) || t->cls == NULL) return 1;
     if (cx_known_fact(t, CXFACT_DESTRUCTIBLE, &known)) return known;
     return cx_keep_fact(t, CXFACT_DESTRUCTIBLE, class_is_destructible(t));
 }
 
-static int class_is_destructible(const wasmicc_cx_type *t)
+static int class_is_destructible(const wasmcc_cx_type *t)
 {
     size_t i;
     for (i = 0u; i < t->cls->member_count; ++i) {
-        const wasmicc_cx_member *m = &t->cls->members[i];
-        if (m->kind == WASMICC_CXMEM_DTOR && (m->is_deleted || m->access != WASMICC_CXACC_PUBLIC)) return 0;
-        if (m->kind == WASMICC_CXMEM_FIELD && m->type != NULL && !cx_is_destructible_ty(m->type)) return 0;
+        const wasmcc_cx_member *m = &t->cls->members[i];
+        if (m->kind == WASMCC_CXMEM_DTOR && (m->is_deleted || m->access != WASMCC_CXACC_PUBLIC)) return 0;
+        if (m->kind == WASMCC_CXMEM_FIELD && m->type != NULL && !cx_is_destructible_ty(m->type)) return 0;
     }
     return t->cls->base_class == NULL || cx_is_destructible_ty(t->cls->base_class);
 }
 
 /* Says whether "T t(args...)" is valid; types holds T and then the types of the arguments. */
-static int is_constructible(cx_parser *p, const type_list *types, wasmicc_span sp)
+static int is_constructible(cx_parser *p, const type_list *types, wasmcc_span sp)
 {
-    const wasmicc_cx_type *ty = types->v[0];
+    const wasmcc_cx_type *ty = types->v[0];
     size_t acnt = types->cnt - 1u, i, cnt = 0u, cap = 0u;
-    wasmicc_cx_expr **args = (wasmicc_cx_expr **)wasmicc_arena_calloc(p->arena, types->cnt, sizeof(wasmicc_cx_expr *));
-    wasmicc_cx_stmt **stmts = NULL;
+    wasmcc_cx_expr **args = (wasmcc_cx_expr **)wasmcc_arena_calloc(p->arena, types->cnt, sizeof(wasmcc_cx_expr *));
+    wasmcc_cx_stmt **stmts = NULL;
     cx_stmt_list out;
     trial t;
     if (!cx_is_destructible_ty(ty)) return 0;
-    if (ty->kind == WASMICC_CX_ARRAY && acnt > 0u) return 0;
+    if (ty->kind == WASMCC_CX_ARRAY && acnt > 0u) return 0;
     if (cx_type_is_record(ty) && ty->cls != NULL && ty->cls->is_abstract) return 0;
     for (i = 0u; i < acnt; ++i) {
         args[i] = declval_of(p, types->v[i + 1u], sp);
         if (args[i] == NULL) return 0;
     }
-    if (wasmicc_cx_type_is_ref(ty)) return acnt == 1u && cx_can_convert(p, args[0], ty);
+    if (wasmcc_cx_type_is_ref(ty)) return acnt == 1u && cx_can_convert(p, args[0], ty);
     out.stmts = &stmts;
     out.cnt = &cnt;
     out.cap = &cap;
@@ -190,28 +190,28 @@ static int is_constructible(cx_parser *p, const type_list *types, wasmicc_span s
 
 /* Says whether "declval<to>() = declval<from>()" is valid. */
 static int is_assignable(
-    cx_parser *p, const wasmicc_cx_type *to, const wasmicc_cx_type *from, wasmicc_span sp)
+    cx_parser *p, const wasmcc_cx_type *to, const wasmcc_cx_type *from, wasmcc_span sp)
 {
-    wasmicc_cx_expr *lhs = declval_of(p, to, sp), *rhs = declval_of(p, from, sp);
+    wasmcc_cx_expr *lhs = declval_of(p, to, sp), *rhs = declval_of(p, from, sp);
     trial t;
     if (lhs == NULL || rhs == NULL) return 0;
     if (!cx_type_is_record(lhs->type) &&
-        (lhs->is_xvalue || lhs->type->is_const || !is_object_type(lhs->type) || lhs->type->kind == WASMICC_CX_ARRAY)) {
+        (lhs->is_xvalue || lhs->type->is_const || !is_object_type(lhs->type) || lhs->type->kind == WASMCC_CX_ARRAY)) {
         return 0;
     }
     trial_enter(p, &t);
-    (void)cx_build_assign(p, WASMICC_CBIN_ASSIGN, lhs, rhs, sp);
+    (void)cx_build_assign(p, WASMCC_CBIN_ASSIGN, lhs, rhs, sp);
     return trial_leave(p, &t);
 }
 
 /* Says whether a function returning to could return declval<from>(). */
-static int is_convertible(cx_parser *p, const wasmicc_cx_type *from, const wasmicc_cx_type *to, wasmicc_span sp)
+static int is_convertible(cx_parser *p, const wasmcc_cx_type *from, const wasmcc_cx_type *to, wasmcc_span sp)
 {
-    wasmicc_cx_expr *e = declval_of(p, from, sp);
+    wasmcc_cx_expr *e = declval_of(p, from, sp);
     trial t;
     int ok;
-    if (to->kind == WASMICC_CX_VOID) return e == NULL;
-    if (e == NULL || to->kind == WASMICC_CX_FUNC || to->kind == WASMICC_CX_ARRAY) return 0;
+    if (to->kind == WASMCC_CX_VOID) return e == NULL;
+    if (e == NULL || to->kind == WASMCC_CX_FUNC || to->kind == WASMCC_CX_ARRAY) return 0;
     if (cx_type_is_record(to) && to->cls != NULL && to->cls->is_abstract) return 0;
     if (!cx_is_destructible_ty(to)) return 0;
     if (!cx_type_is_record(to) || to->cls == NULL) return cx_can_convert(p, e, to);
@@ -222,59 +222,59 @@ static int is_convertible(cx_parser *p, const wasmicc_cx_type *from, const wasmi
     return ok;
 }
 
-int cx_is_empty_ty(const wasmicc_cx_type *t)
+int cx_is_empty_ty(const wasmcc_cx_type *t)
 {
     size_t k;
-    if (t->kind != WASMICC_CX_STRUCT) return 0;
+    if (t->kind != WASMCC_CX_STRUCT) return 0;
     if (t->cls == NULL) return t->field_count == 0u;
     if (t->cls->has_vtable) return 0;
     for (k = 0u; k < t->cls->member_count; ++k) {
-        if (t->cls->members[k].kind == WASMICC_CXMEM_FIELD) return 0;
+        if (t->cls->members[k].kind == WASMCC_CXMEM_FIELD) return 0;
     }
     return t->cls->base_class == NULL || cx_is_empty_ty(unqual(t->cls->base_class));
 }
 
-static int is_base_of(cx_parser *p, const wasmicc_cx_type *base, const wasmicc_cx_type *derived)
+static int is_base_of(cx_parser *p, const wasmcc_cx_type *base, const wasmcc_cx_type *derived)
 {
     base = unqual(base);
     derived = unqual(derived);
-    return base->kind == WASMICC_CX_STRUCT && derived->kind == WASMICC_CX_STRUCT &&
-           (wasmicc_cx_type_equal_unqual(base, derived) || cx_is_derived(p, derived, base));
+    return base->kind == WASMCC_CX_STRUCT && derived->kind == WASMCC_CX_STRUCT &&
+           (wasmcc_cx_type_equal_unqual(base, derived) || cx_is_derived(p, derived, base));
 }
 
 /* ---------- Triviality and layout ---------- */
 
 /* Strips const, volatile and array bounds. */
-static const wasmicc_cx_type *element_of(const wasmicc_cx_type *t)
+static const wasmcc_cx_type *element_of(const wasmcc_cx_type *t)
 {
-    while (t->kind == WASMICC_CX_ARRAY) t = t->elem;
+    while (t->kind == WASMCC_CX_ARRAY) t = t->elem;
     return unqual(t);
 }
 
-static int has_class_info(const wasmicc_cx_type *t)
+static int has_class_info(const wasmcc_cx_type *t)
 {
     return cx_type_is_record(t) && t->cls != NULL;
 }
 
 /* Says whether m is a data member that class t declares itself, not one named by "using". */
-int cx_is_own_field(const wasmicc_cx_type *t, const wasmicc_cx_member *m)
+int cx_is_own_field(const wasmcc_cx_type *t, const wasmcc_cx_member *m)
 {
-    return m->kind == WASMICC_CXMEM_FIELD && m->type != NULL &&
-           (m->owner_class == NULL || wasmicc_cx_type_equal_unqual(m->owner_class, t));
+    return m->kind == WASMCC_CXMEM_FIELD && m->type != NULL &&
+           (m->owner_class == NULL || wasmcc_cx_type_equal_unqual(m->owner_class, t));
 }
 
 /* Says whether the program wrote the body of special member m. */
-static int is_user_provided(const wasmicc_cx_member *m)
+static int is_user_provided(const wasmcc_cx_member *m)
 {
     return !m->is_defaulted && !m->is_deleted;
 }
 
-static int class_dies_trivially(const wasmicc_cx_type *t);
+static int class_dies_trivially(const wasmcc_cx_type *t);
 
-int cx_is_trivially_destructible_ty(const wasmicc_cx_type *t)
+int cx_is_trivially_destructible_ty(const wasmcc_cx_type *t)
 {
     int known;
-    if (wasmicc_cx_type_is_ref(t)) return 1;
+    if (wasmcc_cx_type_is_ref(t)) return 1;
     if (!is_object_type(t)) return 0;
     t = element_of(t);
     if (!has_class_info(t)) return 1;
@@ -282,25 +282,25 @@ int cx_is_trivially_destructible_ty(const wasmicc_cx_type *t)
     return cx_keep_fact(t, CXFACT_PLAIN_DESTROY, class_dies_trivially(t));
 }
 
-static int class_dies_trivially(const wasmicc_cx_type *t)
+static int class_dies_trivially(const wasmcc_cx_type *t)
 {
     size_t i;
     for (i = 0u; i < t->cls->member_count; ++i) {
-        const wasmicc_cx_member *m = &t->cls->members[i];
-        if (m->kind == WASMICC_CXMEM_DTOR && (is_user_provided(m) || m->is_deleted || m->is_virtual)) return 0;
+        const wasmcc_cx_member *m = &t->cls->members[i];
+        if (m->kind == WASMCC_CXMEM_DTOR && (is_user_provided(m) || m->is_deleted || m->is_virtual)) return 0;
         if (cx_is_own_field(t, m) && !cx_is_trivially_destructible_ty(m->type)) return 0;
     }
     if (t->cls->dtor_sym != NULL && t->cls->dtor_sym->is_virtual) return 0;
     return t->cls->base_class == NULL || cx_is_trivially_destructible_ty(t->cls->base_class);
 }
 
-static int class_copy_is_trivial(const wasmicc_cx_type *t, cx_special_op op, int is_move);
+static int class_copy_is_trivial(const wasmcc_cx_type *t, cx_special_op op, int is_move);
 
 /* Says whether copying or moving a t by op only copies its bytes. */
-int cx_copy_is_trivial(const wasmicc_cx_type *t, cx_special_op op)
+int cx_copy_is_trivial(const wasmcc_cx_type *t, cx_special_op op)
 {
     int is_move = op == CXOP_MOVE_INIT || op == CXOP_MOVE_ASSIGN, known;
-    if (wasmicc_cx_type_is_ref(t)) return 1;
+    if (wasmcc_cx_type_is_ref(t)) return 1;
     if (t->is_const && is_move) return class_copy_is_trivial(element_of(t), op, 0);
     t = element_of(t);
     if (!has_class_info(t)) return 1;
@@ -308,9 +308,9 @@ int cx_copy_is_trivial(const wasmicc_cx_type *t, cx_special_op op)
     return cx_keep_fact(t, CXFACT_PLAIN_COPY + (int)op, class_copy_is_trivial(t, op, is_move));
 }
 
-static int class_copy_is_trivial(const wasmicc_cx_type *t, cx_special_op op, int is_move)
+static int class_copy_is_trivial(const wasmcc_cx_type *t, cx_special_op op, int is_move)
 {
-    const wasmicc_cx_member *m = NULL;
+    const wasmcc_cx_member *m = NULL;
     size_t i;
     if (!has_class_info(t)) return 1;
     if (t->cls->has_vtable) return 0;
@@ -318,19 +318,19 @@ static int class_copy_is_trivial(const wasmicc_cx_type *t, cx_special_op op, int
     if (m == NULL) m = cx_find_special(t, op, 0);
     if (m != NULL && !m->is_defaulted) return 0;
     for (i = 0u; i < t->cls->member_count; ++i) {
-        const wasmicc_cx_member *f = &t->cls->members[i];
+        const wasmcc_cx_member *f = &t->cls->members[i];
         if (cx_is_own_field(t, f) && !cx_copy_is_trivial(f->type, op)) return 0;
     }
     return t->cls->base_class == NULL || cx_copy_is_trivial(t->cls->base_class, op);
 }
 
 /* Finds the constructor that a class declares for no arguments, or NULL. */
-static const wasmicc_cx_member *find_default_ctor(const wasmicc_cx_type *t)
+static const wasmcc_cx_member *find_default_ctor(const wasmcc_cx_type *t)
 {
     size_t i;
     for (i = 0u; i < t->cls->member_count; ++i) {
-        const wasmicc_cx_member *m = &t->cls->members[i];
-        if (m->kind != WASMICC_CXMEM_CTOR || m->type == NULL) continue;
+        const wasmcc_cx_member *m = &t->cls->members[i];
+        if (m->kind != WASMCC_CXMEM_CTOR || m->type == NULL) continue;
         if (m->type->param_count == 0u ||
             (m->sym != NULL && m->sym->default_args != NULL && m->sym->default_args[0] != NULL)) {
             return m;
@@ -339,10 +339,10 @@ static const wasmicc_cx_member *find_default_ctor(const wasmicc_cx_type *t)
     return NULL;
 }
 
-static int class_default_is_trivial(const wasmicc_cx_type *t);
+static int class_default_is_trivial(const wasmcc_cx_type *t);
 
 /* Says whether making a t without arguments runs no code; a deleted constructor counts as none. */
-int cx_default_is_trivial(const wasmicc_cx_type *t)
+int cx_default_is_trivial(const wasmcc_cx_type *t)
 {
     int known;
     t = element_of(t);
@@ -351,51 +351,51 @@ int cx_default_is_trivial(const wasmicc_cx_type *t)
     return cx_keep_fact(t, CXFACT_PLAIN_DEFAULT, class_default_is_trivial(t));
 }
 
-static int class_default_is_trivial(const wasmicc_cx_type *t)
+static int class_default_is_trivial(const wasmcc_cx_type *t)
 {
-    const wasmicc_cx_member *ctor;
+    const wasmcc_cx_member *ctor;
     size_t i;
     if (t->cls->has_vtable) return 0;
     ctor = find_default_ctor(t);
     if (ctor != NULL ? is_user_provided(ctor) : t->cls->has_user_ctor) return 0;
     for (i = 0u; i < t->cls->member_count; ++i) {
-        const wasmicc_cx_member *m = &t->cls->members[i];
+        const wasmcc_cx_member *m = &t->cls->members[i];
         if (cx_is_own_field(t, m) && (m->default_init != NULL || !cx_default_is_trivial(m->type))) return 0;
     }
     return t->cls->base_class == NULL || cx_default_is_trivial(t->cls->base_class);
 }
 
-static int class_is_trivially_copyable(const wasmicc_cx_type *t);
+static int class_is_trivially_copyable(const wasmcc_cx_type *t);
 
-int cx_is_trivially_copyable_ty(const wasmicc_cx_type *t)
+int cx_is_trivially_copyable_ty(const wasmcc_cx_type *t)
 {
     int known;
-    if (wasmicc_cx_type_is_ref(t) || t->kind == WASMICC_CX_VOID || t->kind == WASMICC_CX_FUNC) return 0;
+    if (wasmcc_cx_type_is_ref(t) || t->kind == WASMCC_CX_VOID || t->kind == WASMCC_CX_FUNC) return 0;
     t = element_of(t);
     if (!has_class_info(t)) return 1;
     if (cx_known_fact(t, CXFACT_TRIVIALLY_COPYABLE, &known)) return known;
     return cx_keep_fact(t, CXFACT_TRIVIALLY_COPYABLE, class_is_trivially_copyable(t));
 }
 
-static int class_is_trivially_copyable(const wasmicc_cx_type *t)
+static int class_is_trivially_copyable(const wasmcc_cx_type *t)
 {
     static const cx_special_op ops[] = { CXOP_COPY_INIT, CXOP_MOVE_INIT, CXOP_COPY_ASSIGN, CXOP_MOVE_ASSIGN };
     size_t i;
     if (t->cls->has_vtable || !cx_is_trivially_destructible_ty(t)) return 0;
     for (i = 0u; i < 4u; ++i) {
         int is_move = ops[i] == CXOP_MOVE_INIT || ops[i] == CXOP_MOVE_ASSIGN;
-        const wasmicc_cx_member *m = cx_find_special(t, ops[i], is_move);
+        const wasmcc_cx_member *m = cx_find_special(t, ops[i], is_move);
         if (m != NULL && is_user_provided(m)) return 0;
     }
     for (i = 0u; i < t->cls->member_count; ++i) {
-        const wasmicc_cx_member *m = &t->cls->members[i];
-        if (cx_is_own_field(t, m) && !wasmicc_cx_type_is_ref(m->type) && !cx_is_trivially_copyable_ty(m->type)) return 0;
+        const wasmcc_cx_member *m = &t->cls->members[i];
+        if (cx_is_own_field(t, m) && !wasmcc_cx_type_is_ref(m->type) && !cx_is_trivially_copyable_ty(m->type)) return 0;
     }
     return t->cls->base_class == NULL || cx_is_trivially_copyable_ty(t->cls->base_class);
 }
 
 /* Says whether t declares data members itself. */
-static int has_own_fields(const wasmicc_cx_type *t)
+static int has_own_fields(const wasmcc_cx_type *t)
 {
     size_t i;
     for (i = 0u; i < t->cls->member_count; ++i) {
@@ -405,57 +405,57 @@ static int has_own_fields(const wasmicc_cx_type *t)
 }
 
 /* Says whether t is a reference or a constant that would be left without a value. */
-int cx_needs_value(const wasmicc_cx_type *t)
+int cx_needs_value(const wasmcc_cx_type *t)
 {
-    if (wasmicc_cx_type_is_ref(t)) return 1;
-    while (t->kind == WASMICC_CX_ARRAY && !t->is_const) t = t->elem;
+    if (wasmcc_cx_type_is_ref(t)) return 1;
+    while (t->kind == WASMCC_CX_ARRAY && !t->is_const) t = t->elem;
     if (!t->is_const) return 0;
     t = element_of(t);
     return !has_class_info(t) || (has_own_fields(t) && cx_default_is_trivial(t));
 }
 
-static int is_trivial(const wasmicc_cx_type *t)
+static int is_trivial(const wasmcc_cx_type *t)
 {
     return cx_is_trivially_copyable_ty(t) && cx_default_is_trivial(t);
 }
 
 /* Says whether t is an array, or a class whose members are initialised in order by a braced list. */
-int cx_is_aggregate_ty(const wasmicc_cx_type *t)
+int cx_is_aggregate_ty(const wasmcc_cx_type *t)
 {
     size_t i;
     if (t == NULL) return 0;
-    if (t->kind == WASMICC_CX_ARRAY) return 1;
+    if (t->kind == WASMCC_CX_ARRAY) return 1;
     t = unqual(t);
     if (!cx_type_is_record(t)) return 0;
     if (t->cls == NULL) return 1;
-    if (t->cls->has_vtable || (t->cls->base_class != NULL && t->cls->base_access != WASMICC_CXACC_PUBLIC)) return 0;
+    if (t->cls->has_vtable || (t->cls->base_class != NULL && t->cls->base_access != WASMCC_CXACC_PUBLIC)) return 0;
     for (i = 0u; i < t->cls->member_count; ++i) {
-        const wasmicc_cx_member *m = &t->cls->members[i];
-        if (m->kind == WASMICC_CXMEM_CTOR && m->sym != NULL && (is_user_provided(m) || m->is_explicit)) return 0;
-        if (m->kind == WASMICC_CXMEM_TEMPLATE && m->tmpl_def != NULL && ((cx_template_def *)m->tmpl_def)->is_ctor) return 0;
-        if (cx_is_own_field(t, m) && m->access != WASMICC_CXACC_PUBLIC) return 0;
+        const wasmcc_cx_member *m = &t->cls->members[i];
+        if (m->kind == WASMCC_CXMEM_CTOR && m->sym != NULL && (is_user_provided(m) || m->is_explicit)) return 0;
+        if (m->kind == WASMCC_CXMEM_TEMPLATE && m->tmpl_def != NULL && ((cx_template_def *)m->tmpl_def)->is_ctor) return 0;
+        if (cx_is_own_field(t, m) && m->access != WASMCC_CXACC_PUBLIC) return 0;
     }
     return 1;
 }
 
 /* Says whether an object of class t begins with one of type base. */
-static int starts_with(const wasmicc_cx_type *t, const wasmicc_cx_type *base)
+static int starts_with(const wasmcc_cx_type *t, const wasmcc_cx_type *base)
 {
     size_t i;
     t = element_of(t);
     if (!has_class_info(t)) return 0;
-    if (wasmicc_cx_type_equal_unqual(t, base)) return 1;
+    if (wasmcc_cx_type_equal_unqual(t, base)) return 1;
     for (i = 0u; i < t->cls->member_count; ++i) {
-        const wasmicc_cx_member *m = &t->cls->members[i];
+        const wasmcc_cx_member *m = &t->cls->members[i];
         if (!cx_is_own_field(t, m)) continue;
         if (starts_with(m->type, base)) return 1;
-        if (t->kind != WASMICC_CX_UNION) return 0;
+        if (t->kind != WASMCC_CX_UNION) return 0;
     }
     return t->cls->base_class != NULL && starts_with(t->cls->base_class, base);
 }
 
 /* Says whether an object of type t begins with an object of base or of one of its bases. */
-int cx_shares_first(const wasmicc_cx_type *t, const wasmicc_cx_type *base)
+int cx_shares_first(const wasmcc_cx_type *t, const wasmcc_cx_type *base)
 {
     for (; base != NULL; base = unqual(base)->cls->base_class) {
         if (starts_with(t, unqual(base))) return 1;
@@ -463,26 +463,26 @@ int cx_shares_first(const wasmicc_cx_type *t, const wasmicc_cx_type *base)
     return 0;
 }
 
-static int class_has_standard_layout(const wasmicc_cx_type *t);
+static int class_has_standard_layout(const wasmcc_cx_type *t);
 
-static int is_standard_layout(const wasmicc_cx_type *t)
+static int is_standard_layout(const wasmcc_cx_type *t)
 {
     int known;
-    if (wasmicc_cx_type_is_ref(t) || t->kind == WASMICC_CX_VOID || t->kind == WASMICC_CX_FUNC) return 0;
+    if (wasmcc_cx_type_is_ref(t) || t->kind == WASMCC_CX_VOID || t->kind == WASMCC_CX_FUNC) return 0;
     t = element_of(t);
     if (!has_class_info(t)) return 1;
     if (cx_known_fact(t, CXFACT_STANDARD_LAYOUT, &known)) return known;
     return cx_keep_fact(t, CXFACT_STANDARD_LAYOUT, class_has_standard_layout(t));
 }
 
-static int class_has_standard_layout(const wasmicc_cx_type *t)
+static int class_has_standard_layout(const wasmcc_cx_type *t)
 {
-    const wasmicc_cx_member *first = NULL;
-    const wasmicc_cx_type *b;
+    const wasmcc_cx_member *first = NULL;
+    const wasmcc_cx_type *b;
     size_t i;
     if (t->cls->has_vtable) return 0;
     for (i = 0u; i < t->cls->member_count; ++i) {
-        const wasmicc_cx_member *m = &t->cls->members[i];
+        const wasmcc_cx_member *m = &t->cls->members[i];
         if (!cx_is_own_field(t, m)) continue;
         if (!is_standard_layout(m->type) || (first != NULL && first->access != m->access)) return 0;
         if (first == NULL) first = m;
@@ -494,106 +494,106 @@ static int class_has_standard_layout(const wasmicc_cx_type *t)
     return t->cls->base_class == NULL || is_standard_layout(t->cls->base_class);
 }
 
-int cx_is_pod_ty(const wasmicc_cx_type *t)
+int cx_is_pod_ty(const wasmcc_cx_type *t)
 {
     return is_trivial(t) && is_standard_layout(t);
 }
 
-static int has_constexpr_ctor(const wasmicc_cx_type *t);
+static int has_constexpr_ctor(const wasmcc_cx_type *t);
 
 /* Says whether the generated default constructor of t gives every member a constant value. */
-static int default_is_constexpr(const wasmicc_cx_type *t)
+static int default_is_constexpr(const wasmcc_cx_type *t)
 {
     size_t i, inits = 0u;
     for (i = 0u; i < t->cls->member_count; ++i) {
-        const wasmicc_cx_member *m = &t->cls->members[i];
-        const wasmicc_cx_type *e;
+        const wasmcc_cx_member *m = &t->cls->members[i];
+        const wasmcc_cx_type *e;
         if (!cx_is_own_field(t, m)) continue;
         e = element_of(m->type);
         if (m->default_init != NULL) inits++;
-        else if (t->kind != WASMICC_CX_UNION && (!has_class_info(e) || !has_constexpr_ctor(e))) return 0;
+        else if (t->kind != WASMCC_CX_UNION && (!has_class_info(e) || !has_constexpr_ctor(e))) return 0;
     }
-    if (t->kind == WASMICC_CX_UNION) return inits > 0u || !has_own_fields(t);
+    if (t->kind == WASMCC_CX_UNION) return inits > 0u || !has_own_fields(t);
     return t->cls->base_class == NULL || has_constexpr_ctor(unqual(t->cls->base_class));
 }
 
-static int class_has_constexpr_ctor(const wasmicc_cx_type *t);
+static int class_has_constexpr_ctor(const wasmcc_cx_type *t);
 
 /* Says whether t has a constexpr constructor that is not a copy or a move. */
-static int has_constexpr_ctor(const wasmicc_cx_type *t)
+static int has_constexpr_ctor(const wasmcc_cx_type *t)
 {
     int known;
     if (cx_known_fact(t, CXFACT_CONSTEXPR_CTOR, &known)) return known;
     return cx_keep_fact(t, CXFACT_CONSTEXPR_CTOR, class_has_constexpr_ctor(t));
 }
 
-static int class_has_constexpr_ctor(const wasmicc_cx_type *t)
+static int class_has_constexpr_ctor(const wasmcc_cx_type *t)
 {
-    const wasmicc_cx_member *def = find_default_ctor(t);
+    const wasmcc_cx_member *def = find_default_ctor(t);
     size_t i;
     for (i = 0u; i < t->cls->member_count; ++i) {
-        const wasmicc_cx_member *m = &t->cls->members[i];
-        if (m->kind == WASMICC_CXMEM_TEMPLATE && m->tmpl_def != NULL && ((cx_template_def *)m->tmpl_def)->is_ctor &&
+        const wasmcc_cx_member *m = &t->cls->members[i];
+        if (m->kind == WASMCC_CXMEM_TEMPLATE && m->tmpl_def != NULL && ((cx_template_def *)m->tmpl_def)->is_ctor &&
             ((cx_template_def *)m->tmpl_def)->is_constexpr) {
             return 1;
         }
-        if (m->kind != WASMICC_CXMEM_CTOR || m->sym == NULL || !m->sym->is_constexpr) continue;
+        if (m->kind != WASMCC_CXMEM_CTOR || m->sym == NULL || !m->sym->is_constexpr) continue;
         if (m->type->param_count != 1u ||
-            !wasmicc_cx_type_equal_unqual(wasmicc_cx_type_strip_ref(m->type->params[0]), t)) {
+            !wasmcc_cx_type_equal_unqual(wasmcc_cx_type_strip_ref(m->type->params[0]), t)) {
             return 1;
         }
     }
     return (def != NULL ? def->is_defaulted && !def->is_deleted : !t->cls->has_user_ctor) && default_is_constexpr(t);
 }
 
-static int class_is_literal(const wasmicc_cx_type *t);
+static int class_is_literal(const wasmcc_cx_type *t);
 
-static int is_literal(const wasmicc_cx_type *t)
+static int is_literal(const wasmcc_cx_type *t)
 {
     int known;
-    if (wasmicc_cx_type_is_ref(t) || t->kind == WASMICC_CX_VOID) return 1;
-    if (t->kind == WASMICC_CX_FUNC) return 0;
+    if (wasmcc_cx_type_is_ref(t) || t->kind == WASMCC_CX_VOID) return 1;
+    if (t->kind == WASMCC_CX_FUNC) return 0;
     t = element_of(t);
     if (!has_class_info(t)) return 1;
     if (cx_known_fact(t, CXFACT_LITERAL, &known)) return known;
     return cx_keep_fact(t, CXFACT_LITERAL, class_is_literal(t));
 }
 
-static int class_is_literal(const wasmicc_cx_type *t)
+static int class_is_literal(const wasmcc_cx_type *t)
 {
     size_t i, literal = 0u, other = 0u;
     if (!cx_is_trivially_destructible_ty(t)) return 0;
     if (t->cls->base_class != NULL && !is_literal(t->cls->base_class)) return 0;
     for (i = 0u; i < t->cls->member_count; ++i) {
-        const wasmicc_cx_member *m = &t->cls->members[i];
+        const wasmcc_cx_member *m = &t->cls->members[i];
         if (!cx_is_own_field(t, m)) continue;
         if (!m->type->is_volatile && is_literal(m->type)) literal++;
         else other++;
     }
-    if (other > 0u && (t->kind != WASMICC_CX_UNION || literal == 0u)) return 0;
+    if (other > 0u && (t->kind != WASMCC_CX_UNION || literal == 0u)) return 0;
     return cx_is_aggregate_ty(t) || t->cls->is_lambda || cx_default_is_trivial(t) || has_constexpr_ctor(t);
 }
 
-static int class_has_unique_bytes(const wasmicc_cx_type *t);
+static int class_has_unique_bytes(const wasmcc_cx_type *t);
 
 /* Says whether equal values of t always have equal bytes: no padding and no floating-point parts. */
-static int has_unique_bytes(const wasmicc_cx_type *t)
+static int has_unique_bytes(const wasmcc_cx_type *t)
 {
     int known;
-    if (!is_object_type(t) || wasmicc_cx_type_is_ref(t)) return 0;
+    if (!is_object_type(t) || wasmcc_cx_type_is_ref(t)) return 0;
     t = element_of(t);
-    if (!cx_type_is_record(t)) return !wasmicc_cx_type_is_float(t) && t->kind != WASMICC_CX_NULLPTR;
+    if (!cx_type_is_record(t)) return !wasmcc_cx_type_is_float(t) && t->kind != WASMCC_CX_NULLPTR;
     if (cx_known_fact(t, CXFACT_UNIQUE_BYTES, &known)) return known;
     return cx_keep_fact(t, CXFACT_UNIQUE_BYTES, class_has_unique_bytes(t));
 }
 
-static int class_has_unique_bytes(const wasmicc_cx_type *t)
+static int class_has_unique_bytes(const wasmcc_cx_type *t)
 {
     uint64_t bits = 0u;
     size_t i;
     if (t->c_type == NULL || !cx_is_trivially_copyable_ty(t)) return 0;
     for (i = 0u; i < t->field_count; ++i) {
-        const wasmicc_c_field *f = &t->c_type->fields[i];
+        const wasmcc_c_field *f = &t->c_type->fields[i];
         uint64_t part;
         if (f->name == NULL && !f->is_anon) continue;
         if (f->name != NULL && strcmp(f->name, "__base") == 0) {
@@ -602,33 +602,33 @@ static int class_has_unique_bytes(const wasmicc_cx_type *t)
             continue;
         }
         if (t->field_types[i] == NULL ||
-            (!wasmicc_cx_type_is_ref(t->field_types[i]) && !has_unique_bytes(t->field_types[i]))) {
+            (!wasmcc_cx_type_is_ref(t->field_types[i]) && !has_unique_bytes(t->field_types[i]))) {
             return 0;
         }
         part = f->is_bitfield ? f->bit_width : (uint64_t)t->field_types[i]->c_type->size * 8u;
-        if (t->kind == WASMICC_CX_UNION && part != (uint64_t)t->c_type->size * 8u) return 0;
-        bits = t->kind == WASMICC_CX_UNION ? part : bits + part;
+        if (t->kind == WASMCC_CX_UNION && part != (uint64_t)t->c_type->size * 8u) return 0;
+        bits = t->kind == WASMCC_CX_UNION ? part : bits + part;
     }
     return bits == (uint64_t)t->c_type->size * 8u;
 }
 
 /* Says whether a t made from one value of type from is that value or its base, not a conversion. */
-static int takes_same(cx_parser *p, const wasmicc_cx_type *t, const wasmicc_cx_type *from)
+static int takes_same(cx_parser *p, const wasmcc_cx_type *t, const wasmcc_cx_type *from)
 {
-    from = unqual(wasmicc_cx_type_strip_ref(from));
-    t = unqual(wasmicc_cx_type_strip_ref(t));
+    from = unqual(wasmcc_cx_type_strip_ref(from));
+    t = unqual(wasmcc_cx_type_strip_ref(t));
     if (!cx_type_is_record(from) && !cx_type_is_record(t)) return 1;
     return cx_type_is_record(from) && cx_type_is_record(t) &&
-           (wasmicc_cx_type_equal_unqual(from, t) || cx_is_derived(p, from, t));
+           (wasmcc_cx_type_equal_unqual(from, t) || cx_is_derived(p, from, t));
 }
 
 /* Says whether "T t(args...)" is valid and runs no function the program wrote. */
-static int is_trivially_constructible(cx_parser *p, const type_list *types, wasmicc_span sp)
+static int is_trivially_constructible(cx_parser *p, const type_list *types, wasmcc_span sp)
 {
-    const wasmicc_cx_type *ty = types->v[0];
-    wasmicc_cx_expr *arg, **args = &arg;
+    const wasmcc_cx_type *ty = types->v[0];
+    wasmcc_cx_expr *arg, **args = &arg;
     size_t acnt = 1u;
-    wasmicc_cx_member *m;
+    wasmcc_cx_member *m;
     trial t;
     if (!is_constructible(p, types, sp) || !cx_is_trivially_destructible_ty(ty)) return 0;
     if (types->cnt == 1u) return cx_default_is_trivial(ty);
@@ -639,20 +639,20 @@ static int is_trivially_constructible(cx_parser *p, const type_list *types, wasm
     m = cx_select_class_ctor(p, ty, &args, &acnt, sp);
     if (!trial_leave(p, &t)) return 0;
     if (m == NULL) return cx_copy_is_trivial(ty, CXOP_COPY_INIT);
-    return m->is_defaulted && cx_copy_is_trivial(ty, m->type->params[0]->kind == WASMICC_CX_RREF ? CXOP_MOVE_INIT : CXOP_COPY_INIT);
+    return m->is_defaulted && cx_copy_is_trivial(ty, m->type->params[0]->kind == WASMCC_CX_RREF ? CXOP_MOVE_INIT : CXOP_COPY_INIT);
 }
 
 /* Finds the function that expression e calls, or NULL. */
-static const wasmicc_cx_sym *called_fn(const wasmicc_cx_expr *e)
+static const wasmcc_cx_sym *called_fn(const wasmcc_cx_expr *e)
 {
     while (e != NULL) {
         switch (e->kind) {
-        case WASMICC_CXEXPR_CAST:      e = e->as.cast.expr; break;
-        case WASMICC_CXEXPR_UNARY:     e = e->as.unary.operand; break;
-        case WASMICC_CXEXPR_STMT_EXPR: e = e->as.stmt_expr.value; break;
-        case WASMICC_CXEXPR_CALL:
+        case WASMCC_CXEXPR_CAST:      e = e->as.cast.expr; break;
+        case WASMCC_CXEXPR_UNARY:     e = e->as.unary.operand; break;
+        case WASMCC_CXEXPR_STMT_EXPR: e = e->as.stmt_expr.value; break;
+        case WASMCC_CXEXPR_CALL:
             e = e->as.call.callee;
-            return e != NULL && e->kind == WASMICC_CXEXPR_IDENT ? e->as.ident.sym : NULL;
+            return e != NULL && e->kind == WASMCC_CXEXPR_IDENT ? e->as.ident.sym : NULL;
         default:
             return NULL;
         }
@@ -662,37 +662,37 @@ static const wasmicc_cx_sym *called_fn(const wasmicc_cx_expr *e)
 
 /* Says whether the assignment is valid and runs no function the program wrote. */
 static int is_trivially_assignable(
-    cx_parser *p, const wasmicc_cx_type *to, const wasmicc_cx_type *from, wasmicc_span sp)
+    cx_parser *p, const wasmcc_cx_type *to, const wasmcc_cx_type *from, wasmcc_span sp)
 {
-    const wasmicc_cx_type *ty = unqual(wasmicc_cx_type_strip_ref(to));
-    const wasmicc_cx_sym *fn;
+    const wasmcc_cx_type *ty = unqual(wasmcc_cx_type_strip_ref(to));
+    const wasmcc_cx_sym *fn;
     trial t;
     size_t i;
     if (!is_assignable(p, to, from, sp) || !takes_same(p, to, from)) return 0;
     if (!has_class_info(ty)) return 1;
     trial_enter(p, &t);
-    fn = called_fn(cx_build_assign(p, WASMICC_CBIN_ASSIGN, declval_of(p, to, sp), declval_of(p, from, sp), sp));
+    fn = called_fn(cx_build_assign(p, WASMCC_CBIN_ASSIGN, declval_of(p, to, sp), declval_of(p, from, sp), sp));
     if (!trial_leave(p, &t)) return 0;
     if (fn == NULL) return cx_copy_is_trivial(ty, CXOP_COPY_ASSIGN);
     for (i = 0u; i < ty->cls->member_count; ++i) {
-        const wasmicc_cx_member *m = &ty->cls->members[i];
-        if (m->kind != WASMICC_CXMEM_METHOD || m->sym != fn) continue;
+        const wasmcc_cx_member *m = &ty->cls->members[i];
+        if (m->kind != WASMCC_CXMEM_METHOD || m->sym != fn) continue;
         return m->is_defaulted &&
-               cx_copy_is_trivial(ty, m->type->params[0]->kind == WASMICC_CX_RREF ? CXOP_MOVE_ASSIGN : CXOP_COPY_ASSIGN);
+               cx_copy_is_trivial(ty, m->type->params[0]->kind == WASMCC_CX_RREF ? CXOP_MOVE_ASSIGN : CXOP_COPY_ASSIGN);
     }
     return 0;
 }
 
-static int eval_trait(cx_parser *p, trait_id id, const type_list *types, wasmicc_span sp)
+static int eval_trait(cx_parser *p, trait_id id, const type_list *types, wasmcc_span sp)
 {
-    const wasmicc_cx_type *t = types->v[0], *u = unqual(t);
+    const wasmcc_cx_type *t = types->v[0], *u = unqual(t);
     switch (id) {
     case TRAIT_IS_SAME:                   return cx_type_strict_equal(t, types->v[1]);
     case TRAIT_IS_BASE_OF:                return is_base_of(p, t, types->v[1]);
     case TRAIT_IS_CONVERTIBLE:            return is_convertible(p, t, types->v[1], sp);
-    case TRAIT_IS_CLASS:                  return u->kind == WASMICC_CX_STRUCT;
-    case TRAIT_IS_UNION:                  return u->kind == WASMICC_CX_UNION;
-    case TRAIT_IS_ENUM:                   return u->kind == WASMICC_CX_ENUM;
+    case TRAIT_IS_CLASS:                  return u->kind == WASMCC_CX_STRUCT;
+    case TRAIT_IS_UNION:                  return u->kind == WASMCC_CX_UNION;
+    case TRAIT_IS_ENUM:                   return u->kind == WASMCC_CX_ENUM;
     case TRAIT_IS_EMPTY:                  return cx_is_empty_ty(u);
     case TRAIT_IS_POLYMORPHIC:            return u->cls != NULL && u->cls->has_vtable;
     case TRAIT_IS_ABSTRACT:               return u->cls != NULL && u->cls->is_abstract;
@@ -720,12 +720,12 @@ static int eval_trait(cx_parser *p, trait_id id, const type_list *types, wasmicc
 
 static void add_type(cx_parser *p, type_list *l)
 {
-    const wasmicc_cx_type *t;
+    const wasmcc_cx_type *t;
     t = cx_parse_typename(p);
     if (t == NULL) return;
     if (l->cnt == l->cap) {
         size_t nc = l->cap == 0u ? 4u : l->cap * 2u;
-        const wasmicc_cx_type **nv = (const wasmicc_cx_type **)wasmicc_arena_alloc(p->arena, nc * sizeof(*nv));
+        const wasmcc_cx_type **nv = (const wasmcc_cx_type **)wasmcc_arena_alloc(p->arena, nc * sizeof(*nv));
         if (l->cnt > 0u) memcpy(nv, l->v, l->cnt * sizeof(*nv));
         l->v = nv;
         l->cap = nc;
@@ -742,8 +742,8 @@ static int parse_types(cx_parser *p, type_list *l)
         int half = 0;
         end = cx_skip_tmpl_arg(p, start, &half);
         if (cx_range_is_dependent(p, start, end)) known = 0;
-        if (end == start || p->toks[end - 1u].kind != WASMICC_TOK_PUNCT ||
-            p->toks[end - 1u].subkind != WASMICC_CPPPUNCT_ELLIPSIS) {
+        if (end == start || p->toks[end - 1u].kind != WASMCC_TOK_PUNCT ||
+            p->toks[end - 1u].subkind != WASMCC_CPPPUNCT_ELLIPSIS) {
             add_type(p, l);
             continue;
         }
@@ -759,19 +759,19 @@ static int parse_types(cx_parser *p, type_list *l)
             known = 0;
         }
         p->pos = end;
-    } while (cx_match_punct(p, WASMICC_CPPPUNCT_COMMA));
+    } while (cx_match_punct(p, WASMCC_CPPPUNCT_COMMA));
     return known;
 }
 
 /* Parses a built-in type trait, as in __is_same(T, U); NULL when the next token is not one. */
-wasmicc_cx_expr *cx_parse_type_trait(cx_parser *p)
+wasmcc_cx_expr *cx_parse_type_trait(cx_parser *p)
 {
-    const wasmicc_tok *t = cx_peek(p);
+    const wasmcc_tok *t = cx_peek(p);
     const trait_info *info = NULL;
     type_list types = { NULL, 0u, 0u };
     size_t i;
     int known, res = 0;
-    if (t->kind != WASMICC_TOK_IDENT || (strncmp(t->text, "__is_", 5u) != 0 && strncmp(t->text, "__has_", 6u) != 0)) {
+    if (t->kind != WASMCC_TOK_IDENT || (strncmp(t->text, "__is_", 5u) != 0 && strncmp(t->text, "__has_", 6u) != 0)) {
         return NULL;
     }
     for (i = 0u; i < sizeof(traits) / sizeof(traits[0]) && info == NULL; ++i) {
@@ -779,9 +779,9 @@ wasmicc_cx_expr *cx_parse_type_trait(cx_parser *p)
     }
     if (info == NULL) return NULL;
     cx_advance(p);
-    cx_expect_punct(p, WASMICC_CPPPUNCT_LPAREN, "expected '('", "insert '('");
+    cx_expect_punct(p, WASMCC_CPPPUNCT_LPAREN, "expected '('", "insert '('");
     known = parse_types(p, &types);
-    cx_expect_punct(p, WASMICC_CPPPUNCT_RPAREN, "expected ')'", "insert ')'");
+    cx_expect_punct(p, WASMCC_CPPPUNCT_RPAREN, "expected ')'", "insert ')'");
     if (known && (types.cnt < info->min_args || (info->max_args != 0u && types.cnt > info->max_args))) {
         cx_error_at(p, t->span, "wrong number of types for this type trait", NULL);
     } else if (known) {
@@ -789,9 +789,9 @@ wasmicc_cx_expr *cx_parse_type_trait(cx_parser *p)
         int needs_body = info->id != TRAIT_IS_SAME && info->id != TRAIT_IS_CLASS &&
                          info->id != TRAIT_IS_UNION && info->id != TRAIT_IS_ENUM;
         for (i = 0u; needs_body && i < types.cnt; ++i) {
-            cx_complete_class(p, wasmicc_cx_type_strip_ref(types.v[i]), t->span);
+            cx_complete_class(p, wasmcc_cx_type_strip_ref(types.v[i]), t->span);
         }
         res = eval_trait(p, info->id, &types, t->span);
     }
-    return cx_int_lit(p, res ? 1 : 0, wasmicc_cx_type_prim(WASMICC_CX_BOOL), t->span);
+    return cx_int_lit(p, res ? 1 : 0, wasmcc_cx_type_prim(WASMCC_CX_BOOL), t->span);
 }

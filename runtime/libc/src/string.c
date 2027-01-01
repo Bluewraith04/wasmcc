@@ -5,7 +5,7 @@
 
 void *memcpy(void *dest, const void *src, size_t n)
 {
-#ifdef __WASMICC__
+#ifdef __WASMCC__
     if (n >= BULK_THRESHOLD) {
         __builtin_wasm_memory_copy(dest, src, n);
         return dest;
@@ -24,7 +24,7 @@ void *memcpy(void *dest, const void *src, size_t n)
 
 void *memmove(void *dest, const void *src, size_t n)
 {
-#ifdef __WASMICC__
+#ifdef __WASMCC__
     if (n >= BULK_THRESHOLD) {
         __builtin_wasm_memory_copy(dest, src, n);
         return dest;
@@ -45,7 +45,7 @@ void *memmove(void *dest, const void *src, size_t n)
 
 void *memset(void *s, int c, size_t n)
 {
-#ifdef __WASMICC__
+#ifdef __WASMCC__
     if (n >= BULK_THRESHOLD) {
         __builtin_wasm_memory_fill(s, (uint8_t)c, n);
         return s;

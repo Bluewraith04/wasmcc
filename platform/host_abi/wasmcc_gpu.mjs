@@ -35,7 +35,7 @@ const BL = {
     color: { srcFactor: "src-alpha", dstFactor: OM },
     alpha: { srcFactor: "one", dstFactor: OM },
 };
-export function wasmiccCreateGpuHost(o = {}) {
+export function wasmccCreateGpuHost(o = {}) {
     const {
         canvas: cv = null,
         getMemory = () => null,

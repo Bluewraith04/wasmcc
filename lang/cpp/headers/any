@@ -1,6 +1,6 @@
-#ifndef WASMICC_CPP_ANY
-#define WASMICC_CPP_ANY
-#include <__wasmicc_fail>
+#ifndef WASMCC_CPP_ANY
+#define WASMCC_CPP_ANY
+#include <__wasmcc_fail>
 #include <cstddef>
 #include <initializer_list>
 #include <new>
@@ -11,7 +11,7 @@ namespace std {
 class any;
 }
 
-namespace __wasmicc {
+namespace __wasmcc {
 /* What an any does with its value; copy and destroy are null for one kept inside the any. */
 struct any_actions {
     const char *type;
@@ -62,19 +62,19 @@ template <typename T>
 add_pointer_t<T> any_cast(any *a) noexcept;
 
 class any {
-    __wasmicc::any_room room_;
-    const __wasmicc::any_actions *actions_ = nullptr;
+    __wasmcc::any_room room_;
+    const __wasmcc::any_actions *actions_ = nullptr;
 
     template <typename T, typename... Args>
     T &build(Args &&...args) {
         T *value;
-        if constexpr (__wasmicc::any_keeps_inside<T>) {
+        if constexpr (__wasmcc::any_keeps_inside<T>) {
             value = ::new (static_cast<void *>(room_.inside)) T(std::forward<Args>(args)...);
         } else {
             value = ::new T(std::forward<Args>(args)...);
             room_.outside = value;
         }
-        actions_ = &__wasmicc::any_actions_of<T>;
+        actions_ = &__wasmcc::any_actions_of<T>;
         return *value;
     }
     void *value() noexcept { return actions_->destroy != nullptr ? room_.outside : room_.inside; }
@@ -87,12 +87,12 @@ public:
         if (actions_ != nullptr && actions_->copy != nullptr) room_.outside = actions_->copy(other.room_.outside);
     }
     any(any &&other) noexcept : room_(other.room_), actions_(other.actions_) { other.actions_ = nullptr; }
-    template <typename U, typename = __wasmicc::if_any_takes<U>>
+    template <typename U, typename = __wasmcc::if_any_takes<U>>
     any(U &&value) { build<decay_t<U>>(std::forward<U>(value)); }
-    template <typename T, typename... Args, typename = __wasmicc::if_any_makes<decay_t<T>, Args...>>
+    template <typename T, typename... Args, typename = __wasmcc::if_any_makes<decay_t<T>, Args...>>
     explicit any(in_place_type_t<T>, Args &&...args) { build<decay_t<T>>(std::forward<Args>(args)...); }
     template <typename T, typename U, typename... Args,
-              typename = __wasmicc::if_any_makes<decay_t<T>, initializer_list<U> &, Args...>>
+              typename = __wasmcc::if_any_makes<decay_t<T>, initializer_list<U> &, Args...>>
     explicit any(in_place_type_t<T>, initializer_list<U> values, Args &&...args) {
         build<decay_t<T>>(values, std::forward<Args>(args)...);
     }
@@ -106,25 +106,25 @@ public:
         any(std::move(other)).swap(*this);
         return *this;
     }
-    template <typename U, typename = __wasmicc::if_any_takes<U>>
+    template <typename U, typename = __wasmcc::if_any_takes<U>>
     any &operator=(U &&value) {
         any(std::forward<U>(value)).swap(*this);
         return *this;
     }
 
-    template <typename T, typename... Args, typename = __wasmicc::if_any_makes<decay_t<T>, Args...>>
+    template <typename T, typename... Args, typename = __wasmcc::if_any_makes<decay_t<T>, Args...>>
     decay_t<T> &emplace(Args &&...args) {
         reset();
         return build<decay_t<T>>(std::forward<Args>(args)...);
     }
     template <typename T, typename U, typename... Args,
-              typename = __wasmicc::if_any_makes<decay_t<T>, initializer_list<U> &, Args...>>
+              typename = __wasmcc::if_any_makes<decay_t<T>, initializer_list<U> &, Args...>>
     decay_t<T> &emplace(initializer_list<U> values, Args &&...args) {
         reset();
         return build<decay_t<T>>(values, std::forward<Args>(args)...);
     }
     void reset() noexcept {
-        const __wasmicc::any_actions *actions = actions_;
+        const __wasmcc::any_actions *actions = actions_;
         actions_ = nullptr;
         if (actions != nullptr && actions->destroy != nullptr) actions->destroy(room_.outside);
     }
@@ -149,7 +149,7 @@ template <typename T>
 add_pointer_t<T> any_cast(any *a) noexcept {
     static_assert(!is_void<T>::value && !is_reference<T>::value, "any_cast of a pointer needs the type of an object");
     if constexpr (is_object<T>::value) {
-        if (a != nullptr && a->has_value() && a->actions_->type == &__wasmicc::any_type<remove_cv_t<T>>) {
+        if (a != nullptr && a->has_value() && a->actions_->type == &__wasmcc::any_type<remove_cv_t<T>>) {
             return static_cast<T *>(a->value());
         }
     }
@@ -159,12 +159,12 @@ template <typename T>
 add_pointer_t<const T> any_cast(const any *a) noexcept { return std::any_cast<const T>(const_cast<any *>(a)); }
 }
 
-namespace __wasmicc {
+namespace __wasmcc {
 /* The value of type T in a; stops the program if there is none. */
 template <typename T>
 T &any_value(std::any &a) {
     T *value = std::any_cast<T>(&a);
-    if (value == nullptr) __wasmicc::fail("any_cast", a.has_value() ? "the any holds another type" : "the any is empty");
+    if (value == nullptr) __wasmcc::fail("any_cast", a.has_value() ? "the any holds another type" : "the any is empty");
     return *value;
 }
 }
@@ -174,19 +174,19 @@ template <typename T>
 T any_cast(const any &a) {
     using value = remove_cv_t<remove_reference_t<T>>;
     static_assert(is_constructible<T, const value &>::value, "any_cast cannot make this type from a const any");
-    return static_cast<T>(static_cast<const value &>(__wasmicc::any_value<value>(const_cast<any &>(a))));
+    return static_cast<T>(static_cast<const value &>(__wasmcc::any_value<value>(const_cast<any &>(a))));
 }
 template <typename T>
 T any_cast(any &a) {
     using value = remove_cv_t<remove_reference_t<T>>;
     static_assert(is_constructible<T, value &>::value, "any_cast cannot make this type from an any");
-    return static_cast<T>(__wasmicc::any_value<value>(a));
+    return static_cast<T>(__wasmcc::any_value<value>(a));
 }
 template <typename T>
 T any_cast(any &&a) {
     using value = remove_cv_t<remove_reference_t<T>>;
     static_assert(is_constructible<T, value>::value, "any_cast cannot make this type from an any that is about to end");
-    return static_cast<T>(std::move(__wasmicc::any_value<value>(a)));
+    return static_cast<T>(std::move(__wasmcc::any_value<value>(a)));
 }
 }
 #endif

@@ -1,7 +1,7 @@
 // Checks that C compilation is unchanged: compiles every C program the tests use (plus libc, the
 // compiler's own sources and stb_image.h), with and without -g, and compares a hash of each output
-// object and of the compiler's messages with a saved baseline. Also checks that wasmicc++ compiles
-// every .c file to exactly the same bytes as wasmicc.
+// object and of the compiler's messages with a saved baseline. Also checks that wasmcc++ compiles
+// every .c file to exactly the same bytes as wasmcc.
 //
 // Usage: node scripts/check_c_identical.mjs --save   record the baseline (run on a known-good tree)
 //        node scripts/check_c_identical.mjs          compare with the baseline
@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { spawn } from "node:child_process";
-import { ROOT, WASMICC, WASMICCPP } from "./paths.mjs";
+import { ROOT, WASMCC, WASMCCPP } from "./paths.mjs";
 import { C_BASIC_PROGRAMS } from "../tests/compiler/c_programs_basic.mjs";
 import { C_EXTENDED_PROGRAMS } from "../tests/compiler/c_programs_extended.mjs";
 import { C_FEATURES } from "../tests/features/corpus/feature_corpus_c.mjs";
@@ -103,9 +103,9 @@ async function runAll(jobs) {
         while (next < jobs.length) {
             const job = jobs[next++];
             const base = path.join(objDir, `w${w}`);
-            const r = await compile(WASMICC, job, `${base}.o`);
+            const r = await compile(WASMCC, job, `${base}.o`);
             results[job.key] = `${r.status} ${r.out} ${r.msg}`;
-            const rpp = await compile(WASMICCPP, job, `${base}_pp.o`);
+            const rpp = await compile(WASMCCPP, job, `${base}_pp.o`);
             if (rpp.out !== r.out || rpp.status !== r.status) mismatchCpp.push(job.key);
         }
     };
@@ -114,7 +114,7 @@ async function runAll(jobs) {
 }
 
 
-for (const bin of [WASMICC, WASMICCPP]) {
+for (const bin of [WASMCC, WASMCCPP]) {
     if (!fs.existsSync(bin)) { console.error(`[c-identity] missing ${bin}; build with xmake first`); process.exit(2); }
 }
 fs.mkdirSync(OUT, { recursive: true });
@@ -123,7 +123,7 @@ const t0 = Date.now();
 const { results, mismatchCpp } = await runAll(jobs);
 const secs = ((Date.now() - t0) / 1000).toFixed(1);
 let failed = mismatchCpp.length > 0;
-for (const k of mismatchCpp.sort()) console.error(`[c-identity] wasmicc++ differs from wasmicc: ${k}`);
+for (const k of mismatchCpp.sort()) console.error(`[c-identity] wasmcc++ differs from wasmcc: ${k}`);
 
 if (save) {
     const sorted = Object.fromEntries(Object.entries(results).sort(([a], [b]) => a.localeCompare(b)));
@@ -137,7 +137,7 @@ if (save) {
     for (const k of changed) console.error(`[c-identity] changed: ${k}  (${base[k]} -> ${results[k] ?? "missing"})`);
     for (const k of added) console.error(`[c-identity] not in baseline: ${k}`);
     if (changed.length || added.length) failed = true;
-    console.log(`[c-identity] ${jobs.length} compiles in ${secs} s: ${changed.length} changed, ${added.length} new, ${mismatchCpp.length} wasmicc++ mismatches`);
+    console.log(`[c-identity] ${jobs.length} compiles in ${secs} s: ${changed.length} changed, ${added.length} new, ${mismatchCpp.length} wasmcc++ mismatches`);
 }
 if (failed) { console.error("[c-identity] FAILED"); process.exit(1); }
 if (!save) console.log("[c-identity] ALL IDENTICAL");

@@ -1,9 +1,9 @@
-#ifndef WASMICC_CPP_HASH
-#define WASMICC_CPP_HASH
+#ifndef WASMCC_CPP_HASH
+#define WASMCC_CPP_HASH
 #include <cstddef>
 #include <type_traits>
 
-namespace __wasmicc {
+namespace __wasmcc {
 /* Reads four bytes as one number. */
 inline unsigned load_word(const unsigned char *p) {
     return p[0] | static_cast<unsigned>(p[1]) << 8 | static_cast<unsigned>(p[2]) << 16 | static_cast<unsigned>(p[3]) << 24;
@@ -74,31 +74,31 @@ struct other_hash<T, true> : hash_types<T> {
 
 namespace std {
 template <typename T>
-struct hash : __wasmicc::other_hash<T> {};
+struct hash : __wasmcc::other_hash<T> {};
 template <typename T>
-struct hash<T *> : __wasmicc::hash_types<T *> {
-    size_t operator()(T *p) const noexcept { return __wasmicc::hash_bytes(&p, sizeof(p)); }
+struct hash<T *> : __wasmcc::hash_types<T *> {
+    size_t operator()(T *p) const noexcept { return __wasmcc::hash_bytes(&p, sizeof(p)); }
 };
-template <> struct hash<nullptr_t> : __wasmicc::hash_types<nullptr_t> {
+template <> struct hash<nullptr_t> : __wasmcc::hash_types<nullptr_t> {
     size_t operator()(nullptr_t) const noexcept { return 662607004u; }
 };
-template <> struct hash<bool> : __wasmicc::number_hash<bool> {};
-template <> struct hash<char> : __wasmicc::number_hash<char> {};
-template <> struct hash<signed char> : __wasmicc::number_hash<signed char> {};
-template <> struct hash<unsigned char> : __wasmicc::number_hash<unsigned char> {};
-template <> struct hash<wchar_t> : __wasmicc::number_hash<wchar_t> {};
-template <> struct hash<char16_t> : __wasmicc::number_hash<char16_t> {};
-template <> struct hash<char32_t> : __wasmicc::number_hash<char32_t> {};
-template <> struct hash<short> : __wasmicc::number_hash<short> {};
-template <> struct hash<unsigned short> : __wasmicc::number_hash<unsigned short> {};
-template <> struct hash<int> : __wasmicc::number_hash<int> {};
-template <> struct hash<unsigned> : __wasmicc::number_hash<unsigned> {};
-template <> struct hash<long> : __wasmicc::number_hash<long> {};
-template <> struct hash<unsigned long> : __wasmicc::number_hash<unsigned long> {};
-template <> struct hash<long long> : __wasmicc::number_hash<long long> {};
-template <> struct hash<unsigned long long> : __wasmicc::number_hash<unsigned long long> {};
-template <> struct hash<float> : __wasmicc::float_hash<float> {};
-template <> struct hash<double> : __wasmicc::float_hash<double> {};
-template <> struct hash<long double> : __wasmicc::float_hash<long double> {};
+template <> struct hash<bool> : __wasmcc::number_hash<bool> {};
+template <> struct hash<char> : __wasmcc::number_hash<char> {};
+template <> struct hash<signed char> : __wasmcc::number_hash<signed char> {};
+template <> struct hash<unsigned char> : __wasmcc::number_hash<unsigned char> {};
+template <> struct hash<wchar_t> : __wasmcc::number_hash<wchar_t> {};
+template <> struct hash<char16_t> : __wasmcc::number_hash<char16_t> {};
+template <> struct hash<char32_t> : __wasmcc::number_hash<char32_t> {};
+template <> struct hash<short> : __wasmcc::number_hash<short> {};
+template <> struct hash<unsigned short> : __wasmcc::number_hash<unsigned short> {};
+template <> struct hash<int> : __wasmcc::number_hash<int> {};
+template <> struct hash<unsigned> : __wasmcc::number_hash<unsigned> {};
+template <> struct hash<long> : __wasmcc::number_hash<long> {};
+template <> struct hash<unsigned long> : __wasmcc::number_hash<unsigned long> {};
+template <> struct hash<long long> : __wasmcc::number_hash<long long> {};
+template <> struct hash<unsigned long long> : __wasmcc::number_hash<unsigned long long> {};
+template <> struct hash<float> : __wasmcc::float_hash<float> {};
+template <> struct hash<double> : __wasmcc::float_hash<double> {};
+template <> struct hash<long double> : __wasmcc::float_hash<long double> {};
 }
 #endif

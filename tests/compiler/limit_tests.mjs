@@ -117,7 +117,7 @@ async function runEntry(wasmPath) {
 }
 
 /** Checks a command line with more files, libraries, folders and macros than the fixed lists once held. */
-async function checkLongCommandLine({ WASMICC, OUT_DIR, fail }) {
+async function checkLongCommandLine({ WASMCC, OUT_DIR, fail }) {
     const dir = path.join(OUT_DIR, "limit_files");
     fs.mkdirSync(path.join(dir, "last"), { recursive: true });
     const files = Array.from({ length: 200 }, (_, i) => path.join(dir, `f${i}.c`));
@@ -129,10 +129,10 @@ async function checkLongCommandLine({ WASMICC, OUT_DIR, fail }) {
     fs.writeFileSync(main, `${list(200, (i) => `int f${i}(void);`)}\n${list(80, (i) => `int lib${i}(void);`)}\n` +
         `__attribute__((export_name("entry"))) int entry(void) { return ${list(200, (i) => `f${i}()`, " + ")} + ${list(80, (i) => `lib${i}()`, " + ")}; }\n`);
     for (const [i, lib] of libs.entries()) {
-        const r = spawnSync(WASMICC, ["-c", lib, "-o", path.join(dir, "last", `libpart${i}.o`)], { encoding: "utf8" });
+        const r = spawnSync(WASMCC, ["-c", lib, "-o", path.join(dir, "last", `libpart${i}.o`)], { encoding: "utf8" });
         if (r.status !== 0) { fail(`limit_files: a library file failed: ${r.stderr}`); return; }
     }
-    const r = spawnSync(WASMICC, [
+    const r = spawnSync(WASMCC, [
         ...list(150, (i) => `-DM${i}=${i}`, " ").split(" "),
         ...list(100, (i) => `-Inone${i}`, " ").split(" "), `-I${path.join(dir, "last")}`,
         ...list(100, (i) => `-Lnone${i}`, " ").split(" "), `-L${path.join(dir, "last")}`,
@@ -147,7 +147,7 @@ async function checkLongCommandLine({ WASMICC, OUT_DIR, fail }) {
 }
 
 /** Checks that large functions and long command lines work, comparing the results with Clang. */
-export async function runLimitTests({ WASMICC, WASMICCPP, OUT_DIR, FEATURES, fail }) {
+export async function runLimitTests({ WASMCC, WASMCCPP, OUT_DIR, FEATURES, fail }) {
     for (const [name, body] of Object.entries(CASES)) {
         const code = `${body}\n__attribute__((export_name("entry"))) int entry(void) { return run(5) ^ (run(1) >> 5); }\n`;
         const src = path.join(OUT_DIR, `${name}.c`), ref = path.join(OUT_DIR, `${name}_clang.wasm`);
@@ -155,8 +155,8 @@ export async function runLimitTests({ WASMICC, WASMICCPP, OUT_DIR, FEATURES, fai
         const c = spawnSync("zig", ["cc", "--target=wasm32-freestanding", "-O1", "-nostdlib", "-fbracket-depth=2000", "-Wl,--no-entry", src, "-o", ref], { encoding: "utf8" });
         if (c.status !== 0) { fail(`${name}: zig cc failed:\n${c.stderr.slice(0, 1000)}`); continue; }
         const want = await runEntry(ref);
-        const builds = [["c", WASMICC, []], ["c-g", WASMICC, ["-g"]]];
-        if (WASMICCPP) builds.push(["cpp", WASMICCPP, ["-x", "c++"]]);
+        const builds = [["c", WASMCC, []], ["c-g", WASMCC, ["-g"]]];
+        if (WASMCCPP) builds.push(["cpp", WASMCCPP, ["-x", "c++"]]);
         for (const [kind, compiler, args] of builds) {
             const out = path.join(OUT_DIR, `${name}_${kind}.wasm`);
             const r = spawnSync(compiler, [...args, src, "-o", out], { encoding: "utf8" });
@@ -171,5 +171,5 @@ export async function runLimitTests({ WASMICC, WASMICCPP, OUT_DIR, FEATURES, fai
             }
         }
     }
-    await checkLongCommandLine({ WASMICC, OUT_DIR, fail });
+    await checkLongCommandLine({ WASMCC, OUT_DIR, fail });
 }

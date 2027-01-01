@@ -1,6 +1,6 @@
-export const WASMICC_PACK_FORMAT_VERSION = 1;
-export const WASMICC_ABI_VERSION = 1;
-export const WASMICC_COMPILER_VERSION = "0.1.0";
+export const WASMCC_PACK_FORMAT_VERSION = 1;
+export const WASMCC_ABI_VERSION = 1;
+export const WASMCC_COMPILER_VERSION = "0.1.0";
 
 function b64ToBytes(b64) {
     if (typeof Buffer !== "undefined") {
@@ -27,14 +27,14 @@ export async function sha256Hex(bytes) {
 }
 
 export async function verifyPack(pack, manifestEntry) {
-    if (!pack || pack.formatVersion !== WASMICC_PACK_FORMAT_VERSION) {
-        throw new Error(`pack format mismatch: expected ${WASMICC_PACK_FORMAT_VERSION}`);
+    if (!pack || pack.formatVersion !== WASMCC_PACK_FORMAT_VERSION) {
+        throw new Error(`pack format mismatch: expected ${WASMCC_PACK_FORMAT_VERSION}`);
     }
-    if (pack.abiVersion !== WASMICC_ABI_VERSION) {
-        throw new Error(`pack ABI version mismatch: expected ${WASMICC_ABI_VERSION}, got ${pack.abiVersion}`);
+    if (pack.abiVersion !== WASMCC_ABI_VERSION) {
+        throw new Error(`pack ABI version mismatch: expected ${WASMCC_ABI_VERSION}, got ${pack.abiVersion}`);
     }
-    if (pack.compilerVersion !== WASMICC_COMPILER_VERSION) {
-        throw new Error(`pack compiler version mismatch: expected ${WASMICC_COMPILER_VERSION}, got ${pack.compilerVersion}`);
+    if (pack.compilerVersion !== WASMCC_COMPILER_VERSION) {
+        throw new Error(`pack compiler version mismatch: expected ${WASMCC_COMPILER_VERSION}, got ${pack.compilerVersion}`);
     }
     const keys = Object.keys(pack.files || {}).sort();
     const ordered = {};
@@ -49,7 +49,7 @@ export async function verifyPack(pack, manifestEntry) {
 
 /** What to say when the compiler itself failed; its instance cannot be used again. */
 function crashText(err, instance) {
-    if (instance && instance.exports.wasmicc_memory_is_full()) return "there is not enough memory to compile this program";
+    if (instance && instance.exports.wasmcc_memory_is_full()) return "there is not enough memory to compile this program";
     const text = err && err.message ? err.message : String(err);
     return err instanceof RangeError || /stack/i.test(text)
         ? "the compiler ran out of stack space: the program is nested too deeply"
@@ -69,7 +69,7 @@ function createInProcessEngine(mod) {
 
     const writeCString = (exp, s) => {
         const b = enc.encode(s);
-        const p = exp.wasmicc_alloc(b.length + 1);
+        const p = exp.wasmcc_alloc(b.length + 1);
         const m = new Uint8Array(exp.memory.buffer, p, b.length + 1);
         m.set(b);
         m[b.length] = 0;
@@ -78,36 +78,36 @@ function createInProcessEngine(mod) {
 
     const mountIntoVfs = (exp, path, bytes) => {
         const pp = writeCString(exp, path);
-        const dp = exp.wasmicc_alloc(bytes.length > 0 ? bytes.length : 1);
+        const dp = exp.wasmcc_alloc(bytes.length > 0 ? bytes.length : 1);
         if (bytes.length > 0) new Uint8Array(exp.memory.buffer, dp, bytes.length).set(bytes);
-        exp.wasmicc_vfs_add(pp, dp, bytes.length);
-        exp.wasmicc_free(pp);
-        exp.wasmicc_free(dp);
+        exp.wasmcc_vfs_add(pp, dp, bytes.length);
+        exp.wasmcc_free(pp);
+        exp.wasmcc_free(dp);
     };
 
     const compileWith = (instance, userFiles, args) => {
         const exp = instance.exports;
-        exp.wasmicc_reset();
+        exp.wasmcc_reset();
         for (const [p, b] of vfs.entries()) mountIntoVfs(exp, p, b);
         for (const [p, v] of Object.entries(userFiles || {})) {
             mountIntoVfs(exp, p, typeof v === "string" ? enc.encode(v) : new Uint8Array(v));
         }
         const parts = args.map((a) => enc.encode(a));
         const total = parts.reduce((acc, p) => acc + p.length + 1, 0);
-        const ap = exp.wasmicc_alloc(total > 0 ? total : 1);
+        const ap = exp.wasmcc_alloc(total > 0 ? total : 1);
         const buf = new Uint8Array(exp.memory.buffer, ap, total);
         let off = 0;
         for (const p of parts) { buf.set(p, off); off += p.length; buf[off++] = 0; }
         const rc = exp.compile(ap, total);
-        exp.wasmicc_free(ap);
-        const ol = exp.wasmicc_output_len();
-        const op = exp.wasmicc_output_ptr();
+        exp.wasmcc_free(ap);
+        const ol = exp.wasmcc_output_len();
+        const op = exp.wasmcc_output_ptr();
         const wasm = ol > 0 ? new Uint8Array(exp.memory.buffer.slice(op, op + ol)) : new Uint8Array(0);
-        const dl = exp.wasmicc_diag_json_len();
-        const dp = exp.wasmicc_diag_json_ptr();
+        const dl = exp.wasmcc_diag_json_len();
+        const dp = exp.wasmcc_diag_json_ptr();
         const diags = JSON.parse(dec.decode(new Uint8Array(exp.memory.buffer, dp, dl)));
-        const el = exp.wasmicc_stderr_len();
-        const ep = exp.wasmicc_stderr_ptr();
+        const el = exp.wasmcc_stderr_len();
+        const ep = exp.wasmcc_stderr_ptr();
         const stderr = el > 0 ? dec.decode(new Uint8Array(exp.memory.buffer, ep, el)) : "";
         return { ok: rc === 0, rc, wasm, diags, stderr };
     };
@@ -116,7 +116,7 @@ function createInProcessEngine(mod) {
         mountFiles(files) {
             for (const [k, v] of Object.entries(files)) {
                 const bytes = typeof v === "string" ? enc.encode(v) : new Uint8Array(v);
-                if (k === "/wasmicc/lib/index" && vfs.has(k)) {
+                if (k === "/wasmcc/lib/index" && vfs.has(k)) {
                     const prev = dec.decode(vfs.get(k));
                     const next = dec.decode(bytes);
                     vfs.set(k, enc.encode(prev.trimEnd() + "\n" + next));
@@ -146,14 +146,14 @@ const vfs = new Map();
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 function wcs(exp, s) {
-    const b = enc.encode(s), p = exp.wasmicc_alloc(b.length + 1);
+    const b = enc.encode(s), p = exp.wasmcc_alloc(b.length + 1);
     const m = new Uint8Array(exp.memory.buffer, p, b.length + 1);
     m.set(b); m[b.length] = 0; return p;
 }
 function addF(exp, path, bytes) {
-    const pp = wcs(exp, path), dp = exp.wasmicc_alloc(bytes.length || 1);
+    const pp = wcs(exp, path), dp = exp.wasmcc_alloc(bytes.length || 1);
     if (bytes.length) new Uint8Array(exp.memory.buffer, dp, bytes.length).set(bytes);
-    exp.wasmicc_vfs_add(pp, dp, bytes.length); exp.wasmicc_free(pp); exp.wasmicc_free(dp);
+    exp.wasmcc_vfs_add(pp, dp, bytes.length); exp.wasmcc_free(pp); exp.wasmcc_free(dp);
 }
 self.onmessage = async (e) => {
     const m = e.data;
@@ -163,7 +163,7 @@ self.onmessage = async (e) => {
             self.postMessage({ id: m.id, ok: true });
         } else if (m.type === "mount") {
             for (const [k, v] of m.entries) {
-                if (k === "/wasmicc/lib/index" && vfs.has(k)) {
+                if (k === "/wasmcc/lib/index" && vfs.has(k)) {
                     vfs.set(k, enc.encode(dec.decode(vfs.get(k)).trimEnd() + "\\n" + dec.decode(v)));
                 } else vfs.set(k, v);
             }
@@ -171,22 +171,22 @@ self.onmessage = async (e) => {
         } else if (m.type === "compile") {
             if (!inst) inst = await WebAssembly.instantiate(mod, {});
             const exp = inst.exports;
-            exp.wasmicc_reset();
+            exp.wasmcc_reset();
             for (const [p, b] of vfs.entries()) addF(exp, p, b);
             for (const [p, b] of m.userEntries) addF(exp, p, b);
             const parts = m.args.map((a) => enc.encode(a));
             const total = parts.reduce((acc, p) => acc + p.length + 1, 0);
-            const ap = exp.wasmicc_alloc(total || 1);
+            const ap = exp.wasmcc_alloc(total || 1);
             const buf = new Uint8Array(exp.memory.buffer, ap, total);
             let off = 0;
             for (const p of parts) { buf.set(p, off); off += p.length; buf[off++] = 0; }
             const rc = exp.compile(ap, total);
-            exp.wasmicc_free(ap);
-            const ol = exp.wasmicc_output_len(), op = exp.wasmicc_output_ptr();
+            exp.wasmcc_free(ap);
+            const ol = exp.wasmcc_output_len(), op = exp.wasmcc_output_ptr();
             const wasm = ol > 0 ? new Uint8Array(exp.memory.buffer.slice(op, op + ol)) : new Uint8Array(0);
-            const dl = exp.wasmicc_diag_json_len(), dp = exp.wasmicc_diag_json_ptr();
+            const dl = exp.wasmcc_diag_json_len(), dp = exp.wasmcc_diag_json_ptr();
             const diags = JSON.parse(dec.decode(new Uint8Array(exp.memory.buffer, dp, dl)));
-            const el = exp.wasmicc_stderr_len(), ep = exp.wasmicc_stderr_ptr();
+            const el = exp.wasmcc_stderr_len(), ep = exp.wasmcc_stderr_ptr();
             const stderr = el > 0 ? dec.decode(new Uint8Array(exp.memory.buffer, ep, el)) : "";
             self.postMessage({ id: m.id, ok: true, res: { ok: rc === 0, rc, wasm, diags, stderr } }, [wasm.buffer]);
         }
@@ -230,7 +230,7 @@ self.onmessage = async (e) => {
 }
 
 /** Fetches a URL; file: URLs are read from disk so the defaults also work in Node. */
-async function wasmiccFetch(fetchFn, url) {
+async function wasmccFetch(fetchFn, url) {
     const href = String(url);
     if (href.startsWith("file:") && fetchFn === globalThis.fetch) {
         const fsMod = "node:fs/promises";
@@ -247,26 +247,26 @@ async function wasmiccFetch(fetchFn, url) {
     return resp;
 }
 
-/** Loads the compiler and its packs; language "c++" takes wasmicc++.wasm, which also compiles C. */
-export async function wasmiccCreateCompiler(options = {}) {
+/** Loads the compiler and its packs; language "c++" takes wasmcc++.wasm, which also compiles C. */
+export async function wasmccCreateCompiler(options = {}) {
     const language = options.language ?? "c";
     if (language !== "c" && language !== "c++") throw new Error(`language must be "c" or "c++", not ${JSON.stringify(language)}`);
     const fetchFn = options.fetchImpl || globalThis.fetch;
     // With no compiler and no manifest given, use the files next to this module (the npm/CDN layout).
     const useDefaults = !options.wasmBytes && !options.wasmUrl && !options.manifest && !options.manifestUrl;
     const wasmUrl = options.wasmUrl ? String(options.wasmUrl)
-        : useDefaults ? (language === "c++" ? new URL("./wasmicc++.wasm", import.meta.url) : new URL("./wasmicc.wasm", import.meta.url)).href : null;
+        : useDefaults ? (language === "c++" ? new URL("./wasmcc++.wasm", import.meta.url) : new URL("./wasmcc.wasm", import.meta.url)).href : null;
     const manifestUrl = options.manifestUrl ? String(options.manifestUrl)
         : useDefaults ? new URL("./packs/manifest.json", import.meta.url).href : null;
     let wasmBytes = options.wasmBytes ? new Uint8Array(options.wasmBytes) : null;
     if (!wasmBytes) {
         if (!wasmUrl) throw new Error("wasmBytes or wasmUrl required");
-        wasmBytes = new Uint8Array(await (await wasmiccFetch(fetchFn, wasmUrl)).arrayBuffer());
+        wasmBytes = new Uint8Array(await (await wasmccFetch(fetchFn, wasmUrl)).arrayBuffer());
     }
 
     let manifest = options.manifest || null;
     if (!manifest && manifestUrl) {
-        manifest = await (await wasmiccFetch(fetchFn, manifestUrl)).json();
+        manifest = await (await wasmccFetch(fetchFn, manifestUrl)).json();
     }
     const baseUrl = options.baseUrl || (manifestUrl ? manifestUrl.replace(/[^/]+$/, "") : "");
     const useWorker = Boolean(options.useWorker && typeof Worker !== "undefined" && typeof Blob !== "undefined");
@@ -282,7 +282,7 @@ export async function wasmiccCreateCompiler(options = {}) {
         if (!pack) {
             if (!entry) throw new Error(`unknown pack '${name}'`);
             const url = baseUrl ? `${baseUrl.replace(/\/packs\/$/, "/")}${entry.url}` : entry.url;
-            pack = await (await wasmiccFetch(fetchFn, url)).json();
+            pack = await (await wasmccFetch(fetchFn, url)).json();
         }
         await verifyPack(pack, entry);
         const decoded = {};
@@ -326,7 +326,7 @@ export async function wasmiccCreateCompiler(options = {}) {
 }
 
 /** Returns one HTML file that runs the program when opened from disk; stdin is given to the program as its input. */
-export function exportStandaloneHtml({ title = "wasmicc app", wasmBytes, entry = "main", stdin = "" }) {
+export function exportStandaloneHtml({ title = "wasmcc app", wasmBytes, entry = "main", stdin = "" }) {
     const b64 = bytesToB64(wasmBytes), inB64 = bytesToB64(typeof stdin === "string" ? new TextEncoder().encode(stdin) : stdin);
     const safeTitle = String(title).replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" }[c]));
     return `<!doctype html>
@@ -348,7 +348,7 @@ export function exportStandaloneHtml({ title = "wasmicc app", wasmBytes, entry =
   const ok = (p, l) => mem && p >= 0 && l >= 0 && p <= mem.buffer.byteLength && l <= mem.buffer.byteLength - p;
   const rgba = (u) => { u >>>= 0; return \`rgba(\${(u>>>24)&255},\${(u>>>16)&255},\${(u>>>8)&255},\${(u&255)/255})\`; };
   const imp = {
-    wasmicc_gfx: {
+    wasmcc_gfx: {
       gfx_init: (w, h) => { cv.width = w; cv.height = h; return 0; },
       gfx_width: () => cv.width, gfx_height: () => cv.height,
       gfx_clear: (c) => { ctx.fillStyle = rgba(c); ctx.fillRect(0, 0, cv.width, cv.height); },
@@ -359,12 +359,12 @@ export function exportStandaloneHtml({ title = "wasmicc app", wasmBytes, entry =
       gfx_draw_text: (p, l, x, y, s, c) => { if (!ok(p>>>0, l|0)) return -1; ctx.fillStyle = rgba(c); ctx.font = (s||12)+"px monospace"; ctx.fillText(dec.decode(new Uint8Array(mem.buffer, p>>>0, l|0)), x, y); return 0; },
       gfx_present: (p, w, h) => { if (!ok(p>>>0, w*h*4)) return -1; cv.width = w; cv.height = h; ctx.putImageData(new ImageData(new Uint8ClampedArray(mem.buffer.slice(p>>>0, (p>>>0)+w*h*4)), w, h), 0, 0); return 0; },
     },
-    wasmicc_input: { input_key_down:()=>0, input_key_pressed:()=>0, input_pointer_x:()=>0, input_pointer_y:()=>0, input_pointer_buttons:()=>0, input_gamepad_buttons:()=>0, input_gamepad_axis:()=>0, input_poll_events:()=>0 },
-    wasmicc_audio: { audio_init:()=>0, audio_submit_pcm:(_,n)=>n, audio_sample_rate:()=>44100, audio_queued_frames:()=>0 },
-    wasmicc_sys: { sys_abi_version:()=>1, sys_monotonic_ms:()=>performance.now(), sys_wall_time_sec:()=>BigInt(Math.floor(Date.now()/1000)), sys_wall_time_ms:()=>Date.now(), sys_random:(p, n)=>{ if (n < 0 || n > 65536 || !ok(p>>>0, n)) return -1; crypto.getRandomValues(new Uint8Array(mem.buffer, p>>>0, n)); return 0; }, sys_set_frame_cb:(i)=>{ frameIdx = i|0; }, sys_kv_get:()=>-1, sys_kv_set:()=>0, sys_kv_delete:()=>0 },
-    env: { wasmicc_read_fd: (fd, p, l) => { if (fd|0 || !ok(p>>>0, l|0)) return -1; const n = Math.min(l|0, inBin.length - inPos), u = new Uint8Array(mem.buffer, p>>>0, Math.max(n, 0)); for (let i = 0; i < n; i++) u[i] = inBin.charCodeAt(inPos++); return Math.max(n, 0); },
-           wasmicc_write_fd: (fd, p, l) => { if (!ok(p>>>0, l|0)) return -1; out.textContent += dec.decode(new Uint8Array(mem.buffer, p>>>0, l|0)); return l|0; },
-           wasmicc_exit: (s) => { throw { wasmiccExit: s|0 }; } },
+    wasmcc_input: { input_key_down:()=>0, input_key_pressed:()=>0, input_pointer_x:()=>0, input_pointer_y:()=>0, input_pointer_buttons:()=>0, input_gamepad_buttons:()=>0, input_gamepad_axis:()=>0, input_poll_events:()=>0 },
+    wasmcc_audio: { audio_init:()=>0, audio_submit_pcm:(_,n)=>n, audio_sample_rate:()=>44100, audio_queued_frames:()=>0 },
+    wasmcc_sys: { sys_abi_version:()=>1, sys_monotonic_ms:()=>performance.now(), sys_wall_time_sec:()=>BigInt(Math.floor(Date.now()/1000)), sys_wall_time_ms:()=>Date.now(), sys_random:(p, n)=>{ if (n < 0 || n > 65536 || !ok(p>>>0, n)) return -1; crypto.getRandomValues(new Uint8Array(mem.buffer, p>>>0, n)); return 0; }, sys_set_frame_cb:(i)=>{ frameIdx = i|0; }, sys_kv_get:()=>-1, sys_kv_set:()=>0, sys_kv_delete:()=>0 },
+    env: { wasmcc_read_fd: (fd, p, l) => { if (fd|0 || !ok(p>>>0, l|0)) return -1; const n = Math.min(l|0, inBin.length - inPos), u = new Uint8Array(mem.buffer, p>>>0, Math.max(n, 0)); for (let i = 0; i < n; i++) u[i] = inBin.charCodeAt(inPos++); return Math.max(n, 0); },
+           wasmcc_write_fd: (fd, p, l) => { if (!ok(p>>>0, l|0)) return -1; out.textContent += dec.decode(new Uint8Array(mem.buffer, p>>>0, l|0)); return l|0; },
+           wasmcc_exit: (s) => { throw { wasmccExit: s|0 }; } },
   };
   const { instance } = await WebAssembly.instantiate(bytes, imp);
   const ex = instance.exports, table = ex.__indirect_function_table, t0 = performance.now();
@@ -372,21 +372,21 @@ export function exportStandaloneHtml({ title = "wasmicc app", wasmBytes, entry =
   // Calls f; false when that ended the program with exit().
   const run = (f) => {
     try { f(); return true; } catch (e) {
-      if (!e || typeof e.wasmiccExit !== "number") throw e;
-      window.__wasmiccResult = e.wasmiccExit;
+      if (!e || typeof e.wasmccExit !== "number") throw e;
+      window.__wasmccResult = e.wasmccExit;
       return false;
     }
   };
   // Calls the frame callback once per frame; without one, runs the exit handlers and flushes stdout.
   const tick = () => {
     const f = frameIdx > 0 && table ? table.get(frameIdx) : null;
-    if (!f) run(() => ex.__wasmicc_finish?.());
+    if (!f) run(() => ex.__wasmcc_finish?.());
     else if (run(() => f(performance.now() - t0))) requestAnimationFrame(tick);
   };
   const fn = ex["${entry}"] || ex._start;
   const alive = run(() => {
-    ex.__wasmicc_init?.();
-    if (typeof fn === "function") window.__wasmiccResult = fn.length >= 2 ? fn(0, 0) : fn();
+    ex.__wasmcc_init?.();
+    if (typeof fn === "function") window.__wasmccResult = fn.length >= 2 ? fn(0, 0) : fn();
   });
   if (alive) { if (frameIdx > 0) requestAnimationFrame(tick); else tick(); }
 })();

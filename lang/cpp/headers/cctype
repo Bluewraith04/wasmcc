@@ -1,5 +1,5 @@
-#ifndef WASMICC_CPP_CCTYPE
-#define WASMICC_CPP_CCTYPE
+#ifndef WASMCC_CPP_CCTYPE
+#define WASMCC_CPP_CCTYPE
 #include <ctype.h>
 namespace std {
 using ::isalnum;

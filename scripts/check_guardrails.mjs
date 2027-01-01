@@ -18,18 +18,18 @@ function walkFiles(dir, exts, out = []) {
 }
 
 export async function runGuardrailChecks({ fail }) {
-    // 1. FR-NAME-03: Only 'wasmicc' (all lower) and 'WASMICC' (all upper)
+    // 1. FR-NAME-03: Only 'wasmcc' (all lower) and 'WASMCC' (all upper)
     const nameCheckDirs = ["core", "lang", "cli", "platform", "runtime", "scripts"];
     const nameFiles = [path.join(ROOT, "xmake.lua")];
     for (const d of nameCheckDirs) {
         walkFiles(path.join(ROOT, d), [".c", ".h", ".mjs", ".lua"], nameFiles);
     }
-    const nameRe = /wasm[-_ ]?icc/gi;
+    const nameRe = /wasm[-_ ]?cc/gi;
     for (const f of nameFiles) {
         const txt = fs.readFileSync(f, "utf8");
         let m;
         while ((m = nameRe.exec(txt)) !== null) {
-            if (m[0] !== "wasmicc" && m[0] !== "WASMICC") {
+            if (m[0] !== "wasmcc" && m[0] !== "WASMCC") {
                 fail(`FR-NAME-03: invalid casing/separator '${m[0]}' in ${path.relative(ROOT, f)}`);
                 break;
             }
@@ -58,23 +58,23 @@ export async function runGuardrailChecks({ fail }) {
         if (/#include\s*["<].*(lang\/cpp|cpp_frontend|cpp_parser|cpp_lower)/.test(txt)) {
             fail(`FR-SEP-02: C++ header include in ${path.relative(ROOT, f)}`);
         }
-        if (/\b(wasmicc_cpp_frontend|cpp_frontend)\b/.test(txt)) {
+        if (/\b(wasmcc_cpp_frontend|cpp_frontend)\b/.test(txt)) {
             fail(`FR-SEP-03: C++ symbol reference in ${path.relative(ROOT, f)}`);
         }
     }
 
-    // 4. FR-SEP-07 & FR-SEP-03: C-only wasmicc.wasm must have 0 C++ exports and meet size budgets
-    const wasmPath = path.join(ROOT, "build", "wasmicc.wasm");
+    // 4. FR-SEP-07 & FR-SEP-03: C-only wasmcc.wasm must have 0 C++ exports and meet size budgets
+    const wasmPath = path.join(ROOT, "build", "wasmcc.wasm");
     if (fs.existsSync(wasmPath)) {
         const bytes = fs.readFileSync(wasmPath);
         const gz = zlib.gzipSync(bytes, { level: 9 }).length;
         if (bytes.length > 350 * 1024 || gz > 120 * 1024) {
-            fail(`FR-SEP-07: C-only wasmicc.wasm size budget exceeded (raw=${bytes.length}, gz=${gz})`);
+            fail(`FR-SEP-07: C-only wasmcc.wasm size budget exceeded (raw=${bytes.length}, gz=${gz})`);
         }
         const mod = await WebAssembly.compile(bytes);
         for (const exp of WebAssembly.Module.exports(mod)) {
             if (exp.name.toLowerCase().includes("cpp")) {
-                fail(`FR-SEP-03: unexpected C++ export '${exp.name}' in C-only wasmicc.wasm`);
+                fail(`FR-SEP-03: unexpected C++ export '${exp.name}' in C-only wasmcc.wasm`);
             }
         }
     }

@@ -1,5 +1,5 @@
 // The project files: kept in the browser's private file system (OPFS) when available, else in memory.
-export class wasmicc_vfs {
+export class wasmcc_vfs {
     constructor(options = {}) {
         this.projects = new Map(); // folder name -> its files, for each folder opened so far
         this.files = new Map();
@@ -9,7 +9,7 @@ export class wasmicc_vfs {
     }
 
     /** Opens the project folder dir and reads its files. */
-    async init(dir = "wasmicc_project") {
+    async init(dir = "wasmcc_project") {
         if (this.preferOpfs && typeof navigator !== "undefined" &&
             navigator.storage && typeof navigator.storage.getDirectory === "function") {
             try {

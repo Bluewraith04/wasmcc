@@ -1,5 +1,5 @@
-#ifndef WASMICC_CPP_FSTREAM
-#define WASMICC_CPP_FSTREAM
+#ifndef WASMCC_CPP_FSTREAM
+#define WASMCC_CPP_FSTREAM
 #include <cstdio>
 #include <istream>
 #include <ostream>
@@ -7,7 +7,7 @@
 #include <string>
 #include <utility>
 
-namespace __wasmicc {
+namespace __wasmcc {
 /* The fopen mode for a set of open flags; null when they do not go together. */
 inline const char *file_mode(std::ios_base::openmode mode) {
     using ios = std::ios_base;
@@ -82,7 +82,7 @@ public:
 
     bool is_open() const { return file_ != nullptr; }
     basic_filebuf *open(const char *name, ios_base::openmode mode) {
-        const char *how = __wasmicc::file_mode(mode);
+        const char *how = __wasmcc::file_mode(mode);
         if (file_ != nullptr || how == nullptr) return nullptr;
         if (how[0] == 'r') { /* the C library's "r+" makes a missing file */
             FILE *there = fopen(name, "r");
@@ -156,7 +156,7 @@ protected:
 template <typename C, typename Traits>
 void swap(basic_filebuf<C, Traits> &a, basic_filebuf<C, Traits> &b) { a.swap(b); }
 
-#define __WASMICC_FILE_STREAM(name, stream, given, always)                                               \
+#define __WASMCC_FILE_STREAM(name, stream, given, always)                                               \
     template <typename C, typename Traits>                                                               \
     class name : public stream<C, Traits> {                                                              \
         using base = stream<C, Traits>;                                                                  \
@@ -194,9 +194,9 @@ void swap(basic_filebuf<C, Traits> &a, basic_filebuf<C, Traits> &b) { a.swap(b);
     };                                                                                                   \
     template <typename C, typename Traits>                                                               \
     void swap(name<C, Traits> &a, name<C, Traits> &b) { a.swap(b); }
-__WASMICC_FILE_STREAM(basic_ifstream, basic_istream, ios_base::in, ios_base::in)
-__WASMICC_FILE_STREAM(basic_ofstream, basic_ostream, ios_base::out, ios_base::out)
-__WASMICC_FILE_STREAM(basic_fstream, basic_iostream, ios_base::in | ios_base::out, ios_base::goodbit)
-#undef __WASMICC_FILE_STREAM
+__WASMCC_FILE_STREAM(basic_ifstream, basic_istream, ios_base::in, ios_base::in)
+__WASMCC_FILE_STREAM(basic_ofstream, basic_ostream, ios_base::out, ios_base::out)
+__WASMCC_FILE_STREAM(basic_fstream, basic_iostream, ios_base::in | ios_base::out, ios_base::goodbit)
+#undef __WASMCC_FILE_STREAM
 }
 #endif

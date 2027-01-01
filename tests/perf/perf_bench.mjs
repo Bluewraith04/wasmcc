@@ -59,7 +59,7 @@ const WORKLOADS = [
 #include <stdio.h>
 #include <time.h>
 #else
-#include <wasmicc.h>
+#include <wasmcc.h>
 #endif
 #include <stdint.h>
 
@@ -82,7 +82,7 @@ static uint32_t sieve_sum(void) {
 }
 
 #ifndef NATIVE_BENCH
-WASMICC_EXPORT("bench_run")
+WASMCC_EXPORT("bench_run")
 #endif
 uint32_t bench_run(void) {
     return sieve_sum();
@@ -95,11 +95,11 @@ uint32_t bench_run(void) {
 #include <stdio.h>
 #include <time.h>
 #else
-#include <wasmicc.h>
+#include <wasmcc.h>
 #endif
 
 #ifndef NATIVE_BENCH
-WASMICC_EXPORT("bench_run")
+WASMCC_EXPORT("bench_run")
 #endif
 int bench_run(void) {
     int total = 0;
@@ -128,7 +128,7 @@ int bench_run(void) {
 #include <stdio.h>
 #include <time.h>
 #else
-#include <wasmicc.h>
+#include <wasmcc.h>
 #endif
 
 struct Node {
@@ -139,7 +139,7 @@ struct Node {
 static struct Node nodes[2048];
 
 #ifndef NATIVE_BENCH
-WASMICC_EXPORT("bench_run")
+WASMCC_EXPORT("bench_run")
 #endif
 int bench_run(void) {
     for (int i = 0; i < 2048; i++) {
@@ -163,7 +163,7 @@ int bench_run(void) {
 #include <time.h>
 #include <string.h>
 #else
-#include <wasmicc.h>
+#include <wasmcc.h>
 #include <string.h>
 #endif
 #include <stdint.h>
@@ -172,7 +172,7 @@ static uint8_t src_buf[16384];
 static uint8_t dst_buf[16384];
 
 #ifndef NATIVE_BENCH
-WASMICC_EXPORT("bench_run")
+WASMCC_EXPORT("bench_run")
 #endif
 int bench_run(void) {
     for (int i = 0; i < 16384; i++) src_buf[i] = (uint8_t)(i & 255);
@@ -188,7 +188,7 @@ int bench_run(void) {
     },
 ];
 
-export async function runPerfBench({ WASMICC, OUT_DIR, fail }) {
+export async function runPerfBench({ WASMCC, OUT_DIR, fail }) {
     const ROOT = process.cwd();
     const outDir = path.join(OUT_DIR, "perf_bench");
     fs.mkdirSync(outDir, { recursive: true });
@@ -199,7 +199,7 @@ export async function runPerfBench({ WASMICC, OUT_DIR, fail }) {
     for (const f of ["malloc.c", "string.c", "ctype.c", "stdlib.c", "math.c", "stdio.c", "misc.c"]) {
         const obj = path.join(outDir, `libc_${f}.o`);
         {
-            const r = spawnSync(WASMICC, ["-c", "-I", libcInc, path.join(libcSrcDir, f), "-o", obj], { encoding: "utf8" });
+            const r = spawnSync(WASMCC, ["-c", "-I", libcInc, path.join(libcSrcDir, f), "-o", obj], { encoding: "utf8" });
             if (r.status !== 0) {
                 fail(`perf_bench libc -c ${f} failed:\n${r.stderr}`);
                 return;
@@ -219,7 +219,7 @@ export async function runPerfBench({ WASMICC, OUT_DIR, fail }) {
 #include <stdio.h>
 #include <time.h>
 #else
-#include <wasmicc.h>
+#include <wasmcc.h>
 #endif
 #define STBI_NO_STDIO
 #define STBI_NO_THREAD_LOCALS
@@ -236,7 +236,7 @@ static const unsigned char k_bmp[70] = {
 };
 
 #ifndef NATIVE_BENCH
-WASMICC_EXPORT("bench_run")
+WASMCC_EXPORT("bench_run")
 #endif
 int bench_run(void) {
     int sum = 0;
@@ -262,12 +262,12 @@ int bench_run(void) {
         fs.writeFileSync(cPath, wl.code + NATIVE_MAIN, "utf8");
 
         const compW = spawnSync(
-            WASMICC,
+            WASMCC,
             ["-I", libcInc, cPath, ...libcObjs, "-o", wPath],
             { encoding: "utf8" }
         );
         if (compW.status !== 0) {
-            fail(`perf_bench ${wl.name} wasmicc compile failed:\n${compW.stderr}`);
+            fail(`perf_bench ${wl.name} wasmcc compile failed:\n${compW.stderr}`);
             continue;
         }
         const compN = spawnSync(
@@ -282,8 +282,8 @@ int bench_run(void) {
 
         const { instance } = await WebAssembly.instantiate(fs.readFileSync(wPath), {
             env: {
-                wasmicc_read_fd: () => 0, wasmicc_write_fd: () => 0,
-                wasmicc_exit: (code) => { throw new Error(`exit(${code})`); },
+                wasmcc_read_fd: () => 0, wasmcc_write_fd: () => 0,
+                wasmcc_exit: (code) => { throw new Error(`exit(${code})`); },
             },
         });
         const { ms: wMs, result: wRes } = measure(instance.exports.bench_run);
@@ -296,7 +296,7 @@ int bench_run(void) {
         }
         const ratio = wMs / nMs;
         ratios.push(ratio);
-        console.log(`[perf] ${wl.name}: wasmicc=${wMs.toFixed(3)}ms, native-O2=${nMs.toFixed(3)}ms, ratio=${ratio.toFixed(2)}x`);
+        console.log(`[perf] ${wl.name}: wasmcc=${wMs.toFixed(3)}ms, native-O2=${nMs.toFixed(3)}ms, ratio=${ratio.toFixed(2)}x`);
     }
 
     if (ratios.length > 0) {

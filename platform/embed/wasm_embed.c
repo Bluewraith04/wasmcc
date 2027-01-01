@@ -1,22 +1,22 @@
 #include "driver/driver.h"
 #include "source/arena.h"
 #include "c_frontend.h"
-#if WASMICC_WITH_CPP
+#if WASMCC_WITH_CPP
 #include "cpp_frontend.h"
 #endif
 
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#include <wasmicc.h>
+#include <wasmcc.h>
 
-typedef struct wasmicc_vfs_file {
+typedef struct wasmcc_vfs_file {
     char *path;
     uint8_t *data;
     size_t len;
-} wasmicc_vfs_file;
+} wasmcc_vfs_file;
 
-static wasmicc_vfs_file *g_files = NULL;
+static wasmcc_vfs_file *g_files = NULL;
 static size_t g_file_count = 0u;
 static size_t g_file_cap = 0u;
 
@@ -207,7 +207,7 @@ static void embed_on_diag(
 
 static int g_memory_is_full;
 
-/* Ends the compiler when memory is out; the page then asks wasmicc_memory_is_full. */
+/* Ends the compiler when memory is out; the page then asks wasmcc_memory_is_full. */
 static void stop_when_full(void)
 {
     g_memory_is_full = 1;
@@ -218,26 +218,26 @@ static void stop_when_full(void)
 #endif
 }
 
-WASMICC_EXPORT("wasmicc_memory_is_full")
-int wasmicc_memory_is_full(void)
+WASMCC_EXPORT("wasmcc_memory_is_full")
+int wasmcc_memory_is_full(void)
 {
     return g_memory_is_full;
 }
 
-WASMICC_EXPORT("wasmicc_alloc")
-void *wasmicc_alloc(size_t n)
+WASMCC_EXPORT("wasmcc_alloc")
+void *wasmcc_alloc(size_t n)
 {
     return malloc(n > 0u ? n : 1u);
 }
 
-WASMICC_EXPORT("wasmicc_free")
-void wasmicc_free(void *p)
+WASMCC_EXPORT("wasmcc_free")
+void wasmcc_free(void *p)
 {
     free(p);
 }
 
-WASMICC_EXPORT("wasmicc_reset")
-void wasmicc_reset(void)
+WASMCC_EXPORT("wasmcc_reset")
+void wasmcc_reset(void)
 {
     size_t i;
     for (i = 0u; i < g_file_count; ++i) {
@@ -256,8 +256,8 @@ void wasmicc_reset(void)
     g_diag_cnt = 0u;
 }
 
-WASMICC_EXPORT("wasmicc_vfs_add")
-int wasmicc_vfs_add(const char *path, const uint8_t *data, size_t len)
+WASMCC_EXPORT("wasmcc_vfs_add")
+int wasmcc_vfs_add(const char *path, const uint8_t *data, size_t len)
 {
     size_t i;
     size_t plen;
@@ -285,8 +285,8 @@ int wasmicc_vfs_add(const char *path, const uint8_t *data, size_t len)
 
     if (g_file_count == g_file_cap) {
         size_t nc = (g_file_cap == 0u) ? 32u : (g_file_cap * 2u);
-        wasmicc_vfs_file *nf = (wasmicc_vfs_file *)realloc(
-            g_files, nc * sizeof(wasmicc_vfs_file));
+        wasmcc_vfs_file *nf = (wasmcc_vfs_file *)realloc(
+            g_files, nc * sizeof(wasmcc_vfs_file));
         if (nf == NULL) {
             free(copy);
             return -1;
@@ -307,15 +307,15 @@ int wasmicc_vfs_add(const char *path, const uint8_t *data, size_t len)
     return 0;
 }
 
-WASMICC_EXPORT("compile")
+WASMCC_EXPORT("compile")
 int compile(const char *argv_nul_sep, size_t argv_len)
 {
-    wasmicc_host host;
-#if WASMICC_WITH_CPP
-    const wasmicc_frontend *frontends[2];
+    wasmcc_host host;
+#if WASMCC_WITH_CPP
+    const wasmcc_frontend *frontends[2];
     size_t nfe = 2u;
 #else
-    const wasmicc_frontend *frontends[1];
+    const wasmcc_frontend *frontends[1];
     size_t nfe = 1u;
 #endif
     const char *argv[128];
@@ -330,7 +330,7 @@ int compile(const char *argv_nul_sep, size_t argv_len)
     g_diag_cnt = 0u;
     (void)append_buf(&g_diag_buf, &g_diag_len, &g_diag_cap, "[", 1u);
 
-    argv[0] = "wasmicc";
+    argv[0] = "wasmcc";
     if (argv_nul_sep != NULL && argv_len > 0u) {
         while (pos < argv_len && argc < 128) {
             if (argv_nul_sep[pos] == '\0') {
@@ -354,54 +354,54 @@ int compile(const char *argv_nul_sep, size_t argv_len)
     host.on_diag = embed_on_diag;
     host.user_data = NULL;
 
-    frontends[0] = wasmicc_c_frontend();
-#if WASMICC_WITH_CPP
-    frontends[1] = wasmicc_cpp_frontend();
+    frontends[0] = wasmcc_c_frontend();
+#if WASMCC_WITH_CPP
+    frontends[1] = wasmcc_cpp_frontend();
 #endif
-    wasmicc_arena_when_full(stop_when_full);
-    rc = wasmicc_driver_run(&host, frontends, nfe, argc, argv);
+    wasmcc_arena_when_full(stop_when_full);
+    rc = wasmcc_driver_run(&host, frontends, nfe, argc, argv);
     (void)append_buf(&g_diag_buf, &g_diag_len, &g_diag_cap, "]", 1u);
     return rc;
 }
 
-WASMICC_EXPORT("wasmicc_output_ptr")
-const uint8_t *wasmicc_output_ptr(void)
+WASMCC_EXPORT("wasmcc_output_ptr")
+const uint8_t *wasmcc_output_ptr(void)
 {
     return g_out_buf;
 }
 
-WASMICC_EXPORT("wasmicc_output_len")
-size_t wasmicc_output_len(void)
+WASMCC_EXPORT("wasmcc_output_len")
+size_t wasmcc_output_len(void)
 {
     return g_out_len;
 }
 
-WASMICC_EXPORT("wasmicc_diag_count")
-uint32_t wasmicc_embed_diag_count(void)
+WASMCC_EXPORT("wasmcc_diag_count")
+uint32_t wasmcc_embed_diag_count(void)
 {
     return g_diag_cnt;
 }
 
-WASMICC_EXPORT("wasmicc_diag_json_ptr")
-const char *wasmicc_diag_json_ptr(void)
+WASMCC_EXPORT("wasmcc_diag_json_ptr")
+const char *wasmcc_diag_json_ptr(void)
 {
     return g_diag_buf != NULL ? g_diag_buf : "[]";
 }
 
-WASMICC_EXPORT("wasmicc_diag_json_len")
-size_t wasmicc_diag_json_len(void)
+WASMCC_EXPORT("wasmcc_diag_json_len")
+size_t wasmcc_diag_json_len(void)
 {
     return g_diag_buf != NULL ? g_diag_len : 2u;
 }
 
-WASMICC_EXPORT("wasmicc_stderr_ptr")
-const char *wasmicc_stderr_ptr(void)
+WASMCC_EXPORT("wasmcc_stderr_ptr")
+const char *wasmcc_stderr_ptr(void)
 {
     return g_err_buf != NULL ? g_err_buf : "";
 }
 
-WASMICC_EXPORT("wasmicc_stderr_len")
-size_t wasmicc_stderr_len(void)
+WASMCC_EXPORT("wasmcc_stderr_len")
+size_t wasmcc_stderr_len(void)
 {
     return g_err_len;
 }

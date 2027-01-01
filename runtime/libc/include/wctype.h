@@ -1,5 +1,5 @@
-#ifndef _WASMICC_WCTYPE_H
-#define _WASMICC_WCTYPE_H
+#ifndef _WASMCC_WCTYPE_H
+#define _WASMCC_WCTYPE_H
 
 #include <wchar.h>
 
@@ -34,4 +34,4 @@ wint_t towctrans(wint_t wc, wctrans_t desc);
 #ifdef __cplusplus
 }
 #endif
-#endif /* _WASMICC_WCTYPE_H */
+#endif /* _WASMCC_WCTYPE_H */

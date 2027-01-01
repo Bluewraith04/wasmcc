@@ -1,5 +1,5 @@
-#ifndef WASMICC_PP_H
-#define WASMICC_PP_H
+#ifndef WASMCC_PP_H
+#define WASMCC_PP_H
 
 #include "pp/token.h"
 #include "source/arena.h"
@@ -9,98 +9,98 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define WASMICC_PP_MAX_INCLUDE_DEPTH 64u
-#define WASMICC_PP_MAX_MACRO_DEPTH 64u
-#define WASMICC_PP_MAX_IF_DEPTH 128u
-#define WASMICC_PP_MAX_PACK_DEPTH 64u
+#define WASMCC_PP_MAX_INCLUDE_DEPTH 64u
+#define WASMCC_PP_MAX_MACRO_DEPTH 64u
+#define WASMCC_PP_MAX_IF_DEPTH 128u
+#define WASMCC_PP_MAX_PACK_DEPTH 64u
 
-typedef const char *(*wasmicc_pp_extra_header_fn)(const char *name, size_t *out_len);
+typedef const char *(*wasmcc_pp_extra_header_fn)(const char *name, size_t *out_len);
 /* The message for a header that was not found, with a likely fix or NULL. */
-typedef const char *(*wasmicc_pp_missing_header_fn)(wasmicc_arena *arena, const char *name, const char **out_fix);
+typedef const char *(*wasmcc_pp_missing_header_fn)(wasmcc_arena *arena, const char *name, const char **out_fix);
 
-typedef struct wasmicc_pp_opts {
-    const wasmicc_lex_tables *tables;
+typedef struct wasmcc_pp_opts {
+    const wasmcc_lex_tables *tables;
     const char *const *include_dirs;
     size_t include_dir_count;
     const char *std_name;
     int debug_info;
-    wasmicc_pp_extra_header_fn extra_header_lookup;
-    wasmicc_pp_missing_header_fn missing_header; /* NULL: one fixed message */
-} wasmicc_pp_opts;
+    wasmcc_pp_extra_header_fn extra_header_lookup;
+    wasmcc_pp_missing_header_fn missing_header; /* NULL: one fixed message */
+} wasmcc_pp_opts;
 
-typedef struct wasmicc_macro wasmicc_macro;
+typedef struct wasmcc_macro wasmcc_macro;
 
-typedef struct wasmicc_if_frame {
+typedef struct wasmcc_if_frame {
     int active;
     int any_taken;
     int parent_active;
-} wasmicc_if_frame;
+} wasmcc_if_frame;
 
-typedef struct wasmicc_pp {
-    wasmicc_arena *arena;
-    wasmicc_source_mgr *src;
-    wasmicc_diag_list *diags;
-    wasmicc_pp_opts opts;
+typedef struct wasmcc_pp {
+    wasmcc_arena *arena;
+    wasmcc_source_mgr *src;
+    wasmcc_diag_list *diags;
+    wasmcc_pp_opts opts;
 
-    wasmicc_macro *macros;
+    wasmcc_macro *macros;
     size_t macro_count;
     size_t macro_cap;
 
-    wasmicc_macro *pushed; /* what #pragma push_macro saved */
+    wasmcc_macro *pushed; /* what #pragma push_macro saved */
     size_t pushed_count;
     size_t pushed_cap;
 
     uint8_t pack; /* what #pragma pack set, or 0 */
-    uint8_t pack_stack[WASMICC_PP_MAX_PACK_DEPTH];
-    const char *pack_names[WASMICC_PP_MAX_PACK_DEPTH];
+    uint8_t pack_stack[WASMCC_PP_MAX_PACK_DEPTH];
+    const char *pack_names[WASMCC_PP_MAX_PACK_DEPTH];
     size_t pack_depth;
-    struct wasmicc_tok_buf *out; /* the tokens written so far; the first pack_marked know their pack */
+    struct wasmcc_tok_buf *out; /* the tokens written so far; the first pack_marked know their pack */
     size_t pack_marked;
 
-    wasmicc_file_id *once_files;
+    wasmcc_file_id *once_files;
     size_t once_count;
     size_t once_cap;
 
     uint32_t include_depth;
     uint32_t macro_depth;
     int32_t line_bias;
-    wasmicc_file_id prelude_file; /* command-line -D/-U/-include buffer, processed before the main file */
+    wasmcc_file_id prelude_file; /* command-line -D/-U/-include buffer, processed before the main file */
     const char *file_override;       /* #line N "name" */
-    wasmicc_file_id file_override_fid;
+    wasmcc_file_id file_override_fid;
 
-    wasmicc_if_frame if_stack[WASMICC_PP_MAX_IF_DEPTH];
+    wasmcc_if_frame if_stack[WASMCC_PP_MAX_IF_DEPTH];
     size_t if_depth;
-} wasmicc_pp;
+} wasmcc_pp;
 
-void wasmicc_pp_init(
-    wasmicc_pp *pp,
-    wasmicc_arena *arena,
-    wasmicc_source_mgr *src,
-    wasmicc_diag_list *diags,
-    const wasmicc_pp_opts *opts
+void wasmcc_pp_init(
+    wasmcc_pp *pp,
+    wasmcc_arena *arena,
+    wasmcc_source_mgr *src,
+    wasmcc_diag_list *diags,
+    const wasmcc_pp_opts *opts
 );
 
-int wasmicc_pp_define(wasmicc_pp *pp, const char *name, const char *value);
-void wasmicc_pp_undef(wasmicc_pp *pp, const char *name);
+int wasmcc_pp_define(wasmcc_pp *pp, const char *name, const char *value);
+void wasmcc_pp_undef(wasmcc_pp *pp, const char *name);
 
-int wasmicc_pp_process_file(
-    wasmicc_pp *pp,
-    wasmicc_file_id file_id,
-    wasmicc_tok **out_tokens,
+int wasmcc_pp_process_file(
+    wasmcc_pp *pp,
+    wasmcc_file_id file_id,
+    wasmcc_tok **out_tokens,
     size_t *out_count
 );
 
-void wasmicc_pp_dump(
-    const wasmicc_tok *tokens,
+void wasmcc_pp_dump(
+    const wasmcc_tok *tokens,
     size_t count,
-    wasmicc_write_fn write_fn,
+    wasmcc_write_fn write_fn,
     void *user_data
 );
 
 /** Print every defined macro as a #define line (-dM -E). */
-void wasmicc_pp_dump_macros(const wasmicc_pp *pp, wasmicc_write_fn write_fn, void *user_data);
+void wasmcc_pp_dump_macros(const wasmcc_pp *pp, wasmcc_write_fn write_fn, void *user_data);
 
 /** Apply command-line text (#define/#undef/#include lines) before the main file; NULL is a no-op. */
-void wasmicc_pp_set_prelude(wasmicc_pp *pp, const char *text);
+void wasmcc_pp_set_prelude(wasmcc_pp *pp, const char *text);
 
-#endif /* WASMICC_PP_H */
+#endif /* WASMCC_PP_H */

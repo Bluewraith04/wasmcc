@@ -1,6 +1,6 @@
-#ifndef WASMICC_CPP_ARRAY
-#define WASMICC_CPP_ARRAY
-#include <__wasmicc_fail>
+#ifndef WASMCC_CPP_ARRAY
+#define WASMCC_CPP_ARRAY
+#include <__wasmcc_fail>
 #include <cstddef>
 #include <initializer_list>
 #include <iterator>
@@ -50,23 +50,23 @@ struct array {
     [[nodiscard]] constexpr bool empty() const noexcept { return false; }
 
     constexpr T &operator[](size_t i) noexcept {
-#ifdef __WASMICC_DEBUG__
-        if (i >= N) __wasmicc::fail_index("array", i, N);
+#ifdef __WASMCC_DEBUG__
+        if (i >= N) __wasmcc::fail_index("array", i, N);
 #endif
         return elements_[i];
     }
     constexpr const T &operator[](size_t i) const noexcept {
-#ifdef __WASMICC_DEBUG__
-        if (i >= N) __wasmicc::fail_index("array", i, N);
+#ifdef __WASMCC_DEBUG__
+        if (i >= N) __wasmcc::fail_index("array", i, N);
 #endif
         return elements_[i];
     }
     constexpr T &at(size_t i) {
-        if (i >= N) __wasmicc::fail_range("array at: index", i, N);
+        if (i >= N) __wasmcc::fail_range("array at: index", i, N);
         return elements_[i];
     }
     constexpr const T &at(size_t i) const {
-        if (i >= N) __wasmicc::fail_range("array at: index", i, N);
+        if (i >= N) __wasmcc::fail_range("array at: index", i, N);
         return elements_[i];
     }
     constexpr T &front() noexcept { return elements_[0]; }
@@ -114,19 +114,19 @@ struct array<T, 0> {
     constexpr size_t max_size() const noexcept { return 0; }
     [[nodiscard]] constexpr bool empty() const noexcept { return true; }
 
-#ifdef __WASMICC_DEBUG__
-    T &operator[](size_t i) noexcept { __wasmicc::fail_index("array", i, 0); }
-    const T &operator[](size_t i) const noexcept { __wasmicc::fail_index("array", i, 0); }
+#ifdef __WASMCC_DEBUG__
+    T &operator[](size_t i) noexcept { __wasmcc::fail_index("array", i, 0); }
+    const T &operator[](size_t i) const noexcept { __wasmcc::fail_index("array", i, 0); }
 #else
     T &operator[](size_t) noexcept { __builtin_trap(); }
     const T &operator[](size_t) const noexcept { __builtin_trap(); }
 #endif
-    T &at(size_t i) { __wasmicc::fail_range("array at: index", i, 0); }
-    const T &at(size_t i) const { __wasmicc::fail_range("array at: index", i, 0); }
-    T &front() noexcept { __wasmicc::fail("array front", "the array is empty"); }
-    const T &front() const noexcept { __wasmicc::fail("array front", "the array is empty"); }
-    T &back() noexcept { __wasmicc::fail("array back", "the array is empty"); }
-    const T &back() const noexcept { __wasmicc::fail("array back", "the array is empty"); }
+    T &at(size_t i) { __wasmcc::fail_range("array at: index", i, 0); }
+    const T &at(size_t i) const { __wasmcc::fail_range("array at: index", i, 0); }
+    T &front() noexcept { __wasmcc::fail("array front", "the array is empty"); }
+    const T &front() const noexcept { __wasmcc::fail("array front", "the array is empty"); }
+    T &back() noexcept { __wasmcc::fail("array back", "the array is empty"); }
+    const T &back() const noexcept { __wasmcc::fail("array back", "the array is empty"); }
     constexpr T *data() noexcept { return nullptr; }
     constexpr const T *data() const noexcept { return nullptr; }
 };

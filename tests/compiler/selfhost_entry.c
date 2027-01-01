@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#include <wasmicc.h>
+#include <wasmcc.h>
 
 #define SH_MAX_FILES 32
 #define SH_MAX_PATH  128
@@ -69,7 +69,7 @@ static int sh_host_write_file(void *ud, const char *path, const uint8_t *data, s
     return 0;
 }
 
-WASMICC_EXPORT("sh_reset")
+WASMCC_EXPORT("sh_reset")
 void sh_reset(void)
 {
     int i;
@@ -88,13 +88,13 @@ void sh_reset(void)
     if (g_err_buf != NULL) g_err_buf[0] = '\0';
 }
 
-WASMICC_EXPORT("sh_alloc")
+WASMCC_EXPORT("sh_alloc")
 void *sh_alloc(size_t n)
 {
     return malloc(n > 0u ? n : 1u);
 }
 
-WASMICC_EXPORT("sh_add_file")
+WASMCC_EXPORT("sh_add_file")
 int sh_add_file(const char *path, const uint8_t *data, size_t len)
 {
     int i;
@@ -116,11 +116,11 @@ int sh_add_file(const char *path, const uint8_t *data, size_t len)
     return -1;
 }
 
-WASMICC_EXPORT("sh_run_compile")
+WASMCC_EXPORT("sh_run_compile")
 int sh_run_compile(const char *in_path, const char *out_path)
 {
-    wasmicc_host host;
-    const wasmicc_frontend *frontends[1];
+    wasmcc_host host;
+    const wasmcc_frontend *frontends[1];
     const char *argv[4];
 
     memset(&host, 0, sizeof(host));
@@ -129,23 +129,23 @@ int sh_run_compile(const char *in_path, const char *out_path)
     host.write_file = sh_host_write_file;
     host.user_data = NULL;
 
-    frontends[0] = wasmicc_c_frontend();
-    argv[0] = "wasmicc";
+    frontends[0] = wasmcc_c_frontend();
+    argv[0] = "wasmcc";
     argv[1] = in_path;
     argv[2] = "-o";
     argv[3] = out_path;
 
-    return wasmicc_driver_run(&host, frontends, 1u, 4, argv);
+    return wasmcc_driver_run(&host, frontends, 1u, 4, argv);
 }
 
-WASMICC_EXPORT("sh_out_ptr")
+WASMCC_EXPORT("sh_out_ptr")
 const uint8_t *sh_out_ptr(void) { return g_out_buf; }
 
-WASMICC_EXPORT("sh_out_len")
+WASMCC_EXPORT("sh_out_len")
 size_t sh_out_len(void) { return g_out_len; }
 
-WASMICC_EXPORT("sh_err_ptr")
+WASMCC_EXPORT("sh_err_ptr")
 const char *sh_err_ptr(void) { return g_err_buf != NULL ? g_err_buf : ""; }
 
-WASMICC_EXPORT("sh_err_len")
+WASMCC_EXPORT("sh_err_len")
 size_t sh_err_len(void) { return g_err_len; }

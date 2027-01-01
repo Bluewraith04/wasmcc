@@ -1,6 +1,6 @@
-#ifndef WASMICC_CPP_SYSTEM_ERROR
-#define WASMICC_CPP_SYSTEM_ERROR
-#include <__wasmicc_errc>
+#ifndef WASMCC_CPP_SYSTEM_ERROR
+#define WASMCC_CPP_SYSTEM_ERROR
+#include <__wasmcc_errc>
 #include <iosfwd>
 #include <new>
 #include <string>
@@ -39,7 +39,7 @@ public:
 
 /* ---------- The standard categories ---------- */
 
-namespace __wasmicc {
+namespace __wasmcc {
 inline const char *error_text(int value) {
     switch (value) {
     case 0: return "Success";
@@ -147,7 +147,7 @@ struct generic_errors : std::error_category {
 
 namespace std {
 inline const error_category &generic_category() noexcept {
-    return __wasmicc::lasting<__wasmicc::generic_errors>();
+    return __wasmcc::lasting<__wasmcc::generic_errors>();
 }
 
 /* ---------- error_condition: what went wrong, in portable terms ---------- */
@@ -178,7 +178,7 @@ public:
 inline error_condition make_error_condition(errc e) noexcept { return error_condition(static_cast<int>(e), generic_category()); }
 }
 
-namespace __wasmicc {
+namespace __wasmcc {
 struct system_errors : generic_errors {
     const char *name() const noexcept override { return "system"; }
     std::error_condition default_error_condition(int value) const noexcept override { return std::error_condition(value, std::generic_category()); }
@@ -187,7 +187,7 @@ struct system_errors : generic_errors {
 
 namespace std {
 inline const error_category &system_category() noexcept {
-    return __wasmicc::lasting<__wasmicc::system_errors>();
+    return __wasmcc::lasting<__wasmcc::system_errors>();
 }
 
 /* ---------- error_code: the number that one part of a system gave ---------- */
@@ -244,10 +244,10 @@ inline bool error_category::equivalent(const error_code &code, int condition) co
 template <typename C, typename Traits>
 basic_ostream<C, Traits> &operator<<(basic_ostream<C, Traits> &out, const error_code &e) { return out << e.category().name() << ':' << e.value(); }
 
-template <> struct hash<error_code> : __wasmicc::hash_types<error_code> {
+template <> struct hash<error_code> : __wasmcc::hash_types<error_code> {
     size_t operator()(const error_code &e) const noexcept { return static_cast<size_t>(e.value()); }
 };
-template <> struct hash<error_condition> : __wasmicc::hash_types<error_condition> {
+template <> struct hash<error_condition> : __wasmcc::hash_types<error_condition> {
     size_t operator()(const error_condition &e) const noexcept { return static_cast<size_t>(e.value()); }
 };
 }

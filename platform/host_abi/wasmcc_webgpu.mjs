@@ -1,5 +1,5 @@
-// Single-file JS host shim for wasmicc_webgpu (LIB-WGPU-01..07)
-export function wasmiccCreateWebGpuHost(opts = {}) {
+// Single-file JS host shim for wasmcc_webgpu (LIB-WGPU-01..07)
+export function wasmccCreateWebGpuHost(opts = {}) {
     const {
         canvas = null,
         resolveCanvas = null,

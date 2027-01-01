@@ -1,5 +1,5 @@
-#ifndef WASMICC_CPP_CTIME
-#define WASMICC_CPP_CTIME
+#ifndef WASMCC_CPP_CTIME
+#define WASMCC_CPP_CTIME
 #include <stdio.h>
 #include <time.h>
 

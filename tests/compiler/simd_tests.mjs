@@ -2,16 +2,16 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { formatV128Debug } from "../../platform/embed/wasmicc_embed.mjs";
+import { formatV128Debug } from "../../platform/embed/wasmcc_embed.mjs";
 import { buildWasmCompiler } from "../../scripts/build_wasm.mjs";
 
-const M5_WASMICC_RAW_BASELINE = 160386;
+const M5_WASMCC_RAW_BASELINE = 160386;
 
 function runCmd(cmd, args) {
     return spawnSync(cmd, args, { encoding: "utf8" });
 }
 
-export async function runSimdTests({ WASMICC, OUT_DIR, fail }) {
+export async function runSimdTests({ WASMCC, OUT_DIR, fail }) {
     const outDir = path.join(OUT_DIR, "simd");
     fs.mkdirSync(outDir, { recursive: true });
     const simdInc = path.resolve("runtime/simd");
@@ -82,9 +82,9 @@ int run(void) {
     const zOut = path.join(outDir, "simd_parity_z.wasm");
     fs.writeFileSync(cPath, paritySrc);
 
-    const rw = runCmd(WASMICC, ["-msimd128", "-I", simdInc, "-o", wOut, cPath]);
+    const rw = runCmd(WASMCC, ["-msimd128", "-I", simdInc, "-o", wOut, cPath]);
     if (rw.status !== 0) {
-        fail(`LIB-SIMD parity wasmicc compile failed: ${rw.stderr}`);
+        fail(`LIB-SIMD parity wasmcc compile failed: ${rw.stderr}`);
         return;
     }
     const valW = runCmd("wasm-tools", ["validate", "--features", "wasm2,simd", wOut]);
@@ -105,13 +105,13 @@ int run(void) {
     const wRes = wInst.instance.exports.run();
     const zRes = zInst.instance.exports.run();
     if (wRes !== zRes) {
-        fail(`LIB-SIMD parity mismatch: wasmicc=${wRes}, zig=${zRes}`);
+        fail(`LIB-SIMD parity mismatch: wasmcc=${wRes}, zig=${zRes}`);
     }
 
     // 2. LIB-SIMD-03: Including wasm_simd.h without -msimd128 produces 1 error naming -msimd128
     const noFlagPath = path.join(outDir, "no_flag.c");
     fs.writeFileSync(noFlagPath, `#include <wasm_simd.h>\nint main(void) { return 0; }\n`);
-    const rNoFlag = runCmd(WASMICC, ["-I", simdInc, "-o", path.join(outDir, "no_flag.wasm"), noFlagPath]);
+    const rNoFlag = runCmd(WASMCC, ["-I", simdInc, "-o", path.join(outDir, "no_flag.wasm"), noFlagPath]);
     if (rNoFlag.status === 0 || !rNoFlag.stderr.includes("-msimd128")) {
         fail(`LIB-SIMD-03 failed: expected error naming -msimd128, got: ${rNoFlag.stderr}`);
     }
@@ -119,7 +119,7 @@ int run(void) {
     // 3. LIB-SIMD-07: Non-constant lane / shuffle index rejected with error naming parameter
     const badLanePath = path.join(outDir, "bad_lane.c");
     fs.writeFileSync(badLanePath, `#include <wasm_simd.h>\nint f(v128_t v, int lane) { return wasm_i32x4_extract_lane(v, lane); }\n`);
-    const rBadLane = runCmd(WASMICC, ["-msimd128", "-I", simdInc, "-c", "-o", path.join(outDir, "bad_lane.o"), badLanePath]);
+    const rBadLane = runCmd(WASMCC, ["-msimd128", "-I", simdInc, "-c", "-o", path.join(outDir, "bad_lane.o"), badLanePath]);
     if (rBadLane.status === 0 || !rBadLane.stderr.includes("lane")) {
         fail(`LIB-SIMD-07 failed: expected error naming lane, got: ${rBadLane.stderr}`);
     }
@@ -127,7 +127,7 @@ int run(void) {
     // 4. LIB-SIMD-08: Operators / subscript on v128_t rejected naming wasm_simd.h function
     const badOpPath = path.join(outDir, "bad_op.c");
     fs.writeFileSync(badOpPath, `#include <wasm_simd.h>\nv128_t f(v128_t a, v128_t b) { return a + b; }\n`);
-    const rBadOp = runCmd(WASMICC, ["-msimd128", "-I", simdInc, "-c", "-o", path.join(outDir, "bad_op.o"), badOpPath]);
+    const rBadOp = runCmd(WASMCC, ["-msimd128", "-I", simdInc, "-c", "-o", path.join(outDir, "bad_op.o"), badOpPath]);
     if (rBadOp.status === 0 || !rBadOp.stderr.includes("wasm_i32x4_add")) {
         fail(`LIB-SIMD-08 failed: expected error naming wasm_i32x4_add, got: ${rBadOp.stderr}`);
     }
@@ -150,7 +150,7 @@ int trap_oob(void) {
     return wasm_i32x4_extract_lane(v, 0);
 }
 `);
-    const rDbg = runCmd(WASMICC, ["-g", "-msimd128", "-I", simdInc, "-o", dbgWasm, dbgPath]);
+    const rDbg = runCmd(WASMCC, ["-g", "-msimd128", "-I", simdInc, "-o", dbgWasm, dbgPath]);
     if (rDbg.status !== 0) {
         fail(`LIB-SIMD-10 compile failed: ${rDbg.stderr}`);
     } else {
@@ -165,10 +165,10 @@ int trap_oob(void) {
         if (!trappedOob) fail("LIB-SIMD-10: trap_oob did not trap");
 
         // 6. LIB-SIMD-12: debug metadata contains v128 + formatV128Debug
-        const dbgSecs = WebAssembly.Module.customSections(dbgMod, "wasmicc.debug");
+        const dbgSecs = WebAssembly.Module.customSections(dbgMod, "wasmcc.debug");
         const dbgText = dbgSecs.map((b) => Buffer.from(b).toString("utf8")).join("\n");
         if (!dbgText.includes("v128")) {
-            fail("LIB-SIMD-12: wasmicc.debug section missing v128 type");
+            fail("LIB-SIMD-12: wasmcc.debug section missing v128 type");
         }
         const fmt = formatV128Debug(new Uint8Array([1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0]));
         assert.equal(fmt.bytes.length, 16);
@@ -179,7 +179,7 @@ int trap_oob(void) {
     const plainPath = path.join(outDir, "plain.c");
     const plainWasm = path.join(outDir, "plain.wasm");
     fs.writeFileSync(plainPath, `int add(int a, int b) { return a + b; }\n`);
-    const rPlain = runCmd(WASMICC, ["-o", plainWasm, plainPath]);
+    const rPlain = runCmd(WASMCC, ["-o", plainWasm, plainPath]);
     if (rPlain.status === 0) {
         const vPlain = runCmd("wasm-tools", ["validate", "--features", "wasm2", plainWasm]);
         if (vPlain.status !== 0) fail(`LIB-SIMD-11 failed: ${vPlain.stderr}`);
@@ -234,7 +234,7 @@ uint32_t filter_simd(int iters) {
     return img_simd[0] + img_simd[12345] + img_simd[262143];
 }
 `);
-    const rUc4 = runCmd(WASMICC, ["-msimd128", "-I", simdInc, "-o", uc4Wasm, uc4Path]);
+    const rUc4 = runCmd(WASMCC, ["-msimd128", "-I", simdInc, "-o", uc4Wasm, uc4Path]);
     if (rUc4.status !== 0) {
         fail(`LIB-UC4 compile failed: ${rUc4.stderr}`);
     } else {
@@ -257,12 +257,12 @@ uint32_t filter_simd(int iters) {
     // 9. LIB-NFR-SIZE-06 (SIMD headers ship in the power pack) & LIB-NFR-SIZE-07 (raw delta <= 32 KB)
     const powerPackPath = path.join("build", "dist", "packs", "power.pack.json");
     if (!fs.existsSync(powerPackPath) ||
-        !JSON.parse(fs.readFileSync(powerPackPath, "utf8")).files["/wasmicc/include/wasm_simd.h"]) {
+        !JSON.parse(fs.readFileSync(powerPackPath, "utf8")).files["/wasmcc/include/wasm_simd.h"]) {
         fail("LIB-NFR-SIZE-06: build/dist/packs/power.pack.json missing or has no wasm_simd.h");
     }
     const wasmRes = await buildWasmCompiler();
-    const delta = wasmRes.rawBytes - M5_WASMICC_RAW_BASELINE;
-    console.log(`[simd] wasmicc.wasm raw=${wasmRes.rawBytes} B (delta=+${delta} B <= 32768 B)`);
+    const delta = wasmRes.rawBytes - M5_WASMCC_RAW_BASELINE;
+    console.log(`[simd] wasmcc.wasm raw=${wasmRes.rawBytes} B (delta=+${delta} B <= 32768 B)`);
     if (delta > 32 * 1024) {
         fail(`LIB-NFR-SIZE-07 failed: raw delta=${delta} B > 32768 B`);
     }

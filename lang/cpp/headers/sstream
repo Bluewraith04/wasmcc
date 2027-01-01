@@ -1,5 +1,5 @@
-#ifndef WASMICC_CPP_SSTREAM
-#define WASMICC_CPP_SSTREAM
+#ifndef WASMCC_CPP_SSTREAM
+#define WASMCC_CPP_SSTREAM
 #include <istream>
 #include <ostream>
 #include <streambuf>
@@ -167,7 +167,7 @@ protected:
 template <typename C, typename Traits, typename Alloc>
 void swap(basic_stringbuf<C, Traits, Alloc> &a, basic_stringbuf<C, Traits, Alloc> &b) { a.swap(b); }
 
-#define __WASMICC_STRING_STREAM(name, stream, given, always)                                             \
+#define __WASMCC_STRING_STREAM(name, stream, given, always)                                             \
     template <typename C, typename Traits, typename Alloc>                                               \
     class name : public stream<C, Traits> {                                                              \
         using base = stream<C, Traits>;                                                                  \
@@ -202,9 +202,9 @@ void swap(basic_stringbuf<C, Traits, Alloc> &a, basic_stringbuf<C, Traits, Alloc
     };                                                                                                   \
     template <typename C, typename Traits, typename Alloc>                                               \
     void swap(name<C, Traits, Alloc> &a, name<C, Traits, Alloc> &b) { a.swap(b); }
-__WASMICC_STRING_STREAM(basic_istringstream, basic_istream, ios_base::in, ios_base::in)
-__WASMICC_STRING_STREAM(basic_ostringstream, basic_ostream, ios_base::out, ios_base::out)
-__WASMICC_STRING_STREAM(basic_stringstream, basic_iostream, ios_base::in | ios_base::out, ios_base::goodbit)
-#undef __WASMICC_STRING_STREAM
+__WASMCC_STRING_STREAM(basic_istringstream, basic_istream, ios_base::in, ios_base::in)
+__WASMCC_STRING_STREAM(basic_ostringstream, basic_ostream, ios_base::out, ios_base::out)
+__WASMCC_STRING_STREAM(basic_stringstream, basic_iostream, ios_base::in | ios_base::out, ios_base::goodbit)
+#undef __WASMCC_STRING_STREAM
 }
 #endif

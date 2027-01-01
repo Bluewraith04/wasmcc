@@ -9,7 +9,7 @@ function createEmbedHelpers(instance) {
 
     const writeCString = (str) => {
         const bytes = enc.encode(str);
-        const ptr = exp.wasmicc_alloc(bytes.length + 1);
+        const ptr = exp.wasmcc_alloc(bytes.length + 1);
         const mem = new Uint8Array(exp.memory.buffer, ptr, bytes.length + 1);
         mem.set(bytes);
         mem[bytes.length] = 0;
@@ -19,22 +19,22 @@ function createEmbedHelpers(instance) {
     const addFile = (vfsPath, content) => {
         const bytes = typeof content === "string" ? enc.encode(content) : content;
         const pPtr = writeCString(vfsPath);
-        const dPtr = exp.wasmicc_alloc(bytes.length > 0 ? bytes.length : 1);
+        const dPtr = exp.wasmcc_alloc(bytes.length > 0 ? bytes.length : 1);
         if (bytes.length > 0) {
             new Uint8Array(exp.memory.buffer, dPtr, bytes.length).set(bytes);
         }
-        const rc = exp.wasmicc_vfs_add(pPtr, dPtr, bytes.length);
-        exp.wasmicc_free(pPtr);
-        exp.wasmicc_free(dPtr);
+        const rc = exp.wasmcc_vfs_add(pPtr, dPtr, bytes.length);
+        exp.wasmcc_free(pPtr);
+        exp.wasmcc_free(dPtr);
         if (rc !== 0) {
-            throw new Error(`wasmicc_vfs_add failed for ${vfsPath}`);
+            throw new Error(`wasmcc_vfs_add failed for ${vfsPath}`);
         }
     };
 
     const runCompile = (args) => {
         const parts = args.map((a) => enc.encode(a));
         const total = parts.reduce((acc, p) => acc + p.length + 1, 0);
-        const ptr = exp.wasmicc_alloc(total > 0 ? total : 1);
+        const ptr = exp.wasmcc_alloc(total > 0 ? total : 1);
         const buf = new Uint8Array(exp.memory.buffer, ptr, total);
         let off = 0;
         for (const p of parts) {
@@ -43,28 +43,28 @@ function createEmbedHelpers(instance) {
             buf[off++] = 0;
         }
         const rc = exp.compile(ptr, total);
-        exp.wasmicc_free(ptr);
-        const outLen = exp.wasmicc_output_len();
-        const outPtr = exp.wasmicc_output_ptr();
+        exp.wasmcc_free(ptr);
+        const outLen = exp.wasmcc_output_len();
+        const outPtr = exp.wasmcc_output_ptr();
         const outBytes = outLen > 0
             ? new Uint8Array(exp.memory.buffer.slice(outPtr, outPtr + outLen))
             : new Uint8Array(0);
-        const diagLen = exp.wasmicc_diag_json_len();
-        const diagPtr = exp.wasmicc_diag_json_ptr();
+        const diagLen = exp.wasmcc_diag_json_len();
+        const diagPtr = exp.wasmcc_diag_json_ptr();
         const diags = JSON.parse(dec.decode(new Uint8Array(exp.memory.buffer, diagPtr, diagLen)));
-        const errLen = exp.wasmicc_stderr_len();
-        const errPtr = exp.wasmicc_stderr_ptr();
+        const errLen = exp.wasmcc_stderr_len();
+        const errPtr = exp.wasmcc_stderr_ptr();
         const stderr = errLen > 0
             ? dec.decode(new Uint8Array(exp.memory.buffer, errPtr, errLen))
             : "";
         return { rc, outBytes, diags, stderr };
     };
 
-    return { addFile, runCompile, reset: () => exp.wasmicc_reset(), exp };
+    return { addFile, runCompile, reset: () => exp.wasmcc_reset(), exp };
 }
 
-export async function runEmbedTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
-    const wasmPath = path.join(process.cwd(), "build", "wasmicc.wasm");
+export async function runEmbedTests({ WASMCC, OUT_DIR, FEATURES, fail }) {
+    const wasmPath = path.join(process.cwd(), "build", "wasmcc.wasm");
     if (!fs.existsSync(wasmPath)) {
         fail(`embed_tests: missing ${wasmPath}`);
         return;
@@ -76,7 +76,7 @@ export async function runEmbedTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
     // 1. FR-EMB-04: strict import minimization (0 imports)
     const imports = WebAssembly.Module.imports(mod);
     if (imports.length !== 0) {
-        fail(`FR-EMB-04: expected 0 imports in wasmicc.wasm, got ${JSON.stringify(imports)}`);
+        fail(`FR-EMB-04: expected 0 imports in wasmcc.wasm, got ${JSON.stringify(imports)}`);
     }
 
     const instance = await WebAssembly.instantiate(mod, {});
@@ -87,7 +87,7 @@ export async function runEmbedTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
     // 2. FR-EMB-01: basic compile() with virtual files
     reset();
     addFile("helper.h", "#define SCALE 7\nstatic int mul_scale(int x) { return x * SCALE; }\n");
-    addFile("main.c", "#include <wasmicc.h>\n#include \"helper.h\"\nWASMICC_EXPORT(\"calc\") int calc(int v) { return mul_scale(v) + 3; }\n");
+    addFile("main.c", "#include <wasmcc.h>\n#include \"helper.h\"\nWASMCC_EXPORT(\"calc\") int calc(int v) { return mul_scale(v) + 3; }\n");
     const r1 = runCompile(["main.c", "-o", "out.wasm"]);
     if (r1.rc !== 0 || r1.outBytes.length === 0) {
         fail(`FR-EMB-01: basic compile() failed (rc=${r1.rc}):\n${r1.stderr}`);
@@ -119,20 +119,20 @@ export async function runEmbedTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
     }
 
     reset();
-    addFile("warn.c", "#include <wasmicc.h>\nWASMICC_EXPORT(\"w\") int w(void) { int u; return u; }\n");
+    addFile("warn.c", "#include <wasmcc.h>\nWASMCC_EXPORT(\"w\") int w(void) { int u; return u; }\n");
     const rWarn = runCompile(["warn.c", "-o", "warn.wasm"]);
     if (rWarn.rc !== 0 || !rWarn.diags.some((d) => d.severity === "warning" && d.file === "warn.c")) {
         fail(`FR-EMB-02: expected warning diag for warn.c, got ${JSON.stringify(rWarn.diags)}`);
     }
 
-    // 4. FR-DRV-06: byte-identical output between native CLI and wasmicc.wasm
+    // 4. FR-DRV-06: byte-identical output between native CLI and wasmcc.wasm
     const paritySrc = [
-        "#include <wasmicc.h>",
+        "#include <wasmcc.h>",
         "#ifndef BONUS",
         "#define BONUS 1",
         "#endif",
         "static int acc = 10;",
-        "WASMICC_EXPORT(\"step\")",
+        "WASMCC_EXPORT(\"step\")",
         "int step(int n) {",
         "    int s = acc;",
         "    for (int i = 0; i < n; i++) s += (i * 3) + BONUS;",
@@ -143,7 +143,7 @@ export async function runEmbedTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
     const nativeC = path.join(outDir, "parity.c");
     const nativeW = path.join(outDir, "parity_native.wasm");
     fs.writeFileSync(nativeC, paritySrc, "utf8");
-    const natRes = spawnSync(WASMICC, ["-O2", "-DBONUS=5", nativeC, "-o", nativeW], { encoding: "utf8" });
+    const natRes = spawnSync(WASMCC, ["-O2", "-DBONUS=5", nativeC, "-o", nativeW], { encoding: "utf8" });
     if (natRes.status !== 0) {
         fail(`FR-DRV-06: native compile failed:\n${natRes.stderr}`);
     } else {
@@ -160,25 +160,25 @@ export async function runEmbedTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
         }
     }
 
-    // 5. LIB-LAY-01..07 & LIB-REQ-04: /wasmicc/include, /wasmicc/lib, /wasmicc/lib/index, -I precedence, --sysroot
+    // 5. LIB-LAY-01..07 & LIB-REQ-04: /wasmcc/include, /wasmcc/lib, /wasmcc/lib/index, -I precedence, --sysroot
     const objAC = path.join(outDir, "foo_a.c");
     const objBC = path.join(outDir, "foo_b.c");
     const objAO = path.join(outDir, "libfoo_a.o");
     const objBO = path.join(outDir, "libfoo_b.o");
     fs.writeFileSync(objAC, "int foo_a(int x) { return x + 10; }\n", "utf8");
     fs.writeFileSync(objBC, "int foo_b(int x) { return x * 2; }\n", "utf8");
-    spawnSync(WASMICC, ["-c", objAC, "-o", objAO], { encoding: "utf8" });
-    spawnSync(WASMICC, ["-c", objBC, "-o", objBO], { encoding: "utf8" });
+    spawnSync(WASMCC, ["-c", objAC, "-o", objAO], { encoding: "utf8" });
+    spawnSync(WASMCC, ["-c", objBC, "-o", objBO], { encoding: "utf8" });
 
     reset();
-    addFile("/wasmicc/include/vtest.h", "#define VTEST_BASE 100\nint foo_a(int x);\nint foo_b(int x);\n");
-    addFile("/wasmicc/lib/libfoo_a.o", fs.readFileSync(objAO));
-    addFile("/wasmicc/lib/libfoo_b.o", fs.readFileSync(objBO));
-    addFile("/wasmicc/lib/index", "# pack index\nfoo: libfoo_a.o libfoo_b.o\n");
-    addFile("use_sys.c", "#include <wasmicc.h>\n#include <vtest.h>\nWASMICC_EXPORT(\"run\") int run(int x) { return VTEST_BASE + foo_a(x) + foo_b(x); }\n");
+    addFile("/wasmcc/include/vtest.h", "#define VTEST_BASE 100\nint foo_a(int x);\nint foo_b(int x);\n");
+    addFile("/wasmcc/lib/libfoo_a.o", fs.readFileSync(objAO));
+    addFile("/wasmcc/lib/libfoo_b.o", fs.readFileSync(objBO));
+    addFile("/wasmcc/lib/index", "# pack index\nfoo: libfoo_a.o libfoo_b.o\n");
+    addFile("use_sys.c", "#include <wasmcc.h>\n#include <vtest.h>\nWASMCC_EXPORT(\"run\") int run(int x) { return VTEST_BASE + foo_a(x) + foo_b(x); }\n");
     const rSys = runCompile(["use_sys.c", "-lfoo", "-o", "use_sys.wasm"]);
     if (rSys.rc !== 0) {
-        fail(`LIB-LAY: /wasmicc default sysroot + index failed:\n${rSys.stderr}`);
+        fail(`LIB-LAY: /wasmcc default sysroot + index failed:\n${rSys.stderr}`);
     } else {
         const { instance: pSys } = await WebAssembly.instantiate(rSys.outBytes, {});
         if (pSys.exports.run(5) !== 125) {
@@ -186,7 +186,7 @@ export async function runEmbedTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
         }
     }
 
-    // User -I takes precedence over /wasmicc/include
+    // User -I takes precedence over /wasmcc/include
     addFile("/custom/inc/vtest.h", "#define VTEST_BASE 200\nint foo_a(int x);\nint foo_b(int x);\n");
     const rPrec = runCompile(["-I", "/custom/inc", "use_sys.c", "-lfoo", "-o", "prec.wasm"]);
     if (rPrec.rc !== 0) {
@@ -198,10 +198,10 @@ export async function runEmbedTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
         }
     }
 
-    // --sysroot overrides /wasmicc
+    // --sysroot overrides /wasmcc
     addFile("/alt/include/vtest.h", "#define VTEST_BASE 300\nint foo_a(int x);\nint foo_b(int x);\n");
     addFile("/alt/lib/libfoo.o", fs.readFileSync(objAO));
-    addFile("use_alt.c", "#include <wasmicc.h>\n#include <vtest.h>\nWASMICC_EXPORT(\"run\") int run(int x) { return VTEST_BASE + foo_a(x); }\n");
+    addFile("use_alt.c", "#include <wasmcc.h>\n#include <vtest.h>\nWASMCC_EXPORT(\"run\") int run(int x) { return VTEST_BASE + foo_a(x); }\n");
     const rAlt = runCompile(["--sysroot=/alt", "use_alt.c", "-lfoo", "-o", "alt.wasm"]);
     if (rAlt.rc !== 0) {
         fail(`LIB-REQ-04: --sysroot=/alt compile failed:\n${rAlt.stderr}`);
@@ -214,7 +214,7 @@ export async function runEmbedTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
 
     // 6. FR-EMB-05: 1,000 consecutive compiles grow linear memory by <= 10%
     reset();
-    const leakSrc = "#include <wasmicc.h>\nWASMICC_EXPORT(\"f\") int f(int a, int b) { int s = 0; for (int i = 0; i < b; i++) s += a + i; return s; }\n";
+    const leakSrc = "#include <wasmcc.h>\nWASMCC_EXPORT(\"f\") int f(int a, int b) { int s = 0; for (int i = 0; i < b; i++) s += a + i; return s; }\n";
     let memAfterWarmup = 0;
     for (let i = 1; i <= 1000; i++) {
         addFile("leak.c", leakSrc);

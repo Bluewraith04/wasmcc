@@ -11,12 +11,12 @@ async function runEntry(wasmPath) {
     };
 }
 
-export async function runC11C23Tests({ WASMICC, OUT_DIR, FEATURES, fail }) {
+export async function runC11C23Tests({ WASMCC, OUT_DIR, FEATURES, fail }) {
     const cases = [
         {
             name: "c11_features",
             stdFlag: "-std=c17",
-            code: `#include <wasmicc.h>
+            code: `#include <wasmcc.h>
 #include <stdint.h>
 
 _Static_assert(sizeof(int) == 4, "int must be 4 bytes");
@@ -38,7 +38,7 @@ _Noreturn static void dead_fn(void) {
 
 #define type_tag(x) _Generic((x), int: 10, double: 20, char *: 30, default: 99)
 
-WASMICC_EXPORT("entry")
+WASMCC_EXPORT("entry")
 int entry(void) {
     _Static_assert(_Alignof(long long) == 8, "ll align");
     struct AnonOuter o = { .tag = 1, .lo = 0x1234, .hi = 0x0002 };
@@ -58,10 +58,10 @@ int entry(void) {
         {
             name: "c11_unicode_literals",
             stdFlag: "-std=c17",
-            code: `#include <wasmicc.h>
+            code: `#include <wasmcc.h>
 #include <stdint.h>
 
-WASMICC_EXPORT("entry")
+WASMCC_EXPORT("entry")
 int entry(void) {
     const char *u8s = u8"AB";
     const uint16_t *u16s = u"ABC";
@@ -84,7 +84,7 @@ int entry(void) {
                 "c23_data.bin": "XYZ",
                 "c23_empty.bin": "",
             },
-            code: `#include <wasmicc.h>
+            code: `#include <wasmcc.h>
 #include <stdint.h>
 
 static_assert(true && !false);
@@ -112,7 +112,7 @@ struct Pair {
     }
 }
 
-WASMICC_EXPORT("entry")
+WASMCC_EXPORT("entry")
 int entry(void) {
     int arr[ARR_LEN] = {};
     int zero_scalar = {};
@@ -135,7 +135,7 @@ int entry(void) {
         {
             name: "call_through_function_pointer_pointer",
             stdFlag: "-std=c17",
-            code: `#include <wasmicc.h>
+            code: `#include <wasmcc.h>
 typedef int (*Fn)(int, int);
 static int add(int a, int b) { return a + b; }
 static int sub(int a, int b) { return a - b; }
@@ -143,7 +143,7 @@ static int once(Fn *f) { return (*f)(50, 7); }
 static int twice(Fn **f) { return (**f)(9, 4); }
 static int plain(Fn f) { return (*f)(1, 2) + f(5, 6); }
 
-WASMICC_EXPORT("entry")
+WASMCC_EXPORT("entry")
 int entry(void) {
     Fn table[2] = { add, sub };
     Fn *p = &table[1];
@@ -154,8 +154,8 @@ int entry(void) {
         {
             name: "std_c99_ident_compat",
             stdFlag: "-std=c99",
-            code: `#include <wasmicc.h>
-WASMICC_EXPORT("entry")
+            code: `#include <wasmcc.h>
+WASMCC_EXPORT("entry")
 int entry(void) {
     int bool = 3;
     int true = 4;
@@ -168,8 +168,8 @@ int entry(void) {
         {
             name: "std_c11_version",
             stdFlag: "-std=c11",
-            code: `#include <wasmicc.h>
-WASMICC_EXPORT("entry")
+            code: `#include <wasmcc.h>
+WASMCC_EXPORT("entry")
 int entry(void) {
     return __STDC_VERSION__ == 201112L ? 11 : 0;
 }
@@ -178,8 +178,8 @@ int entry(void) {
         {
             name: "std_c17_version",
             stdFlag: "-std=c17",
-            code: `#include <wasmicc.h>
-WASMICC_EXPORT("entry")
+            code: `#include <wasmcc.h>
+WASMCC_EXPORT("entry")
 int entry(void) {
     return __STDC_VERSION__ == 201710L ? 17 : 0;
 }
@@ -188,10 +188,10 @@ int entry(void) {
         {
             name: "c_step_operators",
             stdFlag: "-std=c17",
-            code: `#include <wasmicc.h>
+            code: `#include <wasmcc.h>
 struct bits { unsigned a : 3; int b : 4; unsigned c : 5; };
 static double total = 2.5;
-WASMICC_EXPORT("entry")
+WASMCC_EXPORT("entry")
 int entry(void) {
     double x = 0, y[2] = { 1, 2 };
     float f = 7;
@@ -222,9 +222,9 @@ int entry(void) {
         const clangPath = path.join(OUT_DIR, `${tc.name}_clang.wasm`);
         fs.writeFileSync(cPath, tc.code, "utf8");
 
-        const wRes = spawnSync(WASMICC, [tc.stdFlag, cPath, "-o", wPath], { encoding: "utf8" });
+        const wRes = spawnSync(WASMCC, [tc.stdFlag, cPath, "-o", wPath], { encoding: "utf8" });
         if (wRes.status !== 0) {
-            fail(`${tc.name}: wasmicc compile failed:\n${wRes.stderr}`);
+            fail(`${tc.name}: wasmcc compile failed:\n${wRes.stderr}`);
             continue;
         }
         const vRes = spawnSync("wasm-tools", ["validate", `--features=${FEATURES}`, wPath], { encoding: "utf8" });
@@ -246,7 +246,7 @@ int entry(void) {
             const a = await runEntry(wPath);
             const b = await runEntry(clangPath);
             if (a.ret !== b.ret) {
-                fail(`${tc.name}: return mismatch: wasmicc=${a.ret} clang=${b.ret}`);
+                fail(`${tc.name}: return mismatch: wasmcc=${a.ret} clang=${b.ret}`);
             } else if (a.sp !== 65536) {
                 fail(`${tc.name}: __stack_pointer leak: sp=${a.sp}`);
             }
@@ -259,7 +259,7 @@ int entry(void) {
     {
         const badPath = path.join(OUT_DIR, "bad_static_assert.c");
         fs.writeFileSync(badPath, "_Static_assert(0);\n", "utf8");
-        const res = spawnSync(WASMICC, [badPath, "-o", path.join(OUT_DIR, "bad_sa.wasm")], { encoding: "utf8" });
+        const res = spawnSync(WASMCC, [badPath, "-o", path.join(OUT_DIR, "bad_sa.wasm")], { encoding: "utf8" });
         if (res.status === 0 || !res.stderr.includes("static assertion failed")) {
             fail(`bad_static_assert: expected failure with 'static assertion failed', got status=${res.status} stderr=${res.stderr}`);
         }

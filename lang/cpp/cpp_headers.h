@@ -1,9 +1,9 @@
-#ifndef WASMICC_CPP_HEADERS_H
-#define WASMICC_CPP_HEADERS_H
+#ifndef WASMCC_CPP_HEADERS_H
+#define WASMCC_CPP_HEADERS_H
 
 #include <stddef.h>
 
-const char *wasmicc_cpp_header_lookup(const char *name, size_t *out_len);
-size_t wasmicc_cpp_header_count(void);
+const char *wasmcc_cpp_header_lookup(const char *name, size_t *out_len);
+size_t wasmcc_cpp_header_count(void);
 
-#endif /* WASMICC_CPP_HEADERS_H */
+#endif /* WASMCC_CPP_HEADERS_H */

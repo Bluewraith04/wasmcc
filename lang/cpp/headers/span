@@ -1,7 +1,7 @@
-#ifndef WASMICC_CPP_SPAN
-#define WASMICC_CPP_SPAN
-#include <__wasmicc_element_iterator>
-#include <__wasmicc_fail>
+#ifndef WASMCC_CPP_SPAN
+#define WASMCC_CPP_SPAN
+#include <__wasmcc_element_iterator>
+#include <__wasmcc_fail>
 #include <cstddef>
 #include <iterator>
 #include <type_traits>
@@ -15,14 +15,14 @@ template <typename T, size_t N = dynamic_extent>
 class span;
 }
 
-namespace __wasmicc {
+namespace __wasmcc {
 /* The address and, if the type does not fix it, the number of the elements of a span. */
 template <typename T, std::size_t N>
 struct span_place {
     T *data;
     static constexpr std::size_t size = N;
     constexpr span_place(T *p, std::size_t n) noexcept : data(p) {
-#ifdef __WASMICC_DEBUG__
+#ifdef __WASMCC_DEBUG__
         if (n != N) fail_range("span: extent", N, n);
 #else
         (void)n;
@@ -75,14 +75,14 @@ struct itself { using type = T; };
 namespace std {
 template <typename T, size_t N>
 class span {
-    __wasmicc::span_place<T, N> my_;
+    __wasmcc::span_place<T, N> my_;
     static constexpr bool is_fixed = N != dynamic_extent;
     static constexpr size_t part(size_t from, size_t count) {
         return count != dynamic_extent ? count : is_fixed ? N - from : dynamic_extent;
     }
     constexpr void check(const char *place, size_t n) const noexcept {
-#ifdef __WASMICC_DEBUG__
-        if (n > size()) __wasmicc::fail_range(place, n, size());
+#ifdef __WASMCC_DEBUG__
+        if (n > size()) __wasmcc::fail_range(place, n, size());
 #else
         (void)place;
         (void)n;
@@ -97,7 +97,7 @@ public:
     using const_pointer = const T *;
     using reference = T &;
     using const_reference = const T &;
-    using iterator = __wasmicc::element_iterator<T, span>;
+    using iterator = __wasmcc::element_iterator<T, span>;
     using reverse_iterator = std::reverse_iterator<iterator>;
     static constexpr size_t extent = N;
 
@@ -107,33 +107,33 @@ public:
     constexpr span &operator=(const span &) noexcept = default;
 
     /* The constructors that cannot check a fixed extent are explicit for it. */
-    template <typename It, enable_if_t<!is_fixed && __wasmicc::walks_over<It, T>::value, int> = 0>
-    constexpr span(It first, size_t n) : my_(__wasmicc::address_of(first), n) {}
-    template <typename It, enable_if_t<is_fixed && __wasmicc::walks_over<It, T>::value, int> = 0>
-    constexpr explicit span(It first, size_t n) : my_(__wasmicc::address_of(first), n) {}
+    template <typename It, enable_if_t<!is_fixed && __wasmcc::walks_over<It, T>::value, int> = 0>
+    constexpr span(It first, size_t n) : my_(__wasmcc::address_of(first), n) {}
+    template <typename It, enable_if_t<is_fixed && __wasmcc::walks_over<It, T>::value, int> = 0>
+    constexpr explicit span(It first, size_t n) : my_(__wasmcc::address_of(first), n) {}
     template <typename It, typename End,
-              enable_if_t<!is_fixed && __wasmicc::walks_over<It, T>::value && !is_convertible<End, size_t>::value, int> = 0>
-    constexpr span(It first, End last) : my_(__wasmicc::address_of(first), static_cast<size_t>(last - first)) {}
+              enable_if_t<!is_fixed && __wasmcc::walks_over<It, T>::value && !is_convertible<End, size_t>::value, int> = 0>
+    constexpr span(It first, End last) : my_(__wasmcc::address_of(first), static_cast<size_t>(last - first)) {}
     template <typename It, typename End,
-              enable_if_t<is_fixed && __wasmicc::walks_over<It, T>::value && !is_convertible<End, size_t>::value, int> = 0>
-    constexpr explicit span(It first, End last) : my_(__wasmicc::address_of(first), static_cast<size_t>(last - first)) {}
+              enable_if_t<is_fixed && __wasmcc::walks_over<It, T>::value && !is_convertible<End, size_t>::value, int> = 0>
+    constexpr explicit span(It first, End last) : my_(__wasmcc::address_of(first), static_cast<size_t>(last - first)) {}
 
     template <size_t M, enable_if_t<!is_fixed || M == N, int> = 0>
-    constexpr span(typename __wasmicc::itself<T>::type (&a)[M]) noexcept : my_(a, M) {}
-    template <typename U, size_t M, enable_if_t<(!is_fixed || M == N) && __wasmicc::same_elements<U, T>, int> = 0>
+    constexpr span(typename __wasmcc::itself<T>::type (&a)[M]) noexcept : my_(a, M) {}
+    template <typename U, size_t M, enable_if_t<(!is_fixed || M == N) && __wasmcc::same_elements<U, T>, int> = 0>
     constexpr span(array<U, M> &a) noexcept : my_(a.data(), M) {}
-    template <typename U, size_t M, enable_if_t<(!is_fixed || M == N) && __wasmicc::same_elements<const U, T>, int> = 0>
+    template <typename U, size_t M, enable_if_t<(!is_fixed || M == N) && __wasmcc::same_elements<const U, T>, int> = 0>
     constexpr span(const array<U, M> &a) noexcept : my_(a.data(), M) {}
 
-    template <typename R, enable_if_t<!is_fixed && __wasmicc::is_range_of<R, T>::value, int> = 0>
+    template <typename R, enable_if_t<!is_fixed && __wasmcc::is_range_of<R, T>::value, int> = 0>
     constexpr span(R &&range) : my_(std::data(range), std::size(range)) {}
-    template <typename R, enable_if_t<is_fixed && __wasmicc::is_range_of<R, T>::value, int> = 0>
+    template <typename R, enable_if_t<is_fixed && __wasmcc::is_range_of<R, T>::value, int> = 0>
     constexpr explicit span(R &&range) : my_(std::data(range), std::size(range)) {}
 
-    template <typename U, size_t M, enable_if_t<(!is_fixed || M == N) && __wasmicc::same_elements<U, T>, int> = 0>
+    template <typename U, size_t M, enable_if_t<(!is_fixed || M == N) && __wasmcc::same_elements<U, T>, int> = 0>
     constexpr span(const span<U, M> &other) noexcept : my_(other.data(), other.size()) {}
     template <typename U, size_t M,
-              enable_if_t<is_fixed && M == dynamic_extent && __wasmicc::same_elements<U, T>, int> = 0>
+              enable_if_t<is_fixed && M == dynamic_extent && __wasmcc::same_elements<U, T>, int> = 0>
     constexpr explicit span(const span<U, M> &other) noexcept : my_(other.data(), other.size()) {}
 
     template <size_t Count>
@@ -175,8 +175,8 @@ public:
     [[nodiscard]] constexpr bool empty() const noexcept { return my_.size == 0; }
 
     [[nodiscard]] constexpr T &operator[](size_t i) const noexcept {
-#ifdef __WASMICC_DEBUG__
-        if (i >= size()) __wasmicc::fail_index("span", i, size());
+#ifdef __WASMCC_DEBUG__
+        if (i >= size()) __wasmcc::fail_index("span", i, size());
 #endif
         return my_.data[i];
     }

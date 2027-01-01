@@ -11,7 +11,7 @@ typedef struct type_text {
 } type_text;
 
 typedef struct name_reader {
-    wasmicc_arena *arena;
+    wasmcc_arena *arena;
     const char *s;
     type_text *seen; /* what S_, S0_ and so on refer to */
     size_t seen_count;
@@ -33,7 +33,7 @@ static const char *join(name_reader *r, const char *a, const char *b, const char
         r->has_failed = 1;
         return "";
     }
-    out = (char *)wasmicc_arena_alloc(r->arena, an + bn + cn + 1u);
+    out = (char *)wasmcc_arena_alloc(r->arena, an + bn + cn + 1u);
     memcpy(out, a, an);
     memcpy(out + an, b, bn);
     memcpy(out + an + bn, c, cn + 1u);
@@ -61,7 +61,7 @@ static void remember(name_reader *r, type_text t)
 {
     if (r->seen_count == r->seen_cap) {
         const size_t cap = r->seen_cap * 2u + 16u;
-        type_text *grown = (type_text *)wasmicc_arena_alloc(r->arena, cap * sizeof(*grown));
+        type_text *grown = (type_text *)wasmcc_arena_alloc(r->arena, cap * sizeof(*grown));
         if (r->seen_count > 0u) memcpy(grown, r->seen, r->seen_count * sizeof(*grown));
         r->seen = grown;
         r->seen_cap = cap;
@@ -85,7 +85,7 @@ static const char *read_source_name(name_reader *r)
     r->s += n;
     if (n == 11u && strncmp(start, "_GLOBAL__N_1", n) == 0) return "(anonymous namespace)";
     for (k = 1u; k + 1u < n; ++k) if (start[k] == '.' && is_digit(start[k + 1u])) n = k; /* the function around a local class */
-    return n > 9u && strncmp(start, "__lambda_", 9u) == 0 ? "lambda" : wasmicc_arena_strndup(r->arena, start, n);
+    return n > 9u && strncmp(start, "__lambda_", 9u) == 0 ? "lambda" : wasmcc_arena_strndup(r->arena, start, n);
 }
 
 /* Reads S_, S0_ or a name in std that has a short form. */
@@ -128,7 +128,7 @@ static const char *own_name(name_reader *r, const char *text)
         else if (c == '<' && --depth == 0) end = at - 1u;
         else if (c == ':' && depth == 0) break;
     }
-    return end > at ? wasmicc_arena_strndup(r->arena, text + at, end - at) : text;
+    return end > at ? wasmcc_arena_strndup(r->arena, text + at, end - at) : text;
 }
 
 /* Reads one name without its scope; home is the text of the scope. */
@@ -153,7 +153,7 @@ static const char *read_part(name_reader *r, const char *home)
         r->s += 2;
         return join(r, "operator\"\"", read_source_name(r), "");
     }
-    op = wasmicc_cx_op_of_code(r->s);
+    op = wasmcc_cx_op_of_code(r->s);
     if (op == NULL) {
         fail(r);
         return "";
@@ -189,7 +189,7 @@ static const char *read_literal(name_reader *r)
         fail(r);
         return "";
     }
-    value = join(r, is_neg ? "-" : "", wasmicc_arena_strndup(r->arena, digits, (size_t)(r->s - digits)), "");
+    value = join(r, is_neg ? "-" : "", wasmcc_arena_strndup(r->arena, digits, (size_t)(r->s - digits)), "");
     r->s++;
     if (kind == 'b') return value[0] == '0' ? "false" : "true";
     if (kind == 'c' && !is_neg && r->s - digits <= 4) {
@@ -384,7 +384,7 @@ static type_text read_type_inside(name_reader *r)
     case 'A': {
         const char *digits = r->s, *len;
         while (is_digit(*r->s)) r->s++;
-        len = r->s > digits ? wasmicc_arena_strndup(r->arena, digits, (size_t)(r->s - digits)) : "";
+        len = r->s > digits ? wasmcc_arena_strndup(r->arena, digits, (size_t)(r->s - digits)) : "";
         if (*r->s == '_') r->s++;
         else fail(r);
         t = read_type(r);
@@ -416,13 +416,13 @@ static type_text read_type(name_reader *r)
     return t;
 }
 
-const char *wasmicc_cx_demangle(wasmicc_arena *arena, const char *name)
+const char *wasmcc_cx_demangle(wasmcc_arena *arena, const char *name)
 {
     name_reader r;
     const char *text, *quals = "";
     int has_result = 0;
-    if (name != NULL && strncmp(name, "__wasmicc_lstat_", 16u) == 0) { /* a static local variable: number and name */
-        for (text = name + 16; is_digit(*text); ++text) {}
+    if (name != NULL && strncmp(name, "__wasmcc_lstat_", 15u) == 0) { /* a static local variable: number and name */
+        for (text = name + 15; is_digit(*text); ++text) {}
         return text[0] == '_' && text[1] != '\0' ? text + 1 : name;
     }
     if (name == NULL || strncmp(name, "_Z", 2u) != 0) return name;

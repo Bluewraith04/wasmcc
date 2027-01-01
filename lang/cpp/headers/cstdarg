@@ -1,5 +1,5 @@
-#ifndef WASMICC_CPP_CSTDARG
-#define WASMICC_CPP_CSTDARG
+#ifndef WASMCC_CPP_CSTDARG
+#define WASMCC_CPP_CSTDARG
 #include <stdarg.h>
 namespace std {
 using ::va_list;

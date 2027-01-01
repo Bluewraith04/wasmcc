@@ -1,7 +1,7 @@
-#ifndef WASMICC_CPP_SET
-#define WASMICC_CPP_SET
-#include <__wasmicc_element_iterator>
-#include <__wasmicc_tree>
+#ifndef WASMCC_CPP_SET
+#define WASMCC_CPP_SET
+#include <__wasmcc_element_iterator>
+#include <__wasmcc_tree>
 #include <cstddef>
 #include <functional>
 #include <initializer_list>
@@ -12,8 +12,8 @@
 
 namespace std {
 template <typename K, typename Less = less<K>, typename A = allocator<K>>
-class set : public __wasmicc::tree<__wasmicc::set_rules<K>, Less, A, false> {
-    using base = __wasmicc::tree<__wasmicc::set_rules<K>, Less, A, false>;
+class set : public __wasmcc::tree<__wasmcc::set_rules<K>, Less, A, false> {
+    using base = __wasmcc::tree<__wasmcc::set_rules<K>, Less, A, false>;
 public:
     using value_compare = Less;
     using insert_return_type = typename base::node_added;
@@ -34,8 +34,8 @@ public:
 };
 
 template <typename K, typename Less = less<K>, typename A = allocator<K>>
-class multiset : public __wasmicc::tree<__wasmicc::set_rules<K>, Less, A, true> {
-    using base = __wasmicc::tree<__wasmicc::set_rules<K>, Less, A, true>;
+class multiset : public __wasmcc::tree<__wasmcc::set_rules<K>, Less, A, true> {
+    using base = __wasmcc::tree<__wasmcc::set_rules<K>, Less, A, true>;
 public:
     using value_compare = Less;
 
@@ -55,28 +55,28 @@ public:
 };
 
 template <typename It, typename Less = less<typename iterator_traits<It>::value_type>,
-          typename A = allocator<typename iterator_traits<It>::value_type>, typename = __wasmicc::need_iterator<It>,
-          typename = __wasmicc::need_no_allocator<Less>, typename = __wasmicc::need_allocator<A>>
+          typename A = allocator<typename iterator_traits<It>::value_type>, typename = __wasmcc::need_iterator<It>,
+          typename = __wasmcc::need_no_allocator<Less>, typename = __wasmcc::need_allocator<A>>
 set(It, It, Less = Less(), A = A()) -> set<typename iterator_traits<It>::value_type, Less, A>;
 template <typename K, typename Less = less<K>, typename A = allocator<K>,
-          typename = __wasmicc::need_no_allocator<Less>, typename = __wasmicc::need_allocator<A>>
+          typename = __wasmcc::need_no_allocator<Less>, typename = __wasmcc::need_allocator<A>>
 set(initializer_list<K>, Less = Less(), A = A()) -> set<K, Less, A>;
-template <typename It, typename A, typename = __wasmicc::need_iterator<It>, typename = __wasmicc::need_allocator<A>>
+template <typename It, typename A, typename = __wasmcc::need_iterator<It>, typename = __wasmcc::need_allocator<A>>
 set(It, It, A) -> set<typename iterator_traits<It>::value_type, less<typename iterator_traits<It>::value_type>, A>;
-template <typename K, typename A, typename = __wasmicc::need_allocator<A>>
+template <typename K, typename A, typename = __wasmcc::need_allocator<A>>
 set(initializer_list<K>, A) -> set<K, less<K>, A>;
 
 template <typename It, typename Less = less<typename iterator_traits<It>::value_type>,
-          typename A = allocator<typename iterator_traits<It>::value_type>, typename = __wasmicc::need_iterator<It>,
-          typename = __wasmicc::need_no_allocator<Less>, typename = __wasmicc::need_allocator<A>>
+          typename A = allocator<typename iterator_traits<It>::value_type>, typename = __wasmcc::need_iterator<It>,
+          typename = __wasmcc::need_no_allocator<Less>, typename = __wasmcc::need_allocator<A>>
 multiset(It, It, Less = Less(), A = A()) -> multiset<typename iterator_traits<It>::value_type, Less, A>;
 template <typename K, typename Less = less<K>, typename A = allocator<K>,
-          typename = __wasmicc::need_no_allocator<Less>, typename = __wasmicc::need_allocator<A>>
+          typename = __wasmcc::need_no_allocator<Less>, typename = __wasmcc::need_allocator<A>>
 multiset(initializer_list<K>, Less = Less(), A = A()) -> multiset<K, Less, A>;
-template <typename It, typename A, typename = __wasmicc::need_iterator<It>, typename = __wasmicc::need_allocator<A>>
+template <typename It, typename A, typename = __wasmcc::need_iterator<It>, typename = __wasmcc::need_allocator<A>>
 multiset(It, It, A)
     -> multiset<typename iterator_traits<It>::value_type, less<typename iterator_traits<It>::value_type>, A>;
-template <typename K, typename A, typename = __wasmicc::need_allocator<A>>
+template <typename K, typename A, typename = __wasmcc::need_allocator<A>>
 multiset(initializer_list<K>, A) -> multiset<K, less<K>, A>;
 
 template <typename K, typename Less, typename A>

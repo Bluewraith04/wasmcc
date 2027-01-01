@@ -1,5 +1,5 @@
-#ifndef WASMICC_CPP_ISTREAM
-#define WASMICC_CPP_ISTREAM
+#ifndef WASMCC_CPP_ISTREAM
+#define WASMCC_CPP_ISTREAM
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -11,7 +11,7 @@
 
 /* ---------- Reading numbers ---------- */
 
-namespace __wasmicc {
+namespace __wasmcc {
 template <typename C>
 constexpr bool is_space(C c) { return c == C(' ') || (c >= C('\t') && c <= C('\r')); }
 
@@ -169,7 +169,7 @@ namespace std {
 template <typename C, typename Traits>
 class basic_istream : public basic_ios<C, Traits> {
     using ios_type = basic_ios<C, Traits>;
-    using source = __wasmicc::number_source<C, Traits>;
+    using source = __wasmcc::number_source<C, Traits>;
     streamsize count_ = 0;
 
     template <typename T>
@@ -178,20 +178,20 @@ class basic_istream : public basic_ios<C, Traits> {
         if (!ready) return *this;
         source from(*this->rdbuf());
         ios_base::iostate state = ios_base::goodbit;
-        if (!__wasmicc::store_integer(__wasmicc::parse_integer(from, base), v)) state |= ios_base::failbit;
+        if (!__wasmcc::store_integer(__wasmcc::parse_integer(from, base), v)) state |= ios_base::failbit;
         if (from.peek() == -1) state |= ios_base::eofbit;
         this->setstate(state);
         return *this;
     }
     template <typename T>
-    basic_istream &integer(T &v) { return integer(v, __wasmicc::integer_base(this->flags())); }
+    basic_istream &integer(T &v) { return integer(v, __wasmcc::integer_base(this->flags())); }
     template <typename T>
     basic_istream &floating(T &v) {
         sentry ready(*this);
         if (!ready) return *this;
         source from(*this->rdbuf());
         ios_base::iostate state = ios_base::goodbit;
-        if (!__wasmicc::parse_float(from, v)) state |= ios_base::failbit;
+        if (!__wasmcc::parse_float(from, v)) state |= ios_base::failbit;
         if (from.peek() == -1) state |= ios_base::eofbit;
         this->setstate(state);
         return *this;
@@ -218,7 +218,7 @@ public:
             if (in.tie() != nullptr) in.tie()->flush();
             if (!keep_spaces && (in.flags() & ios_base::skipws) != 0) {
                 int_type c = in.rdbuf()->sgetc();
-                while (!Traits::eq_int_type(c, Traits::eof()) && __wasmicc::is_space(Traits::to_char_type(c))) c = in.rdbuf()->snextc();
+                while (!Traits::eq_int_type(c, Traits::eof()) && __wasmcc::is_space(Traits::to_char_type(c))) c = in.rdbuf()->snextc();
                 if (Traits::eq_int_type(c, Traits::eof())) in.setstate(ios_base::failbit | ios_base::eofbit);
             }
             ok_ = in.good();
@@ -241,11 +241,11 @@ public:
         source from(*this->rdbuf());
         ios_base::iostate state = ios_base::goodbit;
         if ((this->flags() & ios_base::boolalpha) != 0) {
-            if (!__wasmicc::parse_bool_word(from, v)) state = ios_base::failbit;
+            if (!__wasmcc::parse_bool_word(from, v)) state = ios_base::failbit;
             if (from.peek() == -1) state |= ios_base::eofbit;
         } else {
             long n;
-            if (!__wasmicc::store_integer(__wasmicc::parse_integer(from, __wasmicc::integer_base(this->flags())), n)) state = ios_base::failbit;
+            if (!__wasmcc::store_integer(__wasmcc::parse_integer(from, __wasmcc::integer_base(this->flags())), n)) state = ios_base::failbit;
             if (from.peek() == -1) state |= ios_base::eofbit;
             if (n != 0 && n != 1) state = ios_base::failbit;
             v = n != 0;
@@ -481,7 +481,7 @@ basic_istream<char, Traits> &operator>>(basic_istream<char, Traits> &in, unsigne
 
 }
 
-namespace __wasmicc {
+namespace __wasmcc {
 /* Reads a word of at most most characters and gives each one to add. */
 template <typename C, typename Traits, typename Add>
 void read_word(std::basic_istream<C, Traits> &in, std::size_t most, Add add) {
@@ -506,7 +506,7 @@ basic_istream<C, Traits> &operator>>(basic_istream<C, Traits> &in, C *s) {
     typename basic_istream<C, Traits>::sentry ready(in);
     if (!ready) return in;
     const size_t most = in.width() > 0 ? static_cast<size_t>(in.width()) - 1 : static_cast<size_t>(-1);
-    __wasmicc::read_word(in, most, [&s](C c) { *s++ = c; });
+    __wasmcc::read_word(in, most, [&s](C c) { *s++ = c; });
     *s = C();
     return in;
 }
@@ -520,7 +520,7 @@ basic_istream<C, Traits> &operator>>(basic_istream<C, Traits> &in, basic_string<
     typename basic_istream<C, Traits>::sentry ready(in);
     if (!ready) return in;
     s.clear();
-    __wasmicc::read_word(in, in.width() > 0 ? static_cast<size_t>(in.width()) : s.max_size(), [&s](C c) { s.push_back(c); });
+    __wasmcc::read_word(in, in.width() > 0 ? static_cast<size_t>(in.width()) : s.max_size(), [&s](C c) { s.push_back(c); });
     return in;
 }
 
@@ -561,7 +561,7 @@ basic_istream<C, Traits> &ws(basic_istream<C, Traits> &in) {
     typename basic_istream<C, Traits>::sentry ready(in, true);
     if (!ready) return in;
     typename Traits::int_type c = in.rdbuf()->sgetc();
-    while (!Traits::eq_int_type(c, Traits::eof()) && __wasmicc::is_space(Traits::to_char_type(c))) c = in.rdbuf()->snextc();
+    while (!Traits::eq_int_type(c, Traits::eof()) && __wasmcc::is_space(Traits::to_char_type(c))) c = in.rdbuf()->snextc();
     if (Traits::eq_int_type(c, Traits::eof())) in.setstate(ios_base::eofbit);
     return in;
 }
@@ -577,7 +577,7 @@ Stream &&operator>>(Stream &&in, T &&v) {
 
 /* ---------- Both ways ---------- */
 
-/* An input stream that turns into an output stream where one is needed; wasmicc++ has no classes with two bases. */
+/* An input stream that turns into an output stream where one is needed; wasmcc++ has no classes with two bases. */
 template <typename C, typename Traits>
 class basic_iostream : public basic_istream<C, Traits> {
     using output = basic_ostream<C, Traits>;

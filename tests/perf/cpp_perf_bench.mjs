@@ -143,18 +143,18 @@ int main() {
 `;
 
 /** Compares C++ programs with the same programs built natively by Clang at -O2; returns the ratios. */
-export function runCppPerfBench({ WASMICCPP, OUT_DIR, fail }) {
+export function runCppPerfBench({ WASMCCPP, OUT_DIR, fail }) {
     const dir = path.join(OUT_DIR, "cpp_perf");
     fs.mkdirSync(dir, { recursive: true });
     const ratios = [];
     for (const [name, work] of Object.entries(WORKLOADS)) {
         const src = path.join(dir, `${name}.cpp`), wasm = path.join(dir, `${name}.wasm`), exe = path.join(dir, `${name}_native${EXE_EXT}`);
         fs.writeFileSync(src, `${work}\n${MAIN}`, "utf8");
-        const ours = spawnSync(WASMICCPP, [src, "--sysroot", path.resolve("build/dist/sysroot"), "-o", wasm], { encoding: "utf8" });
+        const ours = spawnSync(WASMCCPP, [src, "--sysroot", path.resolve("build/dist/sysroot"), "-o", wasm], { encoding: "utf8" });
         if (ours.status !== 0) { fail(`cpp_perf ${name}: compile failed:\n${ours.stderr}`); continue; }
         const ref = spawnSync("zig", ["c++", "-std=c++17", "-O2", "-mcpu=baseline", src, "-o", exe], { encoding: "utf8" });
         if (ref.status !== 0) { fail(`cpp_perf ${name}: zig c++ failed:\n${ref.stderr}`); continue; }
-        const a = spawnSync("node", ["--no-warnings", "platform/host_abi/wasmicc_run.mjs", wasm], { encoding: "utf8" });
+        const a = spawnSync("node", ["--no-warnings", "platform/host_abi/wasmcc_run.mjs", wasm], { encoding: "utf8" });
         const b = spawnSync(exe, [], { encoding: "utf8" });
         const [ms, sum] = a.stdout.trim().split(" "), [refMs, refSum] = b.stdout.trim().split(" ");
         if (a.status !== 0 || b.status !== 0 || sum !== refSum || !(ms > 0) || !(refMs > 0)) {
@@ -162,7 +162,7 @@ export function runCppPerfBench({ WASMICCPP, OUT_DIR, fail }) {
             continue;
         }
         ratios.push(ms / refMs);
-        console.log(`[perf-cpp] ${name}: wasmicc++=${ms} ms, native-O2=${refMs} ms, ratio=${(ms / refMs).toFixed(2)}x`);
+        console.log(`[perf-cpp] ${name}: wasmcc++=${ms} ms, native-O2=${refMs} ms, ratio=${(ms / refMs).toFixed(2)}x`);
     }
     if (ratios.length !== Object.keys(WORKLOADS).length) return null;
     const geomean = Math.exp(ratios.reduce((s, r) => s + Math.log(r), 0) / ratios.length);

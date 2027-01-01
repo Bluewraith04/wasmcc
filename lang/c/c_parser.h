@@ -1,5 +1,5 @@
-#ifndef WASMICC_C_PARSER_H
-#define WASMICC_C_PARSER_H
+#ifndef WASMCC_C_PARSER_H
+#define WASMCC_C_PARSER_H
 
 #include "c_ast.h"
 #include "pp/token.h"
@@ -8,16 +8,16 @@
 
 #include <stddef.h>
 
-int wasmicc_c_parse(
-    wasmicc_arena *arena,
-    wasmicc_diag_list *diags,
-    const wasmicc_tok *tokens,
+int wasmcc_c_parse(
+    wasmcc_arena *arena,
+    wasmcc_diag_list *diags,
+    const wasmcc_tok *tokens,
     size_t token_count,
     const char *std_name,
-    wasmicc_c_tu *out_tu
+    wasmcc_c_tu *out_tu
 );
 
 /* Adds the warnings about the body of function d. */
-void wasmicc_c_warn_function(wasmicc_diag_list *diags, const wasmicc_c_tu *tu, const wasmicc_c_decl *d);
+void wasmcc_c_warn_function(wasmcc_diag_list *diags, const wasmcc_c_tu *tu, const wasmcc_c_decl *d);
 
-#endif /* WASMICC_C_PARSER_H */
+#endif /* WASMCC_C_PARSER_H */

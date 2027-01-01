@@ -3,7 +3,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { spawnSync } from "node:child_process";
 
-export async function runLibcTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
+export async function runLibcTests({ WASMCC, OUT_DIR, FEATURES, fail }) {
     const ROOT = process.cwd();
     const libcInc = path.join(ROOT, "runtime", "libc", "include");
     const envInc = path.join(ROOT, "runtime", "env");
@@ -27,9 +27,9 @@ export async function runLibcTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
         const objPath = path.join(outDir, `${base}.o`);
         const zigObjPath = path.join(outDir, `${base}_zig.o`);
 
-        const r1 = spawnSync(WASMICC, ["-c", "-I", libcInc, "-I", envInc, src, "-o", objPath], { encoding: "utf8" });
+        const r1 = spawnSync(WASMCC, ["-c", "-I", libcInc, "-I", envInc, src, "-o", objPath], { encoding: "utf8" });
         if (r1.status !== 0) {
-            fail(`libc wasmicc -c ${base}.c failed: ${r1.stderr}`);
+            fail(`libc wasmcc -c ${base}.c failed: ${r1.stderr}`);
             return;
         }
         objs.push(objPath);
@@ -70,7 +70,7 @@ export async function runLibcTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
         "#include <uchar.h>\n" +
         "#include <wchar.h>\n" +
         "#include <wctype.h>\n" +
-        "#include <wasmicc.h>\n" +
+        "#include <wasmcc.h>\n" +
         "#include <wasm_mem.h>\n" +
         "\n" +
         "static int cmp_i32(const void *a, const void *b) {\n" +
@@ -86,7 +86,7 @@ export async function runLibcTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
         "#include <assert.h>\n" +
         "static int assert_on(int n) { assert(++n == 5); return n; }\n" +
         "\n" +
-        "WASMICC_EXPORT(\"entry\") int32_t entry(void) {\n" +
+        "WASMCC_EXPORT(\"entry\") int32_t entry(void) {\n" +
         "    /* 1. malloc / calloc / realloc / aligned_alloc / free */\n" +
         "    uint8_t *p1 = (uint8_t *)malloc(100);\n" +
         "    uint8_t *p2 = (uint8_t *)calloc(16, 4);\n" +
@@ -187,7 +187,7 @@ export async function runLibcTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
         "}\n"
     );
 
-    const rc = spawnSync(WASMICC, ["-I", libcInc, "-I", envInc, testC, ...objs, "-o", testWasm], { encoding: "utf8" });
+    const rc = spawnSync(WASMCC, ["-I", libcInc, "-I", envInc, testC, ...objs, "-o", testWasm], { encoding: "utf8" });
     if (rc.status !== 0) {
         fail(`libc_suite compile/link failed: ${rc.stderr}`);
     } else {
@@ -199,14 +199,14 @@ export async function runLibcTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
             let mem = null;
             const { instance } = await WebAssembly.instantiate(fs.readFileSync(testWasm), {
                 env: {
-                    wasmicc_read_fd: () => 0, wasmicc_write_fd: (fd, ptr, len) => {
+                    wasmcc_read_fd: () => 0, wasmcc_write_fd: (fd, ptr, len) => {
                         if (fd === 1 && mem) {
                             const bytes = new Uint8Array(mem.buffer, ptr, len);
                             stdoutChunks.push(Buffer.from(bytes).toString("utf8"));
                         }
                         return len;
                     },
-                    wasmicc_exit: (code) => { throw new Error(`exit(${code})`); },
+                    wasmcc_exit: (code) => { throw new Error(`exit(${code})`); },
                 },
             });
             mem = instance.exports.memory;
@@ -223,7 +223,7 @@ export async function runLibcTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
     // 9. complex.h must error (FR-CDEC-03)
     const cmpC = path.join(outDir, "test_complex.c");
     fs.writeFileSync(cmpC, "#include <complex.h>\nint main(void) { return 0; }\n");
-    const rCmp = spawnSync(WASMICC, ["-I", libcInc, cmpC, "-o", path.join(outDir, "test_complex.wasm")], { encoding: "utf8" });
+    const rCmp = spawnSync(WASMCC, ["-I", libcInc, cmpC, "-o", path.join(outDir, "test_complex.wasm")], { encoding: "utf8" });
     if (rCmp.status === 0 || !rCmp.stderr.includes("#error")) {
         fail(`libc complex.h did not fail cleanly: status=${rCmp.status}, stderr=${rCmp.stderr}`);
     }
@@ -231,8 +231,8 @@ export async function runLibcTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
     // 10. setjmp.h must fail at link time (FR-CDEC-04)
     const sjC = path.join(outDir, "test_setjmp.c");
     fs.writeFileSync(sjC, "#include <setjmp.h>\nint main(void) { jmp_buf b; return setjmp(b); }\n");
-    const rSj = spawnSync(WASMICC, ["-I", libcInc, sjC, "-o", path.join(outDir, "test_setjmp.wasm")], { encoding: "utf8" });
-    if (rSj.status === 0 || !rSj.stderr.includes("__wasmicc_setjmp_unsupported")) {
+    const rSj = spawnSync(WASMCC, ["-I", libcInc, sjC, "-o", path.join(outDir, "test_setjmp.wasm")], { encoding: "utf8" });
+    if (rSj.status === 0 || !rSj.stderr.includes("__wasmcc_setjmp_unsupported")) {
         fail(`libc setjmp.h did not fail at link time: status=${rSj.status}, stderr=${rSj.stderr}`);
     }
 

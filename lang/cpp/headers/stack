@@ -1,5 +1,5 @@
-#ifndef WASMICC_CPP_STACK
-#define WASMICC_CPP_STACK
+#ifndef WASMCC_CPP_STACK
+#define WASMCC_CPP_STACK
 #include <cstddef>
 #include <deque>
 #include <initializer_list>
@@ -61,9 +61,9 @@ public:
     friend bool operator<(const stack<U, D> &, const stack<U, D> &);
 };
 
-template <typename C, typename = __wasmicc::need_no_allocator<C>>
+template <typename C, typename = __wasmcc::need_no_allocator<C>>
 stack(C) -> stack<typename C::value_type, C>;
-template <typename C, typename A, typename = __wasmicc::need_no_allocator<C>, typename = enable_if_t<uses_allocator<C, A>::value>>
+template <typename C, typename A, typename = __wasmcc::need_no_allocator<C>, typename = enable_if_t<uses_allocator<C, A>::value>>
 stack(C, A) -> stack<typename C::value_type, C>;
 
 template <typename T, typename C>

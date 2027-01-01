@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { wasmiccCreateHost, runMain, trapCalls, trapFrames } from "../../platform/host_abi/wasmicc_host.mjs";
+import { wasmccCreateHost, runMain, trapCalls, trapFrames } from "../../platform/host_abi/wasmcc_host.mjs";
 import { readDebugInfo, readValue, globalVars, stackVars, typeText } from "../../platform/playground/debuginfo.mjs";
 
 async function instantiateBytes(bytes) {
@@ -31,7 +31,7 @@ function assertTraps(fn, label, fail) {
 async function runHosted(bytes, stdin) {
     let out = "";
     let err = "";
-    const host = wasmiccCreateHost({ stdin, onStdout: (t) => { out += t; }, onStderr: (t) => { err += t; } });
+    const host = wasmccCreateHost({ stdin, onStdout: (t) => { out += t; }, onStderr: (t) => { err += t; } });
     const { instance } = await WebAssembly.instantiate(bytes, host.importObject);
     if (instance.exports.memory) host.bindMemory(instance.exports.memory);
     try {
@@ -132,10 +132,10 @@ function placeOf(file, code, mark, nth = 1) {
 }
 
 /** Checks that a wrong index says where the call is: in nested indexes, templates and lambdas, and not for calls in the library. */
-async function checkIndexPlaces({ WASMICCPP, OUT_DIR, fail }) {
+async function checkIndexPlaces({ WASMCCPP, OUT_DIR, fail }) {
     const src = path.join(OUT_DIR, "dbg_place.cpp"), out = path.join(OUT_DIR, "dbg_place.wasm");
     fs.writeFileSync(src, PLACE_CPP, "utf8");
-    const r = spawnSync(WASMICCPP, ["-g", src, "--sysroot", path.resolve("build/dist/sysroot"), "-lstl_rt", "-lc", "-o", out], { encoding: "utf8" });
+    const r = spawnSync(WASMCCPP, ["-g", src, "--sysroot", path.resolve("build/dist/sysroot"), "-lstl_rt", "-lc", "-o", out], { encoding: "utf8" });
     if (r.status !== 0) { fail(`dbg_place compile failed:\n${r.stderr}`); return; }
     const bytes = fs.readFileSync(out);
     const good = await runHosted(bytes, "0\n");
@@ -152,13 +152,13 @@ async function checkIndexPlaces({ WASMICCPP, OUT_DIR, fail }) {
 }
 
 /** Checks that a bad index stops a -g program with a message, and that other builds have no trace of it. */
-async function checkContainerIndexes({ WASMICCPP, OUT_DIR, fail }) {
+async function checkContainerIndexes({ WASMCCPP, OUT_DIR, fail }) {
     const src = path.join(OUT_DIR, "dbg_index.cpp");
     const sysroot = path.join(process.cwd(), "build", "dist", "sysroot");
     fs.writeFileSync(src, INDEX_CPP, "utf8");
     const build = (name, flags) => {
         const out = path.join(OUT_DIR, name);
-        const r = spawnSync(WASMICCPP, [...flags, src, "--sysroot", sysroot, "-lstl_rt", "-lc", "-o", out], { encoding: "utf8" });
+        const r = spawnSync(WASMCCPP, [...flags, src, "--sysroot", sysroot, "-lstl_rt", "-lc", "-o", out], { encoding: "utf8" });
         if (r.status !== 0) fail(`dbg_index ${flags.join(" ")} compile failed:\n${r.stderr}`);
         return r.status === 0 ? fs.readFileSync(out) : null;
     };
@@ -203,14 +203,14 @@ int main() {
 `;
 
 /** Checks that deque::at stops every build with a message for a bad index. */
-async function checkDequeAt({ WASMICCPP, OUT_DIR, fail }) {
+async function checkDequeAt({ WASMCCPP, OUT_DIR, fail }) {
     const src = path.join(OUT_DIR, "dbg_deque_at.cpp");
     const out = path.join(OUT_DIR, "dbg_deque_at.wasm");
     const sysroot = path.join(process.cwd(), "build", "dist", "sysroot");
     fs.writeFileSync(src, DEQUE_AT_CPP, "utf8");
     for (const flags of [["-g"], []]) {
         const name = `deque at ${flags.join(" ") || "release"}`;
-        const built = spawnSync(WASMICCPP, [...flags, src, "--sysroot", sysroot, "-lstl_rt", "-lc", "-o", out], { encoding: "utf8" });
+        const built = spawnSync(WASMCCPP, [...flags, src, "--sysroot", sysroot, "-lstl_rt", "-lc", "-o", out], { encoding: "utf8" });
         if (built.status !== 0) {
             fail(`${name}: compile failed:\n${built.stderr}`);
             continue;
@@ -241,7 +241,7 @@ int main() {
 `;
 
 /** Checks that the at() of a map type stops every build with a message for a missing key. */
-async function checkMapAt(type, { WASMICCPP, OUT_DIR, fail }) {
+async function checkMapAt(type, { WASMCCPP, OUT_DIR, fail }) {
     const src = path.join(OUT_DIR, `dbg_${type}_at.cpp`);
     const out = path.join(OUT_DIR, `dbg_${type}_at.wasm`);
     const sysroot = path.join(process.cwd(), "build", "dist", "sysroot");
@@ -249,7 +249,7 @@ async function checkMapAt(type, { WASMICCPP, OUT_DIR, fail }) {
     fs.writeFileSync(src, mapAtCpp(type), "utf8");
     for (const flags of [["-g"], []]) {
         const name = `${type} at ${flags.join(" ") || "release"}`;
-        const built = spawnSync(WASMICCPP, [...flags, src, "--sysroot", sysroot, "-lstl_rt", "-lc", "-o", out], { encoding: "utf8" });
+        const built = spawnSync(WASMCCPP, [...flags, src, "--sysroot", sysroot, "-lstl_rt", "-lc", "-o", out], { encoding: "utf8" });
         if (built.status !== 0) {
             fail(`${name}: compile failed:\n${built.stderr}`);
             continue;
@@ -391,14 +391,14 @@ int main() {
 `;
 
 /** Checks that input 0 makes a program print good, and that input i stops every build with the message wants[i - 1]. */
-async function checkTraps(id, code, good, wants, { WASMICCPP, OUT_DIR, fail }) {
+async function checkTraps(id, code, good, wants, { WASMCCPP, OUT_DIR, fail }) {
     const src = path.join(OUT_DIR, `dbg_${id}.cpp`);
     const out = path.join(OUT_DIR, `dbg_${id}.wasm`);
     const sysroot = path.join(process.cwd(), "build", "dist", "sysroot");
     fs.writeFileSync(src, code, "utf8");
     for (const flags of [["-g"], []]) {
         const name = `${id} errors ${flags.join(" ") || "release"}`;
-        const built = spawnSync(WASMICCPP, [...flags, src, "--sysroot", sysroot, "-lstl_rt", "-lc", "-o", out], { encoding: "utf8" });
+        const built = spawnSync(WASMCCPP, [...flags, src, "--sysroot", sysroot, "-lstl_rt", "-lc", "-o", out], { encoding: "utf8" });
         if (built.status !== 0) {
             fail(`${name}: compile failed:\n${built.stderr}`);
             continue;
@@ -520,16 +520,16 @@ ${cases.map(([expr], i) => `    if (which == ${i + 1}) (void)(${expr});\n`).join
 }
 
 /** Checks code that only broke in large functions or with -g. */
-async function checkDebugLowering({ WASMICC, OUT_DIR, FEATURES, fail }) {
+async function checkDebugLowering({ WASMCC, OUT_DIR, FEATURES, fail }) {
     const src = path.join(OUT_DIR, "dbg_lowering.c");
     const steps = Array.from({ length: 700 }, (_, i) => `    { int v${i} = first + ${i}; sum += v${i}; }\n`).join("");
-    fs.writeFileSync(src, `#include <wasmicc.h>
+    fs.writeFileSync(src, `#include <wasmcc.h>
 static int twice(int x) { return 2 * x; }
-WASMICC_EXPORT("many_locals") int many_locals(int first) {
+WASMCC_EXPORT("many_locals") int many_locals(int first) {
     int sum = 0;
 ${steps}    return sum + first;
 }
-WASMICC_EXPORT("through_pointer") int through_pointer(int x) {
+WASMCC_EXPORT("through_pointer") int through_pointer(int x) {
     int (*volatile f)(int) = twice;
     int (*g)(int) = &*f;
     return (*f)(x) + g(x);
@@ -537,7 +537,7 @@ WASMICC_EXPORT("through_pointer") int through_pointer(int x) {
 `, "utf8");
     for (const flags of [[], ["-g"]]) {
         const out = path.join(OUT_DIR, `dbg_lowering${flags.join("")}.wasm`);
-        const r = spawnSync(WASMICC, [...flags, src, "-o", out], { encoding: "utf8" });
+        const r = spawnSync(WASMCC, [...flags, src, "-o", out], { encoding: "utf8" });
         if (r.status !== 0) { fail(`dbg_lowering ${flags.join("")} compile failed:\n${r.stderr}`); continue; }
         const v = spawnSync("wasm-tools", ["validate", `--features=${FEATURES}`, out], { encoding: "utf8" });
         if (v.status !== 0) { fail(`dbg_lowering ${flags.join("")} wasm-tools validate failed:\n${v.stderr}`); continue; }
@@ -622,11 +622,11 @@ function functionNames(mod) {
 }
 
 /** Checks the names in the debug data, in the calls of a trap and in the linker's errors. */
-async function checkReadableNames({ WASMICCPP, OUT_DIR, fail }) {
+async function checkReadableNames({ WASMCCPP, OUT_DIR, fail }) {
     const build = (id, code, flags) => {
         const src = path.join(OUT_DIR, `dbg_${id}.cpp`), out = path.join(OUT_DIR, `dbg_${id}.wasm`);
         fs.writeFileSync(src, code, "utf8");
-        const r = spawnSync(WASMICCPP, [...flags, src, "--sysroot", path.resolve("build/dist/sysroot"), "-lstl_rt", "-lc", "-o", out], { encoding: "utf8" });
+        const r = spawnSync(WASMCCPP, [...flags, src, "--sysroot", path.resolve("build/dist/sysroot"), "-lstl_rt", "-lc", "-o", out], { encoding: "utf8" });
         return { ...r, src, out };
     };
     const names = build("names", READABLE_NAMES_CPP, ["-g"]);
@@ -735,11 +735,11 @@ function valueLines(info, view, v, pad = "", depth = 6) {
 }
 
 /** Checks the values that the debug records give for a program's variables when it traps. */
-async function checkDebugValues({ WASMICCPP, OUT_DIR, fail }) {
+async function checkDebugValues({ WASMCCPP, OUT_DIR, fail }) {
     const lib = ["--sysroot", path.resolve("build/dist/sysroot"), "-lstl_rt", "-lc"];
     const at = (name) => path.join(OUT_DIR, name);
     const build = (args) => {
-        const r = spawnSync(WASMICCPP, [...args, ...lib], { encoding: "utf8" });
+        const r = spawnSync(WASMCCPP, [...args, ...lib], { encoding: "utf8" });
         if (r.status !== 0) fail(`debug values: compile failed:\n${r.stderr}`);
         return r.status === 0;
     };
@@ -801,28 +801,28 @@ int main() { return int(join("hi", {3, 4}).size()); }
     }
 }
 
-export async function runDebugTests({ WASMICC, WASMICCPP, OUT_DIR, FEATURES, fail }) {
-    await checkReadableNames({ WASMICCPP, OUT_DIR, fail });
-    await checkDebugValues({ WASMICCPP, OUT_DIR, fail });
-    await checkContainerIndexes({ WASMICCPP, OUT_DIR, fail });
-    await checkIndexPlaces({ WASMICCPP, OUT_DIR, fail });
-    await checkDequeAt({ WASMICCPP, OUT_DIR, fail });
-    await checkMapAt("map", { WASMICCPP, OUT_DIR, fail });
-    await checkMapAt("unordered_map", { WASMICCPP, OUT_DIR, fail });
-    await checkBitsetErrors({ WASMICCPP, OUT_DIR, fail });
-    await checkTraps("charconv", CHARCONV_ERRORS_CPP, "35", [...Array(2).fill("to_chars: the base must be from 2 to 36"), "from_chars: the base must be from 2 to 36"], { WASMICCPP, OUT_DIR, fail });
+export async function runDebugTests({ WASMCC, WASMCCPP, OUT_DIR, FEATURES, fail }) {
+    await checkReadableNames({ WASMCCPP, OUT_DIR, fail });
+    await checkDebugValues({ WASMCCPP, OUT_DIR, fail });
+    await checkContainerIndexes({ WASMCCPP, OUT_DIR, fail });
+    await checkIndexPlaces({ WASMCCPP, OUT_DIR, fail });
+    await checkDequeAt({ WASMCCPP, OUT_DIR, fail });
+    await checkMapAt("map", { WASMCCPP, OUT_DIR, fail });
+    await checkMapAt("unordered_map", { WASMCCPP, OUT_DIR, fail });
+    await checkBitsetErrors({ WASMCCPP, OUT_DIR, fail });
+    await checkTraps("charconv", CHARCONV_ERRORS_CPP, "35", [...Array(2).fill("to_chars: the base must be from 2 to 36"), "from_chars: the base must be from 2 to 36"], { WASMCCPP, OUT_DIR, fail });
     const assertSrc = path.join(OUT_DIR, "dbg_assert.cpp");
     await checkTraps("assert", ASSERT_ERRORS_CPP, "7", [
         `Assertion failed: n > 0 && "fill needs water" (${assertSrc}:5 in fill)`,
         `Assertion failed: level != 9 (${assertSrc}:6 in ~Tank)`,
         `Assertion failed: v != nullptr (${assertSrc}:9 in least)`,
-    ], { WASMICCPP, OUT_DIR, fail });
-    await checkTraps("random", RANDOM_ERRORS_CPP, "1", ['random_device: the only source is "/dev/urandom"'], { WASMICCPP, OUT_DIR, fail });
-    await checkTraps("optional", OPTIONAL_ERRORS_CPP, "15", Array(4).fill("optional value: the optional is empty"), { WASMICCPP, OUT_DIR, fail });
-    await checkTraps("any", ANY_ERRORS_CPP, "11", [...Array(3).fill("any_cast: the any holds another type"), "any_cast: the any is empty"], { WASMICCPP, OUT_DIR, fail });
-    await checkTraps("variant", VARIANT_ERRORS_CPP, "10", Array(4).fill("variant get: the variant holds another alternative"), { WASMICCPP, OUT_DIR, fail });
-    await checkLibraryErrors({ WASMICCPP, OUT_DIR, fail });
-    await checkDebugLowering({ WASMICC, OUT_DIR, FEATURES, fail });
+    ], { WASMCCPP, OUT_DIR, fail });
+    await checkTraps("random", RANDOM_ERRORS_CPP, "1", ['random_device: the only source is "/dev/urandom"'], { WASMCCPP, OUT_DIR, fail });
+    await checkTraps("optional", OPTIONAL_ERRORS_CPP, "15", Array(4).fill("optional value: the optional is empty"), { WASMCCPP, OUT_DIR, fail });
+    await checkTraps("any", ANY_ERRORS_CPP, "11", [...Array(3).fill("any_cast: the any holds another type"), "any_cast: the any is empty"], { WASMCCPP, OUT_DIR, fail });
+    await checkTraps("variant", VARIANT_ERRORS_CPP, "10", Array(4).fill("variant get: the variant holds another alternative"), { WASMCCPP, OUT_DIR, fail });
+    await checkLibraryErrors({ WASMCCPP, OUT_DIR, fail });
+    await checkDebugLowering({ WASMCC, OUT_DIR, FEATURES, fail });
     const ROOT = process.cwd();
     const LIBC_INC = path.join(ROOT, "runtime", "libc", "include");
     const MALLOC_C = path.join(ROOT, "runtime", "libc", "src", "malloc.c");
@@ -836,7 +836,7 @@ export async function runDebugTests({ WASMICC, WASMICCPP, OUT_DIR, FEATURES, fai
         const wRel = path.join(OUT_DIR, "dbg_rails_rel.wasm");
         fs.writeFileSync(
             cPath,
-            `#include <wasmicc.h>
+            `#include <wasmcc.h>
 
 static int g_val = 42;
 static int g_arr[4] = {10, 20, 30, 40};
@@ -847,31 +847,31 @@ static int *escape_local(void) {
     return &local_v;
 }
 
-WASMICC_EXPORT("ok_reads")
+WASMCC_EXPORT("ok_reads")
 int ok_reads(void) {
     int a[4] = {1, 2, 3, 4};
     int *p = &g_val;
     return *p + a[0] + a[3] + g_arr[2];
 }
 
-WASMICC_EXPORT("null_deref")
+WASMCC_EXPORT("null_deref")
 int null_deref(int *p) {
     return *p;
 }
 
-WASMICC_EXPORT("oob_high")
+WASMCC_EXPORT("oob_high")
 int oob_high(int idx) {
     int a[4] = {1, 2, 3, 4};
     return a[idx];
 }
 
-WASMICC_EXPORT("use_after_ret")
+WASMCC_EXPORT("use_after_ret")
 int use_after_ret(void) {
     int *dangling = escape_local();
     return *dangling;
 }
 
-WASMICC_EXPORT("stack_overflow")
+WASMCC_EXPORT("stack_overflow")
 int stack_overflow(int n) {
     int buf[256];
     buf[0] = n;
@@ -879,9 +879,9 @@ int stack_overflow(int n) {
     return buf[0] + stack_overflow(n - 1);
 }
 
-WASMICC_EXPORT("has_dbg_macro")
+WASMCC_EXPORT("has_dbg_macro")
 int has_dbg_macro(void) {
-#ifdef __WASMICC_DEBUG__
+#ifdef __WASMCC_DEBUG__
     return 1;
 #else
     return 0;
@@ -891,12 +891,12 @@ int has_dbg_macro(void) {
             "utf8"
         );
 
-        const r1 = spawnSync(WASMICC, ["-g", cPath, "-o", wDbg], { encoding: "utf8" });
+        const r1 = spawnSync(WASMCC, ["-g", cPath, "-o", wDbg], { encoding: "utf8" });
         if (r1.status !== 0) {
             fail(`dbg_rails -g compile failed:\n${r1.stderr}`);
             return;
         }
-        const r2 = spawnSync(WASMICC, [cPath, "-o", wRel], { encoding: "utf8" });
+        const r2 = spawnSync(WASMCC, [cPath, "-o", wRel], { encoding: "utf8" });
         if (r2.status !== 0) {
             fail(`dbg_rails release compile failed:\n${r2.stderr}`);
             return;
@@ -918,7 +918,7 @@ int has_dbg_macro(void) {
             fail(`dbg_rails ok_reads: expected 77, got ${dbgInst.exports.ok_reads()}`);
         }
         if (dbgInst.exports.has_dbg_macro() !== 1 || relInst.exports.has_dbg_macro() !== 0) {
-            fail(`__WASMICC_DEBUG__ mismatch: dbg=${dbgInst.exports.has_dbg_macro()} rel=${relInst.exports.has_dbg_macro()}`);
+            fail(`__WASMCC_DEBUG__ mismatch: dbg=${dbgInst.exports.has_dbg_macro()} rel=${relInst.exports.has_dbg_macro()}`);
         }
 
         // Traps under -g
@@ -930,17 +930,17 @@ int has_dbg_macro(void) {
 
         // Custom sections present under -g, absent without -g (FR-DBG-03, FR-WASM-05, FR-DBG-05)
         const nameSecs = WebAssembly.Module.customSections(dbgMod, "name");
-        const wdbgSecs = WebAssembly.Module.customSections(dbgMod, "wasmicc.debug");
+        const wdbgSecs = WebAssembly.Module.customSections(dbgMod, "wasmcc.debug");
         if (nameSecs.length !== 1 || wdbgSecs.length !== 1) {
-            fail(`dbg custom sections missing: name=${nameSecs.length} wasmicc.debug=${wdbgSecs.length}`);
+            fail(`dbg custom sections missing: name=${nameSecs.length} wasmcc.debug=${wdbgSecs.length}`);
         } else {
             const hdr = new Uint8Array(wdbgSecs[0], 0, 4);
             if (String.fromCharCode(...hdr) !== "WDBG") {
-                fail(`wasmicc.debug bad magic: ${Array.from(hdr)}`);
+                fail(`wasmcc.debug bad magic: ${Array.from(hdr)}`);
             }
         }
         if (WebAssembly.Module.customSections(relMod, "name").length !== 0 ||
-            WebAssembly.Module.customSections(relMod, "wasmicc.debug").length !== 0) {
+            WebAssembly.Module.customSections(relMod, "wasmcc.debug").length !== 0) {
             fail("release module must have zero debug custom sections (FR-DBG-03)");
         }
         if (relBytes.length >= dbgBytes.length) {
@@ -955,20 +955,20 @@ int has_dbg_macro(void) {
         const wWrap = path.join(OUT_DIR, "dbg_wrap.wasm");
         fs.writeFileSync(
             cPath,
-            `#include <wasmicc.h>
-WASMICC_EXPORT("sadd") int sadd(int a, int b) { return a + b; }
-WASMICC_EXPORT("ssub") int ssub(int a, int b) { return a - b; }
-WASMICC_EXPORT("smul") int smul(int a, int b) { return a * b; }
-WASMICC_EXPORT("sdiv") int sdiv(int a, int b) { return a / b; }
-WASMICC_EXPORT("sadd64") long long sadd64(long long a, long long b) { return a + b; }
+            `#include <wasmcc.h>
+WASMCC_EXPORT("sadd") int sadd(int a, int b) { return a + b; }
+WASMCC_EXPORT("ssub") int ssub(int a, int b) { return a - b; }
+WASMCC_EXPORT("smul") int smul(int a, int b) { return a * b; }
+WASMCC_EXPORT("sdiv") int sdiv(int a, int b) { return a / b; }
+WASMCC_EXPORT("sadd64") long long sadd64(long long a, long long b) { return a + b; }
 `,
             "utf8"
         );
-        if (spawnSync(WASMICC, ["-ftrapv", cPath, "-o", wTrap], { encoding: "utf8" }).status !== 0) {
+        if (spawnSync(WASMCC, ["-ftrapv", cPath, "-o", wTrap], { encoding: "utf8" }).status !== 0) {
             fail("dbg_trapv compile failed");
             return;
         }
-        if (spawnSync(WASMICC, [cPath, "-o", wWrap], { encoding: "utf8" }).status !== 0) {
+        if (spawnSync(WASMCC, [cPath, "-o", wWrap], { encoding: "utf8" }).status !== 0) {
             fail("dbg_wrap compile failed");
             return;
         }
@@ -996,33 +996,33 @@ WASMICC_EXPORT("sadd64") long long sadd64(long long a, long long b) { return a +
         const wPath = path.join(OUT_DIR, "dbg_heap.wasm");
         fs.writeFileSync(
             cPath,
-            `#include <wasmicc.h>
+            `#include <wasmcc.h>
 #include <stdlib.h>
 
-size_t __wasmicc_heap_live_blocks(void);
-size_t __wasmicc_heap_live_bytes(void);
+size_t __wasmcc_heap_live_blocks(void);
+size_t __wasmcc_heap_live_bytes(void);
 
 static void *g_p1 = NULL;
 
-WASMICC_EXPORT("alloc_and_check")
+WASMCC_EXPORT("alloc_and_check")
 int alloc_and_check(void) {
     void *a = malloc(32);
     void *b = malloc(64);
-    int b1 = (int)__wasmicc_heap_live_blocks();
-    int bytes1 = (int)__wasmicc_heap_live_bytes();
+    int b1 = (int)__wasmcc_heap_live_blocks();
+    int bytes1 = (int)__wasmcc_heap_live_bytes();
     free(a);
-    int b2 = (int)__wasmicc_heap_live_blocks();
+    int b2 = (int)__wasmcc_heap_live_blocks();
     g_p1 = b;
     return (b1 == 2 && bytes1 >= 96 && b2 == 1) ? 1 : 0;
 }
 
-WASMICC_EXPORT("double_free")
+WASMCC_EXPORT("double_free")
 void double_free(void) {
     free(g_p1);
     free(g_p1);
 }
 
-WASMICC_EXPORT("invalid_free")
+WASMCC_EXPORT("invalid_free")
 void invalid_free(void) {
     int stack_v = 123;
     free(&stack_v);
@@ -1031,7 +1031,7 @@ void invalid_free(void) {
             "utf8"
         );
         const r = spawnSync(
-            WASMICC,
+            WASMCC,
             ["-g", `-I${LIBC_INC}`, cPath, MALLOC_C, STRING_C, MISC_C, "-o", wPath],
             { encoding: "utf8" }
         );

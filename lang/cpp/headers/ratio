@@ -1,11 +1,11 @@
-#ifndef WASMICC_CPP_RATIO
-#define WASMICC_CPP_RATIO
+#ifndef WASMCC_CPP_RATIO
+#define WASMCC_CPP_RATIO
 #include <cstdint>
 #include <type_traits>
 
 /* A result that does not fit in intmax_t is an error, because constants must not overflow. */
 
-namespace __wasmicc {
+namespace __wasmcc {
 constexpr std::intmax_t absolute(std::intmax_t a) { return a < 0 ? -a : a; }
 /* The greatest common divisor; 1 for two zeros. */
 constexpr std::intmax_t divisor(std::intmax_t a, std::intmax_t b) {
@@ -46,7 +46,7 @@ template <intmax_t Num, intmax_t Den = 1>
 class ratio {
     static_assert(Den != 0, "the denominator of a ratio must not be 0");
     static_assert(Num >= -INTMAX_MAX && Den >= -INTMAX_MAX, "the smallest intmax_t cannot be part of a ratio");
-    static constexpr intmax_t common = (Den < 0 ? -1 : 1) * __wasmicc::divisor(Num, Den);
+    static constexpr intmax_t common = (Den < 0 ? -1 : 1) * __wasmcc::divisor(Num, Den);
 
 public:
     static constexpr intmax_t num = Num / common;
@@ -72,7 +72,7 @@ using peta = ratio<1000000000000000>;
 using exa = ratio<1000000000000000000>;
 }
 
-namespace __wasmicc {
+namespace __wasmcc {
 template <typename A, typename B>
 struct ratio_product {
     static constexpr std::intmax_t down = divisor(A::num, B::den), up = divisor(B::num, A::den);
@@ -92,15 +92,15 @@ struct ratio_inverse {
 }
 
 namespace std {
-template <typename A, typename B> using ratio_add = typename __wasmicc::ratio_sum<A, B, 1>::type;
-template <typename A, typename B> using ratio_subtract = typename __wasmicc::ratio_sum<A, B, -1>::type;
-template <typename A, typename B> using ratio_multiply = typename __wasmicc::ratio_product<A, B>::type;
+template <typename A, typename B> using ratio_add = typename __wasmcc::ratio_sum<A, B, 1>::type;
+template <typename A, typename B> using ratio_subtract = typename __wasmcc::ratio_sum<A, B, -1>::type;
+template <typename A, typename B> using ratio_multiply = typename __wasmcc::ratio_product<A, B>::type;
 template <typename A, typename B>
-using ratio_divide = typename __wasmicc::ratio_product<A, typename __wasmicc::ratio_inverse<B>::type::type>::type;
+using ratio_divide = typename __wasmcc::ratio_product<A, typename __wasmcc::ratio_inverse<B>::type::type>::type;
 
 template <typename A, typename B> struct ratio_equal : bool_constant<A::num == B::num && A::den == B::den> {};
 template <typename A, typename B> struct ratio_not_equal : bool_constant<!ratio_equal<A, B>::value> {};
-template <typename A, typename B> struct ratio_less : bool_constant<__wasmicc::fraction_less(A::num, A::den, B::num, B::den)> {};
+template <typename A, typename B> struct ratio_less : bool_constant<__wasmcc::fraction_less(A::num, A::den, B::num, B::den)> {};
 template <typename A, typename B> struct ratio_less_equal : bool_constant<!ratio_less<B, A>::value> {};
 template <typename A, typename B> struct ratio_greater : bool_constant<ratio_less<B, A>::value> {};
 template <typename A, typename B> struct ratio_greater_equal : bool_constant<!ratio_less<A, B>::value> {};

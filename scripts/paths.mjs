@@ -1,4 +1,4 @@
-// Locates the native wasmicc binaries built by xmake for the current platform.
+// Locates the native wasmcc binaries built by xmake for the current platform.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,15 +12,15 @@ const ARCHES = { x64: ["x64", "x86_64"], arm64: ["arm64", "arm64-v8a"], ia32: ["
 export const EXE_EXT = process.platform === "win32" ? ".exe" : "";
 
 function findBinDir() {
-    if (process.env.WASMICC_BIN_DIR) return path.resolve(process.env.WASMICC_BIN_DIR);
+    if (process.env.WASMCC_BIN_DIR) return path.resolve(process.env.WASMCC_BIN_DIR);
     for (const arch of ARCHES) {
         const dir = path.join(ROOT, "build", PLAT, arch, "release");
-        if (fs.existsSync(path.join(dir, `wasmicc${EXE_EXT}`))) return dir;
+        if (fs.existsSync(path.join(dir, `wasmcc${EXE_EXT}`))) return dir;
     }
     return path.join(ROOT, "build", PLAT, ARCHES[0], "release");
 }
 
-/** xmake release output folder (override with WASMICC_BIN_DIR). */
+/** xmake release output folder (override with WASMCC_BIN_DIR). */
 export const BIN_DIR = findBinDir();
-export const WASMICC = path.join(BIN_DIR, `wasmicc${EXE_EXT}`);
-export const WASMICCPP = path.join(BIN_DIR, `wasmicc++${EXE_EXT}`);
+export const WASMCC = path.join(BIN_DIR, `wasmcc${EXE_EXT}`);
+export const WASMCCPP = path.join(BIN_DIR, `wasmcc++${EXE_EXT}`);

@@ -1,4 +1,4 @@
-// Builds wasmicc++ with AddressSanitizer and UndefinedBehaviorSanitizer and compiles every test program with it.
+// Builds wasmcc++ with AddressSanitizer and UndefinedBehaviorSanitizer and compiles every test program with it.
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -6,7 +6,7 @@ import { ROOT, EXE_EXT } from "../../scripts/paths.mjs";
 
 const CC = process.env.CC || "gcc";
 const OUT = path.join(ROOT, "build", "san");
-const BIN = path.join(OUT, `wasmicc++${EXE_EXT}`);
+const BIN = path.join(OUT, `wasmcc++${EXE_EXT}`);
 const SYSROOT = path.join(ROOT, "build", "dist", "sysroot");
 const SAN_FLAGS = ["-fsanitize=address,undefined", "-fno-sanitize-recover=undefined", "-fno-omit-frame-pointer", "-g", "-O1"];
 
@@ -28,7 +28,7 @@ function buildCompiler() {
     const srcs = [...listC(path.join(ROOT, "core")), ...listC(path.join(ROOT, "lang", "c")),
         ...listC(path.join(ROOT, "lang", "cpp")), path.join(ROOT, "cli", "main.c")];
     const inc = ["core", "lang/c", "lang/cpp"].map((d) => `-I${path.join(ROOT, d)}`);
-    const r = spawnSync(CC, ["-std=c99", ...SAN_FLAGS, ...inc, "-DWASMICC_WITH_CPP=1", ...srcs, "-o", BIN], { encoding: "utf8" });
+    const r = spawnSync(CC, ["-std=c99", ...SAN_FLAGS, ...inc, "-DWASMCC_WITH_CPP=1", ...srcs, "-o", BIN], { encoding: "utf8" });
     if (r.status !== 0) throw new Error(`sanitizer build failed:\n${r.stderr}`);
 }
 
@@ -55,7 +55,7 @@ async function collectInputs() {
     const stb = path.join(srcDir, "stb_image_impl.c");
     fs.writeFileSync(stb, '#define STB_IMAGE_IMPLEMENTATION\n#include "stb_image.h"\n');
     inputs.push({ name: "stb_image.h", file: stb, args: ["-I", path.join(ROOT, "tests", "fixtures")] });
-    const selfInc = ["-I", path.join(ROOT, "core"), "-I", path.join(ROOT, "lang", "c"), "-DWASMICC_WITH_CPP=0"];
+    const selfInc = ["-I", path.join(ROOT, "core"), "-I", path.join(ROOT, "lang", "c"), "-DWASMCC_WITH_CPP=0"];
     for (const f of [...listC(path.join(ROOT, "core")), ...listC(path.join(ROOT, "lang", "c")), path.join(ROOT, "cli", "main.c")]) {
         inputs.push({ name: path.relative(ROOT, f), file: f, args: selfInc });
     }

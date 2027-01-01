@@ -1,8 +1,8 @@
-#ifndef WASMICC_CPP_STRING
-#define WASMICC_CPP_STRING
-#include <__wasmicc_char_traits>
-#include <__wasmicc_element_iterator>
-#include <__wasmicc_fail>
+#ifndef WASMCC_CPP_STRING
+#define WASMCC_CPP_STRING
+#include <__wasmcc_char_traits>
+#include <__wasmcc_element_iterator>
+#include <__wasmcc_fail>
 #include <cerrno>
 #include <cstddef>
 #include <cstdio>
@@ -31,8 +31,8 @@ public:
     using const_reference = const C &;
     using pointer = typename memory::pointer;
     using const_pointer = typename memory::const_pointer;
-    using iterator = __wasmicc::element_iterator<C, basic_string>;
-    using const_iterator = __wasmicc::element_iterator<const C, basic_string>;
+    using iterator = __wasmcc::element_iterator<C, basic_string>;
+    using const_iterator = __wasmcc::element_iterator<const C, basic_string>;
     using reverse_iterator = std::reverse_iterator<iterator>;
     using const_reverse_iterator = std::reverse_iterator<const_iterator>;
     static const size_type npos = static_cast<size_type>(-1);
@@ -99,11 +99,11 @@ private:
         other.text_.local.data[0] = C();
     }
     void check_position(const char *function, size_type pos) const {
-        if (pos > size()) __wasmicc::fail_position(function, pos, size());
+        if (pos > size()) __wasmcc::fail_position(function, pos, size());
     }
     /* The characters of a view from pos on, at most n. */
     static view part(const char *function, view v, size_type pos, size_type n) {
-        if (pos > v.size()) __wasmicc::fail_position(function, pos, v.size());
+        if (pos > v.size()) __wasmcc::fail_position(function, pos, v.size());
         return v.substr(pos, n);
     }
 
@@ -114,7 +114,7 @@ private:
             text_.local.twice_size = static_cast<unsigned char>(n * 2);
             p = text_.local.data;
         } else {
-            if (n > max_size()) __wasmicc::fail("string constructor", "the size is too large");
+            if (n > max_size()) __wasmcc::fail("string constructor", "the size is too large");
             size_type room = room_for(n);
             p = allocate(room);
             set_heap(p, room, n);
@@ -130,7 +130,7 @@ private:
         C *p = data();
         if (added > capacity() - (before - old)) {
             const size_type most = max_size(), doubled = 2 * capacity();
-            if (added > most - (before - old)) __wasmicc::fail(function, "the size is too large");
+            if (added > most - (before - old)) __wasmcc::fail(function, "the size is too large");
             size_type room = room_for(capacity() > most / 2 - 8 ? most : after < doubled ? doubled : after);
             C *grown = allocate(room);
             Traits::copy(grown, p, pos);
@@ -202,9 +202,9 @@ public:
     basic_string(const C *s, const A &a = A()) : text_(a) { start(s, Traits::length(s)); }
     basic_string(size_type n, C c, const A &a = A()) : text_(a) { Traits::assign(start(n), n, c); }
     basic_string(initializer_list<C> list, const A &a = A()) : text_(a) { start(list.begin(), list.size()); }
-    template <typename It, typename = __wasmicc::need_iterator<It>>
+    template <typename It, typename = __wasmcc::need_iterator<It>>
     basic_string(It first, It last, const A &a = A()) : text_(a) {
-        if constexpr (__wasmicc::is_forward_iterator<It>) {
+        if constexpr (__wasmcc::is_forward_iterator<It>) {
             C *p = start(static_cast<size_type>(std::distance(first, last)));
             for (; first != last; ++first, (void)++p) *p = static_cast<C>(*first);
         } else {
@@ -260,7 +260,7 @@ public:
     basic_string &assign(const C *s) { return splice("string assign", 0, size(), s, Traits::length(s)); }
     basic_string &assign(size_type n, C c) { return splice("string assign", 0, size(), n, c); }
     basic_string &assign(initializer_list<C> list) { return splice("string assign", 0, size(), list.begin(), list.size()); }
-    template <typename It, typename = __wasmicc::need_iterator<It>>
+    template <typename It, typename = __wasmcc::need_iterator<It>>
     basic_string &assign(It first, It last) { return splice_range("string assign", 0, size(), first, last); }
     template <typename T, typename = need_view<T>>
     basic_string &assign(const T &t) {
@@ -291,23 +291,23 @@ public:
     const_reverse_iterator crend() const noexcept { return rend(); }
 
     C &operator[](size_type i) noexcept {
-#ifdef __WASMICC_DEBUG__
-        if (i > size()) __wasmicc::fail_index("string", i, size());
+#ifdef __WASMCC_DEBUG__
+        if (i > size()) __wasmcc::fail_index("string", i, size());
 #endif
         return data()[i];
     }
     const C &operator[](size_type i) const noexcept {
-#ifdef __WASMICC_DEBUG__
-        if (i > size()) __wasmicc::fail_index("string", i, size());
+#ifdef __WASMCC_DEBUG__
+        if (i > size()) __wasmcc::fail_index("string", i, size());
 #endif
         return data()[i];
     }
     C &at(size_type i) {
-        if (i >= size()) __wasmicc::fail_range("string at: index", i, size());
+        if (i >= size()) __wasmcc::fail_range("string at: index", i, size());
         return data()[i];
     }
     const C &at(size_type i) const {
-        if (i >= size()) __wasmicc::fail_range("string at: index", i, size());
+        if (i >= size()) __wasmcc::fail_range("string at: index", i, size());
         return data()[i];
     }
     C &front() { return data()[0]; }
@@ -341,7 +341,7 @@ public:
     void resize(size_type n) { resize(n, C()); }
     void reserve(size_type n) {
         if (n <= capacity()) return;
-        if (n > max_size()) __wasmicc::fail("string reserve", "the size is too large");
+        if (n > max_size()) __wasmcc::fail("string reserve", "the size is too large");
         const size_type room = room_for(n), old = size();
         C *p = allocate(room);
         Traits::copy(p, data(), old + 1);
@@ -390,7 +390,7 @@ public:
     basic_string &append(const C *s) { return splice("string append", size(), 0, s, Traits::length(s)); }
     basic_string &append(size_type n, C c) { return splice("string append", size(), 0, n, c); }
     basic_string &append(initializer_list<C> list) { return append(list.begin(), list.size()); }
-    template <typename It, typename = __wasmicc::need_iterator<It>>
+    template <typename It, typename = __wasmcc::need_iterator<It>>
     basic_string &append(It first, It last) { return splice_range("string append", size(), 0, first, last); }
     template <typename T, typename = need_view<T>>
     basic_string &append(const T &t) {
@@ -424,7 +424,7 @@ public:
         return iterator(data() + pos);
     }
     iterator insert(const_iterator at, initializer_list<C> list) { return insert(at, list.begin(), list.end()); }
-    template <typename It, typename = __wasmicc::need_iterator<It>>
+    template <typename It, typename = __wasmcc::need_iterator<It>>
     iterator insert(const_iterator at, It first, It last) {
         const size_type pos = index_of(at);
         splice_range("string insert", pos, 0, first, last);
@@ -443,7 +443,7 @@ public:
 
     basic_string &erase(size_type pos = 0, size_type n = npos) {
         const size_type old = size();
-        if (pos > old) __wasmicc::fail_position("string erase", pos, old);
+        if (pos > old) __wasmcc::fail_position("string erase", pos, old);
         if (n > old - pos) n = old - pos;
         C *p = data();
         if (n != 0 && pos + n != old) Traits::move(p + pos, p + pos + n, old - pos - n);
@@ -487,7 +487,7 @@ public:
     basic_string &replace(const_iterator first, const_iterator last, initializer_list<C> list) {
         return splice("string replace", index_of(first), static_cast<size_type>(last - first), list.begin(), list.size());
     }
-    template <typename It, typename = __wasmicc::need_iterator<It>>
+    template <typename It, typename = __wasmcc::need_iterator<It>>
     basic_string &replace(const_iterator first, const_iterator last, It from, It to) {
         return splice_range("string replace", index_of(first), static_cast<size_type>(last - first), from, to);
     }
@@ -602,7 +602,7 @@ public:
     }
 };
 
-template <typename It, typename A = allocator<typename iterator_traits<It>::value_type>, typename = __wasmicc::need_iterator<It>>
+template <typename It, typename A = allocator<typename iterator_traits<It>::value_type>, typename = __wasmcc::need_iterator<It>>
 basic_string(It, It, A = A())
     -> basic_string<typename iterator_traits<It>::value_type, char_traits<typename iterator_traits<It>::value_type>, A>;
 template <typename C, typename Traits, typename A = allocator<C>>
@@ -621,7 +621,7 @@ using u32string = basic_string<char32_t>;
 /* ---------- Concatenation ---------- */
 }
 
-namespace __wasmicc {
+namespace __wasmcc {
 /* Two pieces of text as one new string. */
 template <typename S, typename C>
 inline S join(const C *a, std::size_t a_size, const C *b, std::size_t b_size, const typename S::allocator_type &from) {
@@ -635,23 +635,23 @@ inline S join(const C *a, std::size_t a_size, const C *b, std::size_t b_size, co
 namespace std {
 template <typename C, typename T, typename A>
 inline basic_string<C, T, A> operator+(const basic_string<C, T, A> &a, const basic_string<C, T, A> &b) {
-    return __wasmicc::join<basic_string<C, T, A>>(a.data(), a.size(), b.data(), b.size(), a.get_allocator());
+    return __wasmcc::join<basic_string<C, T, A>>(a.data(), a.size(), b.data(), b.size(), a.get_allocator());
 }
 template <typename C, typename T, typename A>
 inline basic_string<C, T, A> operator+(const basic_string<C, T, A> &a, const C *b) {
-    return __wasmicc::join<basic_string<C, T, A>>(a.data(), a.size(), b, T::length(b), a.get_allocator());
+    return __wasmcc::join<basic_string<C, T, A>>(a.data(), a.size(), b, T::length(b), a.get_allocator());
 }
 template <typename C, typename T, typename A>
 inline basic_string<C, T, A> operator+(const C *a, const basic_string<C, T, A> &b) {
-    return __wasmicc::join<basic_string<C, T, A>>(a, T::length(a), b.data(), b.size(), b.get_allocator());
+    return __wasmcc::join<basic_string<C, T, A>>(a, T::length(a), b.data(), b.size(), b.get_allocator());
 }
 template <typename C, typename T, typename A>
 inline basic_string<C, T, A> operator+(const basic_string<C, T, A> &a, C b) {
-    return __wasmicc::join<basic_string<C, T, A>>(a.data(), a.size(), &b, 1, a.get_allocator());
+    return __wasmcc::join<basic_string<C, T, A>>(a.data(), a.size(), &b, 1, a.get_allocator());
 }
 template <typename C, typename T, typename A>
 inline basic_string<C, T, A> operator+(C a, const basic_string<C, T, A> &b) {
-    return __wasmicc::join<basic_string<C, T, A>>(&a, 1, b.data(), b.size(), b.get_allocator());
+    return __wasmcc::join<basic_string<C, T, A>>(&a, 1, b.data(), b.size(), b.get_allocator());
 }
 template <typename C, typename T, typename A>
 inline basic_string<C, T, A> operator+(basic_string<C, T, A> &&a, const basic_string<C, T, A> &b) { return std::move(a.append(b)); }
@@ -709,10 +709,10 @@ inline bool operator>=(const basic_string<C, T, A> &a, const C *b) { return a.co
 template <typename C, typename T, typename A>
 inline bool operator>=(const C *a, const basic_string<C, T, A> &b) { return b.compare(a) <= 0; }
 
-template <> struct hash<string> : __wasmicc::text_hash<string> {};
-template <> struct hash<wstring> : __wasmicc::text_hash<wstring> {};
-template <> struct hash<u16string> : __wasmicc::text_hash<u16string> {};
-template <> struct hash<u32string> : __wasmicc::text_hash<u32string> {};
+template <> struct hash<string> : __wasmcc::text_hash<string> {};
+template <> struct hash<wstring> : __wasmcc::text_hash<wstring> {};
+template <> struct hash<u16string> : __wasmcc::text_hash<u16string> {};
+template <> struct hash<u32string> : __wasmcc::text_hash<u32string> {};
 
 inline namespace literals {
 inline namespace string_literals {
@@ -726,7 +726,7 @@ inline u32string operator""s(const char32_t *s, size_t n) { return u32string(s, 
 
 /* ---------- Numbers ---------- */
 
-namespace __wasmicc {
+namespace __wasmcc {
 /* Reads a number with a C function and stops where the standard library would throw. */
 template <typename Convert>
 inline auto read_number(const char *function, std::size_t *used, Convert convert) {
@@ -772,7 +772,7 @@ inline S decimal_text(const char *format, F value) {
 
 namespace std {
 inline long stol(const string &s, size_t *used = nullptr, int base = 10) {
-    return __wasmicc::read_number("stol", used, [&](size_t &n) {
+    return __wasmcc::read_number("stol", used, [&](size_t &n) {
         char *end;
         long v = ::strtol(s.c_str(), &end, base);
         n = static_cast<size_t>(end - s.c_str());
@@ -780,7 +780,7 @@ inline long stol(const string &s, size_t *used = nullptr, int base = 10) {
     });
 }
 inline unsigned long stoul(const string &s, size_t *used = nullptr, int base = 10) {
-    return __wasmicc::read_number("stoul", used, [&](size_t &n) {
+    return __wasmcc::read_number("stoul", used, [&](size_t &n) {
         char *end;
         unsigned long v = ::strtoul(s.c_str(), &end, base);
         n = static_cast<size_t>(end - s.c_str());
@@ -788,7 +788,7 @@ inline unsigned long stoul(const string &s, size_t *used = nullptr, int base = 1
     });
 }
 inline long long stoll(const string &s, size_t *used = nullptr, int base = 10) {
-    return __wasmicc::read_number("stoll", used, [&](size_t &n) {
+    return __wasmcc::read_number("stoll", used, [&](size_t &n) {
         char *end;
         long long v = ::strtoll(s.c_str(), &end, base);
         n = static_cast<size_t>(end - s.c_str());
@@ -796,7 +796,7 @@ inline long long stoll(const string &s, size_t *used = nullptr, int base = 10) {
     });
 }
 inline unsigned long long stoull(const string &s, size_t *used = nullptr, int base = 10) {
-    return __wasmicc::read_number("stoull", used, [&](size_t &n) {
+    return __wasmcc::read_number("stoull", used, [&](size_t &n) {
         char *end;
         unsigned long long v = ::strtoull(s.c_str(), &end, base);
         n = static_cast<size_t>(end - s.c_str());
@@ -804,7 +804,7 @@ inline unsigned long long stoull(const string &s, size_t *used = nullptr, int ba
     });
 }
 inline int stoi(const string &s, size_t *used = nullptr, int base = 10) {
-    return __wasmicc::read_number("stoi", used, [&](size_t &n) {
+    return __wasmcc::read_number("stoi", used, [&](size_t &n) {
         char *end;
         long v = ::strtol(s.c_str(), &end, base);
         n = static_cast<size_t>(end - s.c_str());
@@ -812,7 +812,7 @@ inline int stoi(const string &s, size_t *used = nullptr, int base = 10) {
     });
 }
 inline float stof(const string &s, size_t *used = nullptr) {
-    return __wasmicc::read_number("stof", used, [&](size_t &n) {
+    return __wasmcc::read_number("stof", used, [&](size_t &n) {
         char *end;
         float v = ::strtof(s.c_str(), &end);
         n = static_cast<size_t>(end - s.c_str());
@@ -820,7 +820,7 @@ inline float stof(const string &s, size_t *used = nullptr) {
     });
 }
 inline double stod(const string &s, size_t *used = nullptr) {
-    return __wasmicc::read_number("stod", used, [&](size_t &n) {
+    return __wasmcc::read_number("stod", used, [&](size_t &n) {
         char *end;
         double v = ::strtod(s.c_str(), &end);
         n = static_cast<size_t>(end - s.c_str());
@@ -828,7 +828,7 @@ inline double stod(const string &s, size_t *used = nullptr) {
     });
 }
 inline long double stold(const string &s, size_t *used = nullptr) {
-    return __wasmicc::read_number("stold", used, [&](size_t &n) {
+    return __wasmcc::read_number("stold", used, [&](size_t &n) {
         char *end;
         long double v = ::strtold(s.c_str(), &end);
         n = static_cast<size_t>(end - s.c_str());
@@ -837,7 +837,7 @@ inline long double stold(const string &s, size_t *used = nullptr) {
 }
 
 inline long stol(const wstring &s, size_t *used = nullptr, int base = 10) {
-    return __wasmicc::read_number("stol", used, [&](size_t &n) {
+    return __wasmcc::read_number("stol", used, [&](size_t &n) {
         wchar_t *end;
         long v = ::wcstol(s.c_str(), &end, base);
         n = static_cast<size_t>(end - s.c_str());
@@ -845,7 +845,7 @@ inline long stol(const wstring &s, size_t *used = nullptr, int base = 10) {
     });
 }
 inline unsigned long stoul(const wstring &s, size_t *used = nullptr, int base = 10) {
-    return __wasmicc::read_number("stoul", used, [&](size_t &n) {
+    return __wasmcc::read_number("stoul", used, [&](size_t &n) {
         wchar_t *end;
         unsigned long v = ::wcstoul(s.c_str(), &end, base);
         n = static_cast<size_t>(end - s.c_str());
@@ -853,7 +853,7 @@ inline unsigned long stoul(const wstring &s, size_t *used = nullptr, int base = 
     });
 }
 inline long long stoll(const wstring &s, size_t *used = nullptr, int base = 10) {
-    return __wasmicc::read_number("stoll", used, [&](size_t &n) {
+    return __wasmcc::read_number("stoll", used, [&](size_t &n) {
         wchar_t *end;
         long long v = ::wcstoll(s.c_str(), &end, base);
         n = static_cast<size_t>(end - s.c_str());
@@ -861,7 +861,7 @@ inline long long stoll(const wstring &s, size_t *used = nullptr, int base = 10) 
     });
 }
 inline unsigned long long stoull(const wstring &s, size_t *used = nullptr, int base = 10) {
-    return __wasmicc::read_number("stoull", used, [&](size_t &n) {
+    return __wasmcc::read_number("stoull", used, [&](size_t &n) {
         wchar_t *end;
         unsigned long long v = ::wcstoull(s.c_str(), &end, base);
         n = static_cast<size_t>(end - s.c_str());
@@ -869,7 +869,7 @@ inline unsigned long long stoull(const wstring &s, size_t *used = nullptr, int b
     });
 }
 inline int stoi(const wstring &s, size_t *used = nullptr, int base = 10) {
-    return __wasmicc::read_number("stoi", used, [&](size_t &n) {
+    return __wasmcc::read_number("stoi", used, [&](size_t &n) {
         wchar_t *end;
         long v = ::wcstol(s.c_str(), &end, base);
         n = static_cast<size_t>(end - s.c_str());
@@ -877,7 +877,7 @@ inline int stoi(const wstring &s, size_t *used = nullptr, int base = 10) {
     });
 }
 inline float stof(const wstring &s, size_t *used = nullptr) {
-    return __wasmicc::read_number("stof", used, [&](size_t &n) {
+    return __wasmcc::read_number("stof", used, [&](size_t &n) {
         wchar_t *end;
         float v = ::wcstof(s.c_str(), &end);
         n = static_cast<size_t>(end - s.c_str());
@@ -885,7 +885,7 @@ inline float stof(const wstring &s, size_t *used = nullptr) {
     });
 }
 inline double stod(const wstring &s, size_t *used = nullptr) {
-    return __wasmicc::read_number("stod", used, [&](size_t &n) {
+    return __wasmcc::read_number("stod", used, [&](size_t &n) {
         wchar_t *end;
         double v = ::wcstod(s.c_str(), &end);
         n = static_cast<size_t>(end - s.c_str());
@@ -893,7 +893,7 @@ inline double stod(const wstring &s, size_t *used = nullptr) {
     });
 }
 inline long double stold(const wstring &s, size_t *used = nullptr) {
-    return __wasmicc::read_number("stold", used, [&](size_t &n) {
+    return __wasmcc::read_number("stold", used, [&](size_t &n) {
         wchar_t *end;
         long double v = ::wcstold(s.c_str(), &end);
         n = static_cast<size_t>(end - s.c_str());
@@ -901,24 +901,24 @@ inline long double stold(const wstring &s, size_t *used = nullptr) {
     });
 }
 
-inline string to_string(int v) { return __wasmicc::signed_text<string>(v); }
-inline string to_string(long v) { return __wasmicc::signed_text<string>(v); }
-inline string to_string(long long v) { return __wasmicc::signed_text<string>(v); }
-inline string to_string(unsigned v) { return __wasmicc::whole_text<string>(v, false); }
-inline string to_string(unsigned long v) { return __wasmicc::whole_text<string>(v, false); }
-inline string to_string(unsigned long long v) { return __wasmicc::whole_text<string>(v, false); }
-inline string to_string(float v) { return __wasmicc::decimal_text<string>("%f", static_cast<double>(v)); }
-inline string to_string(double v) { return __wasmicc::decimal_text<string>("%f", v); }
-inline string to_string(long double v) { return __wasmicc::decimal_text<string>("%Lf", v); }
+inline string to_string(int v) { return __wasmcc::signed_text<string>(v); }
+inline string to_string(long v) { return __wasmcc::signed_text<string>(v); }
+inline string to_string(long long v) { return __wasmcc::signed_text<string>(v); }
+inline string to_string(unsigned v) { return __wasmcc::whole_text<string>(v, false); }
+inline string to_string(unsigned long v) { return __wasmcc::whole_text<string>(v, false); }
+inline string to_string(unsigned long long v) { return __wasmcc::whole_text<string>(v, false); }
+inline string to_string(float v) { return __wasmcc::decimal_text<string>("%f", static_cast<double>(v)); }
+inline string to_string(double v) { return __wasmcc::decimal_text<string>("%f", v); }
+inline string to_string(long double v) { return __wasmcc::decimal_text<string>("%Lf", v); }
 
-inline wstring to_wstring(int v) { return __wasmicc::signed_text<wstring>(v); }
-inline wstring to_wstring(long v) { return __wasmicc::signed_text<wstring>(v); }
-inline wstring to_wstring(long long v) { return __wasmicc::signed_text<wstring>(v); }
-inline wstring to_wstring(unsigned v) { return __wasmicc::whole_text<wstring>(v, false); }
-inline wstring to_wstring(unsigned long v) { return __wasmicc::whole_text<wstring>(v, false); }
-inline wstring to_wstring(unsigned long long v) { return __wasmicc::whole_text<wstring>(v, false); }
-inline wstring to_wstring(float v) { return __wasmicc::decimal_text<wstring>("%f", static_cast<double>(v)); }
-inline wstring to_wstring(double v) { return __wasmicc::decimal_text<wstring>("%f", v); }
-inline wstring to_wstring(long double v) { return __wasmicc::decimal_text<wstring>("%Lf", v); }
+inline wstring to_wstring(int v) { return __wasmcc::signed_text<wstring>(v); }
+inline wstring to_wstring(long v) { return __wasmcc::signed_text<wstring>(v); }
+inline wstring to_wstring(long long v) { return __wasmcc::signed_text<wstring>(v); }
+inline wstring to_wstring(unsigned v) { return __wasmcc::whole_text<wstring>(v, false); }
+inline wstring to_wstring(unsigned long v) { return __wasmcc::whole_text<wstring>(v, false); }
+inline wstring to_wstring(unsigned long long v) { return __wasmcc::whole_text<wstring>(v, false); }
+inline wstring to_wstring(float v) { return __wasmcc::decimal_text<wstring>("%f", static_cast<double>(v)); }
+inline wstring to_wstring(double v) { return __wasmcc::decimal_text<wstring>("%f", v); }
+inline wstring to_wstring(long double v) { return __wasmcc::decimal_text<wstring>("%Lf", v); }
 }
 #endif

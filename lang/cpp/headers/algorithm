@@ -1,7 +1,7 @@
-#ifndef WASMICC_CPP_ALGORITHM
-#define WASMICC_CPP_ALGORITHM
-#include <__wasmicc_random_int>
-#include <__wasmicc_search>
+#ifndef WASMCC_CPP_ALGORITHM
+#define WASMCC_CPP_ALGORITHM
+#include <__wasmcc_random_int>
+#include <__wasmcc_search>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
@@ -11,7 +11,7 @@
 #include <type_traits>
 #include <utility>
 /* Where the standard leaves the order of the result open, the steps are those of libc++. */
-namespace __wasmicc {
+namespace __wasmcc {
 struct less {
     template <typename A, typename B>
     constexpr bool operator()(const A &a, const B &b) const { return a < b; }
@@ -35,7 +35,7 @@ It pointer_inside(It it) { return it; }
 template <typename T, typename Owner>
 T *pointer_inside(element_iterator<T, Owner> it) { return it.base(); }
 template <typename It>
-inline constexpr bool is_direct = std::is_same<decltype(__wasmicc::pointer_inside(std::declval<It>())), It>::value;
+inline constexpr bool is_direct = std::is_same<decltype(__wasmcc::pointer_inside(std::declval<It>())), It>::value;
 
 /* Swaps the elements at a and b, with the swap of their own type if there is one. */
 template <typename A, typename B>
@@ -135,7 +135,7 @@ It find_first_of(It first, It last, Set set, Set set_end, Pred pred) {
 }
 template <typename It, typename Set>
 It find_first_of(It first, It last, Set set, Set set_end) {
-    return std::find_first_of(first, last, set, set_end, __wasmicc::equal_to());
+    return std::find_first_of(first, last, set, set_end, __wasmcc::equal_to());
 }
 template <typename It, typename Pred>
 It adjacent_find(It first, It last, Pred pred) {
@@ -144,22 +144,22 @@ It adjacent_find(It first, It last, Pred pred) {
     return last;
 }
 template <typename It>
-It adjacent_find(It first, It last) { return std::adjacent_find(first, last, __wasmicc::equal_to()); }
+It adjacent_find(It first, It last) { return std::adjacent_find(first, last, __wasmcc::equal_to()); }
 
 template <typename It, typename Pat, typename Pred>
 It search(It first, It last, Pat pat, Pat pat_end, Pred pred) {
     It end = last;
-    return __wasmicc::find_run(first, last, pat, pat_end, pred, end);
+    return __wasmcc::find_run(first, last, pat, pat_end, pred, end);
 }
 template <typename It, typename Pat>
-It search(It first, It last, Pat pat, Pat pat_end) { return std::search(first, last, pat, pat_end, __wasmicc::equal_to()); }
+It search(It first, It last, Pat pat, Pat pat_end) { return std::search(first, last, pat, pat_end, __wasmcc::equal_to()); }
 template <typename It, typename Searcher>
 It search(It first, It last, const Searcher &searcher) { return searcher(first, last).first; }
 template <typename It, typename Pat, typename Pred>
 It find_end(It first, It last, Pat pat, Pat pat_end, Pred pred) {
     It best = last, end = last;
     if (pat == pat_end) return last;
-    while ((first = __wasmicc::find_run(first, last, pat, pat_end, pred, end)) != last) {
+    while ((first = __wasmcc::find_run(first, last, pat, pat_end, pred, end)) != last) {
         best = first;
         ++first;
     }
@@ -167,7 +167,7 @@ It find_end(It first, It last, Pat pat, Pat pat_end, Pred pred) {
 }
 template <typename It, typename Pat>
 It find_end(It first, It last, Pat pat, Pat pat_end) {
-    return std::find_end(first, last, pat, pat_end, __wasmicc::equal_to());
+    return std::find_end(first, last, pat, pat_end, __wasmcc::equal_to());
 }
 template <typename It, typename Size, typename T, typename Pred>
 It search_n(It first, It last, Size n, const T &value, Pred pred) {
@@ -186,7 +186,7 @@ It search_n(It first, It last, Size n, const T &value, Pred pred) {
 }
 template <typename It, typename Size, typename T>
 It search_n(It first, It last, Size n, const T &value) {
-    return std::search_n(first, last, n, value, __wasmicc::equal_to());
+    return std::search_n(first, last, n, value, __wasmcc::equal_to());
 }
 
 /* ---------- Comparing ranges ---------- */
@@ -197,14 +197,14 @@ pair<A, B> mismatch(A a, A a_end, B b, Pred pred) {
     return pair<A, B>(a, b);
 }
 template <typename A, typename B>
-pair<A, B> mismatch(A a, A a_end, B b) { return std::mismatch(a, a_end, b, __wasmicc::equal_to()); }
+pair<A, B> mismatch(A a, A a_end, B b) { return std::mismatch(a, a_end, b, __wasmcc::equal_to()); }
 template <typename A, typename B, typename Pred>
 pair<A, B> mismatch(A a, A a_end, B b, B b_end, Pred pred) {
     while (a != a_end && b != b_end && pred(*a, *b)) { ++a; ++b; }
     return pair<A, B>(a, b);
 }
 template <typename A, typename B>
-pair<A, B> mismatch(A a, A a_end, B b, B b_end) { return std::mismatch(a, a_end, b, b_end, __wasmicc::equal_to()); }
+pair<A, B> mismatch(A a, A a_end, B b, B b_end) { return std::mismatch(a, a_end, b, b_end, __wasmcc::equal_to()); }
 
 template <typename A, typename B, typename Pred>
 bool equal(A a, A a_end, B b, Pred pred) {
@@ -212,17 +212,17 @@ bool equal(A a, A a_end, B b, Pred pred) {
     return true;
 }
 template <typename A, typename B>
-bool equal(A a, A a_end, B b) { return std::equal(a, a_end, b, __wasmicc::equal_to()); }
+bool equal(A a, A a_end, B b) { return std::equal(a, a_end, b, __wasmcc::equal_to()); }
 template <typename A, typename B, typename Pred>
 bool equal(A a, A a_end, B b, B b_end, Pred pred) {
-    if constexpr (__wasmicc::has_tag<A, random_access_iterator_tag> && __wasmicc::has_tag<B, random_access_iterator_tag>) {
+    if constexpr (__wasmcc::has_tag<A, random_access_iterator_tag> && __wasmcc::has_tag<B, random_access_iterator_tag>) {
         if (a_end - a != b_end - b) return false;
     }
     for (; a != a_end && b != b_end; ++a, (void)++b) if (!pred(*a, *b)) return false;
     return a == a_end && b == b_end;
 }
 template <typename A, typename B>
-bool equal(A a, A a_end, B b, B b_end) { return std::equal(a, a_end, b, b_end, __wasmicc::equal_to()); }
+bool equal(A a, A a_end, B b, B b_end) { return std::equal(a, a_end, b, b_end, __wasmcc::equal_to()); }
 
 template <typename A, typename B, typename Pred>
 bool is_permutation(A a, A a_end, B b, B b_end, Pred pred) {
@@ -238,14 +238,14 @@ bool is_permutation(A a, A a_end, B b, B b_end, Pred pred) {
 }
 template <typename A, typename B>
 bool is_permutation(A a, A a_end, B b, B b_end) {
-    return std::is_permutation(a, a_end, b, b_end, __wasmicc::equal_to());
+    return std::is_permutation(a, a_end, b, b_end, __wasmcc::equal_to());
 }
 template <typename A, typename B, typename Pred>
 bool is_permutation(A a, A a_end, B b, Pred pred) {
     return std::is_permutation(a, a_end, b, std::next(b, std::distance(a, a_end)), pred);
 }
 template <typename A, typename B>
-bool is_permutation(A a, A a_end, B b) { return std::is_permutation(a, a_end, b, __wasmicc::equal_to()); }
+bool is_permutation(A a, A a_end, B b) { return std::is_permutation(a, a_end, b, __wasmcc::equal_to()); }
 
 template <typename A, typename B, typename Compare>
 bool lexicographical_compare(A a, A a_end, B b, B b_end, Compare comp) {
@@ -257,7 +257,7 @@ bool lexicographical_compare(A a, A a_end, B b, B b_end, Compare comp) {
 }
 template <typename A, typename B>
 bool lexicographical_compare(A a, A a_end, B b, B b_end) {
-    return std::lexicographical_compare(a, a_end, b, b_end, __wasmicc::less());
+    return std::lexicographical_compare(a, a_end, b, b_end, __wasmcc::less());
 }
 
 /* ---------- Copying and moving ---------- */
@@ -302,10 +302,10 @@ Out move_backward(It first, It last, Out out) {
     return out;
 }
 template <typename A, typename B>
-void iter_swap(A a, B b) { __wasmicc::swap_at(a, b); }
+void iter_swap(A a, B b) { __wasmcc::swap_at(a, b); }
 template <typename A, typename B>
 B swap_ranges(A a, A a_end, B b) {
-    for (; a != a_end; ++a, (void)++b) __wasmicc::swap_at(a, b);
+    for (; a != a_end; ++a, (void)++b) __wasmcc::swap_at(a, b);
     return b;
 }
 
@@ -404,11 +404,11 @@ It unique(It first, It last, Pred pred) {
     return ++first;
 }
 template <typename It>
-It unique(It first, It last) { return std::unique(first, last, __wasmicc::equal_to()); }
+It unique(It first, It last) { return std::unique(first, last, __wasmcc::equal_to()); }
 template <typename It, typename Out, typename Pred>
 Out unique_copy(It first, It last, Out out, Pred pred) {
     if (first == last) return out;
-    if constexpr (__wasmicc::has_tag<It, forward_iterator_tag>) {
+    if constexpr (__wasmcc::has_tag<It, forward_iterator_tag>) {
         It kept = first;
         *out = *kept;
         while (++first != last) {
@@ -418,7 +418,7 @@ Out unique_copy(It first, It last, Out out, Pred pred) {
             }
         }
     } else {
-        __wasmicc::value_of<It> kept = *first;
+        __wasmcc::value_of<It> kept = *first;
         *out = kept;
         while (++first != last) {
             if (!pred(kept, *first)) {
@@ -430,14 +430,14 @@ Out unique_copy(It first, It last, Out out, Pred pred) {
     return ++out;
 }
 template <typename It, typename Out>
-Out unique_copy(It first, It last, Out out) { return std::unique_copy(first, last, out, __wasmicc::equal_to()); }
+Out unique_copy(It first, It last, Out out) { return std::unique_copy(first, last, out, __wasmcc::equal_to()); }
 
 /* ---------- Changing the order ---------- */
 
 template <typename It>
 void reverse(It first, It last) {
     while (first != last && first != --last) {
-        __wasmicc::swap_at(first, last);
+        __wasmcc::swap_at(first, last);
         ++first;
     }
 }
@@ -452,7 +452,7 @@ It rotate(It first, It middle, It last) {
     if (middle == last) return first;
     It it = middle, split = middle, result = last;
     for (;;) { /* swaps [first, split) with what follows it, one element at a time */
-        __wasmicc::swap_at(first, it);
+        __wasmcc::swap_at(first, it);
         ++first;
         if (++it == last) {
             if (result == last) result = first; /* the element that was first has just arrived */
@@ -468,18 +468,18 @@ Out rotate_copy(It first, It middle, It last, Out out) { return std::copy(first,
 template <typename It, typename Engine>
 void shuffle(It first, It last, Engine &&engine) {
     for (auto left = last - first; left > 1; ++first, (void)--left) {
-        const ptrdiff_t k = __wasmicc::random_between<ptrdiff_t>(engine, 0, left - 1);
-        if (k != 0) __wasmicc::swap_at(first, first + k);
+        const ptrdiff_t k = __wasmcc::random_between<ptrdiff_t>(engine, 0, left - 1);
+        if (k != 0) __wasmcc::swap_at(first, first + k);
     }
 }
 template <typename It, typename Out, typename Count, typename Engine>
 Out sample(It first, It last, Out out, Count wanted, Engine &&engine) {
     using Number = common_type_t<Count, typename iterator_traits<It>::difference_type>;
     Number n = wanted;
-    if constexpr (__wasmicc::has_tag<It, forward_iterator_tag>) {
+    if constexpr (__wasmcc::has_tag<It, forward_iterator_tag>) {
         Number left = std::distance(first, last);
         for (n = left < n ? left : n; n != 0; ++first) {
-            if (__wasmicc::random_between<Number>(engine, 0, --left) < n) {
+            if (__wasmcc::random_between<Number>(engine, 0, --left) < n) {
                 *out = *first;
                 ++out;
                 --n;
@@ -491,7 +491,7 @@ Out sample(It first, It last, Out out, Count wanted, Engine &&engine) {
         for (; first != last && seen < n; ++first, (void)++seen) out[seen] = *first;
         const Number kept = seen;
         for (; first != last; ++first, (void)++seen) {
-            const Number k = __wasmicc::random_between<Number>(engine, 0, seen);
+            const Number k = __wasmcc::random_between<Number>(engine, 0, seen);
             if (k < kept) out[k] = *first;
         }
         return out + kept;
@@ -506,19 +506,19 @@ bool is_partitioned(It first, It last, Pred pred) {
 }
 template <typename It, typename Pred>
 It partition(It first, It last, Pred pred) {
-    if constexpr (__wasmicc::has_tag<It, bidirectional_iterator_tag>) {
+    if constexpr (__wasmcc::has_tag<It, bidirectional_iterator_tag>) {
         for (;; ++first) {
             for (; first != last && pred(*first); ++first) {}
             if (first == last) return first;
             do if (first == --last) return first; while (!pred(*last));
-            __wasmicc::swap_at(first, last);
+            __wasmcc::swap_at(first, last);
         }
     } else {
         first = std::find_if_not(first, last, pred);
         if (first == last) return first;
         for (It it = first; ++it != last;) {
             if (pred(*it)) {
-                __wasmicc::swap_at(first, it);
+                __wasmcc::swap_at(first, it);
                 ++first;
             }
         }
@@ -540,9 +540,9 @@ pair<Yes, No> partition_copy(It first, It last, Yes yes, No no, Pred pred) {
 }
 template <typename It, typename Pred>
 It partition_point(It first, It last, Pred pred) {
-    if constexpr (!__wasmicc::is_direct<It>) {
-        const auto start = __wasmicc::pointer_inside(first);
-        return first + (std::partition_point(start, __wasmicc::pointer_inside(last), pred) - start);
+    if constexpr (!__wasmcc::is_direct<It>) {
+        const auto start = __wasmcc::pointer_inside(first);
+        return first + (std::partition_point(start, __wasmcc::pointer_inside(last), pred) - start);
     }
     for (auto n = std::distance(first, last); n > 0;) {
         const auto half = n / 2;
@@ -558,7 +558,7 @@ It partition_point(It first, It last, Pred pred) {
 }
 }
 
-namespace __wasmicc {
+namespace __wasmcc {
 /* Splits n elements without extra memory: both halves first, then the parts in the middle change places. */
 template <typename It, typename Pred>
 It split_in_place(It first, It last, diff_of<It> n, Pred &pred) {
@@ -577,8 +577,8 @@ It stable_partition(It first, It last, Pred pred) {
     first = std::find_if_not(first, last, pred);
     if (first == last) return first;
     const auto n = std::distance(first, last);
-    __wasmicc::scratch<__wasmicc::value_of<It>> rest(n);
-    if (!rest.has_room()) return __wasmicc::split_in_place(first, last, n, pred);
+    __wasmcc::scratch<__wasmcc::value_of<It>> rest(n);
+    if (!rest.has_room()) return __wasmcc::split_in_place(first, last, n, pred);
     rest.add(std::move(*first));
     It out = first;
     while (++first != last) {
@@ -600,13 +600,13 @@ It lower_bound(It first, It last, const T &value, Compare comp) {
     return std::partition_point(first, last, [&](const auto &v) -> bool { return comp(v, value); });
 }
 template <typename It, typename T>
-It lower_bound(It first, It last, const T &value) { return std::lower_bound(first, last, value, __wasmicc::less()); }
+It lower_bound(It first, It last, const T &value) { return std::lower_bound(first, last, value, __wasmcc::less()); }
 template <typename It, typename T, typename Compare>
 It upper_bound(It first, It last, const T &value, Compare comp) {
     return std::partition_point(first, last, [&](const auto &v) -> bool { return !comp(value, v); });
 }
 template <typename It, typename T>
-It upper_bound(It first, It last, const T &value) { return std::upper_bound(first, last, value, __wasmicc::less()); }
+It upper_bound(It first, It last, const T &value) { return std::upper_bound(first, last, value, __wasmcc::less()); }
 template <typename It, typename T, typename Compare>
 pair<It, It> equal_range(It first, It last, const T &value, Compare comp) {
     It low = std::lower_bound(first, last, value, comp);
@@ -614,7 +614,7 @@ pair<It, It> equal_range(It first, It last, const T &value, Compare comp) {
 }
 template <typename It, typename T>
 pair<It, It> equal_range(It first, It last, const T &value) {
-    return std::equal_range(first, last, value, __wasmicc::less());
+    return std::equal_range(first, last, value, __wasmcc::less());
 }
 template <typename It, typename T, typename Compare>
 bool binary_search(It first, It last, const T &value, Compare comp) {
@@ -622,7 +622,7 @@ bool binary_search(It first, It last, const T &value, Compare comp) {
     return first != last && !comp(value, *first);
 }
 template <typename It, typename T>
-bool binary_search(It first, It last, const T &value) { return std::binary_search(first, last, value, __wasmicc::less()); }
+bool binary_search(It first, It last, const T &value) { return std::binary_search(first, last, value, __wasmcc::less()); }
 
 /* ---------- Smallest and largest ---------- */
 
@@ -633,7 +633,7 @@ constexpr It min_element(It first, It last, Compare comp) {
     return best;
 }
 template <typename It>
-constexpr It min_element(It first, It last) { return std::min_element(first, last, __wasmicc::less()); }
+constexpr It min_element(It first, It last) { return std::min_element(first, last, __wasmcc::less()); }
 template <typename It, typename Compare>
 constexpr It max_element(It first, It last, Compare comp) {
     It best = first;
@@ -641,7 +641,7 @@ constexpr It max_element(It first, It last, Compare comp) {
     return best;
 }
 template <typename It>
-constexpr It max_element(It first, It last) { return std::max_element(first, last, __wasmicc::less()); }
+constexpr It max_element(It first, It last) { return std::max_element(first, last, __wasmcc::less()); }
 /* Gives the first of the smallest elements and the last of the largest ones; takes two at a time to compare less. */
 template <typename It, typename Compare>
 constexpr pair<It, It> minmax_element(It first, It last, Compare comp) {
@@ -664,7 +664,7 @@ constexpr pair<It, It> minmax_element(It first, It last, Compare comp) {
     return pair<It, It>(low, high);
 }
 template <typename It>
-constexpr pair<It, It> minmax_element(It first, It last) { return std::minmax_element(first, last, __wasmicc::less()); }
+constexpr pair<It, It> minmax_element(It first, It last) { return std::minmax_element(first, last, __wasmcc::less()); }
 
 template <typename T, typename Compare>
 constexpr const T &min(const T &a, const T &b, Compare comp) { return comp(b, a) ? b : a; }
@@ -673,7 +673,7 @@ constexpr const T &min(const T &a, const T &b) { return b < a ? b : a; }
 template <typename T, typename Compare>
 constexpr T min(initializer_list<T> list, Compare comp) { return *std::min_element(list.begin(), list.end(), comp); }
 template <typename T>
-constexpr T min(initializer_list<T> list) { return *std::min_element(list.begin(), list.end(), __wasmicc::less()); }
+constexpr T min(initializer_list<T> list) { return *std::min_element(list.begin(), list.end(), __wasmcc::less()); }
 template <typename T, typename Compare>
 constexpr const T &max(const T &a, const T &b, Compare comp) { return comp(a, b) ? b : a; }
 template <typename T>
@@ -681,33 +681,33 @@ constexpr const T &max(const T &a, const T &b) { return a < b ? b : a; }
 template <typename T, typename Compare>
 constexpr T max(initializer_list<T> list, Compare comp) { return *std::max_element(list.begin(), list.end(), comp); }
 template <typename T>
-constexpr T max(initializer_list<T> list) { return *std::max_element(list.begin(), list.end(), __wasmicc::less()); }
+constexpr T max(initializer_list<T> list) { return *std::max_element(list.begin(), list.end(), __wasmcc::less()); }
 template <typename T, typename Compare>
 constexpr pair<const T &, const T &> minmax(const T &a, const T &b, Compare comp) {
     return comp(b, a) ? pair<const T &, const T &>(b, a) : pair<const T &, const T &>(a, b);
 }
 template <typename T>
-constexpr pair<const T &, const T &> minmax(const T &a, const T &b) { return std::minmax(a, b, __wasmicc::less()); }
+constexpr pair<const T &, const T &> minmax(const T &a, const T &b) { return std::minmax(a, b, __wasmcc::less()); }
 template <typename T, typename Compare>
 constexpr pair<T, T> minmax(initializer_list<T> list, Compare comp) {
     const pair<const T *, const T *> ends = std::minmax_element(list.begin(), list.end(), comp);
     return pair<T, T>(*ends.first, *ends.second);
 }
 template <typename T>
-constexpr pair<T, T> minmax(initializer_list<T> list) { return std::minmax(list, __wasmicc::less()); }
+constexpr pair<T, T> minmax(initializer_list<T> list) { return std::minmax(list, __wasmcc::less()); }
 template <typename T, typename Compare>
 constexpr const T &clamp(const T &value, const T &low, const T &high, Compare comp) {
     return comp(value, low) ? low : comp(high, value) ? high : value;
 }
 template <typename T>
 constexpr const T &clamp(const T &value, const T &low, const T &high) {
-    return std::clamp(value, low, high, __wasmicc::less());
+    return std::clamp(value, low, high, __wasmcc::less());
 }
 }
 
 /* ---------- Heaps ---------- */
 
-namespace __wasmicc {
+namespace __wasmcc {
 /* Moves the last of n elements up to its place in the heap. */
 template <typename It, typename Compare>
 void sift_up(It first, diff_of<It> n, Compare &comp) {
@@ -783,21 +783,21 @@ void drain_heap(It first, diff_of<It> n, Compare &comp) {
 
 namespace std {
 template <typename It, typename Compare>
-void push_heap(It first, It last, Compare comp) { __wasmicc::sift_up(first, last - first, comp); }
+void push_heap(It first, It last, Compare comp) { __wasmcc::sift_up(first, last - first, comp); }
 template <typename It>
-void push_heap(It first, It last) { std::push_heap(first, last, __wasmicc::less()); }
+void push_heap(It first, It last) { std::push_heap(first, last, __wasmcc::less()); }
 template <typename It, typename Compare>
-void pop_heap(It first, It last, Compare comp) { __wasmicc::take_top(first, last - first, comp); }
+void pop_heap(It first, It last, Compare comp) { __wasmcc::take_top(first, last - first, comp); }
 template <typename It>
-void pop_heap(It first, It last) { std::pop_heap(first, last, __wasmicc::less()); }
+void pop_heap(It first, It last) { std::pop_heap(first, last, __wasmcc::less()); }
 template <typename It, typename Compare>
-void make_heap(It first, It last, Compare comp) { __wasmicc::build_heap(first, last - first, comp); }
+void make_heap(It first, It last, Compare comp) { __wasmcc::build_heap(first, last - first, comp); }
 template <typename It>
-void make_heap(It first, It last) { std::make_heap(first, last, __wasmicc::less()); }
+void make_heap(It first, It last) { std::make_heap(first, last, __wasmcc::less()); }
 template <typename It, typename Compare>
-void sort_heap(It first, It last, Compare comp) { __wasmicc::drain_heap(first, last - first, comp); }
+void sort_heap(It first, It last, Compare comp) { __wasmcc::drain_heap(first, last - first, comp); }
 template <typename It>
-void sort_heap(It first, It last) { std::sort_heap(first, last, __wasmicc::less()); }
+void sort_heap(It first, It last) { std::sort_heap(first, last, __wasmcc::less()); }
 template <typename It, typename Compare>
 It is_heap_until(It first, It last, Compare comp) {
     const auto n = last - first;
@@ -806,16 +806,16 @@ It is_heap_until(It first, It last, Compare comp) {
     return last;
 }
 template <typename It>
-It is_heap_until(It first, It last) { return std::is_heap_until(first, last, __wasmicc::less()); }
+It is_heap_until(It first, It last) { return std::is_heap_until(first, last, __wasmcc::less()); }
 template <typename It, typename Compare>
 bool is_heap(It first, It last, Compare comp) { return std::is_heap_until(first, last, comp) == last; }
 template <typename It>
-bool is_heap(It first, It last) { return std::is_heap(first, last, __wasmicc::less()); }
+bool is_heap(It first, It last) { return std::is_heap(first, last, __wasmcc::less()); }
 }
 
 /* ---------- Sorting ---------- */
 
-namespace __wasmicc {
+namespace __wasmcc {
 /* Sorts the elements at a, b and c; says whether anything moved. */
 template <typename It, typename Compare>
 bool sort_three(It a, It b, It c, Compare &comp) {
@@ -1041,45 +1041,45 @@ template <typename It, typename Compare>
 void sort(It first, It last, Compare comp) {
     int splits = 0;
     for (auto n = last - first; n > 1; n /= 2) splits += 2;
-    __wasmicc::quick_sort(__wasmicc::pointer_inside(first), __wasmicc::pointer_inside(last), comp, splits, true);
+    __wasmcc::quick_sort(__wasmcc::pointer_inside(first), __wasmcc::pointer_inside(last), comp, splits, true);
 }
 template <typename It>
-void sort(It first, It last) { std::sort(first, last, __wasmicc::less()); }
+void sort(It first, It last) { std::sort(first, last, __wasmcc::less()); }
 template <typename It, typename Compare>
 void stable_sort(It first, It last, Compare comp) {
     const auto n = last - first;
-    if (n < 16) return __wasmicc::insertion_sort(__wasmicc::pointer_inside(first), __wasmicc::pointer_inside(last), comp);
-    __wasmicc::scratch<__wasmicc::value_of<It>> buffer(n / 2);
-    __wasmicc::merge_sort(__wasmicc::pointer_inside(first), __wasmicc::pointer_inside(last), buffer, comp);
+    if (n < 16) return __wasmcc::insertion_sort(__wasmcc::pointer_inside(first), __wasmcc::pointer_inside(last), comp);
+    __wasmcc::scratch<__wasmcc::value_of<It>> buffer(n / 2);
+    __wasmcc::merge_sort(__wasmcc::pointer_inside(first), __wasmcc::pointer_inside(last), buffer, comp);
 }
 template <typename It>
-void stable_sort(It first, It last) { std::stable_sort(first, last, __wasmicc::less()); }
+void stable_sort(It first, It last) { std::stable_sort(first, last, __wasmcc::less()); }
 template <typename It, typename Compare>
 void partial_sort(It first, It middle, It last, Compare comp) {
     if (first == middle) return;
-    __wasmicc::gather_smallest(__wasmicc::pointer_inside(first), __wasmicc::pointer_inside(middle), __wasmicc::pointer_inside(last), comp);
-    __wasmicc::drain_heap(__wasmicc::pointer_inside(first), middle - first, comp);
+    __wasmcc::gather_smallest(__wasmcc::pointer_inside(first), __wasmcc::pointer_inside(middle), __wasmcc::pointer_inside(last), comp);
+    __wasmcc::drain_heap(__wasmcc::pointer_inside(first), middle - first, comp);
 }
 template <typename It>
-void partial_sort(It first, It middle, It last) { std::partial_sort(first, middle, last, __wasmicc::less()); }
+void partial_sort(It first, It middle, It last) { std::partial_sort(first, middle, last, __wasmcc::less()); }
 template <typename It, typename Out, typename Compare>
 Out partial_sort_copy(It first, It last, Out out, Out out_end, Compare comp) {
     Out end = out;
     for (; first != last && end != out_end; ++first, (void)++end) *end = *first;
     if (end == out) return end;
-    __wasmicc::build_heap(out, end - out, comp);
+    __wasmcc::build_heap(out, end - out, comp);
     for (; first != last; ++first) {
         if (comp(*first, *out)) {
             *out = *first;
-            __wasmicc::sift_down(out, end - out, 0, comp);
+            __wasmcc::sift_down(out, end - out, 0, comp);
         }
     }
-    __wasmicc::drain_heap(out, end - out, comp);
+    __wasmcc::drain_heap(out, end - out, comp);
     return end;
 }
 template <typename It, typename Out>
 Out partial_sort_copy(It first, It last, Out out, Out out_end) {
-    return std::partial_sort_copy(first, last, out, out_end, __wasmicc::less());
+    return std::partial_sort_copy(first, last, out, out_end, __wasmcc::less());
 }
 template <typename It, typename Compare>
 It is_sorted_until(It first, It last, Compare comp) {
@@ -1088,14 +1088,14 @@ It is_sorted_until(It first, It last, Compare comp) {
     return last;
 }
 template <typename It>
-It is_sorted_until(It first, It last) { return std::is_sorted_until(first, last, __wasmicc::less()); }
+It is_sorted_until(It first, It last) { return std::is_sorted_until(first, last, __wasmcc::less()); }
 template <typename It, typename Compare>
 bool is_sorted(It first, It last, Compare comp) { return std::is_sorted_until(first, last, comp) == last; }
 template <typename It>
-bool is_sorted(It first, It last) { return std::is_sorted(first, last, __wasmicc::less()); }
+bool is_sorted(It first, It last) { return std::is_sorted(first, last, __wasmcc::less()); }
 }
 
-namespace __wasmicc {
+namespace __wasmcc {
 /* Puts the elements equal to the first one, the smallest, before the others and gives the first of the others. */
 template <typename It, typename Compare>
 It gather_equal(It first, It last, Compare &comp) {
@@ -1170,9 +1170,9 @@ void select_nth(It first, It nth, It last, Compare &comp) {
 
 namespace std {
 template <typename It, typename Compare>
-void nth_element(It first, It nth, It last, Compare comp) { __wasmicc::select_nth(__wasmicc::pointer_inside(first), __wasmicc::pointer_inside(nth), __wasmicc::pointer_inside(last), comp); }
+void nth_element(It first, It nth, It last, Compare comp) { __wasmcc::select_nth(__wasmcc::pointer_inside(first), __wasmcc::pointer_inside(nth), __wasmcc::pointer_inside(last), comp); }
 template <typename It>
-void nth_element(It first, It nth, It last) { std::nth_element(first, nth, last, __wasmicc::less()); }
+void nth_element(It first, It nth, It last) { std::nth_element(first, nth, last, __wasmcc::less()); }
 
 /* ---------- Joining sorted ranges ---------- */
 
@@ -1190,17 +1190,17 @@ Out merge(A a, A a_end, B b, B b_end, Out out, Compare comp) {
     return std::copy(b, b_end, std::copy(a, a_end, out));
 }
 template <typename A, typename B, typename Out>
-Out merge(A a, A a_end, B b, B b_end, Out out) { return std::merge(a, a_end, b, b_end, out, __wasmicc::less()); }
+Out merge(A a, A a_end, B b, B b_end, Out out) { return std::merge(a, a_end, b, b_end, out, __wasmcc::less()); }
 template <typename It, typename Compare>
 void inplace_merge(It first, It middle, It last, Compare comp) {
     const auto a = std::distance(first, middle), b = std::distance(middle, last);
     if (a == 0 || b == 0) return;
-    __wasmicc::scratch<__wasmicc::value_of<It>> buffer(a);
-    if (buffer.has_room()) __wasmicc::merge_halves(first, middle, last, buffer, comp);
-    else __wasmicc::merge_in_place(first, middle, last, a, b, comp);
+    __wasmcc::scratch<__wasmcc::value_of<It>> buffer(a);
+    if (buffer.has_room()) __wasmcc::merge_halves(first, middle, last, buffer, comp);
+    else __wasmcc::merge_in_place(first, middle, last, a, b, comp);
 }
 template <typename It>
-void inplace_merge(It first, It middle, It last) { std::inplace_merge(first, middle, last, __wasmicc::less()); }
+void inplace_merge(It first, It middle, It last) { std::inplace_merge(first, middle, last, __wasmcc::less()); }
 
 template <typename A, typename B, typename Compare>
 bool includes(A a, A a_end, B b, B b_end, Compare comp) {
@@ -1211,7 +1211,7 @@ bool includes(A a, A a_end, B b, B b_end, Compare comp) {
     return true;
 }
 template <typename A, typename B>
-bool includes(A a, A a_end, B b, B b_end) { return std::includes(a, a_end, b, b_end, __wasmicc::less()); }
+bool includes(A a, A a_end, B b, B b_end) { return std::includes(a, a_end, b, b_end, __wasmcc::less()); }
 template <typename A, typename B, typename Out, typename Compare>
 Out set_union(A a, A a_end, B b, B b_end, Out out, Compare comp) {
     for (; a != a_end && b != b_end; ++out) {
@@ -1227,7 +1227,7 @@ Out set_union(A a, A a_end, B b, B b_end, Out out, Compare comp) {
     return std::copy(b, b_end, std::copy(a, a_end, out));
 }
 template <typename A, typename B, typename Out>
-Out set_union(A a, A a_end, B b, B b_end, Out out) { return std::set_union(a, a_end, b, b_end, out, __wasmicc::less()); }
+Out set_union(A a, A a_end, B b, B b_end, Out out) { return std::set_union(a, a_end, b, b_end, out, __wasmcc::less()); }
 template <typename A, typename B, typename Out, typename Compare>
 Out set_intersection(A a, A a_end, B b, B b_end, Out out, Compare comp) {
     while (a != a_end && b != b_end) {
@@ -1246,7 +1246,7 @@ Out set_intersection(A a, A a_end, B b, B b_end, Out out, Compare comp) {
 }
 template <typename A, typename B, typename Out>
 Out set_intersection(A a, A a_end, B b, B b_end, Out out) {
-    return std::set_intersection(a, a_end, b, b_end, out, __wasmicc::less());
+    return std::set_intersection(a, a_end, b, b_end, out, __wasmcc::less());
 }
 template <typename A, typename B, typename Out, typename Compare>
 Out set_difference(A a, A a_end, B b, B b_end, Out out, Compare comp) {
@@ -1264,7 +1264,7 @@ Out set_difference(A a, A a_end, B b, B b_end, Out out, Compare comp) {
 }
 template <typename A, typename B, typename Out>
 Out set_difference(A a, A a_end, B b, B b_end, Out out) {
-    return std::set_difference(a, a_end, b, b_end, out, __wasmicc::less());
+    return std::set_difference(a, a_end, b, b_end, out, __wasmcc::less());
 }
 template <typename A, typename B, typename Out, typename Compare>
 Out set_symmetric_difference(A a, A a_end, B b, B b_end, Out out, Compare comp) {
@@ -1286,7 +1286,7 @@ Out set_symmetric_difference(A a, A a_end, B b, B b_end, Out out, Compare comp) 
 }
 template <typename A, typename B, typename Out>
 Out set_symmetric_difference(A a, A a_end, B b, B b_end, Out out) {
-    return std::set_symmetric_difference(a, a_end, b, b_end, out, __wasmicc::less());
+    return std::set_symmetric_difference(a, a_end, b, b_end, out, __wasmcc::less());
 }
 
 /* ---------- Permutations ---------- */
@@ -1300,7 +1300,7 @@ bool next_permutation(It first, It last, Compare comp) {
         if (comp(*--it, *after)) {
             It larger = last;
             while (!comp(*it, *--larger)) {}
-            __wasmicc::swap_at(it, larger);
+            __wasmcc::swap_at(it, larger);
             std::reverse(after, last);
             return true;
         }
@@ -1309,12 +1309,12 @@ bool next_permutation(It first, It last, Compare comp) {
     return false;
 }
 template <typename It>
-bool next_permutation(It first, It last) { return std::next_permutation(first, last, __wasmicc::less()); }
+bool next_permutation(It first, It last) { return std::next_permutation(first, last, __wasmcc::less()); }
 template <typename It, typename Compare>
 bool prev_permutation(It first, It last, Compare comp) {
     return std::next_permutation(first, last, [&comp](const auto &a, const auto &b) -> bool { return comp(b, a); });
 }
 template <typename It>
-bool prev_permutation(It first, It last) { return std::prev_permutation(first, last, __wasmicc::less()); }
+bool prev_permutation(It first, It last) { return std::prev_permutation(first, last, __wasmcc::less()); }
 }
 #endif

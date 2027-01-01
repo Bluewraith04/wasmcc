@@ -1,5 +1,5 @@
 // Command-line corpus for tests/features/feature_tests.mjs: common GCC/Clang flags.
-// "supported" means wasmicc does what GCC does with the flag (or ignores it where it has no meaning for wasm).
+// "supported" means wasmcc does what GCC does with the flag (or ignores it where it has no meaning for wasm).
 // Placeholders: {SRC} source file, {DIR} test directory, {OUT} output module, {SYSROOT} sysroot.
 import fs from "node:fs";
 import path from "node:path";
@@ -117,28 +117,28 @@ export const CLI_FEATURES = [
     flag("fmax_errors", "-fmax-errors=N (GCC spelling)", ["-fmax-errors=5", "{SRC}", "-o", "{OUT}"]),
     flag("pipe", "-pipe", ["-pipe", "{SRC}", "-o", "{OUT}"]),
     flag("verbose_compiles", "-v prints version and still compiles", ["-v", "{SRC}", "-o", "{OUT}"], { check: exists("out.wasm") }),
-    flag("version", "--version", ["--version"], { check: stdoutHas("wasmicc") }),
+    flag("version", "--version", ["--version"], { check: stdoutHas("wasmcc") }),
     flag("help", "--help", ["--help"]),
     flag("asm_output", "-S", ["-S", "{SRC}", "-o", "{DIR}/out.s"], { status: "limitation", note: "there is no assembly output; use wasm-tools print on the module" }),
     flag("fno_exceptions_c", "-fno-exceptions on a C file", ["-fno-exceptions", "{SRC}", "-o", "{OUT}"]),
     flag("unknown_flag", "Unknown flags are errors that name the flag", ["-fthis-flag-does-not-exist", "{SRC}", "-o", "{OUT}"], { status: "reject" }),
-    flag("cpp_std_17", "wasmicc++ -std=c++17", ["-std=c++17", "{SRC}", "-o", "{OUT}"], { lang: "cpp", code: "int main() { return 0; }\n" }),
-    flag("cpp_std_14", "wasmicc++ -std=c++14", ["-std=c++14", "{SRC}", "-o", "{OUT}"], { lang: "cpp", code: "int main() { return 0; }\n" }),
-    flag("cpp_std_11", "wasmicc++ -std=c++11", ["-std=c++11", "{SRC}", "-o", "{OUT}"], { lang: "cpp", code: "int main() { return 0; }\n" }),
-    flag("cpp_std_gnu17", "wasmicc++ -std=gnu++17", ["-std=gnu++17", "{SRC}", "-o", "{OUT}"], { lang: "cpp", code: "int main() { return 0; }\n" }),
-    flag("cpp_no_exceptions", "wasmicc++ -fno-exceptions", ["-fno-exceptions", "{SRC}", "-o", "{OUT}"], { lang: "cpp", code: "int main() { return 0; }\n" }),
-    flag("cpp_no_rtti", "wasmicc++ -fno-rtti", ["-fno-rtti", "{SRC}", "-o", "{OUT}"], { lang: "cpp", code: "int main() { return 0; }\n" }),
-    flag("cpp_exceptions_on", "wasmicc++ -fexceptions is refused", ["-fexceptions", "{SRC}", "-o", "{OUT}"], { lang: "cpp", code: "int main() { return 0; }\n", status: "reject" }),
-    flag("cpp_lang", "wasmicc++ -x c++ on a .c file", ["-x", "c++", "{DIR}/prog.c", "-o", "{OUT}"], { lang: "cpp", files: { "prog.c": "namespace n { int z = 0; }\nint main() { return n::z; }\n" } }),
-    flag("cpp_ext_cc", "wasmicc++ picks C++ for .cc", ["{DIR}/prog.cc", "-o", "{OUT}"], { lang: "cpp", files: { "prog.cc": "namespace n { int z = 0; }\nint main() { return n::z; }\n" } }),
-    flag("cpp_ext_cxx", "wasmicc++ picks C++ for .cxx", ["{DIR}/prog.cxx", "-o", "{OUT}"], { lang: "cpp", files: { "prog.cxx": "namespace n { int z = 0; }\nint main() { return n::z; }\n" } }),
-    flag("cpp_stl_no_flags", "wasmicc++ finds every std header with no -I", ["{SRC}", "-o", "{OUT}"], {
+    flag("cpp_std_17", "wasmcc++ -std=c++17", ["-std=c++17", "{SRC}", "-o", "{OUT}"], { lang: "cpp", code: "int main() { return 0; }\n" }),
+    flag("cpp_std_14", "wasmcc++ -std=c++14", ["-std=c++14", "{SRC}", "-o", "{OUT}"], { lang: "cpp", code: "int main() { return 0; }\n" }),
+    flag("cpp_std_11", "wasmcc++ -std=c++11", ["-std=c++11", "{SRC}", "-o", "{OUT}"], { lang: "cpp", code: "int main() { return 0; }\n" }),
+    flag("cpp_std_gnu17", "wasmcc++ -std=gnu++17", ["-std=gnu++17", "{SRC}", "-o", "{OUT}"], { lang: "cpp", code: "int main() { return 0; }\n" }),
+    flag("cpp_no_exceptions", "wasmcc++ -fno-exceptions", ["-fno-exceptions", "{SRC}", "-o", "{OUT}"], { lang: "cpp", code: "int main() { return 0; }\n" }),
+    flag("cpp_no_rtti", "wasmcc++ -fno-rtti", ["-fno-rtti", "{SRC}", "-o", "{OUT}"], { lang: "cpp", code: "int main() { return 0; }\n" }),
+    flag("cpp_exceptions_on", "wasmcc++ -fexceptions is refused", ["-fexceptions", "{SRC}", "-o", "{OUT}"], { lang: "cpp", code: "int main() { return 0; }\n", status: "reject" }),
+    flag("cpp_lang", "wasmcc++ -x c++ on a .c file", ["-x", "c++", "{DIR}/prog.c", "-o", "{OUT}"], { lang: "cpp", files: { "prog.c": "namespace n { int z = 0; }\nint main() { return n::z; }\n" } }),
+    flag("cpp_ext_cc", "wasmcc++ picks C++ for .cc", ["{DIR}/prog.cc", "-o", "{OUT}"], { lang: "cpp", files: { "prog.cc": "namespace n { int z = 0; }\nint main() { return n::z; }\n" } }),
+    flag("cpp_ext_cxx", "wasmcc++ picks C++ for .cxx", ["{DIR}/prog.cxx", "-o", "{OUT}"], { lang: "cpp", files: { "prog.cxx": "namespace n { int z = 0; }\nint main() { return n::z; }\n" } }),
+    flag("cpp_stl_no_flags", "wasmcc++ finds every std header with no -I", ["{SRC}", "-o", "{OUT}"], {
         lang: "cpp",
         code: "#include <map>\n#include <vector>\n#include <string>\n#include <optional>\n#include <iostream>\nint main() { std::map<int, int> m; m[1] = 2; return m[1] - 2; }\n",
     }),
-    flag("c_only_cpp_refusal", "wasmicc refuses C++ and names wasmicc++", ["{DIR}/prog.cpp", "-o", "{OUT}"], {
+    flag("c_only_cpp_refusal", "wasmcc refuses C++ and names wasmcc++", ["{DIR}/prog.cpp", "-o", "{OUT}"], {
         files: { "prog.cpp": "int main() { return 0; }\n" },
         status: "reject",
-        expectStderr: "wasmicc++",
+        expectStderr: "wasmcc++",
     }),
 ];

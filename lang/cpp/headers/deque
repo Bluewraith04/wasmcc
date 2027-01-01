@@ -1,7 +1,7 @@
-#ifndef WASMICC_CPP_DEQUE
-#define WASMICC_CPP_DEQUE
-#include <__wasmicc_element_iterator>
-#include <__wasmicc_fail>
+#ifndef WASMCC_CPP_DEQUE
+#define WASMCC_CPP_DEQUE
+#include <__wasmcc_element_iterator>
+#include <__wasmcc_fail>
 #include <cstddef>
 #include <cstring>
 #include <initializer_list>
@@ -10,7 +10,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace __wasmicc {
+namespace __wasmcc {
 /* Elements in one block of a deque: the largest power of two that fits in 1 KB, but at least 16. */
 constexpr std::ptrdiff_t deque_block(std::size_t element) {
     std::ptrdiff_t n = 16;
@@ -118,7 +118,7 @@ class deque {
     using memory = allocator_traits<A>;
     using tables = typename memory::template rebind_traits<T *>;
     using table_allocator = typename tables::allocator_type;
-    static constexpr ptrdiff_t block_steps = __wasmicc::deque_block(sizeof(T));
+    static constexpr ptrdiff_t block_steps = __wasmcc::deque_block(sizeof(T));
 public:
     using value_type = T;
     using allocator_type = A;
@@ -128,8 +128,8 @@ public:
     using const_reference = const T &;
     using pointer = typename memory::pointer;
     using const_pointer = typename memory::const_pointer;
-    using iterator = __wasmicc::deque_iterator<T, block_steps>;
-    using const_iterator = __wasmicc::deque_iterator<const T, block_steps>;
+    using iterator = __wasmcc::deque_iterator<T, block_steps>;
+    using const_iterator = __wasmcc::deque_iterator<const T, block_steps>;
     using reverse_iterator = std::reverse_iterator<iterator>;
     using const_reverse_iterator = std::reverse_iterator<const_iterator>;
 
@@ -216,7 +216,7 @@ private:
         my_.start = to * block + my_.start % block;
     }
     void check_room(const char *function, size_type n) const {
-        if (n > max_size() - my_.size) __wasmicc::fail(function, "the size is too large");
+        if (n > max_size() - my_.size) __wasmcc::fail(function, "the size is too large");
     }
     /* Makes blocks for n more elements at the end; these must then be made. */
     void reserve_back(const char *function, size_type n) {
@@ -271,7 +271,7 @@ private:
     }
     template <typename It>
     void append_range(const char *function, It first, It last) {
-        if constexpr (__wasmicc::is_forward_iterator<It>) {
+        if constexpr (__wasmcc::is_forward_iterator<It>) {
             if (first != last) reserve_back(function, static_cast<size_type>(std::distance(first, last)));
         }
         for (; first != last; ++first) emplace_back(*first);
@@ -377,7 +377,7 @@ public:
     explicit deque(const A &a) : my_(a) {}
     explicit deque(size_type n, const A &a = A()) : my_(a) { append("deque constructor", n); }
     deque(size_type n, const T &value, const A &a = A()) : my_(a) { append("deque constructor", n, value); }
-    template <typename It, typename = __wasmicc::need_iterator<It>>
+    template <typename It, typename = __wasmcc::need_iterator<It>>
     deque(It first, It last, const A &a = A()) : my_(a) { append_range("deque constructor", first, last); }
     deque(const deque &other) : my_(memory::select_on_container_copy_construction(other.alloc())) {
         append_range("deque constructor", other.begin(), other.end());
@@ -424,7 +424,7 @@ public:
         if (n > kept) append("deque assign", n - kept, value);
         else cut(n);
     }
-    template <typename It, typename = __wasmicc::need_iterator<It>>
+    template <typename It, typename = __wasmcc::need_iterator<It>>
     void assign(It first, It last) {
         size_type kept = 0;
         for (iterator to = begin(); first != last && kept < my_.size; ++first, (void)++to, (void)++kept) *to = *first;
@@ -457,11 +457,11 @@ public:
     T &operator[](size_type i) noexcept { return *at_place(my_.start + i); }
     const T &operator[](size_type i) const noexcept { return *at_place(my_.start + i); }
     T &at(size_type i) {
-        if (i >= my_.size) __wasmicc::fail_range("deque at: index", i, my_.size);
+        if (i >= my_.size) __wasmcc::fail_range("deque at: index", i, my_.size);
         return (*this)[i];
     }
     const T &at(size_type i) const {
-        if (i >= my_.size) __wasmicc::fail_range("deque at: index", i, my_.size);
+        if (i >= my_.size) __wasmcc::fail_range("deque at: index", i, my_.size);
         return (*this)[i];
     }
     T &front() { return *at_place(my_.start); }
@@ -572,10 +572,10 @@ public:
         }
         return begin() + static_cast<difference_type>(before);
     }
-    template <typename It, typename = __wasmicc::need_iterator<It>>
+    template <typename It, typename = __wasmcc::need_iterator<It>>
     iterator insert(const_iterator at, It first, It last) {
         const size_type before = static_cast<size_type>(at - cbegin());
-        if constexpr (__wasmicc::has_category<It, bidirectional_iterator_tag>::value) {
+        if constexpr (__wasmcc::has_category<It, bidirectional_iterator_tag>::value) {
             return insert_counted(before, first, last, static_cast<size_type>(std::distance(first, last)));
         } else {
             deque read(first, last, get_allocator());
@@ -613,7 +613,7 @@ public:
     }
 };
 
-template <typename It, typename A = allocator<typename iterator_traits<It>::value_type>, typename = __wasmicc::need_iterator<It>>
+template <typename It, typename A = allocator<typename iterator_traits<It>::value_type>, typename = __wasmcc::need_iterator<It>>
 deque(It, It, A = A()) -> deque<typename iterator_traits<It>::value_type, A>;
 
 /* ---------- Comparison ---------- */

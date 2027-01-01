@@ -1,7 +1,7 @@
-#ifndef WASMICC_CPP_SEARCH
-#define WASMICC_CPP_SEARCH
+#ifndef WASMCC_CPP_SEARCH
+#define WASMCC_CPP_SEARCH
 
-namespace __wasmicc {
+namespace __wasmcc {
 /* Finds the first place where the elements from pat to pat_end follow one another; found_end gets the end of it. */
 template <typename It, typename Pat, typename Pred>
 It find_run(It first, It last, Pat pat, Pat pat_end, Pred &pred, It &found_end) {

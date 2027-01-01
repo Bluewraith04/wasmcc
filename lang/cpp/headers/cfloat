@@ -1,4 +1,4 @@
-#ifndef WASMICC_CPP_CFLOAT
-#define WASMICC_CPP_CFLOAT
+#ifndef WASMCC_CPP_CFLOAT
+#define WASMCC_CPP_CFLOAT
 #include <float.h>
 #endif

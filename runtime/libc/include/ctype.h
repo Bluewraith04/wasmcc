@@ -1,5 +1,5 @@
-#ifndef _WASMICC_CTYPE_H
-#define _WASMICC_CTYPE_H
+#ifndef _WASMCC_CTYPE_H
+#define _WASMCC_CTYPE_H
 
 #ifdef __cplusplus
 extern "C" {
@@ -24,4 +24,4 @@ int toupper(int c);
 #ifdef __cplusplus
 }
 #endif
-#endif /* _WASMICC_CTYPE_H */
+#endif /* _WASMCC_CTYPE_H */

@@ -1,6 +1,6 @@
-#ifndef WASMICC_CPP_CWCHAR
-#define WASMICC_CPP_CWCHAR
-#include <__wasmicc_fail>
+#ifndef WASMCC_CPP_CWCHAR
+#define WASMCC_CPP_CWCHAR
+#include <__wasmcc_fail>
 #include <errno.h>
 #include <limits.h>
 #include <stdarg.h>
@@ -42,7 +42,7 @@ inline wchar_t *wcstok(wchar_t *s, const wchar_t *delim, wchar_t **state)
     return s;
 }
 
-namespace __wasmicc {
+namespace __wasmcc {
 
 /* Growing text of plain characters, for handing numbers to the C library. */
 struct char_text {
@@ -108,11 +108,11 @@ inline void copy_plain(char_text &text, const wchar_t *s)
     for (; *s > 0 && *s < 0x80; ++s) text.add(static_cast<char>(*s));
 }
 
-} // namespace __wasmicc
+} // namespace __wasmcc
 
 inline long long wcstoll(const wchar_t *s, wchar_t **end, int base)
 {
-    __wasmicc::whole_number n = __wasmicc::read_whole(s, end, base);
+    __wasmcc::whole_number n = __wasmcc::read_whole(s, end, base);
     unsigned long long limit = static_cast<unsigned long long>(LLONG_MAX) + (n.negative ? 1u : 0u);
     if (n.too_large || n.value > limit) {
         errno = ERANGE;
@@ -123,7 +123,7 @@ inline long long wcstoll(const wchar_t *s, wchar_t **end, int base)
 
 inline unsigned long long wcstoull(const wchar_t *s, wchar_t **end, int base)
 {
-    __wasmicc::whole_number n = __wasmicc::read_whole(s, end, base);
+    __wasmcc::whole_number n = __wasmcc::read_whole(s, end, base);
     if (n.too_large) {
         errno = ERANGE;
         return ULLONG_MAX;
@@ -133,7 +133,7 @@ inline unsigned long long wcstoull(const wchar_t *s, wchar_t **end, int base)
 
 inline unsigned long wcstoul(const wchar_t *s, wchar_t **end, int base)
 {
-    __wasmicc::whole_number n = __wasmicc::read_whole(s, end, base);
+    __wasmcc::whole_number n = __wasmcc::read_whole(s, end, base);
     if (n.too_large || n.value > ULONG_MAX) {
         errno = ERANGE;
         return ULONG_MAX;
@@ -144,9 +144,9 @@ inline unsigned long wcstoul(const wchar_t *s, wchar_t **end, int base)
 
 inline float wcstof(const wchar_t *s, wchar_t **end)
 {
-    __wasmicc::char_text text;
+    __wasmcc::char_text text;
     char *stop = nullptr;
-    __wasmicc::copy_plain(text, s);
+    __wasmcc::copy_plain(text, s);
     float v = strtof(text.data, &stop);
     if (end != nullptr) *end = const_cast<wchar_t *>(stop == text.data ? s : s + (stop - text.data - 1));
     return v;
@@ -154,9 +154,9 @@ inline float wcstof(const wchar_t *s, wchar_t **end)
 
 inline long double wcstold(const wchar_t *s, wchar_t **end)
 {
-    __wasmicc::char_text text;
+    __wasmcc::char_text text;
     char *stop = nullptr;
-    __wasmicc::copy_plain(text, s);
+    __wasmcc::copy_plain(text, s);
     long double v = strtold(text.data, &stop);
     if (end != nullptr) *end = const_cast<wchar_t *>(stop == text.data ? s : s + (stop - text.data - 1));
     return v;
@@ -218,7 +218,7 @@ inline size_t wcsrtombs(char *dest, const wchar_t **src, size_t n, mbstate_t *st
 
 /* ---------- Characters in files ---------- */
 
-namespace __wasmicc {
+namespace __wasmcc {
 
 /* What wide input and output remember about a file. */
 struct wide_state {
@@ -241,11 +241,11 @@ inline wide_state *state_of(FILE *file)
     fail("wide input and output: too many files");
 }
 
-} // namespace __wasmicc
+} // namespace __wasmcc
 
 inline int fwide(FILE *file, int mode)
 {
-    __wasmicc::wide_state *s = __wasmicc::state_of(file);
+    __wasmcc::wide_state *s = __wasmcc::state_of(file);
     if (s->orientation == 0) s->orientation = mode > 0 ? 1 : mode < 0 ? -1 : 0;
     return s->orientation;
 }
@@ -276,7 +276,7 @@ inline int fputws(const wchar_t *s, FILE *file)
 
 inline wint_t fgetwc(FILE *file)
 {
-    __wasmicc::wide_state *s = __wasmicc::state_of(file);
+    __wasmcc::wide_state *s = __wasmcc::state_of(file);
     fwide(file, 1);
     if (s->pushed != WEOF) {
         wint_t c = s->pushed;
@@ -307,7 +307,7 @@ inline wint_t getwchar() { return fgetwc(stdin); }
 
 inline wint_t ungetwc(wint_t c, FILE *file)
 {
-    __wasmicc::wide_state *s = __wasmicc::state_of(file);
+    __wasmcc::wide_state *s = __wasmcc::state_of(file);
     fwide(file, 1);
     if (c == WEOF) return WEOF;
     if (c < 0x80) return ungetc(c, file);
@@ -332,7 +332,7 @@ inline wchar_t *fgetws(wchar_t *s, int n, FILE *file)
 
 /* ---------- Formats ---------- */
 
-namespace __wasmicc {
+namespace __wasmcc {
 
 /* The length letters of a conversion: hh h l ll j z t L. */
 enum class length { none, hh, h, l, ll, z, L };
@@ -819,21 +819,21 @@ inline int scan_wide(wide_in &in, const wchar_t *f, va_list ap)
     return stored;
 }
 
-} // namespace __wasmicc
+} // namespace __wasmcc
 
 inline int vfwprintf(FILE *file, const wchar_t *format, va_list ap)
 {
-    __wasmicc::wide_out out = { file, nullptr, 0, 0, false };
+    __wasmcc::wide_out out = { file, nullptr, 0, 0, false };
     fwide(file, 1);
-    __wasmicc::format_wide(out, format, ap);
+    __wasmcc::format_wide(out, format, ap);
     return out.failed ? -1 : out.count;
 }
 
 inline int vswprintf(wchar_t *s, size_t n, const wchar_t *format, va_list ap)
 {
-    __wasmicc::wide_out out = { nullptr, s, n, 0, false };
+    __wasmcc::wide_out out = { nullptr, s, n, 0, false };
     if (n == 0) return -1;
-    __wasmicc::format_wide(out, format, ap);
+    __wasmcc::format_wide(out, format, ap);
     if (out.failed || static_cast<size_t>(out.count) >= n) {
         s[n - 1] = 0;
         return -1;
@@ -873,14 +873,14 @@ inline int swprintf(wchar_t *s, size_t n, const wchar_t *format, ...)
 
 inline int vfwscanf(FILE *file, const wchar_t *format, va_list ap)
 {
-    __wasmicc::wide_in in = { file, nullptr, 0 };
-    return __wasmicc::scan_wide(in, format, ap);
+    __wasmcc::wide_in in = { file, nullptr, 0 };
+    return __wasmcc::scan_wide(in, format, ap);
 }
 
 inline int vswscanf(const wchar_t *s, const wchar_t *format, va_list ap)
 {
-    __wasmicc::wide_in in = { nullptr, s, 0 };
-    return __wasmicc::scan_wide(in, format, ap);
+    __wasmcc::wide_in in = { nullptr, s, 0 };
+    return __wasmcc::scan_wide(in, format, ap);
 }
 
 inline int vwscanf(const wchar_t *format, va_list ap) { return vfwscanf(stdin, format, ap); }
@@ -914,7 +914,7 @@ inline int swscanf(const wchar_t *s, const wchar_t *format, ...)
 
 /* ---------- Time ---------- */
 
-namespace __wasmicc {
+namespace __wasmcc {
 
 inline bool leap_year(int y) { return (y % 4 == 0 && y % 100 != 0) || y % 400 == 0; }
 
@@ -993,12 +993,12 @@ inline void format_time(wide_out &out, const wchar_t *f, const tm *t)
     }
 }
 
-} // namespace __wasmicc
+} // namespace __wasmcc
 
 inline size_t wcsftime(wchar_t *s, size_t n, const wchar_t *format, const tm *t)
 {
-    __wasmicc::wide_out out = { nullptr, s, n, 0, false };
-    __wasmicc::format_time(out, format, t);
+    __wasmcc::wide_out out = { nullptr, s, n, 0, false };
+    __wasmcc::format_time(out, format, t);
     if (out.failed || static_cast<size_t>(out.count) >= n) return 0;
     s[out.count] = 0;
     return static_cast<size_t>(out.count);

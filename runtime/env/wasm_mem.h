@@ -1,5 +1,5 @@
-#ifndef WASMICC_WASM_MEM_H
-#define WASMICC_WASM_MEM_H
+#ifndef WASMCC_WASM_MEM_H
+#define WASMCC_WASM_MEM_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -12,7 +12,7 @@ extern "C" {
 
 extern uint8_t __data_end[];
 extern uint8_t __heap_base[];
-#ifdef __WASMICC__
+#ifdef __WASMCC__
 extern uint8_t __stack_high[];
 #endif
 
@@ -43,7 +43,7 @@ static inline uintptr_t wasm_mem_stack_low(void)
 
 static inline uintptr_t wasm_mem_stack_high(void)
 {
-#ifdef __WASMICC__
+#ifdef __WASMCC__
     return (uintptr_t)__stack_high;
 #else
     return (uintptr_t)__heap_base;
@@ -86,4 +86,4 @@ static inline void *wasm_mem_arena_alloc(wasm_mem_arena *a, size_t size, size_t 
 #ifdef __cplusplus
 }
 #endif
-#endif /* WASMICC_WASM_MEM_H */
+#endif /* WASMCC_WASM_MEM_H */

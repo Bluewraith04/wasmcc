@@ -2,14 +2,14 @@
 
 #include <string.h>
 
-typedef struct wasmicc_embedded_header {
+typedef struct wasmcc_embedded_header {
     const char *name;
     const char *content;
-} wasmicc_embedded_header;
+} wasmcc_embedded_header;
 
-static const char wasmicc_hdr_stdint[] =
-    "#ifndef _WASMICC_STDINT_H\n"
-    "#define _WASMICC_STDINT_H\n"
+static const char wasmcc_hdr_stdint[] =
+    "#ifndef _WASMCC_STDINT_H\n"
+    "#define _WASMCC_STDINT_H\n"
     "typedef signed char int8_t;\n"
     "typedef unsigned char uint8_t;\n"
     "typedef short int16_t;\n"
@@ -71,9 +71,9 @@ static const char wasmicc_hdr_stdint[] =
     "#define UINTMAX_C(c) c##ULL\n"
     "#endif\n";
 
-static const char wasmicc_hdr_stddef[] =
-    "#ifndef _WASMICC_STDDEF_H\n"
-    "#define _WASMICC_STDDEF_H\n"
+static const char wasmcc_hdr_stddef[] =
+    "#ifndef _WASMCC_STDDEF_H\n"
+    "#define _WASMCC_STDDEF_H\n"
     "typedef unsigned long size_t;\n"
     "typedef long ptrdiff_t;\n"
     "#ifndef __cplusplus\n"
@@ -91,9 +91,9 @@ static const char wasmicc_hdr_stddef[] =
     "#endif\n"
     "#endif\n";
 
-static const char wasmicc_hdr_stdbool[] =
-    "#ifndef _WASMICC_STDBOOL_H\n"
-    "#define _WASMICC_STDBOOL_H\n"
+static const char wasmcc_hdr_stdbool[] =
+    "#ifndef _WASMCC_STDBOOL_H\n"
+    "#define _WASMCC_STDBOOL_H\n"
     "#if !defined(__cplusplus) && (!defined(__STDC_VERSION__) || __STDC_VERSION__ < 202311L)\n"
     "#define bool _Bool\n"
     "#define true 1\n"
@@ -102,9 +102,9 @@ static const char wasmicc_hdr_stdbool[] =
     "#define __bool_true_false_are_defined 1\n"
     "#endif\n";
 
-static const char wasmicc_hdr_stdarg[] =
-    "#ifndef _WASMICC_STDARG_H\n"
-    "#define _WASMICC_STDARG_H\n"
+static const char wasmcc_hdr_stdarg[] =
+    "#ifndef _WASMCC_STDARG_H\n"
+    "#define _WASMCC_STDARG_H\n"
     "typedef __builtin_va_list va_list;\n"
     "#define va_start(ap, last) __builtin_va_start(ap, last)\n"
     "#define va_end(ap) __builtin_va_end(ap)\n"
@@ -112,9 +112,9 @@ static const char wasmicc_hdr_stdarg[] =
     "#define va_copy(dst, src) __builtin_va_copy(dst, src)\n"
     "#endif\n";
 
-static const char wasmicc_hdr_stdalign[] =
-    "#ifndef _WASMICC_STDALIGN_H\n"
-    "#define _WASMICC_STDALIGN_H\n"
+static const char wasmcc_hdr_stdalign[] =
+    "#ifndef _WASMCC_STDALIGN_H\n"
+    "#define _WASMCC_STDALIGN_H\n"
     "#if !defined(__cplusplus) && (!defined(__STDC_VERSION__) || __STDC_VERSION__ < 202311L)\n"
     "#define alignas _Alignas\n"
     "#define alignof _Alignof\n"
@@ -123,17 +123,17 @@ static const char wasmicc_hdr_stdalign[] =
     "#define __alignof_is_defined 1\n"
     "#endif\n";
 
-static const char wasmicc_hdr_stdnoreturn[] =
-    "#ifndef _WASMICC_STDNORETURN_H\n"
-    "#define _WASMICC_STDNORETURN_H\n"
+static const char wasmcc_hdr_stdnoreturn[] =
+    "#ifndef _WASMCC_STDNORETURN_H\n"
+    "#define _WASMCC_STDNORETURN_H\n"
     "#if !defined(__cplusplus)\n"
     "#define noreturn _Noreturn\n"
     "#endif\n"
     "#endif\n";
 
-static const char wasmicc_hdr_float[] =
-    "#ifndef _WASMICC_FLOAT_H\n"
-    "#define _WASMICC_FLOAT_H\n"
+static const char wasmcc_hdr_float[] =
+    "#ifndef _WASMCC_FLOAT_H\n"
+    "#define _WASMCC_FLOAT_H\n"
     "#define FLT_RADIX 2\n"
     "#define FLT_ROUNDS 1\n"
     "#define FLT_EVAL_METHOD 0\n"
@@ -176,9 +176,9 @@ static const char wasmicc_hdr_float[] =
     "#define LDBL_TRUE_MIN 0x1p-1074L\n"
     "#endif\n";
 
-static const char wasmicc_hdr_iso646[] =
-    "#ifndef _WASMICC_ISO646_H\n"
-    "#define _WASMICC_ISO646_H\n"
+static const char wasmcc_hdr_iso646[] =
+    "#ifndef _WASMCC_ISO646_H\n"
+    "#define _WASMCC_ISO646_H\n"
     "#ifndef __cplusplus\n"
     "#define and &&\n"
     "#define and_eq &=\n"
@@ -194,9 +194,9 @@ static const char wasmicc_hdr_iso646[] =
     "#endif\n"
     "#endif\n";
 
-static const char wasmicc_hdr_limits[] =
-    "#ifndef _WASMICC_LIMITS_H\n"
-    "#define _WASMICC_LIMITS_H\n"
+static const char wasmcc_hdr_limits[] =
+    "#ifndef _WASMCC_LIMITS_H\n"
+    "#define _WASMCC_LIMITS_H\n"
     "#define CHAR_BIT 8\n"
     "#define SCHAR_MIN (-128)\n"
     "#define SCHAR_MAX 127\n"
@@ -218,53 +218,53 @@ static const char wasmicc_hdr_limits[] =
     "#define MB_LEN_MAX 4\n"
     "#endif\n";
 
-static const char wasmicc_hdr_wasmicc[] =
-    "#ifndef WASMICC_H\n"
-    "#define WASMICC_H\n"
-    "#if defined(__clang__) || defined(WASMICC)\n"
-    "#define WASMICC_IMPORT(module, name) \\\n"
+static const char wasmcc_hdr_wasmcc[] =
+    "#ifndef WASMCC_H\n"
+    "#define WASMCC_H\n"
+    "#if defined(__clang__) || defined(WASMCC)\n"
+    "#define WASMCC_IMPORT(module, name) \\\n"
     "    __attribute__((import_module(module), import_name(name)))\n"
-    "#define WASMICC_EXPORT(name) \\\n"
+    "#define WASMCC_EXPORT(name) \\\n"
     "    __attribute__((export_name(name)))\n"
     "#else\n"
-    "#define WASMICC_IMPORT(module, name)\n"
-    "#define WASMICC_EXPORT(name)\n"
+    "#define WASMCC_IMPORT(module, name)\n"
+    "#define WASMCC_EXPORT(name)\n"
     "#endif\n"
     "#endif\n";
 
-static const wasmicc_embedded_header wasmicc_embedded_headers[] = {
-    {"stdint.h", wasmicc_hdr_stdint},
-    {"stddef.h", wasmicc_hdr_stddef},
-    {"stdbool.h", wasmicc_hdr_stdbool},
-    {"stdarg.h", wasmicc_hdr_stdarg},
-    {"stdalign.h", wasmicc_hdr_stdalign},
-    {"stdnoreturn.h", wasmicc_hdr_stdnoreturn},
-    {"float.h", wasmicc_hdr_float},
-    {"iso646.h", wasmicc_hdr_iso646},
-    {"limits.h", wasmicc_hdr_limits},
-    {"wasmicc.h", wasmicc_hdr_wasmicc}
+static const wasmcc_embedded_header wasmcc_embedded_headers[] = {
+    {"stdint.h", wasmcc_hdr_stdint},
+    {"stddef.h", wasmcc_hdr_stddef},
+    {"stdbool.h", wasmcc_hdr_stdbool},
+    {"stdarg.h", wasmcc_hdr_stdarg},
+    {"stdalign.h", wasmcc_hdr_stdalign},
+    {"stdnoreturn.h", wasmcc_hdr_stdnoreturn},
+    {"float.h", wasmcc_hdr_float},
+    {"iso646.h", wasmcc_hdr_iso646},
+    {"limits.h", wasmcc_hdr_limits},
+    {"wasmcc.h", wasmcc_hdr_wasmcc}
 };
 
-const char *wasmicc_embedded_header_lookup(const char *name, size_t *out_len)
+const char *wasmcc_embedded_header_lookup(const char *name, size_t *out_len)
 {
     size_t i;
-    size_t count = sizeof(wasmicc_embedded_headers) / sizeof(wasmicc_embedded_headers[0]);
+    size_t count = sizeof(wasmcc_embedded_headers) / sizeof(wasmcc_embedded_headers[0]);
 
     if (name == NULL) {
         return NULL;
     }
     for (i = 0u; i < count; ++i) {
-        if (strcmp(wasmicc_embedded_headers[i].name, name) == 0) {
+        if (strcmp(wasmcc_embedded_headers[i].name, name) == 0) {
             if (out_len != NULL) {
-                *out_len = strlen(wasmicc_embedded_headers[i].content);
+                *out_len = strlen(wasmcc_embedded_headers[i].content);
             }
-            return wasmicc_embedded_headers[i].content;
+            return wasmcc_embedded_headers[i].content;
         }
     }
     return NULL;
 }
 
-size_t wasmicc_embedded_header_count(void)
+size_t wasmcc_embedded_header_count(void)
 {
-    return sizeof(wasmicc_embedded_headers) / sizeof(wasmicc_embedded_headers[0]);
+    return sizeof(wasmcc_embedded_headers) / sizeof(wasmcc_embedded_headers[0]);
 }

@@ -1,5 +1,5 @@
-#ifndef _WASMICC_WCHAR_H
-#define _WASMICC_WCHAR_H
+#ifndef _WASMCC_WCHAR_H
+#define _WASMCC_WCHAR_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -11,8 +11,8 @@ extern "C" {
 typedef int wint_t;
 #define WEOF (-1)
 
-#ifndef _WASMICC_MBSTATE_DEFINED
-#define _WASMICC_MBSTATE_DEFINED
+#ifndef _WASMCC_MBSTATE_DEFINED
+#define _WASMCC_MBSTATE_DEFINED
 typedef struct {
     unsigned int __state;
     unsigned int __partial;
@@ -58,4 +58,4 @@ int mbsinit(const mbstate_t *ps);
 #ifdef __cplusplus
 #include <cwchar>
 #endif
-#endif /* _WASMICC_WCHAR_H */
+#endif /* _WASMCC_WCHAR_H */

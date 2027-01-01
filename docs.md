@@ -1,4 +1,4 @@
-# wasmicc documentation
+# wasmcc documentation
 
 - [1. Overview](#1-overview)
 - [2. API reference](#2-api-reference)
@@ -38,17 +38,17 @@ you are learning:
 | C interpreters | Programs run much slower than compiled code. |
 | Fantasy consoles | They solve setup with an environment of their own, often with another language. |
 
-wasmicc is a compiler small enough to ship with a web page and fast enough to recompile while you
+wasmcc is a compiler small enough to ship with a web page and fast enough to recompile while you
 type.
 
 ### What it is
 
-wasmicc is two compilers built from one source tree:
+wasmcc is two compilers built from one source tree:
 
 <!-- cards -->
-- `wasmicc` — Compiles C: C99, C11 and C17, and some of C23.
-- `wasmicc++` — Compiles C and C++17, with the C++ standard library: classes, templates, lambdas,
-  containers and streams. [What it leaves out](#c-features-that-wasmicc-does-not-support-1).
+- `wasmcc` — Compiles C: C99, C11 and C17, and some of C23.
+- `wasmcc++` — Compiles C and C++17, with the C++ standard library: classes, templates, lambdas,
+  containers and streams. [What it leaves out](#c-features-that-wasmcc-does-not-support-1).
 
 Both turn source code directly into WebAssembly. No LLVM, Clang, Emscripten or server is involved.
 Both are written in plain C99 with no third-party code, and the C compiler can compile itself.
@@ -60,7 +60,7 @@ program. Given the same files and flags, both produce the same bytes.
 
 <!-- features -->
 - **No dialect.** The language is standard C and C++, not a teaching version of them.
-- **Checked against Clang.** The tests compile each program with wasmicc and with Clang and
+- **Checked against Clang.** The tests compile each program with wasmcc and with Clang and
   compare the output.
 - **GCC and Clang flags.** Accepts the flags that build scripts commonly pass.
 - **Small.** A page downloads about 140 KB for C, or 455 KB for C++, libraries included. Programs
@@ -81,7 +81,7 @@ source files -> preprocessor -> C or C++ frontend -> lowering -> WebAssembly wri
 
 The compiler never touches the disk or the network. The host gives it the source files and takes the
 finished program. The program in turn reaches the screen, the keyboard and the clock through a small
-JavaScript file, `wasmicc_host.mjs`.
+JavaScript file, `wasmcc_host.mjs`.
 
 ### Try it
 
@@ -99,7 +99,7 @@ How to compile and run programs from a web page, what a program can include, and
 
 ### Get the files
 
-wasmicc is not on npm yet, so build it from the source. You need [xmake](https://xmake.io),
+wasmcc is not on npm yet, so build it from the source. You need [xmake](https://xmake.io),
 [Zig](https://ziglang.org) and [Node.js](https://nodejs.org).
 
 ```sh
@@ -110,34 +110,34 @@ node scripts/build_npm.mjs
 ```
 
 The last command writes `build/npm/package/dist/`. Copy that folder into your site. The examples below
-call it `wasmicc/`.
+call it `wasmcc/`.
 
 <!-- rows -->
 | File | What it is |
 | --- | --- |
-| `wasmicc.wasm` | The C compiler. |
-| `wasmicc++.wasm` | The C and C++ compiler. |
+| `wasmcc.wasm` | The C compiler. |
+| `wasmcc++.wasm` | The C and C++ compiler. |
 | `packs/` | The headers and libraries that programs use. |
-| `wasmicc_embed.mjs` | Loads the compiler and compiles programs. |
-| `wasmicc_host.mjs` | Runs compiled programs. |
-| `wasmicc_gpu.mjs`, `wasmicc_webgpu.mjs` | Run programs that use the GPU. |
-| `wasmicc_run.mjs` | Runs a compiled program with Node on the command line. |
+| `wasmcc_embed.mjs` | Loads the compiler and compiles programs. |
+| `wasmcc_host.mjs` | Runs compiled programs. |
+| `wasmcc_gpu.mjs`, `wasmcc_webgpu.mjs` | Run programs that use the GPU. |
+| `wasmcc_run.mjs` | Runs a compiled program with Node on the command line. |
 
 Any static web server will do. No special headers and no backend are needed. Keep all files from the
 same build: the compiler refuses packs that do not belong to it.
 
-In a project that installs the package, import `wasmicc`, `wasmicc/host`, `wasmicc/gpu` and
-`wasmicc/webgpu` instead of the file names.
+In a project that installs the package, import `wasmcc`, `wasmcc/host`, `wasmcc/gpu` and
+`wasmcc/webgpu` instead of the file names.
 
 ### Compile and run
 
 ```html
 <script type="module">
-  import { wasmiccCreateCompiler } from "./wasmicc/wasmicc_embed.mjs";
-  import { wasmiccCreateHost, runMain } from "./wasmicc/wasmicc_host.mjs";
+  import { wasmccCreateCompiler } from "./wasmcc/wasmcc_embed.mjs";
+  import { wasmccCreateHost, runMain } from "./wasmcc/wasmcc_host.mjs";
 
   // Load the compiler. One compiler can be used many times.
-  const cc = await wasmiccCreateCompiler({ useWorker: true });
+  const cc = await wasmccCreateCompiler({ useWorker: true });
 
   // Compile: files go in by name, and args are the command line.
   const res = await cc.compile({
@@ -147,7 +147,7 @@ In a project that installs the package, import `wasmicc`, `wasmicc/host`, `wasmi
   if (!res.ok) throw new Error(res.stderr);
 
   // Run: the host gives the program its output, input, clock and canvas.
-  const host = wasmiccCreateHost({ onStdout: (text) => console.log(text) });
+  const host = wasmccCreateHost({ onStdout: (text) => console.log(text) });
   const { instance } = await WebAssembly.instantiate(res.wasm, host.importObject);
   host.bindMemory(instance.exports.memory);
   const status = runMain(instance);
@@ -159,10 +159,10 @@ The same for C++ takes one option, `language: "c++"`:
 
 ```html
 <script type="module">
-  import { wasmiccCreateCompiler } from "./wasmicc/wasmicc_embed.mjs";
-  import { wasmiccCreateHost, runMain } from "./wasmicc/wasmicc_host.mjs";
+  import { wasmccCreateCompiler } from "./wasmcc/wasmcc_embed.mjs";
+  import { wasmccCreateHost, runMain } from "./wasmcc/wasmcc_host.mjs";
 
-  const cc = await wasmiccCreateCompiler({ language: "c++", useWorker: true });
+  const cc = await wasmccCreateCompiler({ language: "c++", useWorker: true });
   const res = await cc.compile({
     files: {
       "/main.cpp": '#include <iostream>\n#include "twice.h"\nint main() { std::cout << twice(21) << "\\n"; }\n',
@@ -173,7 +173,7 @@ The same for C++ takes one option, `language: "c++"`:
   });
   if (!res.ok) throw new Error(res.stderr);
 
-  const host = wasmiccCreateHost({ onStdout: (text) => console.log(text) });
+  const host = wasmccCreateHost({ onStdout: (text) => console.log(text) });
   const { instance } = await WebAssembly.instantiate(res.wasm, host.importObject);
   host.bindMemory(instance.exports.memory);
   runMain(instance);
@@ -211,31 +211,31 @@ int main(void) {
 ```html
 <canvas id="screen" width="320" height="240" tabindex="0"></canvas>
 <script type="module">
-  import { wasmiccCreateCompiler } from "./wasmicc/wasmicc_embed.mjs";
-  import { wasmiccCreateHost, runMain, startFrameLoop, wasmiccAttachInput, wasmiccCreateAudio } from "./wasmicc/wasmicc_host.mjs";
+  import { wasmccCreateCompiler } from "./wasmcc/wasmcc_embed.mjs";
+  import { wasmccCreateHost, runMain, startFrameLoop, wasmccAttachInput, wasmccCreateAudio } from "./wasmcc/wasmcc_host.mjs";
 
-  const cc = await wasmiccCreateCompiler({ useWorker: true });
+  const cc = await wasmccCreateCompiler({ useWorker: true });
   const source = await (await fetch("./main.c")).text();
   const res = await cc.compile({ files: { "/main.c": source }, args: ["/main.c", "-o", "/out.wasm"] });
   if (!res.ok) throw new Error(res.stderr);
 
   const canvas = document.getElementById("screen");
-  const host = wasmiccCreateHost({ canvas, audio: wasmiccCreateAudio() });
+  const host = wasmccCreateHost({ canvas, audio: wasmccCreateAudio() });
   const { instance } = await WebAssembly.instantiate(res.wasm, host.importObject);
   host.bindMemory(instance.exports.memory);
 
-  wasmiccAttachInput(canvas, host);           // keys, pointer and gamepads; click the canvas first
+  wasmccAttachInput(canvas, host);           // keys, pointer and gamepads; click the canvas first
   runMain(instance, host);                    // main sets the frame function
   const loop = startFrameLoop(instance, host); // calls it once per frame
   // loop.stop() ends the program.
 </script>
 ```
 
-### wasmicc_embed.mjs
+### wasmcc_embed.mjs
 
 Loads the compiler and compiles programs. It works in browsers and in Node.
 
-#### wasmiccCreateCompiler(options)
+#### wasmccCreateCompiler(options)
 
 Loads a compiler with its headers and libraries, and returns a promise of a compiler object. Every option
 can be left out.
@@ -245,7 +245,7 @@ can be left out.
 | --- | --- |
 | `language` | `"c"` (the default) or `"c++"`. The C++ compiler compiles C files too, but is a larger download. |
 | `useWorker` | `true` compiles in a Web Worker, so that the page does not freeze. |
-| `wasmUrl`, `wasmBytes` | Where the compiler is, or its bytes. Needed only if it is not next to `wasmicc_embed.mjs`. |
+| `wasmUrl`, `wasmBytes` | Where the compiler is, or its bytes. Needed only if it is not next to `wasmcc_embed.mjs`. |
 | `manifestUrl`, `manifest` | Where `packs/manifest.json` is, or its contents. If you set `wasmUrl` or `wasmBytes`, set one of these as well, or there are no headers and libraries. |
 | `baseUrl` | The folder that holds `packs/`, if it is not where the manifest is. |
 | `packs` | Packs that you have loaded already, by name. |
@@ -296,7 +296,7 @@ compiler itself fails, for example when a program is nested too deeply. The comp
 Returns the text of one HTML page that holds a compiled program and runs when opened from disk.
 
 ```js
-import { exportStandaloneHtml } from "./wasmicc/wasmicc_embed.mjs";
+import { exportStandaloneHtml } from "./wasmcc/wasmcc_embed.mjs";
 
 const page = exportStandaloneHtml({ title: "My program", wasmBytes: res.wasm, stdin: "42\n" });
 ```
@@ -305,11 +305,11 @@ const page = exportStandaloneHtml({ title: "My program", wasmBytes: res.wasm, st
 `main`. The page shows the output and `wasm_gfx.h` drawing, with frames. It has no keyboard, pointer or sound, saves no
 data, and cannot run programs that use the GPU or `wasm_js.h`.
 
-### wasmicc_host.mjs
+### wasmcc_host.mjs
 
 Runs compiled programs. It works in browsers, in Web Workers and in Node.
 
-#### wasmiccCreateHost(options)
+#### wasmccCreateHost(options)
 
 Makes the functions that a program imports. Every option can be left out.
 
@@ -319,7 +319,7 @@ Makes the functions that a program imports. Every option can be left out.
 | `onStdout(text)`, `onStderr(text)` | Called with what the program prints. `stdout` arrives a line at a time. |
 | `stdin` | The input of the program: a string, bytes, or a function `(maxBytes)` that returns the next string or bytes, and `null` at the end. The program waits while the function runs, so it cannot be `async`. |
 | `canvas` | A canvas or `OffscreenCanvas` for `wasm_gfx.h`. |
-| `audio` | A player for `wasm_audio.h`, made with [`wasmiccCreateAudio`](#wasmicccreateaudiooptions). Without one, the program runs the same but is not heard. |
+| `audio` | A player for `wasm_audio.h`, made with [`wasmccCreateAudio`](#wasmcccreateaudiooptions). Without one, the program runs the same but is not heard. |
 | `onResize(width, height)` | Called when the program sets the size of its picture. |
 | `jsImports` | The JavaScript functions that the program calls through [`wasm_js.h`](#wasm_jsh). |
 | `kvStore` | An object with `get(key)`, `set(key, bytes)` and `del(key)` that keeps the saved data of `wasm_sys.h`. `get` returns a `Uint8Array` or `null`. The default is `localStorage`, or memory where that does not exist. |
@@ -332,8 +332,8 @@ Makes the functions that a program imports. Every option can be left out.
 | --- | --- |
 | `importObject` | The second argument of `WebAssembly.instantiate`. |
 | `bindMemory(memory)` | Gives the host the memory of the program. Call it before `runMain`. |
-| `pushEvent(type, a, b)` | Sends an input event to the program. The types are those of [`wasm_input.h`](#wasm_inputh). `wasmiccAttachInput` does this for you. |
-| `setGamepads(pads)` | Sets the state of the gamepads: a list with `{ buttons, axes }` for each, or `null` for none. `buttons` is a number made of the `WASM_GP_*` values. `wasmiccAttachInput` does this for you. |
+| `pushEvent(type, a, b)` | Sends an input event to the program. The types are those of [`wasm_input.h`](#wasm_inputh). `wasmccAttachInput` does this for you. |
+| `setGamepads(pads)` | Sets the state of the gamepads: a list with `{ buttons, axes }` for each, or `null` for none. `buttons` is a number made of the `WASM_GP_*` values. `wasmccAttachInput` does this for you. |
 | `getFramebuffer()` | The picture as `{ width, height, data }`, with four bytes per pixel. It works without a canvas. Text is not in it. |
 | `getAudioStats()` | `{ rate, channels, queuedFrames }` for `wasm_audio.h`. `queuedFrames` is the sound that still waits to be played. |
 
@@ -355,17 +355,17 @@ Calls the frame function that the program set with `sys_on_frame`, once per fram
 | `options.beforeFrame`, `options.afterFrame` | Functions to call around each frame. |
 | `options.requestFrame` | A function to use instead of `requestAnimationFrame`. |
 
-#### wasmiccAttachInput(element, host, options)
+#### wasmccAttachInput(element, host, options)
 
 Sends the keys and the pointer on an element, usually the canvas, and the gamepads to `wasm_input.h`. It returns a
 function that stops this. The element gets keys only while it has the focus, so give it a `tabindex`. If the canvas
 belongs to a worker, `options.size` must be a function that returns its `[width, height]`, and `host` can be an object of
 your own with `pushEvent` and `setGamepads` that posts to the worker.
 
-#### wasmiccCreateAudio(options)
+#### wasmccCreateAudio(options)
 
 Makes a player for [`wasm_audio.h`](#wasm_audioh). It works only on a page, not in a worker. Give it to
-`wasmiccCreateHost` as `audio`. A browser stays silent until the user clicks the page or presses a key; the sound waits
+`wasmccCreateHost` as `audio`. A browser stays silent until the user clicks the page or presses a key; the sound waits
 and starts then.
 
 <!-- api -->
@@ -381,7 +381,7 @@ Returns the names of the functions that were running when the program crashed, t
 compiled with `-g`.
 
 ```js
-import { runMain, trapCalls } from "./wasmicc/wasmicc_host.mjs";
+import { runMain, trapCalls } from "./wasmcc/wasmcc_host.mjs";
 
 try {
   runMain(instance);
@@ -395,7 +395,7 @@ try {
 #### validateModuleImports(module, options)
 
 Throws an `Error` that names the first library a program needs and your host does not have. Set `options.allowJs` if you
-give `jsImports`, and `options.extensions` to the GPU groups you offer, such as `["wasmicc_gpu"]`.
+give `jsImports`, and `options.extensions` to the GPU groups you offer, such as `["wasmcc_gpu"]`.
 
 #### createJsMemoryHelpers(memory, alloc, free)
 
@@ -419,17 +419,17 @@ A program that never ends freezes the page. In a Web Worker it does not, and the
 <canvas id="screen" width="320" height="240" tabindex="0"></canvas>
 <button id="stop">Stop</button>
 <script type="module">
-  import { wasmiccCreateCompiler } from "./wasmicc/wasmicc_embed.mjs";
-  import { wasmiccAttachInput, wasmiccCreateAudio } from "./wasmicc/wasmicc_host.mjs";
+  import { wasmccCreateCompiler } from "./wasmcc/wasmcc_embed.mjs";
+  import { wasmccAttachInput, wasmccCreateAudio } from "./wasmcc/wasmcc_host.mjs";
 
-  const cc = await wasmiccCreateCompiler({ useWorker: true });
+  const cc = await wasmccCreateCompiler({ useWorker: true });
   const source = await (await fetch("./main.c")).text();
   const res = await cc.compile({ files: { "/main.c": source }, args: ["/main.c", "-o", "/out.wasm"] });
   if (!res.ok) throw new Error(res.stderr);
 
   const canvas = document.getElementById("screen");
   const worker = new Worker("./worker.mjs", { type: "module" });
-  const audio = wasmiccCreateAudio({ onPlayed: (played) => worker.postMessage({ played }) });
+  const audio = wasmccCreateAudio({ onPlayed: (played) => worker.postMessage({ played }) });
   let size = [canvas.width, canvas.height];
   worker.onmessage = ({ data }) => {
     if (data.size) size = data.size;
@@ -443,21 +443,21 @@ A program that never ends freezes the page. In a Web Worker it does not, and the
     pushEvent: (...event) => worker.postMessage({ event }),
     setGamepads: (gamepads) => worker.postMessage({ gamepads }),
   };
-  wasmiccAttachInput(canvas, input, { size: () => size });
+  wasmccAttachInput(canvas, input, { size: () => size });
   document.getElementById("stop").onclick = () => { worker.terminate(); audio.close(); };
 </script>
 ```
 
 ```js
 // worker.mjs
-import { wasmiccCreateHost, runMain, startFrameLoop } from "./wasmicc/wasmicc_host.mjs";
+import { wasmccCreateHost, runMain, startFrameLoop } from "./wasmcc/wasmcc_host.mjs";
 
 let host, played = 0;
 onmessage = async ({ data }) => {
   if (data.event) return host?.pushEvent(...data.event);
   if (data.gamepads) return host?.setGamepads(data.gamepads);
   if (data.played !== undefined) return void (played = data.played);
-  host = wasmiccCreateHost({
+  host = wasmccCreateHost({
     canvas: data.screen,
     audio: {
       open: (...args) => postMessage({ audio: "open", args }),
@@ -478,22 +478,22 @@ onmessage = async ({ data }) => {
 There is no `localStorage` in a worker, so data saved with `wasm_sys.h` is lost when the program ends, unless you
 give a `kvStore`.
 
-### wasmicc.h
+### wasmcc.h
 
 Connects a program to functions outside it. Clang understands the same two macros.
 
 <!-- api -->
 | Macro | Meaning |
 | --- | --- |
-| `WASMICC_IMPORT(module, name)` | The function declared after it comes from the host. |
-| `WASMICC_EXPORT(name)` | The function defined after it can be called from JavaScript, as `instance.exports.name`. |
+| `WASMCC_IMPORT(module, name)` | The function declared after it comes from the host. |
+| `WASMCC_EXPORT(name)` | The function defined after it can be called from JavaScript, as `instance.exports.name`. |
 
 ```c
-#include <wasmicc.h>
+#include <wasmcc.h>
 
-WASMICC_IMPORT("env", "log_number") void log_number(int n);
+WASMCC_IMPORT("env", "log_number") void log_number(int n);
 
-WASMICC_EXPORT("add") int add(int a, int b) {
+WASMCC_EXPORT("add") int add(int a, int b) {
     log_number(a + b);
     return a + b;
 }
@@ -549,7 +549,7 @@ int main(void) {
 ### wasm_input.h
 
 Reads the keyboard, the pointer and gamepads. Input arrives between frames, so read it in the frame function. The page must
-call `wasmiccAttachInput`.
+call `wasmccAttachInput`.
 
 <!-- api -->
 | Function | Meaning |
@@ -675,16 +675,16 @@ int main(void) {
 
 ```html
 <script type="module">
-  import { wasmiccCreateCompiler } from "./wasmicc/wasmicc_embed.mjs";
-  import { wasmiccCreateHost, runMain, createJsMemoryHelpers } from "./wasmicc/wasmicc_host.mjs";
+  import { wasmccCreateCompiler } from "./wasmcc/wasmcc_embed.mjs";
+  import { wasmccCreateHost, runMain, createJsMemoryHelpers } from "./wasmcc/wasmcc_host.mjs";
 
-  const cc = await wasmiccCreateCompiler({ useWorker: true });
+  const cc = await wasmccCreateCompiler({ useWorker: true });
   const source = await (await fetch("./main.c")).text();
   const res = await cc.compile({ files: { "/main.c": source }, args: ["/main.c", "-o", "/out.wasm"] });
   if (!res.ok) throw new Error(res.stderr);
 
   let strings;
-  const host = wasmiccCreateHost({
+  const host = wasmccCreateHost({
     jsImports: { show: (ptr, len) => console.log(strings.readUtf8(ptr, len)) },
   });
   const { instance } = await WebAssembly.instantiate(res.wasm, host.importObject);
@@ -770,17 +770,17 @@ The page gives the host a player:
 ```html
 <button id="play">Play</button>
 <script type="module">
-  import { wasmiccCreateCompiler } from "./wasmicc/wasmicc_embed.mjs";
-  import { wasmiccCreateHost, runMain, startFrameLoop, wasmiccCreateAudio } from "./wasmicc/wasmicc_host.mjs";
+  import { wasmccCreateCompiler } from "./wasmcc/wasmcc_embed.mjs";
+  import { wasmccCreateHost, runMain, startFrameLoop, wasmccCreateAudio } from "./wasmcc/wasmcc_host.mjs";
 
-  const cc = await wasmiccCreateCompiler({ useWorker: true });
+  const cc = await wasmccCreateCompiler({ useWorker: true });
   const source = await (await fetch("./main.c")).text();
   const res = await cc.compile({ files: { "/main.c": source }, args: ["/main.c", "-o", "/out.wasm"] });
   if (!res.ok) throw new Error(res.stderr);
 
   document.getElementById("play").onclick = async () => {
-    const audio = wasmiccCreateAudio();
-    const host = wasmiccCreateHost({ audio });
+    const audio = wasmccCreateAudio();
+    const host = wasmccCreateHost({ audio });
     const { instance } = await WebAssembly.instantiate(res.wasm, host.importObject);
     host.bindMemory(instance.exports.memory);
     runMain(instance, host);
@@ -823,36 +823,36 @@ int main(void) {
 }
 ```
 
-The page needs one more file, `wasmicc_gpu.mjs`:
+The page needs one more file, `wasmcc_gpu.mjs`:
 
 ```html
 <canvas id="screen" width="320" height="240"></canvas>
 <script type="module">
-  import { wasmiccCreateCompiler } from "./wasmicc/wasmicc_embed.mjs";
-  import { wasmiccCreateHost, runMain, startFrameLoop } from "./wasmicc/wasmicc_host.mjs";
-  import { wasmiccCreateGpuHost } from "./wasmicc/wasmicc_gpu.mjs";
+  import { wasmccCreateCompiler } from "./wasmcc/wasmcc_embed.mjs";
+  import { wasmccCreateHost, runMain, startFrameLoop } from "./wasmcc/wasmcc_host.mjs";
+  import { wasmccCreateGpuHost } from "./wasmcc/wasmcc_gpu.mjs";
 
-  const cc = await wasmiccCreateCompiler({ useWorker: true });
+  const cc = await wasmccCreateCompiler({ useWorker: true });
   const source = await (await fetch("./main.c")).text();
   const res = await cc.compile({ files: { "/main.c": source }, args: ["/main.c", "-o", "/out.wasm"] });
   if (!res.ok) throw new Error(res.stderr);
 
   let instance;
-  const host = wasmiccCreateHost();
-  const gpu = wasmiccCreateGpuHost({
+  const host = wasmccCreateHost();
+  const gpu = wasmccCreateGpuHost({
     canvas: document.getElementById("screen"),
     getMemory: () => instance.exports.memory,
     getTable: () => instance.exports.__indirect_function_table,
   });
   await gpu.init();                        // picks WebGPU or WebGL2
-  ({ instance } = await WebAssembly.instantiate(res.wasm, { ...host.importObject, wasmicc_gpu: gpu.imports }));
+  ({ instance } = await WebAssembly.instantiate(res.wasm, { ...host.importObject, wasmcc_gpu: gpu.imports }));
   host.bindMemory(instance.exports.memory);
   runMain(instance, host);
   startFrameLoop(instance, host, { beforeFrame: () => gpu.beginFrame() });
 </script>
 ```
 
-`wasmiccCreateGpuHost` also takes `preferredBackend`, `"webgpu"` or `"webgl2"`, and `onStderr(text)`, which gets the
+`wasmccCreateGpuHost` also takes `preferredBackend`, `"webgpu"` or `"webgl2"`, and `onStderr(text)`, which gets the
 errors after `wasm_gpu_set_debug(1)`. A canvas belongs either to `wasm_gfx.h` or to the GPU, not to both.
 
 Functions that return an `int` give 0, or -1 for an error. Functions that make something return its number, or 0 for an
@@ -1009,14 +1009,14 @@ int main(void) {
 The page is that of `wasm_gpu.h` with another host. There is no `init` and no `beginFrame`:
 
 ```js
-import { wasmiccCreateWebGpuHost } from "./wasmicc/wasmicc_webgpu.mjs";
+import { wasmccCreateWebGpuHost } from "./wasmcc/wasmcc_webgpu.mjs";
 
-const wgpu = wasmiccCreateWebGpuHost({
+const wgpu = wasmccCreateWebGpuHost({
   canvas: document.getElementById("screen"),
   getMemory: () => instance.exports.memory,
   getTable: () => instance.exports.__indirect_function_table,
 });
-({ instance } = await WebAssembly.instantiate(res.wasm, { ...host.importObject, wasmicc_webgpu: wgpu.imports }));
+({ instance } = await WebAssembly.instantiate(res.wasm, { ...host.importObject, wasmcc_webgpu: wgpu.imports }));
 ```
 
 If a page has more than one canvas, `resolveCanvas` is a function that gets the selector and returns the canvas.
@@ -1100,17 +1100,17 @@ int main() {
 ### Command line
 
 ```sh
-wasmicc hello.c -o hello.wasm
-node platform/host_abi/wasmicc_run.mjs hello.wasm
+wasmcc hello.c -o hello.wasm
+node platform/host_abi/wasmcc_run.mjs hello.wasm
 ```
 
-`xmake` puts `wasmicc` and `wasmicc++` in `build/<platform>/<arch>/release/`. They take any number of files: `.c` files are C, and
+`xmake` puts `wasmcc` and `wasmcc++` in `build/<platform>/<arch>/release/`. They take any number of files: `.c` files are C, and
 `.cpp`, `.cc`, `.cxx` and `.C` files are C++. To compile the files one by one, make object files and link them:
 
 ```sh
-wasmicc++ -c shapes.cpp -o shapes.o
-wasmicc++ -c main.cpp -o main.o
-wasmicc++ main.o shapes.o -o app.wasm
+wasmcc++ -c shapes.cpp -o shapes.o
+wasmcc++ -c main.cpp -o main.o
+wasmcc++ main.o shapes.o -o app.wasm
 ```
 
 The flags are those of GCC and Clang, and `compile` takes the same ones.
@@ -1119,13 +1119,13 @@ The flags are those of GCC and Clang, and `compile` takes the same ones.
 | Flag | Meaning |
 | --- | --- |
 | `-o FILE` | The output file. Without it: `a.out`. |
-| `-c` | Makes an object file. Only the same version of wasmicc can read it. |
+| `-c` | Makes an object file. Only the same version of wasmcc can read it. |
 | `-E`, `-E -dM` | Stops after the preprocessor, or lists all macros. |
 | `-fsyntax-only` | Only looks for mistakes. |
 | `-I DIR`, `-isystem DIR`, `-iquote DIR`, `-idirafter DIR` | Looks for headers in a folder. |
 | `-D NAME`, `-D NAME=VALUE`, `-U NAME` | Defines a macro, or removes one. |
 | `-include FILE` | Includes a file before the source. |
-| `-std=STD` | The language standard. C: `c99`, `c11`, `c17`, `c23`; without the flag, C17 with the new words of C23. C++: `wasmicc++` always compiles C++17, and an older standard changes only `__cplusplus`. |
+| `-std=STD` | The language standard. C: `c99`, `c11`, `c17`, `c23`; without the flag, C17 with the new words of C23. C++: `wasmcc++` always compiles C++17, and an older standard changes only `__cplusplus`. |
 | `-x c`, `-x c++`, `-x none` | The language of the files after it, whatever their names are. |
 | `-g` | Stops the program at common mistakes and names the functions. See [Find a crash](#find-a-crash). |
 | `-ftrapv` | Stops the program when a signed integer overflows. |
@@ -1143,7 +1143,7 @@ The flags are those of GCC and Clang, and `compile` takes the same ones.
 For the SIMD and GPU headers, add `-I runtime/simd`, `-I runtime/gpu` or `-I runtime/webgpu`. For `webgpu.h`, also compile
 `runtime/webgpu/webgpu.c` with your files.
 
-`wasmicc_run.mjs` runs a program with Node. It passes on standard input and ends with the exit status of the program.
+`wasmcc_run.mjs` runs a program with Node. It passes on standard input and ends with the exit status of the program.
 `--entry=NAME` calls another exported function, and `--kv=FILE` sets the file for saved data. It has no window: drawing
 is not shown, and frame functions are not called.
 
@@ -1170,7 +1170,7 @@ int main(void) {
 ```
 
 ```text
-wasmicc_run: error: unreachable
+wasmcc_run: error: unreachable
     in price_of
     in main
 ```
@@ -1182,9 +1182,9 @@ In C++, `[]` on `vector`, `string`, `array` and `span` is checked too, and says 
 
 ## 3. Limitations
 
-What wasmicc does not support or does differently.
+What wasmcc does not support or does differently.
 
-### C features that wasmicc does not support
+### C features that wasmcc does not support
 
 - `_Complex` numbers.
 - `setjmp` and `longjmp`.
@@ -1203,7 +1203,7 @@ What wasmicc does not support or does differently.
 - These library functions: `tmpfile`, `tmpnam`, `mblen`, `quick_exit`, `strcoll`, `strxfrm`, `asctime`, `ctime`, `timespec_get`, and
   wide-character input and output.
 
-### C++ features that wasmicc++ does not support
+### C++ features that wasmcc++ does not support
 
 - Exceptions are not supported: `try`, `catch`, `throw`, `<stdexcept>`, the `noexcept` operator and the `is_nothrow` traits are errors.
 - RTTI is not supported: `dynamic_cast`, `typeid` and `<typeinfo>` are errors.
@@ -1231,7 +1231,7 @@ What wasmicc does not support or does differently.
 
 ### How it is tested
 
-wasmicc is developed against the [c-testsuite](https://github.com/c-testsuite/c-testsuite), the C and C++ tests of
+wasmcc is developed against the [c-testsuite](https://github.com/c-testsuite/c-testsuite), the C and C++ tests of
 [GCC](https://gcc.gnu.org), including its torture tests, and the [libc++](https://libcxx.llvm.org) tests of LLVM. It does not pass
-all of them. Any program that wasmicc accepts should compile without errors on GCC and Clang, except for the headers that only
-wasmicc has. It is "should" because wasmicc still has rough edges.
+all of them. Any program that wasmcc accepts should compile without errors on GCC and Clang, except for the headers that only
+wasmcc has. It is "should" because wasmcc still has rough edges.

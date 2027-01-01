@@ -1,5 +1,5 @@
-#ifndef WASMICC_CPP_NODE_HANDLE
-#define WASMICC_CPP_NODE_HANDLE
+#ifndef WASMCC_CPP_NODE_HANDLE
+#define WASMCC_CPP_NODE_HANDLE
 #include <iterator>
 #include <memory>
 #include <new>
@@ -7,7 +7,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace __wasmicc {
+namespace __wasmcc {
 template <typename T>
 using bare = std::remove_const_t<std::remove_reference_t<T>>;
 

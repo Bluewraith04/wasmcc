@@ -1,8 +1,8 @@
-#ifndef WASMICC_CPP_FRONTEND_H
-#define WASMICC_CPP_FRONTEND_H
+#ifndef WASMCC_CPP_FRONTEND_H
+#define WASMCC_CPP_FRONTEND_H
 
 #include "driver/driver.h"
 
-const wasmicc_frontend *wasmicc_cpp_frontend(void);
+const wasmcc_frontend *wasmcc_cpp_frontend(void);
 
-#endif /* WASMICC_CPP_FRONTEND_H */
+#endif /* WASMCC_CPP_FRONTEND_H */

@@ -4,11 +4,11 @@ import zlib from "node:zlib";
 import { spawnSync } from "node:child_process";
 import { buildPacks } from "../../scripts/build_packs.mjs";
 import {
-    wasmiccCreateCompiler,
+    wasmccCreateCompiler,
     exportStandaloneHtml,
     verifyPack,
-} from "../../platform/embed/wasmicc_embed.mjs";
-import { wasmiccCreateHost } from "../../platform/host_abi/wasmicc_host.mjs";
+} from "../../platform/embed/wasmcc_embed.mjs";
+import { wasmccCreateHost } from "../../platform/host_abi/wasmcc_host.mjs";
 
 export async function runPackSysrootTests({ OUT_DIR, FEATURES, fail }) {
     const ROOT = process.cwd();
@@ -16,11 +16,11 @@ export async function runPackSysrootTests({ OUT_DIR, FEATURES, fail }) {
     fs.mkdirSync(outDir, { recursive: true });
 
     const info = buildPacks();
-    const embedPath = path.join(ROOT, "platform", "embed", "wasmicc_embed.mjs");
+    const embedPath = path.join(ROOT, "platform", "embed", "wasmcc_embed.mjs");
     const embedGz = zlib.gzipSync(fs.readFileSync(embedPath), { level: 9 }).length;
-    console.log(`[pack] wasmicc_embed.mjs gz=${(embedGz / 1024).toFixed(2)} KB (< 10 KB), base_excl_libc=${(info.baseExclLibcGz / 1024).toFixed(2)} KB (<= 16 KB)`);
+    console.log(`[pack] wasmcc_embed.mjs gz=${(embedGz / 1024).toFixed(2)} KB (< 10 KB), base_excl_libc=${(info.baseExclLibcGz / 1024).toFixed(2)} KB (<= 16 KB)`);
     if (embedGz >= 10 * 1024) {
-        fail(`NFR-SIZE-06: wasmicc_embed.mjs gz=${embedGz} >= 10240`);
+        fail(`NFR-SIZE-06: wasmcc_embed.mjs gz=${embedGz} >= 10240`);
     }
 
     const manifest = JSON.parse(fs.readFileSync(path.join(info.packsDir, "manifest.json"), "utf8"));
@@ -39,7 +39,7 @@ export async function runPackSysrootTests({ OUT_DIR, FEATURES, fail }) {
     let shaRejected = false;
     try {
         const tampered = structuredClone(envPack);
-        tampered.files["/wasmicc/include/wasm_sys.h"] = Buffer.from("/* tampered */").toString("base64");
+        tampered.files["/wasmcc/include/wasm_sys.h"] = Buffer.from("/* tampered */").toString("base64");
         await verifyPack(tampered, manifest.packs.env);
     } catch {
         shaRejected = true;
@@ -61,7 +61,7 @@ export async function runPackSysrootTests({ OUT_DIR, FEATURES, fail }) {
     }
 
     // 2. Offline compile + LIB-LAY-06 unused pack check + on-demand pack (LIB-DIST-07)
-    const wasmBytes = fs.readFileSync(path.join(info.distDir, "wasmicc.wasm"));
+    const wasmBytes = fs.readFileSync(path.join(info.distDir, "wasmcc.wasm"));
     let fetchCalls = 0;
     const offlineFetch = async (url) => {
         fetchCalls++;
@@ -71,7 +71,7 @@ export async function runPackSysrootTests({ OUT_DIR, FEATURES, fail }) {
         throw new Error(`unexpected fetch in offline mode: ${url}`);
     };
 
-    const compiler = await wasmiccCreateCompiler({
+    const compiler = await wasmccCreateCompiler({
         wasmBytes,
         manifest,
         packs: { libc: libcPack, env: envPack },
@@ -81,9 +81,9 @@ export async function runPackSysrootTests({ OUT_DIR, FEATURES, fail }) {
 
     const baseSrc = `#include <stdio.h>
 #include <stdlib.h>
-#include <wasmicc.h>
+#include <wasmcc.h>
 #include <wasm_sys.h>
-WASMICC_EXPORT("run")
+WASMCC_EXPORT("run")
 int run(void) {
     char *p = (char *)malloc(16);
     if (!p) return -1;
@@ -106,9 +106,9 @@ int run(void) {
     }
 
     // LIB-DIST-07: including a power pack header loads the pack once, on first use
-    const simdSrc = `#include <wasmicc.h>
+    const simdSrc = `#include <wasmcc.h>
 #include <wasm_simd.h>
-WASMICC_EXPORT("run")
+WASMCC_EXPORT("run")
 int run(void) {
     v128_t a = wasm_i32x4_make(1, 2, 3, 4);
     v128_t b = wasm_i32x4_splat(10);
@@ -158,10 +158,10 @@ int run(void) {
         sysC,
         `#include <stdio.h>
 #include <stdlib.h>
-#include <wasmicc.h>
+#include <wasmcc.h>
 #include <wasm_gfx.h>
 #include <wasm_sys.h>
-WASMICC_EXPORT("sysroot_run")
+WASMCC_EXPORT("sysroot_run")
 int sysroot_run(void) {
     gfx_init(16, 16);
     gfx_clear(wasm_rgba(1, 2, 3, 255));
@@ -196,7 +196,7 @@ int sysroot_run(void) {
             fail(`LIB-LAY-08 sysroot_app validate failed:\n${val.stderr}`);
         } else {
             let outTxt = "";
-            const host = wasmiccCreateHost({ onStdout: (s) => { outTxt += s; } });
+            const host = wasmccCreateHost({ onStdout: (s) => { outTxt += s; } });
             const { instance } = await WebAssembly.instantiate(fs.readFileSync(sysW), host.importObject);
             host.bindMemory(instance.exports.memory);
             const rc = instance.exports.sysroot_run();

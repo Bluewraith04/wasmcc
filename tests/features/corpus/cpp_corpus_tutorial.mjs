@@ -13,7 +13,7 @@ export const CPP_TUTORIAL = [
         id: "t_hello_printf", stage: 2, title: "T01: First C++ program with printf",
         code: c`#include <stdio.h>
 int main() {
-    printf("Hello, wasmicc++!\n");
+    printf("Hello, wasmcc++!\n");
     return 0;
 }
 `,

@@ -52,7 +52,7 @@ int main() { return early() - 42; }
 const HELLO_LIMIT = 12 * 1024, EMPTY_LIMIT = 200;
 
 /** Checks the size of small C++ programs, and that unused and repeated template code does not reach them. */
-export async function runCppSizeTests({ WASMICCPP, OUT_DIR, fail }) {
+export async function runCppSizeTests({ WASMCCPP, OUT_DIR, fail }) {
     const dir = path.join(OUT_DIR, "cpp_size");
     fs.mkdirSync(dir, { recursive: true });
     const build = (name, sources, args = []) => {
@@ -62,11 +62,11 @@ export async function runCppSizeTests({ WASMICCPP, OUT_DIR, fail }) {
             fs.writeFileSync(file, text, "utf8");
             return file;
         });
-        const r = spawnSync(WASMICCPP, [...args, ...files, "--sysroot", path.resolve("build/dist/sysroot"), "-o", out], { encoding: "utf8" });
+        const r = spawnSync(WASMCCPP, [...args, ...files, "--sysroot", path.resolve("build/dist/sysroot"), "-o", out], { encoding: "utf8" });
         if (r.status !== 0) { fail(`cpp_size ${name}: compile failed:\n${r.stderr}`); return null; }
         return fs.readFileSync(out);
     };
-    const run = (name) => spawnSync("node", ["--no-warnings", "platform/host_abi/wasmicc_run.mjs", path.join(dir, `${name}.wasm`)], { encoding: "utf8" });
+    const run = (name) => spawnSync("node", ["--no-warnings", "platform/host_abi/wasmcc_run.mjs", path.join(dir, `${name}.wasm`)], { encoding: "utf8" });
 
     const empty = build("empty", [EMPTY]), hello = build("hello", [HELLO]);
     if (empty !== null && hello !== null) {

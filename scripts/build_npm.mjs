@@ -8,14 +8,14 @@ const DIST = path.join(ROOT, "build", "dist");
 const OUT = path.join(ROOT, "build", "npm");
 const PKG = path.join(OUT, "package");
 
-const COMPILERS = ["wasmicc.wasm", "wasmicc++.wasm"];
+const COMPILERS = ["wasmcc.wasm", "wasmcc++.wasm"];
 const PACKS = ["libc", "env", "stl-rt", "power"];
 const JS_FILES = [
-    ["platform/embed/wasmicc_embed.mjs", "wasmicc_embed.mjs"],
-    ["platform/host_abi/wasmicc_host.mjs", "wasmicc_host.mjs"],
-    ["platform/host_abi/wasmicc_gpu.mjs", "wasmicc_gpu.mjs"],
-    ["platform/host_abi/wasmicc_webgpu.mjs", "wasmicc_webgpu.mjs"],
-    ["platform/host_abi/wasmicc_run.mjs", "wasmicc_run.mjs"],
+    ["platform/embed/wasmcc_embed.mjs", "wasmcc_embed.mjs"],
+    ["platform/host_abi/wasmcc_host.mjs", "wasmcc_host.mjs"],
+    ["platform/host_abi/wasmcc_gpu.mjs", "wasmcc_gpu.mjs"],
+    ["platform/host_abi/wasmcc_webgpu.mjs", "wasmcc_webgpu.mjs"],
+    ["platform/host_abi/wasmcc_run.mjs", "wasmcc_run.mjs"],
 ];
 
 function readJson(p) {
@@ -25,10 +25,10 @@ function readJson(p) {
 /** Returns the package version; the manifest, packs and embed module must all agree. */
 function checkVersion(manifest) {
     const version = manifest.compilerVersion;
-    const embedSrc = fs.readFileSync(path.join(ROOT, "platform", "embed", "wasmicc_embed.mjs"), "utf8");
-    const m = embedSrc.match(/WASMICC_COMPILER_VERSION\s*=\s*"([^"]+)"/);
-    if (!m) throw new Error("WASMICC_COMPILER_VERSION not found in wasmicc_embed.mjs");
-    if (m[1] !== version) throw new Error(`version mismatch: manifest ${version}, wasmicc_embed.mjs ${m[1]}`);
+    const embedSrc = fs.readFileSync(path.join(ROOT, "platform", "embed", "wasmcc_embed.mjs"), "utf8");
+    const m = embedSrc.match(/WASMCC_COMPILER_VERSION\s*=\s*"([^"]+)"/);
+    if (!m) throw new Error("WASMCC_COMPILER_VERSION not found in wasmcc_embed.mjs");
+    if (m[1] !== version) throw new Error(`version mismatch: manifest ${version}, wasmcc_embed.mjs ${m[1]}`);
     for (const name of PACKS) {
         const entry = manifest.packs[name];
         if (!entry) throw new Error(`manifest has no '${name}' pack`);
@@ -38,28 +38,28 @@ function checkVersion(manifest) {
 }
 
 function npmReadme(version) {
-    return `# wasmicc
+    return `# wasmcc
 
 A C and C++17 compiler that runs in the browser (or Node) and compiles to WebAssembly. This package
-holds the C compiler (\`wasmicc.wasm\`), the C and C++ compiler (\`wasmicc++.wasm\`), the libraries, and the
+holds the C compiler (\`wasmcc.wasm\`), the C and C++ compiler (\`wasmcc++.wasm\`), the libraries, and the
 JavaScript to compile and run programs. A page loads only the compiler it asks for.
 
-Full documentation: https://github.com/Bluewraith04/wasmicc/blob/main/docs.md
+Full documentation: https://github.com/Bluewraith04/wasmcc/blob/main/docs.md
 
 ## Use
 
 \`\`\`js
-import { wasmiccCreateCompiler } from "wasmicc";
-import { wasmiccCreateHost, runMain } from "wasmicc/host";
+import { wasmccCreateCompiler } from "wasmcc";
+import { wasmccCreateHost, runMain } from "wasmcc/host";
 
-const cc = await wasmiccCreateCompiler(); // loads wasmicc.wasm and packs/ next to the module
+const cc = await wasmccCreateCompiler(); // loads wasmcc.wasm and packs/ next to the module
 const res = await cc.compile({
   files: { "/main.c": '#include <stdio.h>\\nint main(void) { puts("hi"); return 0; }\\n' },
   args: ["/main.c", "-o", "/out.wasm"],
 });
 if (!res.ok) throw new Error(res.stderr);
 
-const host = wasmiccCreateHost({ onStdout: (t) => console.log(t) });
+const host = wasmccCreateHost({ onStdout: (t) => console.log(t) });
 const { instance } = await WebAssembly.instantiate(res.wasm, host.importObject);
 host.bindMemory(instance.exports.memory);
 runMain(instance);
@@ -68,7 +68,7 @@ runMain(instance);
 For C++, ask for the C++ compiler. It compiles C files too:
 
 \`\`\`js
-const cxx = await wasmiccCreateCompiler({ language: "c++" }); // loads wasmicc++.wasm
+const cxx = await wasmccCreateCompiler({ language: "c++" }); // loads wasmcc++.wasm
 const res = await cxx.compile({
   files: { "/main.cpp": '#include <iostream>\\nint main() { std::cout << "hi\\\\n"; }\\n' },
   args: ["/main.cpp", "-o", "/out.wasm"],
@@ -78,10 +78,10 @@ const res = await cxx.compile({
 From a CDN, pin the full version so the compiler and packs always match:
 
 \`\`\`js
-import { wasmiccCreateCompiler } from "https://cdn.jsdelivr.net/npm/wasmicc@${version}/dist/wasmicc_embed.mjs";
+import { wasmccCreateCompiler } from "https://cdn.jsdelivr.net/npm/wasmcc@${version}/dist/wasmcc_embed.mjs";
 \`\`\`
 
-Run a compiled program in Node: \`npx wasmicc-run program.wasm\`.
+Run a compiled program in Node: \`npx wasmcc-run program.wasm\`.
 
 ## License
 
@@ -115,24 +115,24 @@ export function buildNpm({ pack = true } = {}) {
     fs.writeFileSync(path.join(PKG, "README.md"), npmReadme(version));
 
     const pkgJson = {
-        name: "wasmicc",
+        name: "wasmcc",
         version,
         description: "A C and C++ compiler that runs in the browser and compiles to WebAssembly",
         license: "MIT",
         type: "module",
-        repository: { type: "git", url: "git+https://github.com/Bluewraith04/wasmicc.git" },
+        repository: { type: "git", url: "git+https://github.com/Bluewraith04/wasmcc.git" },
         keywords: ["c", "c++", "cpp", "compiler", "webassembly", "wasm", "browser"],
         exports: {
-            ".": "./dist/wasmicc_embed.mjs",
-            "./host": "./dist/wasmicc_host.mjs",
-            "./gpu": "./dist/wasmicc_gpu.mjs",
-            "./webgpu": "./dist/wasmicc_webgpu.mjs",
-            "./wasmicc.wasm": "./dist/wasmicc.wasm",
-            "./wasmicc++.wasm": "./dist/wasmicc++.wasm",
+            ".": "./dist/wasmcc_embed.mjs",
+            "./host": "./dist/wasmcc_host.mjs",
+            "./gpu": "./dist/wasmcc_gpu.mjs",
+            "./webgpu": "./dist/wasmcc_webgpu.mjs",
+            "./wasmcc.wasm": "./dist/wasmcc.wasm",
+            "./wasmcc++.wasm": "./dist/wasmcc++.wasm",
             "./packs/*": "./dist/packs/*",
             "./package.json": "./package.json",
         },
-        bin: { "wasmicc-run": "./dist/wasmicc_run.mjs" },
+        bin: { "wasmcc-run": "./dist/wasmcc_run.mjs" },
         files: ["dist", "LICENSE", "README.md"],
         engines: { node: ">=18" },
     };

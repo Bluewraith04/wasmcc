@@ -63,9 +63,9 @@ static uint32_t decode_escape(const char *s, size_t end, size_t *pos)
 }
 
 /* Reads the first n characters of a whole number; too_large tells whether it needs more than 64 bits. */
-static wasmicc_cx_expr *parse_int_lit(cx_parser *p, const wasmicc_tok *t, size_t n, int *too_large)
+static wasmcc_cx_expr *parse_int_lit(cx_parser *p, const wasmcc_tok *t, size_t n, int *too_large)
 {
-    wasmicc_cx_expr *e = cx_alloc_expr(p, WASMICC_CXEXPR_INT_LIT, t->span);
+    wasmcc_cx_expr *e = cx_alloc_expr(p, WASMCC_CXEXPR_INT_LIT, t->span);
     const char *s = t->text;
     size_t i = 0u;
     int base = 10;
@@ -89,12 +89,12 @@ static wasmicc_cx_expr *parse_int_lit(cx_parser *p, const wasmicc_tok *t, size_t
         if (c == '\'') { i++; continue; }
         d = (base == 16) ? hex_val(c) : (c >= '0' && c <= '9' ? c - '0' : -1);
         if (d >= base) {
-            wasmicc_span sp = t->span;
+            wasmcc_span sp = t->span;
             sp.offset += (uint32_t)i;
             sp.length = 1u;
             cx_error_with(p, sp, base == 2 ? "'%1' does not belong in a binary number"
                                            : "'%1' does not belong in an octal number", NULL,
-                          wasmicc_arena_strndup(p->arena, s + i, 1u), NULL, NULL);
+                          wasmcc_arena_strndup(p->arena, s + i, 1u), NULL, NULL);
         }
         if (d < 0 || d >= base) break;
         if (val > (UINT64_MAX - (uint64_t)d) / (uint64_t)base) *too_large = 1;
@@ -109,43 +109,43 @@ static wasmicc_cx_expr *parse_int_lit(cx_parser *p, const wasmicc_tok *t, size_t
     e->as.int_lit.val = (int64_t)val;
     e->is_null_const = (val == 0u);
     if (l_cnt >= 2) {
-        e->type = wasmicc_cx_type_prim(has_u ? WASMICC_CX_ULLONG : WASMICC_CX_LLONG);
+        e->type = wasmcc_cx_type_prim(has_u ? WASMCC_CX_ULLONG : WASMCC_CX_LLONG);
     } else if (l_cnt == 1) {
         if (!has_u && val > 0x7fffffffULL && base == 10) {
-            e->type = wasmicc_cx_type_prim(WASMICC_CX_LLONG);
+            e->type = wasmcc_cx_type_prim(WASMCC_CX_LLONG);
         } else if (!has_u && val > 0x7fffffffULL) {
-            e->type = wasmicc_cx_type_prim(WASMICC_CX_ULONG);
+            e->type = wasmcc_cx_type_prim(WASMCC_CX_ULONG);
         } else {
-            e->type = wasmicc_cx_type_prim(has_u ? WASMICC_CX_ULONG : WASMICC_CX_LONG);
+            e->type = wasmcc_cx_type_prim(has_u ? WASMCC_CX_ULONG : WASMCC_CX_LONG);
         }
         if (val > 0xffffffffULL && (has_u || (base != 10 && val > 0x7fffffffffffffffULL))) {
-            e->type = wasmicc_cx_type_prim(WASMICC_CX_ULLONG);
+            e->type = wasmcc_cx_type_prim(WASMCC_CX_ULLONG);
         } else if (val > 0xffffffffULL) {
-            e->type = wasmicc_cx_type_prim(WASMICC_CX_LLONG);
+            e->type = wasmcc_cx_type_prim(WASMCC_CX_LLONG);
         }
     } else if (has_u) {
-        e->type = wasmicc_cx_type_prim(val > 0xffffffffULL ? WASMICC_CX_ULLONG : WASMICC_CX_UINT);
+        e->type = wasmcc_cx_type_prim(val > 0xffffffffULL ? WASMCC_CX_ULLONG : WASMCC_CX_UINT);
     } else {
         if (val <= 0x7fffffffULL) {
-            e->type = wasmicc_cx_type_prim(WASMICC_CX_INT);
+            e->type = wasmcc_cx_type_prim(WASMCC_CX_INT);
         } else if (base != 10 && val <= 0xffffffffULL) {
-            e->type = wasmicc_cx_type_prim(WASMICC_CX_UINT);
+            e->type = wasmcc_cx_type_prim(WASMCC_CX_UINT);
         } else {
-            e->type = wasmicc_cx_type_prim((val > 0x7fffffffffffffffULL && base != 10) ? WASMICC_CX_ULLONG : WASMICC_CX_LLONG);
+            e->type = wasmcc_cx_type_prim((val > 0x7fffffffffffffffULL && base != 10) ? WASMCC_CX_ULLONG : WASMCC_CX_LLONG);
         }
     }
     return e;
 }
 
 /* Reads the first len characters of a floating-point number. */
-static wasmicc_cx_expr *parse_float_lit(cx_parser *p, const wasmicc_tok *t, size_t len)
+static wasmcc_cx_expr *parse_float_lit(cx_parser *p, const wasmcc_tok *t, size_t len)
 {
-    wasmicc_cx_expr *e = cx_alloc_expr(p, WASMICC_CXEXPR_FLOAT_LIT, t->span);
+    wasmcc_cx_expr *e = cx_alloc_expr(p, WASMCC_CXEXPR_FLOAT_LIT, t->span);
     size_t n = 0u, i;
     char last = len > 0u ? t->text[len - 1u] : '0';
     int is_hex = len > 1u && (t->text[1] == 'x' || t->text[1] == 'X');
     int is_float = !is_hex && (last == 'f' || last == 'F'), is_long = last == 'l' || last == 'L';
-    char *digits = (char *)wasmicc_arena_alloc(p->arena, len + 1u);
+    char *digits = (char *)wasmcc_arena_alloc(p->arena, len + 1u);
     if (is_hex && (last == 'f' || last == 'F')) is_float = memchr(t->text, 'p', len) != NULL || memchr(t->text, 'P', len) != NULL;
     for (i = 0u; i < len; ++i) {
         if (t->text[i] != '\'') digits[n++] = t->text[i];
@@ -156,17 +156,17 @@ static wasmicc_cx_expr *parse_float_lit(cx_parser *p, const wasmicc_tok *t, size
         cx_error_at(p, t->span, "a hexadecimal floating-point literal needs an exponent", NULL);
     }
     e->as.float_lit.val = is_float ? (double)strtof(digits, NULL) : strtod(digits, NULL);
-    e->type = wasmicc_cx_type_prim(is_float ? WASMICC_CX_FLOAT : is_long ? WASMICC_CX_LDOUBLE : WASMICC_CX_DOUBLE);
+    e->type = wasmcc_cx_type_prim(is_float ? WASMCC_CX_FLOAT : is_long ? WASMCC_CX_LDOUBLE : WASMCC_CX_DOUBLE);
     return e;
 }
 
 /* The character type that the prefix of a character or string literal selects. */
-static wasmicc_cx_type_kind literal_char_kind(const wasmicc_tok *t)
+static wasmcc_cx_type_kind literal_char_kind(const wasmcc_tok *t)
 {
-    if (t->text[0] == 'L') return WASMICC_CX_WCHAR;
-    if (t->text[0] == 'U') return WASMICC_CX_CHAR32;
-    if (t->text[0] == 'u' && t->text_len > 1u && t->text[1] != '8') return WASMICC_CX_CHAR16;
-    return WASMICC_CX_CHAR;
+    if (t->text[0] == 'L') return WASMCC_CX_WCHAR;
+    if (t->text[0] == 'U') return WASMCC_CX_CHAR32;
+    if (t->text[0] == 'u' && t->text_len > 1u && t->text[1] != '8') return WASMCC_CX_CHAR16;
+    return WASMCC_CX_CHAR;
 }
 
 /* Reads one character of a literal; *out_is_cp says it is a code point and not a code unit. */
@@ -196,10 +196,10 @@ static uint32_t read_literal_char(const char *s, size_t end, size_t *pos, int *o
     return decode_escape(s, end, pos);
 }
 
-static wasmicc_cx_expr *parse_char_lit(cx_parser *p, const wasmicc_tok *t)
+static wasmcc_cx_expr *parse_char_lit(cx_parser *p, const wasmcc_tok *t)
 {
-    wasmicc_cx_expr *e = cx_alloc_expr(p, WASMICC_CXEXPR_INT_LIT, t->span);
-    wasmicc_cx_type_kind kind = literal_char_kind(t);
+    wasmcc_cx_expr *e = cx_alloc_expr(p, WASMCC_CXEXPR_INT_LIT, t->span);
+    wasmcc_cx_type_kind kind = literal_char_kind(t);
     size_t pos = 0u;
     size_t end = t->text_len > 0u ? t->text_len - 1u : 0u;
     uint32_t v = 0u;
@@ -208,26 +208,26 @@ static wasmicc_cx_expr *parse_char_lit(cx_parser *p, const wasmicc_tok *t)
     if (pos < end) pos++;
     for (; pos < end; ++n) {
         uint32_t c = read_literal_char(t->text, end, &pos, &is_cp);
-        v = n > 0 && kind == WASMICC_CX_CHAR ? (v << 8u) | (c & 0xffu) : c;
+        v = n > 0 && kind == WASMCC_CX_CHAR ? (v << 8u) | (c & 0xffu) : c;
     }
     if (n == 0) cx_error_always(p, t->span, "empty character literal", NULL);
-    if (kind != WASMICC_CX_CHAR && n > 1) {
+    if (kind != WASMCC_CX_CHAR && n > 1) {
         cx_error_always(p, t->span, "a wide character literal holds one character", NULL);
     }
-    if (kind == WASMICC_CX_CHAR && is_cp && v > 0x7fu) {
+    if (kind == WASMCC_CX_CHAR && is_cp && v > 0x7fu) {
         cx_error_always(p, t->span, "character does not fit in type 'char'", NULL);
     }
-    if (kind == WASMICC_CX_CHAR && n > 1) {
-        kind = WASMICC_CX_INT;
+    if (kind == WASMCC_CX_CHAR && n > 1) {
+        kind = WASMCC_CX_INT;
         e->as.int_lit.val = (int32_t)v;
-    } else if (kind == WASMICC_CX_CHAR) {
+    } else if (kind == WASMCC_CX_CHAR) {
         e->as.int_lit.val = (int8_t)(v & 0xffu);
-    } else if (kind == WASMICC_CX_WCHAR) {
+    } else if (kind == WASMCC_CX_WCHAR) {
         e->as.int_lit.val = (int32_t)v;
     } else {
-        e->as.int_lit.val = kind == WASMICC_CX_CHAR16 ? (int64_t)(v & 0xffffu) : (int64_t)v;
+        e->as.int_lit.val = kind == WASMCC_CX_CHAR16 ? (int64_t)(v & 0xffffu) : (int64_t)v;
     }
-    e->type = wasmicc_cx_type_prim(kind);
+    e->type = wasmcc_cx_type_prim(kind);
     return e;
 }
 
@@ -243,7 +243,7 @@ static void put_unit(cx_parser *p, lit_buf *b, uint32_t v, size_t unit)
     size_t k;
     if (b->len + unit > b->cap) {
         size_t nc = b->cap == 0u ? 64u : b->cap * 2u;
-        char *nb = (char *)wasmicc_arena_alloc(p->arena, nc);
+        char *nb = (char *)wasmcc_arena_alloc(p->arena, nc);
         if (nb == NULL) return;
         if (b->len > 0u) memcpy(nb, b->bytes, b->len);
         b->bytes = nb;
@@ -268,28 +268,28 @@ static void put_literal_char(cx_parser *p, lit_buf *b, uint32_t v, int is_cp, si
 }
 
 /* Parses adjacent string literals into one; as.str_lit.len leaves out the last zero byte. */
-wasmicc_cx_expr *cx_parse_string(cx_parser *p)
+wasmcc_cx_expr *cx_parse_string(cx_parser *p)
 {
-    wasmicc_cx_expr *e = cx_alloc_expr(p, WASMICC_CXEXPR_STR_LIT, cx_peek(p)->span);
-    wasmicc_cx_type_kind kind = WASMICC_CX_CHAR;
-    const wasmicc_cx_type *elem;
+    wasmcc_cx_expr *e = cx_alloc_expr(p, WASMCC_CXEXPR_STR_LIT, cx_peek(p)->span);
+    wasmcc_cx_type_kind kind = WASMCC_CX_CHAR;
+    const wasmcc_cx_type *elem;
     lit_buf b = { NULL, 0u, 0u };
     size_t unit, k;
     int is_cp = 0;
 
-    for (k = p->pos; k < p->count && p->toks[k].kind == WASMICC_TOK_STR_LIT; ++k) {
-        wasmicc_cx_type_kind lk = literal_char_kind(&p->toks[k]);
-        if (lk == WASMICC_CX_CHAR) continue;
-        if (kind != WASMICC_CX_CHAR && kind != lk) {
+    for (k = p->pos; k < p->count && p->toks[k].kind == WASMCC_TOK_STR_LIT; ++k) {
+        wasmcc_cx_type_kind lk = literal_char_kind(&p->toks[k]);
+        if (lk == WASMCC_CX_CHAR) continue;
+        if (kind != WASMCC_CX_CHAR && kind != lk) {
             cx_error_always(p, p->toks[k].span, "adjacent string literals have different prefixes", NULL);
         }
         kind = lk;
     }
-    elem = wasmicc_cx_type_prim(kind);
+    elem = wasmcc_cx_type_prim(kind);
     unit = elem->c_type->size;
 
-    while (cx_peek(p)->kind == WASMICC_TOK_STR_LIT) {
-        const wasmicc_tok *st = cx_advance(p);
+    while (cx_peek(p)->kind == WASMCC_TOK_STR_LIT) {
+        const wasmcc_tok *st = cx_advance(p);
         const char *s = st->text;
         size_t pos = 0u, end = st->text_len > 0u ? st->text_len - 1u : 0u;
         while (pos < st->text_len && s[pos] != '"') pos++;
@@ -314,8 +314,8 @@ wasmicc_cx_expr *cx_parse_string(cx_parser *p)
     put_unit(p, &b, 0u, unit);
     e->as.str_lit.bytes = b.bytes;
     e->as.str_lit.len = b.len - 1u;
-    e->type = wasmicc_cx_type_array(
-        p->arena, wasmicc_cx_type_qual(p->arena, elem, 1, 0), (uint32_t)(b.len / unit));
+    e->type = wasmcc_cx_type_array(
+        p->arena, wasmcc_cx_type_qual(p->arena, elem, 1, 0), (uint32_t)(b.len / unit));
     return e;
 }
 
@@ -324,9 +324,9 @@ wasmicc_cx_expr *cx_parse_string(cx_parser *p)
 /* Takes the suffix written directly behind a string or character literal, or returns NULL. */
 static const char *match_suffix(cx_parser *p)
 {
-    const wasmicc_tok *t = cx_peek(p);
-    if (t->kind != WASMICC_TOK_IDENT && t->kind != WASMICC_TOK_KEYWORD) return NULL;
-    if ((t->flags & (WASMICC_TOK_SPACE | WASMICC_TOK_BOL)) != 0u) return NULL;
+    const wasmcc_tok *t = cx_peek(p);
+    if (t->kind != WASMCC_TOK_IDENT && t->kind != WASMCC_TOK_KEYWORD) return NULL;
+    if ((t->flags & (WASMCC_TOK_SPACE | WASMCC_TOK_BOL)) != 0u) return NULL;
     return cx_advance(p)->text;
 }
 
@@ -346,7 +346,7 @@ static int is_int_suffix(const char *s, size_t n)
 }
 
 /* The length of a number without its user-defined suffix. */
-static size_t number_length(const wasmicc_tok *t)
+static size_t number_length(const wasmcc_tok *t)
 {
     const char *s = t->text;
     size_t n = t->text_len, i = 0u;
@@ -359,14 +359,14 @@ static size_t number_length(const wasmicc_tok *t)
         if (i < n && (s[i] == '+' || s[i] == '-')) i++;
         while (i < n && ((s[i] >= '0' && s[i] <= '9') || s[i] == '\'')) i++;
     }
-    if (t->kind == WASMICC_TOK_INT_LIT) return is_int_suffix(s + i, n - i) ? n : i;
+    if (t->kind == WASMCC_TOK_INT_LIT) return is_int_suffix(s + i, n - i) ? n : i;
     if (n - i == 1u && strchr("fFlL", s[i]) != NULL) return n;
     return i;
 }
 
-static int takes_only(const wasmicc_cx_sym *fn, wasmicc_cx_type_kind kind)
+static int takes_only(const wasmcc_cx_sym *fn, wasmcc_cx_type_kind kind)
 {
-    const wasmicc_cx_type *t = fn->type != NULL && fn->type->param_count == 1u ? fn->type->params[0] : NULL;
+    const wasmcc_cx_type *t = fn->type != NULL && fn->type->param_count == 1u ? fn->type->params[0] : NULL;
     return t != NULL && t->kind == kind;
 }
 
@@ -375,21 +375,21 @@ const char *cx_literal_operator_name(cx_parser *p, const char *suffix)
 {
     static const char start[] = "operator\"\"";
     size_t n = strlen(suffix);
-    char *name = (char *)wasmicc_arena_alloc(p->arena, sizeof(start) + n);
+    char *name = (char *)wasmcc_arena_alloc(p->arena, sizeof(start) + n);
     memcpy(name, start, sizeof(start) - 1u);
     memcpy(name + sizeof(start) - 1u, suffix, n + 1u);
     return name;
 }
 
 /* Calls the literal operator for a suffix; number is the text of a number, or NULL for characters. */
-static wasmicc_cx_expr *call_literal_operator(
-    cx_parser *p, const char *suffix, wasmicc_cx_expr **args, size_t acnt, const char *number, int too_large,
-    wasmicc_span sp)
+static wasmcc_cx_expr *call_literal_operator(
+    cx_parser *p, const char *suffix, wasmcc_cx_expr **args, size_t acnt, const char *number, int too_large,
+    wasmcc_span sp)
 {
     const char *name = cx_literal_operator_name(p, suffix);
-    wasmicc_cx_sym **syms = NULL;
+    wasmcc_cx_sym **syms = NULL;
     cx_template_def *tmpls = NULL;
-    wasmicc_cx_targ_desc *chars = NULL;
+    wasmcc_cx_targ_desc *chars = NULL;
     size_t cnt = 0u, cap = 0u, i, n = 0u;
     int cooked = number == NULL, raw = 0;
     cx_collect_lexical_cands(p, name, &syms, &cnt, &cap, &tmpls);
@@ -399,21 +399,21 @@ static wasmicc_cx_expr *call_literal_operator(
     }
     for (i = 0u; i < cnt && number != NULL; ++i) {
         if (takes_only(syms[i], args[0]->type->kind)) cooked = 1;
-        if (takes_only(syms[i], WASMICC_CX_PTR)) raw = 1;
+        if (takes_only(syms[i], WASMCC_CX_PTR)) raw = 1;
     }
     if (!cooked && raw) {
-        const wasmicc_cx_type *elem = wasmicc_cx_type_qual(p->arena, wasmicc_cx_type_prim(WASMICC_CX_CHAR), 1, 0);
-        args[0] = cx_alloc_expr(p, WASMICC_CXEXPR_STR_LIT, sp);
+        const wasmcc_cx_type *elem = wasmcc_cx_type_qual(p->arena, wasmcc_cx_type_prim(WASMCC_CX_CHAR), 1, 0);
+        args[0] = cx_alloc_expr(p, WASMCC_CXEXPR_STR_LIT, sp);
         args[0]->as.str_lit.bytes = number;
         args[0]->as.str_lit.len = strlen(number);
-        args[0]->type = wasmicc_cx_type_array(p->arena, elem, (uint32_t)(strlen(number) + 1u));
+        args[0]->type = wasmcc_cx_type_array(p->arena, elem, (uint32_t)(strlen(number) + 1u));
     } else if (!cooked && tmpls != NULL) {
         n = strlen(number);
-        chars = (wasmicc_cx_targ_desc *)wasmicc_arena_calloc(p->arena, n, sizeof(wasmicc_cx_targ_desc));
+        chars = (wasmcc_cx_targ_desc *)wasmcc_arena_calloc(p->arena, n, sizeof(wasmcc_cx_targ_desc));
         for (i = 0u; i < n; ++i) {
             chars[i].kind = 1;
             chars[i].val = number[i];
-            chars[i].val_ty = wasmicc_cx_type_prim(WASMICC_CX_CHAR);
+            chars[i].val_ty = wasmcc_cx_type_prim(WASMCC_CX_CHAR);
             chars[i].tparam_idx = -1;
         }
         cnt = 0u;
@@ -426,25 +426,25 @@ static wasmicc_cx_expr *call_literal_operator(
 }
 
 /* Parses the literal that comes next, with its user-defined suffix if it has one. */
-wasmicc_cx_expr *cx_parse_literal(cx_parser *p)
+wasmcc_cx_expr *cx_parse_literal(cx_parser *p)
 {
-    const wasmicc_tok *t = cx_peek(p);
-    wasmicc_cx_expr *args[2];
+    const wasmcc_tok *t = cx_peek(p);
+    wasmcc_cx_expr *args[2];
     const char *suffix;
-    if (t->kind == WASMICC_TOK_INT_LIT || t->kind == WASMICC_TOK_FLOAT_LIT) {
+    if (t->kind == WASMCC_TOK_INT_LIT || t->kind == WASMCC_TOK_FLOAT_LIT) {
         size_t n = number_length(t);
-        int is_int = t->kind == WASMICC_TOK_INT_LIT, too_large = 0;
+        int is_int = t->kind == WASMCC_TOK_INT_LIT, too_large = 0;
         cx_advance(p);
         args[0] = is_int ? parse_int_lit(p, t, n, &too_large) : parse_float_lit(p, t, n);
         if (n == t->text_len) {
             if (too_large) cx_error_always(p, t->span, "this number is too large for every integer type", NULL);
             return args[0];
         }
-        args[0]->type = wasmicc_cx_type_prim(is_int ? WASMICC_CX_ULLONG : WASMICC_CX_LDOUBLE);
-        return call_literal_operator(p, t->text + n, args, 1u, wasmicc_arena_strndup(p->arena, t->text, n), too_large,
+        args[0]->type = wasmcc_cx_type_prim(is_int ? WASMCC_CX_ULLONG : WASMCC_CX_LDOUBLE);
+        return call_literal_operator(p, t->text + n, args, 1u, wasmcc_arena_strndup(p->arena, t->text, n), too_large,
                                      t->span);
     }
-    if (t->kind == WASMICC_TOK_CHAR_LIT) {
+    if (t->kind == WASMCC_TOK_CHAR_LIT) {
         cx_advance(p);
         args[0] = parse_char_lit(p, t);
         suffix = match_suffix(p);
@@ -453,11 +453,11 @@ wasmicc_cx_expr *cx_parse_literal(cx_parser *p)
     args[0] = cx_parse_string(p);
     suffix = match_suffix(p);
     if (suffix == NULL) return args[0];
-    while (cx_peek(p)->kind == WASMICC_TOK_STR_LIT) {
-        const wasmicc_cx_expr *a = args[0];
-        const wasmicc_cx_expr *more = cx_parse_string(p);
+    while (cx_peek(p)->kind == WASMCC_TOK_STR_LIT) {
+        const wasmcc_cx_expr *a = args[0];
+        const wasmcc_cx_expr *more = cx_parse_string(p);
         const char *again = match_suffix(p);
-        char *bytes = (char *)wasmicc_arena_alloc(p->arena, a->as.str_lit.len + more->as.str_lit.len + 8u);
+        char *bytes = (char *)wasmcc_arena_alloc(p->arena, a->as.str_lit.len + more->as.str_lit.len + 8u);
         if (again != NULL && strcmp(again, suffix) != 0) {
             cx_error_always(p, more->span, "adjacent string literals have different suffixes", NULL);
         }
@@ -466,13 +466,13 @@ wasmicc_cx_expr *cx_parse_literal(cx_parser *p)
             continue;
         }
         memcpy(bytes, a->as.str_lit.bytes, a->as.str_lit.len);
-        args[0] = cx_alloc_expr(p, WASMICC_CXEXPR_STR_LIT, t->span);
+        args[0] = cx_alloc_expr(p, WASMCC_CXEXPR_STR_LIT, t->span);
         args[0]->as.str_lit.len = a->type->elem->c_type->size * (a->type->array_len - 1u);
         memcpy(bytes + args[0]->as.str_lit.len, more->as.str_lit.bytes, more->as.str_lit.len + 1u);
         args[0]->as.str_lit.bytes = bytes;
         args[0]->as.str_lit.len += more->as.str_lit.len;
-        args[0]->type = wasmicc_cx_type_array(p->arena, a->type->elem, a->type->array_len + more->type->array_len - 1u);
+        args[0]->type = wasmcc_cx_type_array(p->arena, a->type->elem, a->type->array_len + more->type->array_len - 1u);
     }
-    args[1] = cx_int_lit(p, (int64_t)args[0]->type->array_len - 1, wasmicc_cx_type_prim(WASMICC_CX_ULONG), t->span);
+    args[1] = cx_int_lit(p, (int64_t)args[0]->type->array_len - 1, wasmcc_cx_type_prim(WASMCC_CX_ULONG), t->span);
     return call_literal_operator(p, suffix, args, 2u, NULL, 0, t->span);
 }

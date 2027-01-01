@@ -1,5 +1,5 @@
-#ifndef _WASMICC_STRING_H
-#define _WASMICC_STRING_H
+#ifndef _WASMCC_STRING_H
+#define _WASMCC_STRING_H
 
 #include <stddef.h>
 
@@ -38,4 +38,4 @@ char *strerror(int errnum);
 #ifdef __cplusplus
 #include <cstring>
 #endif
-#endif /* _WASMICC_STRING_H */
+#endif /* _WASMCC_STRING_H */

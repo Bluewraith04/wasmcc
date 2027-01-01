@@ -8,10 +8,10 @@
 
 extern void fflush_all_streams(void);
 
-typedef void (*wasmicc_atexit_fn)(void);
+typedef void (*wasmcc_atexit_fn)(void);
 
 static uint64_t g_rand_state = 1ULL;
-static wasmicc_atexit_fn g_atexit_funcs[32];
+static wasmcc_atexit_fn g_atexit_funcs[32];
 static size_t g_atexit_count = 0u;
 
 int abs(int j) { return j < 0 ? -j : j; }
@@ -576,37 +576,37 @@ void abort(void)
     __builtin_trap();
 }
 
-/* WASMICC_LIBC_EMBEDDED: libc linked into the compiler module itself, which must have no imports. */
-#ifdef WASMICC_LIBC_EMBEDDED
+/* WASMCC_LIBC_EMBEDDED: libc linked into the compiler module itself, which must have no imports. */
+#ifdef WASMCC_LIBC_EMBEDDED
 void _Exit(int status)
 {
     (void)status;
     __builtin_trap();
 }
 #else
-#ifdef __WASMICC__
-#include <wasmicc.h>
-WASMICC_IMPORT("env", "wasmicc_exit")
+#ifdef __WASMCC__
+#include <wasmcc.h>
+WASMCC_IMPORT("env", "wasmcc_exit")
 #else
-__attribute__((import_module("env"), import_name("wasmicc_exit")))
+__attribute__((import_module("env"), import_name("wasmcc_exit")))
 #endif
-void wasmicc_exit(int32_t status);
+void wasmcc_exit(int32_t status);
 
 void _Exit(int status)
 {
-    wasmicc_exit(status); /* the host ends the program; it does not return */
+    wasmcc_exit(status); /* the host ends the program; it does not return */
     __builtin_trap();
 }
 #endif
 
 /** Runs atexit handlers and flushes stdio; the host calls it when main returns. */
-#if defined(WASMICC_LIBC_EMBEDDED)
-#elif defined(__WASMICC__)
-WASMICC_EXPORT("__wasmicc_finish")
+#if defined(WASMCC_LIBC_EMBEDDED)
+#elif defined(__WASMCC__)
+WASMCC_EXPORT("__wasmcc_finish")
 #else
-__attribute__((export_name("__wasmicc_finish")))
+__attribute__((export_name("__wasmcc_finish")))
 #endif
-void __wasmicc_finish(void)
+void __wasmcc_finish(void)
 {
     while (g_atexit_count > 0u) {
         g_atexit_count--;
@@ -617,7 +617,7 @@ void __wasmicc_finish(void)
 
 void exit(int status)
 {
-    __wasmicc_finish();
+    __wasmcc_finish();
     _Exit(status);
 }
 

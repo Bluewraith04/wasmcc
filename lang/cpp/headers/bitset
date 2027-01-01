@@ -1,13 +1,13 @@
-#ifndef WASMICC_CPP_BITSET
-#define WASMICC_CPP_BITSET
-#include <__wasmicc_fail>
-#include <__wasmicc_hash>
+#ifndef WASMCC_CPP_BITSET
+#define WASMCC_CPP_BITSET
+#include <__wasmcc_fail>
+#include <__wasmcc_hash>
 #include <cstddef>
 #include <iosfwd>
 #include <string>
 #include <type_traits>
 
-namespace __wasmicc {
+namespace __wasmcc {
 /* Counts the bits that are set in a word. */
 constexpr std::size_t count_bits(std::size_t word) noexcept {
     std::size_t n = 0;
@@ -33,7 +33,7 @@ class bitset {
         if constexpr (N % bits != 0) words_[used - 1] &= ~size_t(0) >> (bits - N % bits);
     }
     static void check(size_t pos, const char *function) {
-        if (pos >= N) __wasmicc::fail_position(function, pos, N);
+        if (pos >= N) __wasmcc::fail_position(function, pos, N);
     }
 
     /* Reads the first n characters of text; the last of those that fit is bit 0. */
@@ -41,7 +41,7 @@ class bitset {
     void read(const C *text, size_t n, C zero, C one) {
         for (size_t i = 0; i < n; ++i) {
             if (!Traits::eq(text[i], zero) && !Traits::eq(text[i], one))
-                __wasmicc::fail("bitset constructor", "the text has a character that is neither zero nor one");
+                __wasmcc::fail("bitset constructor", "the text has a character that is neither zero nor one");
         }
         const size_t size = n < N ? n : N;
         for (size_t i = 0; i < size; ++i) {
@@ -82,11 +82,11 @@ public:
     explicit bitset(const basic_string<C, Traits, A> &s, typename basic_string<C, Traits, A>::size_type pos = 0,
                     typename basic_string<C, Traits, A>::size_type n = basic_string<C, Traits, A>::npos,
                     C zero = C('0'), C one = C('1')) : words_{} {
-        if (pos > s.size()) __wasmicc::fail_position("bitset constructor", pos, s.size());
+        if (pos > s.size()) __wasmcc::fail_position("bitset constructor", pos, s.size());
         const size_t left = s.size() - pos;
         read<Traits>(s.data() + pos, n < left ? n : left, zero, one);
     }
-    template <typename C, enable_if_t<__wasmicc::is_char_like<C>, int> = 0>
+    template <typename C, enable_if_t<__wasmcc::is_char_like<C>, int> = 0>
     explicit bitset(const C *s,typename basic_string<C>::size_type n = basic_string<C>::npos,
                     C zero = C('0'), C one = C('1')) : words_{} {
         read<char_traits<C>>(s, n == basic_string<C>::npos ? char_traits<C>::length(s) : n, zero, one);
@@ -170,13 +170,13 @@ public:
 
     unsigned long to_ulong() const {
         for (size_t i = sizeof(unsigned long) / sizeof(size_t); i < used; ++i) {
-            if (words_[i] != 0) __wasmicc::fail("bitset to_ulong", "the value does not fit in an unsigned long");
+            if (words_[i] != 0) __wasmcc::fail("bitset to_ulong", "the value does not fit in an unsigned long");
         }
         return static_cast<unsigned long>(low_bits());
     }
     unsigned long long to_ullong() const {
         for (size_t i = sizeof(unsigned long long) / sizeof(size_t); i < used; ++i) {
-            if (words_[i] != 0) __wasmicc::fail("bitset to_ullong", "the value does not fit in an unsigned long long");
+            if (words_[i] != 0) __wasmcc::fail("bitset to_ullong", "the value does not fit in an unsigned long long");
         }
         return low_bits();
     }
@@ -191,7 +191,7 @@ public:
 
     size_t count() const noexcept {
         size_t n = 0;
-        for (size_t i = 0; i < used; ++i) n += __wasmicc::count_bits(words_[i]);
+        for (size_t i = 0; i < used; ++i) n += __wasmcc::count_bits(words_[i]);
         return n;
     }
     constexpr size_t size() const noexcept { return N; }
@@ -252,7 +252,7 @@ basic_istream<C, Traits> &operator>>(basic_istream<C, Traits> &in, bitset<N> &b)
 }
 
 template <size_t N>
-struct hash<bitset<N>> : __wasmicc::hash_types<bitset<N>> {
+struct hash<bitset<N>> : __wasmcc::hash_types<bitset<N>> {
     size_t operator()(const bitset<N> &b) const noexcept {
         size_t h = 0;
         for (const size_t word : b.words_) h ^= word;

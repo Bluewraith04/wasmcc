@@ -2,25 +2,25 @@
 
 #include <string.h>
 
-typedef struct wasmicc_byte_buf {
-    wasmicc_arena *arena;
+typedef struct wasmcc_byte_buf {
+    wasmcc_arena *arena;
     uint8_t *data;
     size_t len;
     size_t cap;
-} wasmicc_byte_buf;
+} wasmcc_byte_buf;
 
-static void buf_init(wasmicc_byte_buf *b, wasmicc_arena *arena, size_t init_cap)
+static void buf_init(wasmcc_byte_buf *b, wasmcc_arena *arena, size_t init_cap)
 {
     b->arena = arena;
     b->len = 0u;
     b->cap = init_cap > 0u ? init_cap : 256u;
-    b->data = (uint8_t *)wasmicc_arena_alloc(arena, b->cap);
+    b->data = (uint8_t *)wasmcc_arena_alloc(arena, b->cap);
     if (b->data == NULL) {
         b->cap = 0u;
     }
 }
 
-static void buf_ensure(wasmicc_byte_buf *b, size_t extra)
+static void buf_ensure(wasmcc_byte_buf *b, size_t extra)
 {
     size_t needed = b->len + extra;
     if (needed <= b->cap) {
@@ -32,7 +32,7 @@ static void buf_ensure(wasmicc_byte_buf *b, size_t extra)
         while (nc < needed) {
             nc *= 2u;
         }
-        nd = (uint8_t *)wasmicc_arena_alloc(b->arena, nc);
+        nd = (uint8_t *)wasmcc_arena_alloc(b->arena, nc);
         if (nd == NULL) {
             return;
         }
@@ -44,7 +44,7 @@ static void buf_ensure(wasmicc_byte_buf *b, size_t extra)
     }
 }
 
-static void buf_u8(wasmicc_byte_buf *b, uint8_t v)
+static void buf_u8(wasmcc_byte_buf *b, uint8_t v)
 {
     buf_ensure(b, 1u);
     if (b->len < b->cap) {
@@ -52,7 +52,7 @@ static void buf_u8(wasmicc_byte_buf *b, uint8_t v)
     }
 }
 
-static void buf_bytes(wasmicc_byte_buf *b, const void *src, size_t len)
+static void buf_bytes(wasmcc_byte_buf *b, const void *src, size_t len)
 {
     if (len == 0u || src == NULL) {
         return;
@@ -64,7 +64,7 @@ static void buf_bytes(wasmicc_byte_buf *b, const void *src, size_t len)
     }
 }
 
-static void buf_uleb128(wasmicc_byte_buf *b, uint32_t v)
+static void buf_uleb128(wasmcc_byte_buf *b, uint32_t v)
 {
     do {
         uint8_t byte = (uint8_t)(v & 0x7fu);
@@ -76,7 +76,7 @@ static void buf_uleb128(wasmicc_byte_buf *b, uint32_t v)
     } while (v != 0u);
 }
 
-static void buf_sleb128_i32(wasmicc_byte_buf *b, int32_t v)
+static void buf_sleb128_i32(wasmcc_byte_buf *b, int32_t v)
 {
     int more = 1;
     while (more) {
@@ -91,7 +91,7 @@ static void buf_sleb128_i32(wasmicc_byte_buf *b, int32_t v)
     }
 }
 
-static void buf_sleb128_i64(wasmicc_byte_buf *b, int64_t v)
+static void buf_sleb128_i64(wasmcc_byte_buf *b, int64_t v)
 {
     int more = 1;
     while (more) {
@@ -106,7 +106,7 @@ static void buf_sleb128_i64(wasmicc_byte_buf *b, int64_t v)
     }
 }
 
-static void buf_str(wasmicc_byte_buf *b, const char *s)
+static void buf_str(wasmcc_byte_buf *b, const char *s)
 {
     uint32_t len = s != NULL ? (uint32_t)strlen(s) : 0u;
     buf_uleb128(b, len);
@@ -115,44 +115,44 @@ static void buf_str(wasmicc_byte_buf *b, const char *s)
     }
 }
 
-static void buf_section(wasmicc_byte_buf *out, uint8_t id, const wasmicc_byte_buf *sec)
+static void buf_section(wasmcc_byte_buf *out, uint8_t id, const wasmcc_byte_buf *sec)
 {
     buf_u8(out, id);
     buf_uleb128(out, (uint32_t)sec->len);
     buf_bytes(out, sec->data, sec->len);
 }
 
-static uint8_t encode_valtype(wasmicc_ir_vtype ty)
+static uint8_t encode_valtype(wasmcc_ir_vtype ty)
 {
     switch (ty) {
-    case WASMICC_IR_I32: return 0x7fu;
-    case WASMICC_IR_I64: return 0x7eu;
-    case WASMICC_IR_F32: return 0x7du;
-    case WASMICC_IR_F64: return 0x7cu;
-    case WASMICC_IR_V128: return 0x7bu;
+    case WASMCC_IR_I32: return 0x7fu;
+    case WASMCC_IR_I64: return 0x7eu;
+    case WASMCC_IR_F32: return 0x7du;
+    case WASMCC_IR_F64: return 0x7cu;
+    case WASMCC_IR_V128: return 0x7bu;
     default:             return 0x40u;
     }
 }
 
-typedef struct wasmicc_sig_entry {
-    const wasmicc_ir_vtype *params;
+typedef struct wasmcc_sig_entry {
+    const wasmcc_ir_vtype *params;
     size_t param_count;
-    wasmicc_ir_vtype ret_type;
-} wasmicc_sig_entry;
+    wasmcc_ir_vtype ret_type;
+} wasmcc_sig_entry;
 
 static uint32_t intern_sig(
-    wasmicc_sig_entry *sigs,
+    wasmcc_sig_entry *sigs,
     size_t *sig_count,
-    const wasmicc_ir_vtype *params,
+    const wasmcc_ir_vtype *params,
     size_t param_count,
-    wasmicc_ir_vtype ret_type
+    wasmcc_ir_vtype ret_type
 )
 {
     size_t i;
     for (i = 0u; i < *sig_count; ++i) {
         if (sigs[i].param_count == param_count && sigs[i].ret_type == ret_type) {
             if (param_count == 0u ||
-                memcmp(sigs[i].params, params, param_count * sizeof(wasmicc_ir_vtype)) == 0) {
+                memcmp(sigs[i].params, params, param_count * sizeof(wasmcc_ir_vtype)) == 0) {
                 return (uint32_t)i;
             }
         }
@@ -163,7 +163,7 @@ static uint32_t intern_sig(
     return (uint32_t)(*sig_count)++;
 }
 
-static void emit_restore_sp(wasmicc_byte_buf *code, uint32_t fp_local, uint32_t aligned_frame)
+static void emit_restore_sp(wasmcc_byte_buf *code, uint32_t fp_local, uint32_t aligned_frame)
 {
     buf_u8(code, 0x20u); /* local.get */
     buf_uleb128(code, fp_local);
@@ -175,131 +175,131 @@ static void emit_restore_sp(wasmicc_byte_buf *code, uint32_t fp_local, uint32_t 
 }
 
 /* The opcode of each operation that is one byte, or a load or store; 0 for the others. */
-static const uint8_t simple_opcodes[WASMICC_OP_STACK_HIGH + 1] = {
-    [WASMICC_OP_LOAD_I8_S]         = 0x2cu,
-    [WASMICC_OP_LOAD_I8_U]         = 0x2du,
-    [WASMICC_OP_LOAD_I16_S]        = 0x2eu,
-    [WASMICC_OP_LOAD_I16_U]        = 0x2fu,
-    [WASMICC_OP_LOAD_I32]          = 0x28u,
-    [WASMICC_OP_LOAD_I64]          = 0x29u,
-    [WASMICC_OP_STORE_I8]          = 0x3au,
-    [WASMICC_OP_STORE_I16]         = 0x3bu,
-    [WASMICC_OP_STORE_I32]         = 0x36u,
-    [WASMICC_OP_STORE_I64]         = 0x37u,
-    [WASMICC_OP_I32_EQZ]           = 0x45u,
-    [WASMICC_OP_I32_EQ]            = 0x46u,
-    [WASMICC_OP_I32_NE]            = 0x47u,
-    [WASMICC_OP_I32_LT_S]          = 0x48u,
-    [WASMICC_OP_I32_LT_U]          = 0x49u,
-    [WASMICC_OP_I32_GT_S]          = 0x4au,
-    [WASMICC_OP_I32_GT_U]          = 0x4bu,
-    [WASMICC_OP_I32_LE_S]          = 0x4cu,
-    [WASMICC_OP_I32_LE_U]          = 0x4du,
-    [WASMICC_OP_I32_GE_S]          = 0x4eu,
-    [WASMICC_OP_I32_GE_U]          = 0x4fu,
-    [WASMICC_OP_I64_EQZ]           = 0x50u,
-    [WASMICC_OP_I64_EQ]            = 0x51u,
-    [WASMICC_OP_I64_NE]            = 0x52u,
-    [WASMICC_OP_I64_LT_S]          = 0x53u,
-    [WASMICC_OP_I64_LT_U]          = 0x54u,
-    [WASMICC_OP_I64_GT_S]          = 0x55u,
-    [WASMICC_OP_I64_GT_U]          = 0x56u,
-    [WASMICC_OP_I64_LE_S]          = 0x57u,
-    [WASMICC_OP_I64_LE_U]          = 0x58u,
-    [WASMICC_OP_I64_GE_S]          = 0x59u,
-    [WASMICC_OP_I64_GE_U]          = 0x5au,
-    [WASMICC_OP_I32_ADD]           = 0x6au,
-    [WASMICC_OP_I32_SUB]           = 0x6bu,
-    [WASMICC_OP_I32_MUL]           = 0x6cu,
-    [WASMICC_OP_I32_DIV_S]         = 0x6du,
-    [WASMICC_OP_I32_DIV_U]         = 0x6eu,
-    [WASMICC_OP_I32_REM_S]         = 0x6fu,
-    [WASMICC_OP_I32_REM_U]         = 0x70u,
-    [WASMICC_OP_I32_AND]           = 0x71u,
-    [WASMICC_OP_I32_OR]            = 0x72u,
-    [WASMICC_OP_I32_XOR]           = 0x73u,
-    [WASMICC_OP_I32_SHL]           = 0x74u,
-    [WASMICC_OP_I32_SHR_S]         = 0x75u,
-    [WASMICC_OP_I32_SHR_U]         = 0x76u,
-    [WASMICC_OP_I64_ADD]           = 0x7cu,
-    [WASMICC_OP_I64_SUB]           = 0x7du,
-    [WASMICC_OP_I64_MUL]           = 0x7eu,
-    [WASMICC_OP_I64_DIV_S]         = 0x7fu,
-    [WASMICC_OP_I64_DIV_U]         = 0x80u,
-    [WASMICC_OP_I64_REM_S]         = 0x81u,
-    [WASMICC_OP_I64_REM_U]         = 0x82u,
-    [WASMICC_OP_I64_AND]           = 0x83u,
-    [WASMICC_OP_I64_OR]            = 0x84u,
-    [WASMICC_OP_I64_XOR]           = 0x85u,
-    [WASMICC_OP_I64_SHL]           = 0x86u,
-    [WASMICC_OP_I64_SHR_S]         = 0x87u,
-    [WASMICC_OP_I64_SHR_U]         = 0x88u,
-    [WASMICC_OP_I32_WRAP_I64]      = 0xa7u,
-    [WASMICC_OP_I64_EXTEND_I32_S]  = 0xacu,
-    [WASMICC_OP_I64_EXTEND_I32_U]  = 0xadu,
-    [WASMICC_OP_I32_EXTEND8_S]     = 0xc0u,
-    [WASMICC_OP_I32_EXTEND16_S]    = 0xc1u,
-    [WASMICC_OP_LOAD_F32]          = 0x2au,
-    [WASMICC_OP_LOAD_F64]          = 0x2bu,
-    [WASMICC_OP_STORE_F32]         = 0x38u,
-    [WASMICC_OP_STORE_F64]         = 0x39u,
-    [WASMICC_OP_F32_EQ]            = 0x5bu,
-    [WASMICC_OP_F32_NE]            = 0x5cu,
-    [WASMICC_OP_F32_LT]            = 0x5du,
-    [WASMICC_OP_F32_GT]            = 0x5eu,
-    [WASMICC_OP_F32_LE]            = 0x5fu,
-    [WASMICC_OP_F32_GE]            = 0x60u,
-    [WASMICC_OP_F64_EQ]            = 0x61u,
-    [WASMICC_OP_F64_NE]            = 0x62u,
-    [WASMICC_OP_F64_LT]            = 0x63u,
-    [WASMICC_OP_F64_GT]            = 0x64u,
-    [WASMICC_OP_F64_LE]            = 0x65u,
-    [WASMICC_OP_F64_GE]            = 0x66u,
-    [WASMICC_OP_F32_NEG]           = 0x8cu,
-    [WASMICC_OP_F32_ADD]           = 0x92u,
-    [WASMICC_OP_F32_SUB]           = 0x93u,
-    [WASMICC_OP_F32_MUL]           = 0x94u,
-    [WASMICC_OP_F32_DIV]           = 0x95u,
-    [WASMICC_OP_F64_NEG]           = 0x9au,
-    [WASMICC_OP_F64_ADD]           = 0xa0u,
-    [WASMICC_OP_F64_SUB]           = 0xa1u,
-    [WASMICC_OP_F64_MUL]           = 0xa2u,
-    [WASMICC_OP_F64_DIV]           = 0xa3u,
-    [WASMICC_OP_F32_ABS]           = 0x8bu,
-    [WASMICC_OP_F32_CEIL]          = 0x8du,
-    [WASMICC_OP_F32_FLOOR]         = 0x8eu,
-    [WASMICC_OP_F32_TRUNC]         = 0x8fu,
-    [WASMICC_OP_F32_NEAREST]       = 0x90u,
-    [WASMICC_OP_F32_SQRT]          = 0x91u,
-    [WASMICC_OP_F32_COPYSIGN]      = 0x98u,
-    [WASMICC_OP_F64_ABS]           = 0x99u,
-    [WASMICC_OP_F64_CEIL]          = 0x9bu,
-    [WASMICC_OP_F64_FLOOR]         = 0x9cu,
-    [WASMICC_OP_F64_TRUNC]         = 0x9du,
-    [WASMICC_OP_F64_NEAREST]       = 0x9eu,
-    [WASMICC_OP_F64_SQRT]          = 0x9fu,
-    [WASMICC_OP_F64_COPYSIGN]      = 0xa6u,
-    [WASMICC_OP_F32_CONVERT_I32_S] = 0xb2u,
-    [WASMICC_OP_F32_CONVERT_I32_U] = 0xb3u,
-    [WASMICC_OP_F32_CONVERT_I64_S] = 0xb4u,
-    [WASMICC_OP_F32_CONVERT_I64_U] = 0xb5u,
-    [WASMICC_OP_F32_DEMOTE_F64]    = 0xb6u,
-    [WASMICC_OP_F64_CONVERT_I32_S] = 0xb7u,
-    [WASMICC_OP_F64_CONVERT_I32_U] = 0xb8u,
-    [WASMICC_OP_F64_CONVERT_I64_S] = 0xb9u,
-    [WASMICC_OP_F64_CONVERT_I64_U] = 0xbau,
-    [WASMICC_OP_F64_PROMOTE_F32]   = 0xbbu,
-    [WASMICC_OP_ELSE]              = 0x05u,
-    [WASMICC_OP_END]               = 0x0bu,
-    [WASMICC_OP_DROP]              = 0x1au,
+static const uint8_t simple_opcodes[WASMCC_OP_STACK_HIGH + 1] = {
+    [WASMCC_OP_LOAD_I8_S]         = 0x2cu,
+    [WASMCC_OP_LOAD_I8_U]         = 0x2du,
+    [WASMCC_OP_LOAD_I16_S]        = 0x2eu,
+    [WASMCC_OP_LOAD_I16_U]        = 0x2fu,
+    [WASMCC_OP_LOAD_I32]          = 0x28u,
+    [WASMCC_OP_LOAD_I64]          = 0x29u,
+    [WASMCC_OP_STORE_I8]          = 0x3au,
+    [WASMCC_OP_STORE_I16]         = 0x3bu,
+    [WASMCC_OP_STORE_I32]         = 0x36u,
+    [WASMCC_OP_STORE_I64]         = 0x37u,
+    [WASMCC_OP_I32_EQZ]           = 0x45u,
+    [WASMCC_OP_I32_EQ]            = 0x46u,
+    [WASMCC_OP_I32_NE]            = 0x47u,
+    [WASMCC_OP_I32_LT_S]          = 0x48u,
+    [WASMCC_OP_I32_LT_U]          = 0x49u,
+    [WASMCC_OP_I32_GT_S]          = 0x4au,
+    [WASMCC_OP_I32_GT_U]          = 0x4bu,
+    [WASMCC_OP_I32_LE_S]          = 0x4cu,
+    [WASMCC_OP_I32_LE_U]          = 0x4du,
+    [WASMCC_OP_I32_GE_S]          = 0x4eu,
+    [WASMCC_OP_I32_GE_U]          = 0x4fu,
+    [WASMCC_OP_I64_EQZ]           = 0x50u,
+    [WASMCC_OP_I64_EQ]            = 0x51u,
+    [WASMCC_OP_I64_NE]            = 0x52u,
+    [WASMCC_OP_I64_LT_S]          = 0x53u,
+    [WASMCC_OP_I64_LT_U]          = 0x54u,
+    [WASMCC_OP_I64_GT_S]          = 0x55u,
+    [WASMCC_OP_I64_GT_U]          = 0x56u,
+    [WASMCC_OP_I64_LE_S]          = 0x57u,
+    [WASMCC_OP_I64_LE_U]          = 0x58u,
+    [WASMCC_OP_I64_GE_S]          = 0x59u,
+    [WASMCC_OP_I64_GE_U]          = 0x5au,
+    [WASMCC_OP_I32_ADD]           = 0x6au,
+    [WASMCC_OP_I32_SUB]           = 0x6bu,
+    [WASMCC_OP_I32_MUL]           = 0x6cu,
+    [WASMCC_OP_I32_DIV_S]         = 0x6du,
+    [WASMCC_OP_I32_DIV_U]         = 0x6eu,
+    [WASMCC_OP_I32_REM_S]         = 0x6fu,
+    [WASMCC_OP_I32_REM_U]         = 0x70u,
+    [WASMCC_OP_I32_AND]           = 0x71u,
+    [WASMCC_OP_I32_OR]            = 0x72u,
+    [WASMCC_OP_I32_XOR]           = 0x73u,
+    [WASMCC_OP_I32_SHL]           = 0x74u,
+    [WASMCC_OP_I32_SHR_S]         = 0x75u,
+    [WASMCC_OP_I32_SHR_U]         = 0x76u,
+    [WASMCC_OP_I64_ADD]           = 0x7cu,
+    [WASMCC_OP_I64_SUB]           = 0x7du,
+    [WASMCC_OP_I64_MUL]           = 0x7eu,
+    [WASMCC_OP_I64_DIV_S]         = 0x7fu,
+    [WASMCC_OP_I64_DIV_U]         = 0x80u,
+    [WASMCC_OP_I64_REM_S]         = 0x81u,
+    [WASMCC_OP_I64_REM_U]         = 0x82u,
+    [WASMCC_OP_I64_AND]           = 0x83u,
+    [WASMCC_OP_I64_OR]            = 0x84u,
+    [WASMCC_OP_I64_XOR]           = 0x85u,
+    [WASMCC_OP_I64_SHL]           = 0x86u,
+    [WASMCC_OP_I64_SHR_S]         = 0x87u,
+    [WASMCC_OP_I64_SHR_U]         = 0x88u,
+    [WASMCC_OP_I32_WRAP_I64]      = 0xa7u,
+    [WASMCC_OP_I64_EXTEND_I32_S]  = 0xacu,
+    [WASMCC_OP_I64_EXTEND_I32_U]  = 0xadu,
+    [WASMCC_OP_I32_EXTEND8_S]     = 0xc0u,
+    [WASMCC_OP_I32_EXTEND16_S]    = 0xc1u,
+    [WASMCC_OP_LOAD_F32]          = 0x2au,
+    [WASMCC_OP_LOAD_F64]          = 0x2bu,
+    [WASMCC_OP_STORE_F32]         = 0x38u,
+    [WASMCC_OP_STORE_F64]         = 0x39u,
+    [WASMCC_OP_F32_EQ]            = 0x5bu,
+    [WASMCC_OP_F32_NE]            = 0x5cu,
+    [WASMCC_OP_F32_LT]            = 0x5du,
+    [WASMCC_OP_F32_GT]            = 0x5eu,
+    [WASMCC_OP_F32_LE]            = 0x5fu,
+    [WASMCC_OP_F32_GE]            = 0x60u,
+    [WASMCC_OP_F64_EQ]            = 0x61u,
+    [WASMCC_OP_F64_NE]            = 0x62u,
+    [WASMCC_OP_F64_LT]            = 0x63u,
+    [WASMCC_OP_F64_GT]            = 0x64u,
+    [WASMCC_OP_F64_LE]            = 0x65u,
+    [WASMCC_OP_F64_GE]            = 0x66u,
+    [WASMCC_OP_F32_NEG]           = 0x8cu,
+    [WASMCC_OP_F32_ADD]           = 0x92u,
+    [WASMCC_OP_F32_SUB]           = 0x93u,
+    [WASMCC_OP_F32_MUL]           = 0x94u,
+    [WASMCC_OP_F32_DIV]           = 0x95u,
+    [WASMCC_OP_F64_NEG]           = 0x9au,
+    [WASMCC_OP_F64_ADD]           = 0xa0u,
+    [WASMCC_OP_F64_SUB]           = 0xa1u,
+    [WASMCC_OP_F64_MUL]           = 0xa2u,
+    [WASMCC_OP_F64_DIV]           = 0xa3u,
+    [WASMCC_OP_F32_ABS]           = 0x8bu,
+    [WASMCC_OP_F32_CEIL]          = 0x8du,
+    [WASMCC_OP_F32_FLOOR]         = 0x8eu,
+    [WASMCC_OP_F32_TRUNC]         = 0x8fu,
+    [WASMCC_OP_F32_NEAREST]       = 0x90u,
+    [WASMCC_OP_F32_SQRT]          = 0x91u,
+    [WASMCC_OP_F32_COPYSIGN]      = 0x98u,
+    [WASMCC_OP_F64_ABS]           = 0x99u,
+    [WASMCC_OP_F64_CEIL]          = 0x9bu,
+    [WASMCC_OP_F64_FLOOR]         = 0x9cu,
+    [WASMCC_OP_F64_TRUNC]         = 0x9du,
+    [WASMCC_OP_F64_NEAREST]       = 0x9eu,
+    [WASMCC_OP_F64_SQRT]          = 0x9fu,
+    [WASMCC_OP_F64_COPYSIGN]      = 0xa6u,
+    [WASMCC_OP_F32_CONVERT_I32_S] = 0xb2u,
+    [WASMCC_OP_F32_CONVERT_I32_U] = 0xb3u,
+    [WASMCC_OP_F32_CONVERT_I64_S] = 0xb4u,
+    [WASMCC_OP_F32_CONVERT_I64_U] = 0xb5u,
+    [WASMCC_OP_F32_DEMOTE_F64]    = 0xb6u,
+    [WASMCC_OP_F64_CONVERT_I32_S] = 0xb7u,
+    [WASMCC_OP_F64_CONVERT_I32_U] = 0xb8u,
+    [WASMCC_OP_F64_CONVERT_I64_S] = 0xb9u,
+    [WASMCC_OP_F64_CONVERT_I64_U] = 0xbau,
+    [WASMCC_OP_F64_PROMOTE_F32]   = 0xbbu,
+    [WASMCC_OP_ELSE]              = 0x05u,
+    [WASMCC_OP_END]               = 0x0bu,
+    [WASMCC_OP_DROP]              = 0x1au,
 };
 
 /* The alignment of the loads and stores from 0x28 to 0x3b, as a power of two. */
 static const uint8_t access_align[20] = { 2, 3, 2, 3, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 2, 3, 2, 3, 0, 1 };
 
 static void emit_func_body(
-    wasmicc_arena *arena,
-    const wasmicc_ir_func *fn,
+    wasmcc_arena *arena,
+    const wasmcc_ir_func *fn,
     const uint32_t *func_idx_map,
     const uint32_t *indirect_type_idx,
     const uint32_t *data_obj_addr,
@@ -308,14 +308,14 @@ static void emit_func_body(
     uint32_t data_end,
     uint32_t heap_base,
     int debug_info,
-    wasmicc_byte_buf *out_body
+    wasmcc_byte_buf *out_body
 )
 {
-    wasmicc_byte_buf code;
+    wasmcc_byte_buf code;
     int has_frame = fn->frame_size > 0u;
     uint32_t aligned_frame = has_frame ? ((fn->frame_size + 15u) & ~15u) : 0u;
     uint32_t fp_local = (uint32_t)(fn->param_count + fn->local_count);
-    int need_ret_local = has_frame && (fn->ret_type != WASMICC_IR_VOID);
+    int need_ret_local = has_frame && (fn->ret_type != WASMCC_IR_VOID);
     uint32_t ret_local = fp_local + 1u;
     size_t total_locals = fn->local_count + (has_frame ? 1u : 0u) + (need_ret_local ? 1u : 0u);
     size_t i;
@@ -363,7 +363,7 @@ static void emit_func_body(
 
     /* Instructions */
     for (i = 0u; i < fn->op_count; ++i) {
-        const wasmicc_ir_op *op = &fn->ops[i];
+        const wasmcc_ir_op *op = &fn->ops[i];
         const uint8_t simple = simple_opcodes[op->kind];
         if (simple != 0u) {
             buf_u8(&code, simple);
@@ -374,27 +374,27 @@ static void emit_func_body(
             continue;
         }
         switch (op->kind) {
-        case WASMICC_OP_CONST_I32:
+        case WASMCC_OP_CONST_I32:
             buf_u8(&code, 0x41u);
             buf_sleb128_i32(&code, op->imm.i32);
             break;
-        case WASMICC_OP_CONST_I64:
+        case WASMCC_OP_CONST_I64:
             buf_u8(&code, 0x42u);
             buf_sleb128_i64(&code, op->imm.i64);
             break;
-        case WASMICC_OP_LOCAL_GET:
+        case WASMCC_OP_LOCAL_GET:
             buf_u8(&code, 0x20u);
             buf_uleb128(&code, op->imm.u32);
             break;
-        case WASMICC_OP_LOCAL_SET:
+        case WASMCC_OP_LOCAL_SET:
             buf_u8(&code, 0x21u);
             buf_uleb128(&code, op->imm.u32);
             break;
-        case WASMICC_OP_LOCAL_TEE:
+        case WASMCC_OP_LOCAL_TEE:
             buf_u8(&code, 0x22u);
             buf_uleb128(&code, op->imm.u32);
             break;
-        case WASMICC_OP_FRAME_ADDR:
+        case WASMCC_OP_FRAME_ADDR:
             buf_u8(&code, 0x20u);
             buf_uleb128(&code, fp_local);
             if (op->imm.u32 != 0u) {
@@ -403,43 +403,43 @@ static void emit_func_body(
                 buf_u8(&code, 0x6au);
             }
             break;
-        case WASMICC_OP_DATA_ADDR:
+        case WASMCC_OP_DATA_ADDR:
             buf_u8(&code, 0x41u);
             buf_sleb128_i32(&code, (int32_t)(data_obj_addr != NULL ? data_obj_addr[op->imm.u32] : op->imm.u32));
             break;
-        case WASMICC_OP_FUNC_ADDR:
+        case WASMCC_OP_FUNC_ADDR:
             buf_u8(&code, 0x41u);
             buf_sleb128_i32(&code, (int32_t)(func_table_slot != NULL ? func_table_slot[op->imm.u32] : 0u));
             break;
-        case WASMICC_OP_MEMORY_SIZE:
+        case WASMCC_OP_MEMORY_SIZE:
             buf_u8(&code, 0x3fu);
             buf_u8(&code, 0x00u);
             break;
-        case WASMICC_OP_MEMORY_GROW:
+        case WASMCC_OP_MEMORY_GROW:
             buf_u8(&code, 0x40u);
             buf_u8(&code, 0x00u);
             break;
-        case WASMICC_OP_STACK_HIGH:
+        case WASMCC_OP_STACK_HIGH:
             buf_u8(&code, 0x41u);
             buf_sleb128_i32(&code, (int32_t)stack_high);
             break;
-        case WASMICC_OP_DATA_END:
+        case WASMCC_OP_DATA_END:
             buf_u8(&code, 0x41u);
             buf_sleb128_i32(&code, (int32_t)data_end);
             break;
-        case WASMICC_OP_HEAP_BASE:
+        case WASMCC_OP_HEAP_BASE:
             buf_u8(&code, 0x41u);
             buf_sleb128_i32(&code, (int32_t)heap_base);
             break;
 
-        case WASMICC_OP_CONST_F32: {
+        case WASMCC_OP_CONST_F32: {
             uint8_t fbytes[4];
             memcpy(fbytes, &op->imm.f32, 4u);
             buf_u8(&code, 0x43u);
             buf_bytes(&code, fbytes, 4u);
             break;
         }
-        case WASMICC_OP_CONST_F64: {
+        case WASMCC_OP_CONST_F64: {
             uint8_t dbytes[8];
             memcpy(dbytes, &op->imm.f64, 8u);
             buf_u8(&code, 0x44u);
@@ -447,36 +447,36 @@ static void emit_func_body(
             break;
         }
 
-        case WASMICC_OP_I32_TRUNC_SAT_F32_S: buf_u8(&code, 0xfcu); buf_uleb128(&code, 0u); break;
-        case WASMICC_OP_I32_TRUNC_SAT_F32_U: buf_u8(&code, 0xfcu); buf_uleb128(&code, 1u); break;
-        case WASMICC_OP_I32_TRUNC_SAT_F64_S: buf_u8(&code, 0xfcu); buf_uleb128(&code, 2u); break;
-        case WASMICC_OP_I32_TRUNC_SAT_F64_U: buf_u8(&code, 0xfcu); buf_uleb128(&code, 3u); break;
-        case WASMICC_OP_I64_TRUNC_SAT_F32_S: buf_u8(&code, 0xfcu); buf_uleb128(&code, 4u); break;
-        case WASMICC_OP_I64_TRUNC_SAT_F32_U: buf_u8(&code, 0xfcu); buf_uleb128(&code, 5u); break;
-        case WASMICC_OP_I64_TRUNC_SAT_F64_S: buf_u8(&code, 0xfcu); buf_uleb128(&code, 6u); break;
-        case WASMICC_OP_I64_TRUNC_SAT_F64_U: buf_u8(&code, 0xfcu); buf_uleb128(&code, 7u); break;
+        case WASMCC_OP_I32_TRUNC_SAT_F32_S: buf_u8(&code, 0xfcu); buf_uleb128(&code, 0u); break;
+        case WASMCC_OP_I32_TRUNC_SAT_F32_U: buf_u8(&code, 0xfcu); buf_uleb128(&code, 1u); break;
+        case WASMCC_OP_I32_TRUNC_SAT_F64_S: buf_u8(&code, 0xfcu); buf_uleb128(&code, 2u); break;
+        case WASMCC_OP_I32_TRUNC_SAT_F64_U: buf_u8(&code, 0xfcu); buf_uleb128(&code, 3u); break;
+        case WASMCC_OP_I64_TRUNC_SAT_F32_S: buf_u8(&code, 0xfcu); buf_uleb128(&code, 4u); break;
+        case WASMCC_OP_I64_TRUNC_SAT_F32_U: buf_u8(&code, 0xfcu); buf_uleb128(&code, 5u); break;
+        case WASMCC_OP_I64_TRUNC_SAT_F64_S: buf_u8(&code, 0xfcu); buf_uleb128(&code, 6u); break;
+        case WASMCC_OP_I64_TRUNC_SAT_F64_U: buf_u8(&code, 0xfcu); buf_uleb128(&code, 7u); break;
 
-        case WASMICC_OP_BLOCK:
+        case WASMCC_OP_BLOCK:
             buf_u8(&code, 0x02u);
             buf_u8(&code, encode_valtype(op->imm.block_type));
             break;
-        case WASMICC_OP_LOOP:
+        case WASMCC_OP_LOOP:
             buf_u8(&code, 0x03u);
             buf_u8(&code, encode_valtype(op->imm.block_type));
             break;
-        case WASMICC_OP_IF:
+        case WASMCC_OP_IF:
             buf_u8(&code, 0x04u);
             buf_u8(&code, encode_valtype(op->imm.block_type));
             break;
-        case WASMICC_OP_BR:
+        case WASMCC_OP_BR:
             buf_u8(&code, 0x0cu);
             buf_uleb128(&code, op->imm.u32);
             break;
-        case WASMICC_OP_BR_IF:
+        case WASMCC_OP_BR_IF:
             buf_u8(&code, 0x0du);
             buf_uleb128(&code, op->imm.u32);
             break;
-        case WASMICC_OP_BR_TABLE: {
+        case WASMCC_OP_BR_TABLE: {
             uint32_t j;
             buf_u8(&code, 0x0eu);
             buf_uleb128(&code, op->imm.br_table.target_count);
@@ -486,7 +486,7 @@ static void emit_func_body(
             buf_uleb128(&code, op->imm.br_table.default_target);
             break;
         }
-        case WASMICC_OP_RETURN:
+        case WASMCC_OP_RETURN:
             if (has_frame) {
                 if (need_ret_local) {
                     buf_u8(&code, 0x21u); /* local.set ret_local */
@@ -500,60 +500,60 @@ static void emit_func_body(
             }
             buf_u8(&code, 0x0fu);
             break;
-        case WASMICC_OP_CALL:
+        case WASMCC_OP_CALL:
             buf_u8(&code, 0x10u);
             buf_uleb128(&code, func_idx_map[op->imm.u32]);
             break;
-        case WASMICC_OP_CALL_INDIRECT:
+        case WASMCC_OP_CALL_INDIRECT:
             buf_u8(&code, 0x11u);
             buf_uleb128(&code, indirect_type_idx[op->imm.u32]);
             buf_u8(&code, 0x00u);
             break;
-        case WASMICC_OP_MEMORY_COPY:
+        case WASMCC_OP_MEMORY_COPY:
             buf_u8(&code, 0xfcu);
             buf_uleb128(&code, 10u);
             buf_u8(&code, 0x00u);
             buf_u8(&code, 0x00u);
             break;
-        case WASMICC_OP_MEMORY_FILL:
+        case WASMCC_OP_MEMORY_FILL:
             buf_u8(&code, 0xfcu);
             buf_uleb128(&code, 11u);
             buf_u8(&code, 0x00u);
             break;
-        case WASMICC_OP_SP_GET:
+        case WASMCC_OP_SP_GET:
             buf_u8(&code, 0x23u);
             buf_u8(&code, 0x00u);
             break;
-        case WASMICC_OP_SP_SET:
+        case WASMCC_OP_SP_SET:
             buf_u8(&code, 0x24u);
             buf_u8(&code, 0x00u);
             break;
-        case WASMICC_OP_UNREACHABLE:
+        case WASMCC_OP_UNREACHABLE:
             buf_u8(&code, 0x00u);
             break;
-        case WASMICC_OP_SIMD_OP:
+        case WASMCC_OP_SIMD_OP:
             buf_u8(&code, 0xfdu);
             buf_uleb128(&code, op->imm.u32);
             break;
-        case WASMICC_OP_SIMD_MEM:
+        case WASMCC_OP_SIMD_MEM:
             buf_u8(&code, 0xfdu);
             buf_uleb128(&code, op->imm.u32 & 0xffffu);
             buf_u8(&code, (uint8_t)((op->imm.u32 >> 16u) & 0xffu));
             buf_u8(&code, 0u);
             break;
-        case WASMICC_OP_SIMD_LANE:
+        case WASMCC_OP_SIMD_LANE:
             buf_u8(&code, 0xfdu);
             buf_uleb128(&code, op->imm.u32 & 0xffffu);
             buf_u8(&code, (uint8_t)((op->imm.u32 >> 16u) & 0xffu));
             break;
-        case WASMICC_OP_SIMD_MEM_LANE:
+        case WASMCC_OP_SIMD_MEM_LANE:
             buf_u8(&code, 0xfdu);
             buf_uleb128(&code, op->imm.u32 & 0xffffu);
             buf_u8(&code, (uint8_t)((op->imm.u32 >> 16u) & 0xfu));
             buf_u8(&code, 0u);
             buf_u8(&code, (uint8_t)((op->imm.u32 >> 20u) & 0xffu));
             break;
-        case WASMICC_OP_SIMD_CONST16:
+        case WASMCC_OP_SIMD_CONST16:
             if (op->imm.simd16 != NULL) {
                 uint32_t sub = (uint32_t)op->imm.simd16[0] | ((uint32_t)op->imm.simd16[1] << 8u);
                 buf_u8(&code, 0xfdu);
@@ -566,10 +566,10 @@ static void emit_func_body(
         }
     }
 
-    if (has_frame && fn->ret_type == WASMICC_IR_VOID) {
+    if (has_frame && fn->ret_type == WASMCC_IR_VOID) {
         emit_restore_sp(&code, fp_local, aligned_frame);
-    } else if (fn->ret_type != WASMICC_IR_VOID &&
-               (fn->op_count == 0u || fn->ops[fn->op_count - 1u].kind != WASMICC_OP_RETURN)) {
+    } else if (fn->ret_type != WASMCC_IR_VOID &&
+               (fn->op_count == 0u || fn->ops[fn->op_count - 1u].kind != WASMCC_OP_RETURN)) {
         buf_u8(&code, 0x00u); /* unreachable on fallthrough after if/else returns */
     }
     buf_u8(&code, 0x0bu); /* end of function */
@@ -578,15 +578,15 @@ static void emit_func_body(
     buf_bytes(out_body, code.data, code.len);
 }
 
-int wasmicc_wasm_emit(
-    wasmicc_arena *arena,
-    const wasmicc_ir_module *mod,
+int wasmcc_wasm_emit(
+    wasmcc_arena *arena,
+    const wasmcc_ir_module *mod,
     uint8_t **out_bytes,
     size_t *out_len
 )
 {
-    wasmicc_byte_buf out;
-    wasmicc_sig_entry *sigs;
+    wasmcc_byte_buf out;
+    wasmcc_sig_entry *sigs;
     size_t sig_count = 0u;
     uint32_t *func_type_idx;
     uint32_t *indirect_type_idx;
@@ -613,10 +613,10 @@ int wasmicc_wasm_emit(
     /* Lay out linear data objects starting at mod->data_base. */
     if (mod->data_obj_count > 0u) {
         size_t total_est = 0u;
-        data_obj_addr = (uint32_t *)wasmicc_arena_calloc(
+        data_obj_addr = (uint32_t *)wasmcc_arena_calloc(
             arena, mod->data_obj_count, sizeof(uint32_t));
         for (i = 0u; i < mod->data_obj_count; ++i) {
-            const wasmicc_ir_data_obj *obj = &mod->data_objs[i];
+            const wasmcc_ir_data_obj *obj = &mod->data_objs[i];
             uint32_t al = obj->align > 1u ? obj->align : 1u;
             if (obj->is_extern) continue;
             total_est = (total_est + al - 1u) & ~(size_t)(al - 1u);
@@ -627,11 +627,11 @@ int wasmicc_wasm_emit(
         }
         if ((uint64_t)mod->data_base + total_est > 0xffff0000u - 16u) return 0;
         if (total_est > 0u) {
-            flat_data = (uint8_t *)wasmicc_arena_calloc(arena, total_est, 1u);
+            flat_data = (uint8_t *)wasmcc_arena_calloc(arena, total_est, 1u);
             if (flat_data == NULL) return 0;
             {
                 for (i = 0u; i < mod->data_obj_count; ++i) {
-                    const wasmicc_ir_data_obj *obj = &mod->data_objs[i];
+                    const wasmcc_ir_data_obj *obj = &mod->data_objs[i];
                     if (obj->is_extern || obj->bytes == NULL || obj->size == 0u) continue;
                     memcpy(flat_data + (data_obj_addr[i] - mod->data_base), obj->bytes, obj->size);
                 }
@@ -649,11 +649,11 @@ int wasmicc_wasm_emit(
         min_pages = 2u;
     }
 
-    /* Collect funcref table entries from mod->table_funcs and WASMICC_OP_FUNC_ADDR. */
-    func_table_slot = (uint32_t *)wasmicc_arena_calloc(
+    /* Collect funcref table entries from mod->table_funcs and WASMCC_OP_FUNC_ADDR. */
+    func_table_slot = (uint32_t *)wasmcc_arena_calloc(
         arena, mod->func_count + 1u, sizeof(uint32_t));
     table_func_cap = mod->table_func_count + 16u;
-    table_funcs = (uint32_t *)wasmicc_arena_alloc(arena, table_func_cap * sizeof(uint32_t));
+    table_funcs = (uint32_t *)wasmcc_arena_alloc(arena, table_func_cap * sizeof(uint32_t));
     for (i = 0u; i < mod->table_func_count; ++i) {
         uint32_t fid = mod->table_funcs[i];
         if (fid < mod->func_count && func_table_slot[fid] == 0u) {
@@ -663,16 +663,16 @@ int wasmicc_wasm_emit(
         }
     }
     for (i = 0u; i < mod->func_count; ++i) {
-        const wasmicc_ir_func *fn = mod->funcs[i];
+        const wasmcc_ir_func *fn = mod->funcs[i];
         size_t opi;
         if (fn->is_import || fn->is_extern) continue;
         for (opi = 0u; opi < fn->op_count; ++opi) {
-            if (fn->ops[opi].kind == WASMICC_OP_FUNC_ADDR) {
+            if (fn->ops[opi].kind == WASMCC_OP_FUNC_ADDR) {
                 uint32_t fid = fn->ops[opi].imm.u32;
                 if (fid < mod->func_count && func_table_slot[fid] == 0u) {
                     if (table_func_count == table_func_cap) {
                         size_t nc = table_func_cap * 2u;
-                        uint32_t *nt = (uint32_t *)wasmicc_arena_alloc(arena, nc * sizeof(uint32_t));
+                        uint32_t *nt = (uint32_t *)wasmcc_arena_alloc(arena, nc * sizeof(uint32_t));
                         if (nt != NULL) {
                             memcpy(nt, table_funcs, table_func_count * sizeof(uint32_t));
                             table_funcs = nt;
@@ -689,16 +689,16 @@ int wasmicc_wasm_emit(
         }
     }
     for (i = 0u; i < mod->data_obj_count; ++i) {
-        const wasmicc_ir_data_obj *obj = &mod->data_objs[i];
+        const wasmcc_ir_data_obj *obj = &mod->data_objs[i];
         size_t rk;
         if (obj->is_extern) continue;
         for (rk = 0u; rk < obj->reloc_count; ++rk) {
-            if (obj->relocs[rk].kind == WASMICC_RELOC_FUNC) {
+            if (obj->relocs[rk].kind == WASMCC_RELOC_FUNC) {
                 uint32_t fid = obj->relocs[rk].target_id;
                 if (fid < mod->func_count && func_table_slot[fid] == 0u) {
                     if (table_func_count == table_func_cap) {
                         size_t nc = table_func_cap * 2u;
-                        uint32_t *nt = (uint32_t *)wasmicc_arena_alloc(arena, nc * sizeof(uint32_t));
+                        uint32_t *nt = (uint32_t *)wasmcc_arena_alloc(arena, nc * sizeof(uint32_t));
                         if (nt != NULL) {
                             memcpy(nt, table_funcs, table_func_count * sizeof(uint32_t));
                             table_funcs = nt;
@@ -718,14 +718,14 @@ int wasmicc_wasm_emit(
     /* Apply linear data relocations now that both data_obj_addr and func_table_slot are known. */
     if (flat_data != NULL && mod->data_obj_count > 0u) {
         for (i = 0u; i < mod->data_obj_count; ++i) {
-            const wasmicc_ir_data_obj *obj = &mod->data_objs[i];
+            const wasmcc_ir_data_obj *obj = &mod->data_objs[i];
             size_t rk;
             if (obj->is_extern) continue;
             for (rk = 0u; rk < obj->reloc_count; ++rk) {
-                const wasmicc_ir_reloc *rel = &obj->relocs[rk];
+                const wasmcc_ir_reloc *rel = &obj->relocs[rk];
                 uint32_t val = 0u;
                 uint32_t pos;
-                if (rel->kind == WASMICC_RELOC_FUNC) {
+                if (rel->kind == WASMCC_RELOC_FUNC) {
                     val = func_table_slot[rel->target_id];
                 } else if (data_obj_addr != NULL && rel->target_id < mod->data_obj_count) {
                     val = data_obj_addr[rel->target_id] + rel->addend;
@@ -743,20 +743,20 @@ int wasmicc_wasm_emit(
     buf_u8(&out, 0x00u); buf_u8(&out, 0x61u); buf_u8(&out, 0x73u); buf_u8(&out, 0x6du);
     buf_u8(&out, 0x01u); buf_u8(&out, 0x00u); buf_u8(&out, 0x00u); buf_u8(&out, 0x00u);
 
-    sigs = (wasmicc_sig_entry *)wasmicc_arena_alloc(
-        arena, (mod->func_count + mod->indirect_sig_count + 1u) * sizeof(wasmicc_sig_entry));
-    func_type_idx = (uint32_t *)wasmicc_arena_alloc(
+    sigs = (wasmcc_sig_entry *)wasmcc_arena_alloc(
+        arena, (mod->func_count + mod->indirect_sig_count + 1u) * sizeof(wasmcc_sig_entry));
+    func_type_idx = (uint32_t *)wasmcc_arena_alloc(
         arena, (mod->func_count + 1u) * sizeof(uint32_t));
-    indirect_type_idx = (uint32_t *)wasmicc_arena_alloc(
+    indirect_type_idx = (uint32_t *)wasmcc_arena_alloc(
         arena, (mod->indirect_sig_count + 1u) * sizeof(uint32_t));
-    func_idx_map = (uint32_t *)wasmicc_arena_alloc(
+    func_idx_map = (uint32_t *)wasmcc_arena_alloc(
         arena, (mod->func_count + 1u) * sizeof(uint32_t));
     if (sigs == NULL || func_type_idx == NULL || indirect_type_idx == NULL || func_idx_map == NULL) {
         return 0;
     }
 
     for (i = 0u; i < mod->func_count; ++i) {
-        const wasmicc_ir_func *fn = mod->funcs[i];
+        const wasmcc_ir_func *fn = mod->funcs[i];
         func_type_idx[i] = intern_sig(
             sigs, &sig_count, fn->param_types, fn->param_count, fn->ret_type);
         if (fn->is_import) {
@@ -769,7 +769,7 @@ int wasmicc_wasm_emit(
         }
     }
     for (i = 0u; i < mod->indirect_sig_count; ++i) {
-        const wasmicc_ir_sig *isig = &mod->indirect_sigs[i];
+        const wasmcc_ir_sig *isig = &mod->indirect_sigs[i];
         indirect_type_idx[i] = intern_sig(
             sigs, &sig_count, isig->params, isig->param_count, isig->ret_type);
     }
@@ -784,7 +784,7 @@ int wasmicc_wasm_emit(
 
     /* 1. Type section */
     if (sig_count > 0u) {
-        wasmicc_byte_buf sec;
+        wasmcc_byte_buf sec;
         buf_init(&sec, arena, 128u);
         buf_uleb128(&sec, (uint32_t)sig_count);
         for (i = 0u; i < sig_count; ++i) {
@@ -794,7 +794,7 @@ int wasmicc_wasm_emit(
             for (p = 0u; p < sigs[i].param_count; ++p) {
                 buf_u8(&sec, encode_valtype(sigs[i].params[p]));
             }
-            if (sigs[i].ret_type == WASMICC_IR_VOID) {
+            if (sigs[i].ret_type == WASMCC_IR_VOID) {
                 buf_uleb128(&sec, 0u);
             } else {
                 buf_uleb128(&sec, 1u);
@@ -806,11 +806,11 @@ int wasmicc_wasm_emit(
 
     /* 2. Import section */
     if (num_imports > 0u) {
-        wasmicc_byte_buf sec;
+        wasmcc_byte_buf sec;
         buf_init(&sec, arena, 128u);
         buf_uleb128(&sec, (uint32_t)num_imports);
         for (i = 0u; i < mod->func_count; ++i) {
-            const wasmicc_ir_func *fn = mod->funcs[i];
+            const wasmcc_ir_func *fn = mod->funcs[i];
             if (!fn->is_import) continue;
             buf_str(&sec, fn->import_module);
             buf_str(&sec, fn->import_name);
@@ -822,7 +822,7 @@ int wasmicc_wasm_emit(
 
     /* 3. Function section */
     if (num_defined > 0u) {
-        wasmicc_byte_buf sec;
+        wasmcc_byte_buf sec;
         buf_init(&sec, arena, 64u);
         buf_uleb128(&sec, (uint32_t)num_defined);
         for (i = 0u; i < mod->func_count; ++i) {
@@ -837,18 +837,18 @@ int wasmicc_wasm_emit(
     int need_table = (table_func_count > 0u);
     {
         for (i = 0u; i < mod->func_count && !need_table; ++i) {
-            const wasmicc_ir_func *fn = mod->funcs[i];
+            const wasmcc_ir_func *fn = mod->funcs[i];
             size_t opi;
             if (fn->is_import || fn->is_extern) continue;
             for (opi = 0u; opi < fn->op_count; ++opi) {
-                if (fn->ops[opi].kind == WASMICC_OP_CALL_INDIRECT) {
+                if (fn->ops[opi].kind == WASMCC_OP_CALL_INDIRECT) {
                     need_table = 1;
                     break;
                 }
             }
         }
         if (need_table) {
-            wasmicc_byte_buf sec;
+            wasmcc_byte_buf sec;
             buf_init(&sec, arena, 16u);
             buf_uleb128(&sec, 1u);
             buf_u8(&sec, 0x70u); /* funcref */
@@ -860,7 +860,7 @@ int wasmicc_wasm_emit(
 
     /* 5. Memory section */
     {
-        wasmicc_byte_buf sec;
+        wasmcc_byte_buf sec;
         buf_init(&sec, arena, 16u);
         buf_uleb128(&sec, 1u);
         buf_u8(&sec, 0x00u);
@@ -870,7 +870,7 @@ int wasmicc_wasm_emit(
 
     /* 6. Global section ($__stack_pointer starts where the data does, mutable i32) */
     {
-        wasmicc_byte_buf sec;
+        wasmcc_byte_buf sec;
         buf_init(&sec, arena, 16u);
         buf_uleb128(&sec, 1u);
         buf_u8(&sec, 0x7fu);
@@ -883,7 +883,7 @@ int wasmicc_wasm_emit(
 
     /* 7. Export section */
     {
-        wasmicc_byte_buf sec;
+        wasmcc_byte_buf sec;
         buf_init(&sec, arena, 128u);
         buf_uleb128(&sec, (uint32_t)(2u + (need_table ? 1u : 0u) + num_exports));
         buf_str(&sec, "memory");
@@ -898,7 +898,7 @@ int wasmicc_wasm_emit(
             buf_uleb128(&sec, 0u);
         }
         for (i = 0u; i < mod->func_count; ++i) {
-            const wasmicc_ir_func *fn = mod->funcs[i];
+            const wasmcc_ir_func *fn = mod->funcs[i];
             if (!fn->is_import && fn->export_name != NULL) {
                 buf_str(&sec, fn->export_name);
                 buf_u8(&sec, 0x00u);
@@ -910,7 +910,7 @@ int wasmicc_wasm_emit(
 
     /* 9. Element section */
     if (table_func_count > 0u) {
-        wasmicc_byte_buf sec;
+        wasmcc_byte_buf sec;
         buf_init(&sec, arena, 64u);
         buf_uleb128(&sec, 1u);
         buf_u8(&sec, 0x00u); /* table 0 active */
@@ -926,7 +926,7 @@ int wasmicc_wasm_emit(
 
     /* 10. Code section */
     if (num_defined > 0u) {
-        wasmicc_byte_buf sec;
+        wasmcc_byte_buf sec;
         buf_init(&sec, arena, 512u);
         buf_uleb128(&sec, (uint32_t)num_defined);
         for (i = 0u; i < mod->func_count; ++i) {
@@ -941,7 +941,7 @@ int wasmicc_wasm_emit(
 
     /* 11. Data section */
     if (flat_data_len > 0u && flat_data != NULL) {
-        wasmicc_byte_buf sec;
+        wasmcc_byte_buf sec;
         buf_init(&sec, arena, flat_data_len + 32u);
         buf_uleb128(&sec, 1u);
         buf_u8(&sec, 0x00u);
@@ -957,8 +957,8 @@ int wasmicc_wasm_emit(
     if (mod->debug_info) {
         /* Standard Wasm "name" section (subsection 1: function names) */
         {
-            wasmicc_byte_buf sec;
-            wasmicc_byte_buf sub;
+            wasmcc_byte_buf sec;
+            wasmcc_byte_buf sub;
             size_t named_cnt = 0u;
             buf_init(&sec, arena, 256u);
             buf_init(&sub, arena, 256u);
@@ -969,14 +969,14 @@ int wasmicc_wasm_emit(
             }
             buf_uleb128(&sub, (uint32_t)named_cnt);
             for (i = 0u; i < mod->func_count; ++i) {
-                const wasmicc_ir_func *fn = mod->funcs[i];
+                const wasmcc_ir_func *fn = mod->funcs[i];
                 if (fn->is_import && fn->name != NULL && fn->name[0] != '\0') {
                     buf_uleb128(&sub, func_idx_map[i]);
                     buf_str(&sub, fn->name);
                 }
             }
             for (i = 0u; i < mod->func_count; ++i) {
-                const wasmicc_ir_func *fn = mod->funcs[i];
+                const wasmcc_ir_func *fn = mod->funcs[i];
                 if (!fn->is_import && fn->name != NULL && fn->name[0] != '\0') {
                     buf_uleb128(&sub, func_idx_map[i]);
                     buf_str(&sub, fn->name);
@@ -989,24 +989,24 @@ int wasmicc_wasm_emit(
             buf_section(&out, 0u, &sec);
         }
 
-        /* Extensible "wasmicc.debug" section (globals + stack frames/vars) */
+        /* Extensible "wasmcc.debug" section (globals + stack frames/vars) */
         {
-            wasmicc_byte_buf sec;
+            wasmcc_byte_buf sec;
             uint32_t gcount = 0u;
             buf_init(&sec, arena, 256u);
-            buf_str(&sec, "wasmicc.debug");
+            buf_str(&sec, "wasmcc.debug");
             buf_u8(&sec, 'W'); buf_u8(&sec, 'D'); buf_u8(&sec, 'B'); buf_u8(&sec, 'G');
             buf_u8(&sec, 1u); buf_u8(&sec, 0u); buf_u8(&sec, 0u); buf_u8(&sec, 0u); /* version 1 */
 
             for (i = 0u; i < mod->data_obj_count; ++i) {
-                const wasmicc_ir_data_obj *obj = &mod->data_objs[i];
+                const wasmcc_ir_data_obj *obj = &mod->data_objs[i];
                 if (!obj->is_extern && obj->name != NULL && obj->name[0] != '\0') {
                     gcount++;
                 }
             }
             buf_uleb128(&sec, gcount);
             for (i = 0u; i < mod->data_obj_count; ++i) {
-                const wasmicc_ir_data_obj *obj = &mod->data_objs[i];
+                const wasmcc_ir_data_obj *obj = &mod->data_objs[i];
                 if (!obj->is_extern && obj->name != NULL && obj->name[0] != '\0') {
                     buf_str(&sec, obj->name);
                     buf_uleb128(&sec, data_obj_addr != NULL ? data_obj_addr[i] : 0u);
@@ -1017,7 +1017,7 @@ int wasmicc_wasm_emit(
 
             buf_uleb128(&sec, (uint32_t)num_defined);
             for (i = 0u; i < mod->func_count; ++i) {
-                const wasmicc_ir_func *fn = mod->funcs[i];
+                const wasmcc_ir_func *fn = mod->funcs[i];
                 size_t fv;
                 if (fn->is_import) continue;
                 buf_uleb128(&sec, func_idx_map[i]);
@@ -1025,7 +1025,7 @@ int wasmicc_wasm_emit(
                 buf_uleb128(&sec, fn->frame_size);
                 buf_uleb128(&sec, (uint32_t)fn->frame_var_count);
                 for (fv = 0u; fv < fn->frame_var_count; ++fv) {
-                    const wasmicc_ir_frame_var *v = &fn->frame_vars[fv];
+                    const wasmcc_ir_frame_var *v = &fn->frame_vars[fv];
                     buf_str(&sec, v->name != NULL ? v->name : "");
                     buf_uleb128(&sec, v->offset);
                     buf_uleb128(&sec, v->size);

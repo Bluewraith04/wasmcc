@@ -1,5 +1,5 @@
-#ifndef _WASMICC_TIME_H
-#define _WASMICC_TIME_H
+#ifndef _WASMCC_TIME_H
+#define _WASMCC_TIME_H
 
 #include <stddef.h>
 
@@ -45,4 +45,4 @@ size_t strftime(char *s, size_t maxsize, const char *format, const struct tm *ti
 #ifdef __cplusplus
 #include <ctime>
 #endif
-#endif /* _WASMICC_TIME_H */
+#endif /* _WASMCC_TIME_H */

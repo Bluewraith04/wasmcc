@@ -1,8 +1,8 @@
-#ifndef WASMICC_CPP_STRING_VIEW
-#define WASMICC_CPP_STRING_VIEW
-#include <__wasmicc_char_traits>
-#include <__wasmicc_fail>
-#include <__wasmicc_hash>
+#ifndef WASMCC_CPP_STRING_VIEW
+#define WASMCC_CPP_STRING_VIEW
+#include <__wasmcc_char_traits>
+#include <__wasmcc_fail>
+#include <__wasmcc_hash>
 #include <cstddef>
 #include <iterator>
 #include <type_traits>
@@ -12,7 +12,7 @@ template <typename C, typename Traits = char_traits<C>>
 class basic_string_view {
     /* The characters from pos on, at most n, for the named function. */
     constexpr basic_string_view part(const char *function, size_t pos, size_t n) const {
-        if (pos > size_) __wasmicc::fail_position(function, pos, size_);
+        if (pos > size_) __wasmcc::fail_position(function, pos, size_);
         return basic_string_view(data_ + pos, n < size_ - pos ? n : size_ - pos);
     }
     const C *data_;
@@ -56,7 +56,7 @@ public:
 
     constexpr const C &operator[](size_type i) const { return data_[i]; }
     constexpr const C &at(size_type i) const {
-        if (i >= size_) __wasmicc::fail_range("string_view at: index", i, size_);
+        if (i >= size_) __wasmcc::fail_range("string_view at: index", i, size_);
         return data_[i];
     }
     constexpr const C &front() const { return data_[0]; }
@@ -72,7 +72,7 @@ public:
     }
 
     size_type copy(C *to, size_type n, size_type pos = 0) const {
-        if (pos > size_) __wasmicc::fail_position("string_view copy", pos, size_);
+        if (pos > size_) __wasmcc::fail_position("string_view copy", pos, size_);
         if (n > size_ - pos) n = size_ - pos;
         Traits::copy(to, data_ + pos, n);
         return n;
@@ -195,7 +195,7 @@ using u16string_view = basic_string_view<char16_t>;
 using u32string_view = basic_string_view<char32_t>;
 }
 
-namespace __wasmicc {
+namespace __wasmcc {
 /* T itself, but not used to work out template arguments. */
 template <typename T>
 struct same_type { using type = T; };
@@ -218,48 +218,48 @@ constexpr bool operator==(basic_string_view<C, T> a, basic_string_view<C, T> b) 
     return a.size() == b.size() && a.compare(b) == 0;
 }
 template <typename C, typename T, int = 1>
-constexpr bool operator==(basic_string_view<C, T> a, __wasmicc::other_view<C, T> b) noexcept {
+constexpr bool operator==(basic_string_view<C, T> a, __wasmcc::other_view<C, T> b) noexcept {
     return a.size() == b.size() && a.compare(b) == 0;
 }
 template <typename C, typename T, int = 2>
-constexpr bool operator==(__wasmicc::other_view<C, T> a, basic_string_view<C, T> b) noexcept {
+constexpr bool operator==(__wasmcc::other_view<C, T> a, basic_string_view<C, T> b) noexcept {
     return a.size() == b.size() && a.compare(b) == 0;
 }
 template <typename C, typename T>
 constexpr bool operator!=(basic_string_view<C, T> a, basic_string_view<C, T> b) noexcept { return !(a == b); }
 template <typename C, typename T, int = 1>
-constexpr bool operator!=(basic_string_view<C, T> a, __wasmicc::other_view<C, T> b) noexcept { return !(a == b); }
+constexpr bool operator!=(basic_string_view<C, T> a, __wasmcc::other_view<C, T> b) noexcept { return !(a == b); }
 template <typename C, typename T, int = 2>
-constexpr bool operator!=(__wasmicc::other_view<C, T> a, basic_string_view<C, T> b) noexcept { return !(a == b); }
+constexpr bool operator!=(__wasmcc::other_view<C, T> a, basic_string_view<C, T> b) noexcept { return !(a == b); }
 template <typename C, typename T>
 constexpr bool operator<(basic_string_view<C, T> a, basic_string_view<C, T> b) noexcept { return a.compare(b) < 0; }
 template <typename C, typename T, int = 1>
-constexpr bool operator<(basic_string_view<C, T> a, __wasmicc::other_view<C, T> b) noexcept { return a.compare(b) < 0; }
+constexpr bool operator<(basic_string_view<C, T> a, __wasmcc::other_view<C, T> b) noexcept { return a.compare(b) < 0; }
 template <typename C, typename T, int = 2>
-constexpr bool operator<(__wasmicc::other_view<C, T> a, basic_string_view<C, T> b) noexcept { return a.compare(b) < 0; }
+constexpr bool operator<(__wasmcc::other_view<C, T> a, basic_string_view<C, T> b) noexcept { return a.compare(b) < 0; }
 template <typename C, typename T>
 constexpr bool operator>(basic_string_view<C, T> a, basic_string_view<C, T> b) noexcept { return a.compare(b) > 0; }
 template <typename C, typename T, int = 1>
-constexpr bool operator>(basic_string_view<C, T> a, __wasmicc::other_view<C, T> b) noexcept { return a.compare(b) > 0; }
+constexpr bool operator>(basic_string_view<C, T> a, __wasmcc::other_view<C, T> b) noexcept { return a.compare(b) > 0; }
 template <typename C, typename T, int = 2>
-constexpr bool operator>(__wasmicc::other_view<C, T> a, basic_string_view<C, T> b) noexcept { return a.compare(b) > 0; }
+constexpr bool operator>(__wasmcc::other_view<C, T> a, basic_string_view<C, T> b) noexcept { return a.compare(b) > 0; }
 template <typename C, typename T>
 constexpr bool operator<=(basic_string_view<C, T> a, basic_string_view<C, T> b) noexcept { return a.compare(b) <= 0; }
 template <typename C, typename T, int = 1>
-constexpr bool operator<=(basic_string_view<C, T> a, __wasmicc::other_view<C, T> b) noexcept { return a.compare(b) <= 0; }
+constexpr bool operator<=(basic_string_view<C, T> a, __wasmcc::other_view<C, T> b) noexcept { return a.compare(b) <= 0; }
 template <typename C, typename T, int = 2>
-constexpr bool operator<=(__wasmicc::other_view<C, T> a, basic_string_view<C, T> b) noexcept { return a.compare(b) <= 0; }
+constexpr bool operator<=(__wasmcc::other_view<C, T> a, basic_string_view<C, T> b) noexcept { return a.compare(b) <= 0; }
 template <typename C, typename T>
 constexpr bool operator>=(basic_string_view<C, T> a, basic_string_view<C, T> b) noexcept { return a.compare(b) >= 0; }
 template <typename C, typename T, int = 1>
-constexpr bool operator>=(basic_string_view<C, T> a, __wasmicc::other_view<C, T> b) noexcept { return a.compare(b) >= 0; }
+constexpr bool operator>=(basic_string_view<C, T> a, __wasmcc::other_view<C, T> b) noexcept { return a.compare(b) >= 0; }
 template <typename C, typename T, int = 2>
-constexpr bool operator>=(__wasmicc::other_view<C, T> a, basic_string_view<C, T> b) noexcept { return a.compare(b) >= 0; }
+constexpr bool operator>=(__wasmcc::other_view<C, T> a, basic_string_view<C, T> b) noexcept { return a.compare(b) >= 0; }
 
-template <> struct hash<string_view> : __wasmicc::text_hash<string_view> {};
-template <> struct hash<wstring_view> : __wasmicc::text_hash<wstring_view> {};
-template <> struct hash<u16string_view> : __wasmicc::text_hash<u16string_view> {};
-template <> struct hash<u32string_view> : __wasmicc::text_hash<u32string_view> {};
+template <> struct hash<string_view> : __wasmcc::text_hash<string_view> {};
+template <> struct hash<wstring_view> : __wasmcc::text_hash<wstring_view> {};
+template <> struct hash<u16string_view> : __wasmcc::text_hash<u16string_view> {};
+template <> struct hash<u32string_view> : __wasmcc::text_hash<u32string_view> {};
 
 inline namespace literals {
 inline namespace string_view_literals {

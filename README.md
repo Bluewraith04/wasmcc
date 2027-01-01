@@ -1,13 +1,13 @@
-# wasmicc
+# wasmcc
 
-wasmicc is a C and C++ compiler that turns source code into WebAssembly. It is small enough to run
+wasmcc is a C and C++ compiler that turns source code into WebAssembly. It is small enough to run
 inside a web page, so programs can be compiled and run in a browser tab with nothing installed
 and no server involved. The same compiler also runs as a normal command-line program.
 
 There are two builds:
 
-- `wasmicc` compiles C (C99, C11 and C17, and some of C23).
-- `wasmicc++` also compiles C++17, with its standard library. Exceptions, RTTI, multiple and
+- `wasmcc` compiles C (C99, C11 and C17, and some of C23).
+- `wasmcc++` also compiles C++17, with its standard library. Exceptions, RTTI, multiple and
   virtual inheritance, and C++20 are not supported.
 
 ## What it does
@@ -45,14 +45,14 @@ node scripts/build_packs.mjs
 Then compile and run a program:
 
 ```sh
-build/windows/x64/release/wasmicc hello.c -o hello.wasm
-node platform/host_abi/wasmicc_run.mjs hello.wasm
+build/windows/x64/release/wasmcc hello.c -o hello.wasm
+node platform/host_abi/wasmcc_run.mjs hello.wasm
 ```
 
 (The output folder is `build/<platform>/<arch>/release`.)
 
 To try the docs site and the in-browser playground: `node scripts/serve_site.mjs --build`,
-then open `http://127.0.0.1:8080/wasmicc/`.
+then open `http://127.0.0.1:8080/wasmcc/`.
 
 ## Tests
 

@@ -1,5 +1,5 @@
-#ifndef WASMICC_CPP_CHAR_TRAITS
-#define WASMICC_CPP_CHAR_TRAITS
+#ifndef WASMCC_CPP_CHAR_TRAITS
+#define WASMCC_CPP_CHAR_TRAITS
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -35,7 +35,7 @@ using u16streampos = streampos;
 using u32streampos = streampos;
 }
 
-namespace __wasmicc {
+namespace __wasmcc {
 /* What char_traits offers for characters of type C, which are compared as type Order. */
 template <typename C, typename Order, typename Int, Int End>
 struct character_operations {
@@ -95,12 +95,12 @@ namespace std {
 template <typename C>
 struct char_traits;
 template <>
-struct char_traits<char> : __wasmicc::character_operations<char, unsigned char, int, -1> {};
+struct char_traits<char> : __wasmcc::character_operations<char, unsigned char, int, -1> {};
 template <>
-struct char_traits<wchar_t> : __wasmicc::character_operations<wchar_t, wchar_t, wint_t, static_cast<wint_t>(-1)> {};
+struct char_traits<wchar_t> : __wasmcc::character_operations<wchar_t, wchar_t, wint_t, static_cast<wint_t>(-1)> {};
 template <>
-struct char_traits<char16_t> : __wasmicc::character_operations<char16_t, char16_t, uint_least16_t, 0xFFFF> {};
+struct char_traits<char16_t> : __wasmcc::character_operations<char16_t, char16_t, uint_least16_t, 0xFFFF> {};
 template <>
-struct char_traits<char32_t> : __wasmicc::character_operations<char32_t, char32_t, uint_least32_t, 0xFFFFFFFF> {};
+struct char_traits<char32_t> : __wasmcc::character_operations<char32_t, char32_t, uint_least32_t, 0xFFFFFFFF> {};
 }
 #endif

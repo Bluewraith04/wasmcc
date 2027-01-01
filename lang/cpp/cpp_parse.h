@@ -1,5 +1,5 @@
-#ifndef WASMICC_CPP_PARSE_H
-#define WASMICC_CPP_PARSE_H
+#ifndef WASMCC_CPP_PARSE_H
+#define WASMCC_CPP_PARSE_H
 
 #include "cpp_tree.h"
 #include "pp/token.h"
@@ -9,14 +9,14 @@
 
 #include <stddef.h>
 
-int wasmicc_cx_parse(
-    wasmicc_arena *arena,
-    const wasmicc_source_mgr *src,
-    wasmicc_diag_list *diags,
-    wasmicc_tok *toks,
+int wasmcc_cx_parse(
+    wasmcc_arena *arena,
+    const wasmcc_source_mgr *src,
+    wasmcc_diag_list *diags,
+    wasmcc_tok *toks,
     size_t tok_count,
     int debug_info,
-    wasmicc_cx_tu *out_tu
+    wasmcc_cx_tu *out_tu
 );
 
-#endif /* WASMICC_CPP_PARSE_H */
+#endif /* WASMCC_CPP_PARSE_H */

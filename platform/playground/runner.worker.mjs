@@ -9,7 +9,7 @@
 // Messages out: stdout, stderr, stdin-wait (the program is waiting for a line), resize { w, h },
 //               frames (a frame loop started), audio { call, args } (a call for the page's sound player),
 //               exit { status, stopped?, ms, memory?, sp?, stackSize?, debug? }, trap { message, calls, ms, memory?, sp?, debug?, stack? }
-import { wasmiccCreateHost, runMain, startFrameLoop, trapCalls, trapFrames } from "../wasmicc/wasmicc_host.mjs";
+import { wasmccCreateHost, runMain, startFrameLoop, trapCalls, trapFrames } from "../wasmcc/wasmcc_host.mjs";
 import { readDebugInfo } from "./debuginfo.mjs";
 
 const OUTPUT_LIMIT = 1 << 20; // stop forwarding output after 1 MiB so the page stays responsive
@@ -43,11 +43,11 @@ async function run({ wasm, stdinUrl, runId, wantMemory, canvas }) {
         mod = await WebAssembly.compile(wasm);
         const imports = new Set(WebAssembly.Module.imports(mod).map((i) => i.module));
 
-        // wasmicc: the host provides the imports a program uses: stdout, stdin, clocks, storage,
+        // wasmcc: the host provides the imports a program uses: stdout, stdin, clocks, storage,
         // the 2D canvas of wasm_gfx.h, sound (played by the page) and input.
-        host = wasmiccCreateHost({
+        host = wasmccCreateHost({
             stdin: interactiveStdin(stdinUrl, runId),
-            canvas: imports.has("wasmicc_gfx") ? canvas : null,
+            canvas: imports.has("wasmcc_gfx") ? canvas : null,
             audio: {
                 open: (...args) => self.postMessage({ type: "audio", call: "open", args }),
                 submit: (samples) => self.postMessage({ type: "audio", call: "submit", args: [samples] }, [samples.buffer]),
@@ -60,29 +60,29 @@ async function run({ wasm, stdinUrl, runId, wantMemory, canvas }) {
         const importObject = host.importObject;
         const getMemory = () => instance?.exports.memory;
         const getTable = () => instance?.exports.__indirect_function_table;
-        // wasmicc: the GPU libraries have their own hosts, loaded only when a program needs them.
-        if (imports.has("wasmicc_gpu")) {
-            const { wasmiccCreateGpuHost } = await import("../wasmicc/wasmicc_gpu.mjs");
-            gpu = wasmiccCreateGpuHost({ canvas, getMemory, getTable, onStderr: forward("stderr") });
+        // wasmcc: the GPU libraries have their own hosts, loaded only when a program needs them.
+        if (imports.has("wasmcc_gpu")) {
+            const { wasmccCreateGpuHost } = await import("../wasmcc/wasmcc_gpu.mjs");
+            gpu = wasmccCreateGpuHost({ canvas, getMemory, getTable, onStderr: forward("stderr") });
             await gpu.init();
-            importObject.wasmicc_gpu = gpu.imports;
+            importObject.wasmcc_gpu = gpu.imports;
         }
-        if (imports.has("wasmicc_webgpu")) {
-            const { wasmiccCreateWebGpuHost } = await import("../wasmicc/wasmicc_webgpu.mjs");
+        if (imports.has("wasmcc_webgpu")) {
+            const { wasmccCreateWebGpuHost } = await import("../wasmcc/wasmcc_webgpu.mjs");
             // There is no document in a worker; every selector names the one canvas.
-            const wgpu = wasmiccCreateWebGpuHost({ canvas, resolveCanvas: () => canvas, getMemory, getTable });
-            importObject.wasmicc_webgpu = wgpu.imports;
+            const wgpu = wasmccCreateWebGpuHost({ canvas, resolveCanvas: () => canvas, getMemory, getTable });
+            importObject.wasmcc_webgpu = wgpu.imports;
         }
 
         instance = await WebAssembly.instantiate(mod, importObject);
         host.bindMemory(instance.exports.memory);
         if (instance.exports.__stack_pointer) stackSize = instance.exports.__stack_pointer.value >>> 0;
-        // wasmicc: runMain calls main, runs atexit handlers and flushes stdout; exit() inside
+        // wasmcc: runMain calls main, runs atexit handlers and flushes stdout; exit() inside
         // the program ends it with that status. With frames, startFrameLoop does the ending.
         const status = runMain(instance, host);
         const ms = performance.now() - t0;
 
-        // wasmicc: a program that called sys_on_frame(fn) keeps running after main returns;
+        // wasmcc: a program that called sys_on_frame(fn) keeps running after main returns;
         // startFrameLoop calls fn once per animation frame until it stops.
         if (host.getFrameCallbackIndex() <= 0) {
             self.postMessage({ type: "exit", status, ms, ...memoryNow() });
@@ -103,7 +103,7 @@ async function run({ wasm, stdinUrl, runId, wantMemory, canvas }) {
 }
 
 /**
- * stdin for wasmiccCreateHost: blocks until the user types a line in the terminal. The worker cannot
+ * stdin for wasmccCreateHost: blocks until the user types a line in the terminal. The worker cannot
  * receive messages while the program runs, so it makes a synchronous request that the service worker
  * (sw.js) holds open until the page sends it the line. Returns null (end of input) on Ctrl+D, or when
  * there is no service worker to ask.

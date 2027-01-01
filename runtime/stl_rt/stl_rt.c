@@ -11,18 +11,18 @@ static new_handler current_handler;
 static int null_on_failure; /* set while a nothrow form calls the plain form */
 
 #ifdef __wasm__
-#ifdef __WASMICC__
-#include <wasmicc.h>
-WASMICC_IMPORT("env", "wasmicc_write_fd")
+#ifdef __WASMCC__
+#include <wasmcc.h>
+WASMCC_IMPORT("env", "wasmcc_write_fd")
 #else
-__attribute__((import_module("env"), import_name("wasmicc_write_fd")))
+__attribute__((import_module("env"), import_name("wasmcc_write_fd")))
 #endif
-int32_t wasmicc_write_fd(int32_t fd, const uint8_t *buf, uint32_t len);
+int32_t wasmcc_write_fd(int32_t fd, const uint8_t *buf, uint32_t len);
 
 static void out_of_memory(void)
 {
     static const char msg[] = "operator new: out of memory\n";
-    (void)wasmicc_write_fd(2, (const uint8_t *)msg, (uint32_t)(sizeof(msg) - 1u));
+    (void)wasmcc_write_fd(2, (const uint8_t *)msg, (uint32_t)(sizeof(msg) - 1u));
     __builtin_trap();
 }
 #else
@@ -48,7 +48,7 @@ static void run_exit_list(void)
 }
 
 /* The atexit of C++ programs, which also destroys their static objects: the last one first, with no limit. */
-int __wasmicc_atexit(exit_function fn)
+int __wasmcc_atexit(exit_function fn)
 {
     if (fn == NULL) return -1;
     if (exit_count == exit_capacity) {

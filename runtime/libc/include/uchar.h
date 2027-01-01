@@ -1,5 +1,5 @@
-#ifndef _WASMICC_UCHAR_H
-#define _WASMICC_UCHAR_H
+#ifndef _WASMCC_UCHAR_H
+#define _WASMCC_UCHAR_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -13,8 +13,8 @@ typedef uint_least16_t char16_t;
 typedef uint_least32_t char32_t;
 #endif
 
-#ifndef _WASMICC_MBSTATE_DEFINED
-#define _WASMICC_MBSTATE_DEFINED
+#ifndef _WASMCC_MBSTATE_DEFINED
+#define _WASMCC_MBSTATE_DEFINED
 typedef struct {
     unsigned int __state;
     unsigned int __partial;
@@ -30,4 +30,4 @@ size_t c32rtomb(char *s, char32_t c32, mbstate_t *ps);
 #ifdef __cplusplus
 }
 #endif
-#endif /* _WASMICC_UCHAR_H */
+#endif /* _WASMCC_UCHAR_H */

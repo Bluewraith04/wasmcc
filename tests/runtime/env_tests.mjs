@@ -4,11 +4,11 @@ import zlib from "node:zlib";
 import { spawnSync } from "node:child_process";
 import {
     createJsMemoryHelpers,
-    wasmiccCreateHost,
+    wasmccCreateHost,
     validateModuleImports,
-} from "../../platform/host_abi/wasmicc_host.mjs";
+} from "../../platform/host_abi/wasmcc_host.mjs";
 
-export async function runEnvTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
+export async function runEnvTests({ WASMCC, OUT_DIR, FEATURES, fail }) {
     const ROOT = process.cwd();
     const envDir = path.join(ROOT, "runtime", "env");
     const coreInc = path.join(ROOT, "core", "headers");
@@ -44,16 +44,16 @@ export async function runEnvTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
     const incW = path.join(outDir, "unused_inc.wasm");
     fs.writeFileSync(
         baseC,
-        "#include <wasmicc.h>\nWASMICC_EXPORT(\"add\") int add(int a, int b) { return a + b; }\n",
+        "#include <wasmcc.h>\nWASMCC_EXPORT(\"add\") int add(int a, int b) { return a + b; }\n",
         "utf8"
     );
     fs.writeFileSync(
         incC,
-        "#include <wasmicc.h>\n#include <wasm_mem.h>\n#include <wasm_gfx.h>\n#include <wasm_input.h>\n#include <wasm_audio.h>\n#include <wasm_sys.h>\n#include <wasm_js.h>\nWASMICC_EXPORT(\"add\") int add(int a, int b) { return a + b; }\n",
+        "#include <wasmcc.h>\n#include <wasm_mem.h>\n#include <wasm_gfx.h>\n#include <wasm_input.h>\n#include <wasm_audio.h>\n#include <wasm_sys.h>\n#include <wasm_js.h>\nWASMCC_EXPORT(\"add\") int add(int a, int b) { return a + b; }\n",
         "utf8"
     );
-    const rb = spawnSync(WASMICC, ["-I", coreInc, baseC, "-o", baseW], { encoding: "utf8" });
-    const ri = spawnSync(WASMICC, ["-I", coreInc, "-I", envDir, incC, "-o", incW], { encoding: "utf8" });
+    const rb = spawnSync(WASMCC, ["-I", coreInc, baseC, "-o", baseW], { encoding: "utf8" });
+    const ri = spawnSync(WASMCC, ["-I", coreInc, "-I", envDir, incC, "-o", incW], { encoding: "utf8" });
     if (rb.status !== 0 || ri.status !== 0) {
         fail(`LIB-ENV-09 compile failed:\n${rb.stderr}\n${ri.stderr}`);
     } else {
@@ -68,20 +68,20 @@ export async function runEnvTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
         }
     }
 
-    // 3. LIB-UC6: env headers work identically on wasmicc and zig cc --target=wasm32-freestanding
+    // 3. LIB-UC6: env headers work identically on wasmcc and zig cc --target=wasm32-freestanding
     const appC = path.join(outDir, "env_app.c");
-    const appW = path.join(outDir, "env_app_wasmicc.wasm");
+    const appW = path.join(outDir, "env_app_wasmcc.wasm");
     const appZ = path.join(outDir, "env_app_zig.wasm");
     fs.writeFileSync(
         appC,
-        `#include <wasmicc.h>
+        `#include <wasmcc.h>
 #include <wasm_mem.h>
 #include <wasm_gfx.h>
 #include <wasm_input.h>
 #include <wasm_audio.h>
 #include <wasm_sys.h>
 
-WASMICC_EXPORT("run")
+WASMCC_EXPORT("run")
 int run(void) {
     if (wasm_mem_pages() == 0u) return 1;
     if (wasm_mem_heap_base() == 0u) return 2;
@@ -98,7 +98,7 @@ int run(void) {
 `,
         "utf8"
     );
-    const rw = spawnSync(WASMICC, ["-I", coreInc, "-I", envDir, appC, "-o", appW], { encoding: "utf8" });
+    const rw = spawnSync(WASMCC, ["-I", coreInc, "-I", envDir, appC, "-o", appW], { encoding: "utf8" });
     const rz = spawnSync(
         "zig",
         [
@@ -110,9 +110,9 @@ int run(void) {
         { encoding: "utf8" }
     );
     if (rw.status !== 0 || rz.status !== 0) {
-        fail(`LIB-UC6 env_app compile failed:\nwasmicc: ${rw.stderr}\nzig: ${rz.stderr}`);
+        fail(`LIB-UC6 env_app compile failed:\nwasmcc: ${rw.stderr}\nzig: ${rz.stderr}`);
     } else {
-        for (const [label, wp] of [["wasmicc", appW], ["zig", appZ]]) {
+        for (const [label, wp] of [["wasmcc", appW], ["zig", appZ]]) {
             const val = spawnSync("wasm-tools", ["validate", `--features=${FEATURES}`, wp], { encoding: "utf8" });
             if (val.status !== 0) {
                 fail(`LIB-UC6 ${label} validate failed:\n${val.stderr}`);
@@ -120,7 +120,7 @@ int run(void) {
             }
             const mod = await WebAssembly.compile(fs.readFileSync(wp));
             validateModuleImports(mod, { allowJs: false, extensions: [] });
-            const host = wasmiccCreateHost();
+            const host = wasmccCreateHost();
             const inst = await WebAssembly.instantiate(mod, host.importObject);
             host.bindMemory(inst.exports.memory);
             const got = inst.exports.run();
@@ -135,7 +135,7 @@ int run(void) {
     const jsW = path.join(outDir, "js_interop.wasm");
     fs.writeFileSync(
         jsC,
-        `#include <wasmicc.h>
+        `#include <wasmcc.h>
 #include <wasm_js.h>
 
 WASM_JS_IMPORT(int, js_upper_sum, (const char *ptr, int len));
@@ -148,7 +148,7 @@ int greet(void) {
 `,
         "utf8"
     );
-    const rj = spawnSync(WASMICC, ["-I", coreInc, "-I", envDir, jsC, "-o", jsW], { encoding: "utf8" });
+    const rj = spawnSync(WASMCC, ["-I", coreInc, "-I", envDir, jsC, "-o", jsW], { encoding: "utf8" });
     if (rj.status !== 0) {
         fail(`LIB-UC9 js_interop compile failed:\n${rj.stderr}`);
     } else {
@@ -156,7 +156,7 @@ int greet(void) {
         validateModuleImports(mod, { allowJs: true });
         let memHelpers = null;
         let seenText = "";
-        const host = wasmiccCreateHost({
+        const host = wasmccCreateHost({
             jsImports: {
                 js_upper_sum(ptr, len) {
                     seenText = memHelpers.readUtf8(ptr, len);
@@ -173,10 +173,10 @@ int greet(void) {
         }
 
         // Native runner must refuse wasm_js.h module clearly (LIB-ENV-16)
-        const runner = path.join(ROOT, "platform", "host_abi", "wasmicc_run.mjs");
+        const runner = path.join(ROOT, "platform", "host_abi", "wasmcc_run.mjs");
         const runRefuse = spawnSync("node", [runner, jsW], { encoding: "utf8" });
-        if (runRefuse.status === 0 || !runRefuse.stderr.includes("wasmicc_js")) {
-            fail(`LIB-ENV-16 expected wasmicc_run refusal naming wasmicc_js, got: ${runRefuse.stderr}`);
+        if (runRefuse.status === 0 || !runRefuse.stderr.includes("wasmcc_js")) {
+            fail(`LIB-ENV-16 expected wasmcc_run refusal naming wasmcc_js, got: ${runRefuse.stderr}`);
         }
     }
 }

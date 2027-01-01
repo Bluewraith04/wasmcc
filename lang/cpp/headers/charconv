@@ -1,7 +1,7 @@
-#ifndef WASMICC_CPP_CHARCONV
-#define WASMICC_CPP_CHARCONV
-#include <__wasmicc_errc>
-#include <__wasmicc_fail>
+#ifndef WASMCC_CPP_CHARCONV
+#define WASMCC_CPP_CHARCONV
+#include <__wasmcc_errc>
+#include <__wasmcc_fail>
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
@@ -25,7 +25,7 @@ struct from_chars_result { const char *ptr; errc ec; };
 
 /* ---------- Integers ---------- */
 
-namespace __wasmicc {
+namespace __wasmcc {
 /* The unsigned type to calculate in: 32 bits when that is enough. */
 template <typename T>
 using wide_unsigned = std::conditional_t<sizeof(T) <= 4, unsigned, unsigned long long>;
@@ -62,9 +62,9 @@ namespace std {
 to_chars_result to_chars(char *, char *, bool, int = 10) = delete;
 
 template <typename T>
-__wasmicc::if_integer<T, to_chars_result> to_chars(char *first, char *last, T value, int base = 10) {
-    __wasmicc::check_base("to_chars", base);
-    using U = __wasmicc::wide_unsigned<T>;
+__wasmcc::if_integer<T, to_chars_result> to_chars(char *first, char *last, T value, int base = 10) {
+    __wasmcc::check_base("to_chars", base);
+    using U = __wasmcc::wide_unsigned<T>;
     U size = static_cast<U>(value);
     if constexpr (is_signed<T>::value) {
         if (value < 0) {
@@ -73,13 +73,13 @@ __wasmicc::if_integer<T, to_chars_result> to_chars(char *first, char *last, T va
             size = U(0) - size;
         }
     }
-    return __wasmicc::write_digits(first, last, size, static_cast<unsigned>(base));
+    return __wasmcc::write_digits(first, last, size, static_cast<unsigned>(base));
 }
 
 template <typename T>
-__wasmicc::if_integer<T, from_chars_result> from_chars(const char *first, const char *last, T &value, int base = 10) {
-    __wasmicc::check_base("from_chars", base);
-    using U = __wasmicc::wide_unsigned<T>;
+__wasmcc::if_integer<T, from_chars_result> from_chars(const char *first, const char *last, T &value, int base = 10) {
+    __wasmcc::check_base("from_chars", base);
+    using U = __wasmcc::wide_unsigned<T>;
     const char *p = first;
     bool negative = false;
     if constexpr (is_signed<T>::value) {
@@ -93,7 +93,7 @@ __wasmicc::if_integer<T, from_chars_result> from_chars(const char *first, const 
     U total = 0;
     bool fits = true;
     for (; p != last; ++p) {
-        const unsigned d = __wasmicc::letter_value(*p);
+        const unsigned d = __wasmcc::letter_value(*p);
         if (d >= static_cast<unsigned>(base)) break;
         if (total > (most - d) / base) fits = false;
         else total = total * base + d;
@@ -107,7 +107,7 @@ __wasmicc::if_integer<T, from_chars_result> from_chars(const char *first, const 
 
 /* ---------- The decimal digits of a floating-point number ---------- */
 
-namespace __wasmicc {
+namespace __wasmcc {
 /* A whole number of up to 1280 bits. */
 struct big_number {
     unsigned word[40];
@@ -663,27 +663,27 @@ std::from_chars_result read_float(const char *first, const char *last, T &value,
 }
 
 namespace std {
-inline to_chars_result to_chars(char *first, char *last, float v) { return __wasmicc::write_float(first, last, v, chars_format()); }
-inline to_chars_result to_chars(char *first, char *last, double v) { return __wasmicc::write_float(first, last, v, chars_format()); }
+inline to_chars_result to_chars(char *first, char *last, float v) { return __wasmcc::write_float(first, last, v, chars_format()); }
+inline to_chars_result to_chars(char *first, char *last, double v) { return __wasmcc::write_float(first, last, v, chars_format()); }
 inline to_chars_result to_chars(char *first, char *last, long double v) { return to_chars(first, last, static_cast<double>(v)); }
-inline to_chars_result to_chars(char *first, char *last, float v, chars_format form) { return __wasmicc::write_float(first, last, v, form); }
-inline to_chars_result to_chars(char *first, char *last, double v, chars_format form) { return __wasmicc::write_float(first, last, v, form); }
+inline to_chars_result to_chars(char *first, char *last, float v, chars_format form) { return __wasmcc::write_float(first, last, v, form); }
+inline to_chars_result to_chars(char *first, char *last, double v, chars_format form) { return __wasmcc::write_float(first, last, v, form); }
 inline to_chars_result to_chars(char *first, char *last, long double v, chars_format form) { return to_chars(first, last, static_cast<double>(v), form); }
 inline to_chars_result to_chars(char *first, char *last, float v, chars_format form, int precision) {
-    return __wasmicc::write_float(first, last, v, form, precision);
+    return __wasmcc::write_float(first, last, v, form, precision);
 }
 inline to_chars_result to_chars(char *first, char *last, double v, chars_format form, int precision) {
-    return __wasmicc::write_float(first, last, v, form, precision);
+    return __wasmcc::write_float(first, last, v, form, precision);
 }
 inline to_chars_result to_chars(char *first, char *last, long double v, chars_format form, int precision) {
     return to_chars(first, last, static_cast<double>(v), form, precision);
 }
 
 inline from_chars_result from_chars(const char *first, const char *last, float &v, chars_format form = chars_format::general) {
-    return __wasmicc::read_float(first, last, v, form);
+    return __wasmcc::read_float(first, last, v, form);
 }
 inline from_chars_result from_chars(const char *first, const char *last, double &v, chars_format form = chars_format::general) {
-    return __wasmicc::read_float(first, last, v, form);
+    return __wasmcc::read_float(first, last, v, form);
 }
 inline from_chars_result from_chars(const char *first, const char *last, long double &v, chars_format form = chars_format::general) {
     double d = static_cast<double>(v);

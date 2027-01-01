@@ -63,8 +63,8 @@ const SEVERAL_ERRORS = "template <int N> struct F { static const int v = F<N - 1
 
 /** What the browser build says about each program, as "line:column: severity: message"; runs with little stack. */
 async function runBrowserBuild(wasmPath) {
-    const { wasmiccCreateCompiler } = await import("../../platform/embed/wasmicc_embed.mjs");
-    const compiler = await wasmiccCreateCompiler({ wasmBytes: fs.readFileSync(wasmPath), loadBase: false });
+    const { wasmccCreateCompiler } = await import("../../platform/embed/wasmcc_embed.mjs");
+    const compiler = await wasmccCreateCompiler({ wasmBytes: fs.readFileSync(wasmPath), loadBase: false });
     const include = "runtime/libc/include";
     const headers = Object.fromEntries(fs.readdirSync(include).filter((f) => f.endsWith(".h")).map((f) => [`/include/${f}`, fs.readFileSync(path.join(include, f), "utf8")]));
     const results = {};
@@ -102,13 +102,13 @@ function check(build, name, res, fail) {
 }
 
 /** Checks the limits on templates and constant evaluation in the native and the browser build of the C++ compiler. */
-export function runCppLimitTests({ WASMICCPP, WASM_PATH, OUT_DIR, fail }) {
+export function runCppLimitTests({ WASMCCPP, WASM_PATH, OUT_DIR, fail }) {
     const dir = path.join(OUT_DIR, "cpp_limits");
     fs.mkdirSync(dir, { recursive: true });
     for (const [name, code] of Object.entries(allPrograms())) {
         const src = path.join(dir, `${name}.cpp`);
         fs.writeFileSync(src, code, "utf8");
-        const r = spawnSync(WASMICCPP, ["-c", "-I", "runtime/libc/include", src, "-o", path.join(dir, `${name}.o`)], { encoding: "utf8", timeout: 20000 });
+        const r = spawnSync(WASMCCPP, ["-c", "-I", "runtime/libc/include", src, "-o", path.join(dir, `${name}.o`)], { encoding: "utf8", timeout: 20000 });
         const lines = r.stderr.split(/\r?\n/).map((l) => /(\d+:\d+: (?:error|warning|note): .*)$/.exec(l)?.[1]).filter(Boolean);
         check("native", name, r.status === 0 || r.status === 1 ? { ok: r.status === 0, lines } : { crash: `status ${r.status} ${r.signal}` }, fail);
     }

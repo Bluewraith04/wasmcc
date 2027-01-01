@@ -1,8 +1,8 @@
-#ifndef WASMICC_CPP_UNORDERED_SET
-#define WASMICC_CPP_UNORDERED_SET
-#include <__wasmicc_element_iterator>
-#include <__wasmicc_hash_table>
-#include <__wasmicc_node_handle>
+#ifndef WASMCC_CPP_UNORDERED_SET
+#define WASMCC_CPP_UNORDERED_SET
+#include <__wasmcc_element_iterator>
+#include <__wasmcc_hash_table>
+#include <__wasmcc_node_handle>
 #include <cstddef>
 #include <functional>
 #include <initializer_list>
@@ -13,8 +13,8 @@
 
 namespace std {
 template <typename K, typename Hash = hash<K>, typename Equal = equal_to<K>, typename A = allocator<K>>
-class unordered_set : public __wasmicc::hash_table<__wasmicc::set_rules<K>, Hash, Equal, A, false> {
-    using base = __wasmicc::hash_table<__wasmicc::set_rules<K>, Hash, Equal, A, false>;
+class unordered_set : public __wasmcc::hash_table<__wasmcc::set_rules<K>, Hash, Equal, A, false> {
+    using base = __wasmcc::hash_table<__wasmcc::set_rules<K>, Hash, Equal, A, false>;
 public:
     using insert_return_type = typename base::node_added;
 
@@ -33,8 +33,8 @@ public:
 };
 
 template <typename K, typename Hash = hash<K>, typename Equal = equal_to<K>, typename A = allocator<K>>
-class unordered_multiset : public __wasmicc::hash_table<__wasmicc::set_rules<K>, Hash, Equal, A, true> {
-    using base = __wasmicc::hash_table<__wasmicc::set_rules<K>, Hash, Equal, A, true>;
+class unordered_multiset : public __wasmcc::hash_table<__wasmcc::set_rules<K>, Hash, Equal, A, true> {
+    using base = __wasmcc::hash_table<__wasmcc::set_rules<K>, Hash, Equal, A, true>;
 public:
     using base::base;
     unordered_multiset() {}
@@ -52,54 +52,54 @@ public:
 
 template <typename It, typename Hash = hash<typename iterator_traits<It>::value_type>,
           typename Equal = equal_to<typename iterator_traits<It>::value_type>,
-          typename A = allocator<typename iterator_traits<It>::value_type>, typename = __wasmicc::need_iterator<It>,
-          typename = __wasmicc::need_hash<Hash>, typename = __wasmicc::need_no_allocator<Equal>,
-          typename = __wasmicc::need_allocator<A>>
+          typename A = allocator<typename iterator_traits<It>::value_type>, typename = __wasmcc::need_iterator<It>,
+          typename = __wasmcc::need_hash<Hash>, typename = __wasmcc::need_no_allocator<Equal>,
+          typename = __wasmcc::need_allocator<A>>
 unordered_set(It, It, size_t = 0, Hash = Hash(), Equal = Equal(), A = A())
     -> unordered_set<typename iterator_traits<It>::value_type, Hash, Equal, A>;
 template <typename K, typename Hash = hash<K>, typename Equal = equal_to<K>, typename A = allocator<K>,
-          typename = __wasmicc::need_hash<Hash>, typename = __wasmicc::need_no_allocator<Equal>,
-          typename = __wasmicc::need_allocator<A>>
+          typename = __wasmcc::need_hash<Hash>, typename = __wasmcc::need_no_allocator<Equal>,
+          typename = __wasmcc::need_allocator<A>>
 unordered_set(initializer_list<K>, size_t = 0, Hash = Hash(), Equal = Equal(), A = A()) -> unordered_set<K, Hash, Equal, A>;
-template <typename It, typename A, typename = __wasmicc::need_iterator<It>, typename = __wasmicc::need_allocator<A>>
+template <typename It, typename A, typename = __wasmcc::need_iterator<It>, typename = __wasmcc::need_allocator<A>>
 unordered_set(It, It, size_t, A)
     -> unordered_set<typename iterator_traits<It>::value_type, hash<typename iterator_traits<It>::value_type>,
                      equal_to<typename iterator_traits<It>::value_type>, A>;
-template <typename It, typename Hash, typename A, typename = __wasmicc::need_iterator<It>,
-          typename = __wasmicc::need_hash<Hash>, typename = __wasmicc::need_allocator<A>>
+template <typename It, typename Hash, typename A, typename = __wasmcc::need_iterator<It>,
+          typename = __wasmcc::need_hash<Hash>, typename = __wasmcc::need_allocator<A>>
 unordered_set(It, It, size_t, Hash, A)
     -> unordered_set<typename iterator_traits<It>::value_type, Hash, equal_to<typename iterator_traits<It>::value_type>, A>;
-template <typename K, typename A, typename = __wasmicc::need_allocator<A>>
+template <typename K, typename A, typename = __wasmcc::need_allocator<A>>
 unordered_set(initializer_list<K>, size_t, A) -> unordered_set<K, hash<K>, equal_to<K>, A>;
-template <typename K, typename Hash, typename A, typename = __wasmicc::need_hash<Hash>,
-          typename = __wasmicc::need_allocator<A>>
+template <typename K, typename Hash, typename A, typename = __wasmcc::need_hash<Hash>,
+          typename = __wasmcc::need_allocator<A>>
 unordered_set(initializer_list<K>, size_t, Hash, A) -> unordered_set<K, Hash, equal_to<K>, A>;
 
 template <typename It, typename Hash = hash<typename iterator_traits<It>::value_type>,
           typename Equal = equal_to<typename iterator_traits<It>::value_type>,
-          typename A = allocator<typename iterator_traits<It>::value_type>, typename = __wasmicc::need_iterator<It>,
-          typename = __wasmicc::need_hash<Hash>, typename = __wasmicc::need_no_allocator<Equal>,
-          typename = __wasmicc::need_allocator<A>>
+          typename A = allocator<typename iterator_traits<It>::value_type>, typename = __wasmcc::need_iterator<It>,
+          typename = __wasmcc::need_hash<Hash>, typename = __wasmcc::need_no_allocator<Equal>,
+          typename = __wasmcc::need_allocator<A>>
 unordered_multiset(It, It, size_t = 0, Hash = Hash(), Equal = Equal(), A = A())
     -> unordered_multiset<typename iterator_traits<It>::value_type, Hash, Equal, A>;
 template <typename K, typename Hash = hash<K>, typename Equal = equal_to<K>, typename A = allocator<K>,
-          typename = __wasmicc::need_hash<Hash>, typename = __wasmicc::need_no_allocator<Equal>,
-          typename = __wasmicc::need_allocator<A>>
+          typename = __wasmcc::need_hash<Hash>, typename = __wasmcc::need_no_allocator<Equal>,
+          typename = __wasmcc::need_allocator<A>>
 unordered_multiset(initializer_list<K>, size_t = 0, Hash = Hash(), Equal = Equal(), A = A())
     -> unordered_multiset<K, Hash, Equal, A>;
-template <typename It, typename A, typename = __wasmicc::need_iterator<It>, typename = __wasmicc::need_allocator<A>>
+template <typename It, typename A, typename = __wasmcc::need_iterator<It>, typename = __wasmcc::need_allocator<A>>
 unordered_multiset(It, It, size_t, A)
     -> unordered_multiset<typename iterator_traits<It>::value_type, hash<typename iterator_traits<It>::value_type>,
                           equal_to<typename iterator_traits<It>::value_type>, A>;
-template <typename It, typename Hash, typename A, typename = __wasmicc::need_iterator<It>,
-          typename = __wasmicc::need_hash<Hash>, typename = __wasmicc::need_allocator<A>>
+template <typename It, typename Hash, typename A, typename = __wasmcc::need_iterator<It>,
+          typename = __wasmcc::need_hash<Hash>, typename = __wasmcc::need_allocator<A>>
 unordered_multiset(It, It, size_t, Hash, A)
     -> unordered_multiset<typename iterator_traits<It>::value_type, Hash,
                           equal_to<typename iterator_traits<It>::value_type>, A>;
-template <typename K, typename A, typename = __wasmicc::need_allocator<A>>
+template <typename K, typename A, typename = __wasmcc::need_allocator<A>>
 unordered_multiset(initializer_list<K>, size_t, A) -> unordered_multiset<K, hash<K>, equal_to<K>, A>;
-template <typename K, typename Hash, typename A, typename = __wasmicc::need_hash<Hash>,
-          typename = __wasmicc::need_allocator<A>>
+template <typename K, typename Hash, typename A, typename = __wasmcc::need_hash<Hash>,
+          typename = __wasmcc::need_allocator<A>>
 unordered_multiset(initializer_list<K>, size_t, Hash, A) -> unordered_multiset<K, Hash, equal_to<K>, A>;
 
 template <typename K, typename Hash, typename Equal, typename A>

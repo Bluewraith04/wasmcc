@@ -1,7 +1,7 @@
-#ifndef WASMICC_CPP_FORWARD_LIST
-#define WASMICC_CPP_FORWARD_LIST
-#include <__wasmicc_element_iterator>
-#include <__wasmicc_links>
+#ifndef WASMCC_CPP_FORWARD_LIST
+#define WASMCC_CPP_FORWARD_LIST
+#include <__wasmcc_element_iterator>
+#include <__wasmcc_links>
 #include <cstddef>
 #include <initializer_list>
 #include <iterator>
@@ -9,7 +9,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace __wasmicc {
+namespace __wasmcc {
 struct forward_link {
     forward_link *next;
 };
@@ -54,8 +54,8 @@ namespace std {
 template <typename T, typename A = allocator<T>>
 class forward_list {
     using memory = allocator_traits<A>;
-    using link = __wasmicc::forward_link;
-    using node = __wasmicc::forward_node<T>;
+    using link = __wasmcc::forward_link;
+    using node = __wasmcc::forward_node<T>;
     using nodes = typename memory::template rebind_traits<node>;
     using node_allocator = typename nodes::allocator_type;
 public:
@@ -67,8 +67,8 @@ public:
     using const_reference = const T &;
     using pointer = typename memory::pointer;
     using const_pointer = typename memory::const_pointer;
-    using iterator = __wasmicc::forward_list_iterator<T>;
-    using const_iterator = __wasmicc::forward_list_iterator<const T>;
+    using iterator = __wasmcc::forward_list_iterator<T>;
+    using const_iterator = __wasmcc::forward_list_iterator<const T>;
 
     static_assert(is_same<T, typename memory::value_type>::value, "the allocator must be for the element type");
 
@@ -141,7 +141,7 @@ public:
     forward_list(size_type n, const T &value, const A &a = A()) : my_(node_allocator(a)) {
         insert_after(cbefore_begin(), n, value);
     }
-    template <typename It, typename = __wasmicc::need_iterator<It>>
+    template <typename It, typename = __wasmcc::need_iterator<It>>
     forward_list(It first, It last, const A &a = A()) : my_(node_allocator(a)) {
         insert_after(cbefore_begin(), first, last);
     }
@@ -193,7 +193,7 @@ public:
         if (n > 0) insert_after(const_iterator(at), n, value);
         else cut(at, nullptr);
     }
-    template <typename It, typename = __wasmicc::need_iterator<It>>
+    template <typename It, typename = __wasmcc::need_iterator<It>>
     void assign(It first, It last) {
         link *at = &my_.head;
         for (; at->next != nullptr && first != last; ++first, (void)(at = at->next)) value_of(at->next) = *first;
@@ -254,7 +254,7 @@ public:
         for (; n > 0; --n) last = put_new(last, value);
         return iterator(last);
     }
-    template <typename It, typename = __wasmicc::need_iterator<It>>
+    template <typename It, typename = __wasmcc::need_iterator<It>>
     iterator insert_after(const_iterator at, It first, It last) {
         link *made = at.link();
         for (; first != last; ++first) made = put_new(made, *first);
@@ -339,7 +339,7 @@ public:
     void merge(forward_list &other, Less less) {
         if (this == std::addressof(other)) return;
         auto before = by_value(less);
-        my_.head.next = __wasmicc::merge_links(my_.head.next, other.my_.head.next, before);
+        my_.head.next = __wasmcc::merge_links(my_.head.next, other.my_.head.next, before);
         other.my_.head.next = nullptr;
     }
     template <typename Less>
@@ -348,7 +348,7 @@ public:
     template <typename Less>
     void sort(Less less) {
         auto before = by_value(less);
-        my_.head.next = __wasmicc::sort_links(my_.head.next, static_cast<size_t>(std::distance(begin(), end())), before);
+        my_.head.next = __wasmcc::sort_links(my_.head.next, static_cast<size_t>(std::distance(begin(), end())), before);
     }
     void reverse() noexcept {
         link *done = nullptr;
@@ -362,7 +362,7 @@ public:
     }
 };
 
-template <typename It, typename A = allocator<typename iterator_traits<It>::value_type>, typename = __wasmicc::need_iterator<It>>
+template <typename It, typename A = allocator<typename iterator_traits<It>::value_type>, typename = __wasmcc::need_iterator<It>>
 forward_list(It, It, A = A()) -> forward_list<typename iterator_traits<It>::value_type, A>;
 
 /* ---------- Comparison ---------- */

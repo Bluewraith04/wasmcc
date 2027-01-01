@@ -1,5 +1,5 @@
-#ifndef WASMICC_CPP_CINTTYPES
-#define WASMICC_CPP_CINTTYPES
+#ifndef WASMCC_CPP_CINTTYPES
+#define WASMCC_CPP_CINTTYPES
 #include <cstdint>
 #include <cwchar>
 #include <inttypes.h>

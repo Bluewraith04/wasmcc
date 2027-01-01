@@ -1,12 +1,12 @@
-#ifndef _WASMICC_ERRNO_H
-#define _WASMICC_ERRNO_H
+#ifndef _WASMCC_ERRNO_H
+#define _WASMCC_ERRNO_H
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-int *__wasmicc_errno_loc(void);
-#define errno (*__wasmicc_errno_loc())
+int *__wasmcc_errno_loc(void);
+#define errno (*__wasmcc_errno_loc())
 
 /* The numbers are those of Linux. The C library itself sets only a few of them. */
 #define EPERM           1
@@ -91,4 +91,4 @@ int *__wasmicc_errno_loc(void);
 #ifdef __cplusplus
 }
 #endif
-#endif /* _WASMICC_ERRNO_H */
+#endif /* _WASMCC_ERRNO_H */

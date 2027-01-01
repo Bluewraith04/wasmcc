@@ -1,5 +1,5 @@
-#ifndef WASMICC_CPP_CMATH
-#define WASMICC_CPP_CMATH
+#ifndef WASMCC_CPP_CMATH
+#define WASMCC_CPP_CMATH
 #include <math.h>
 #include <cstdlib>
 #include <type_traits>
@@ -29,12 +29,12 @@ template <typename A, typename B> using __math_two_t = enable_if_t<is_arithmetic
 }
 
 // Overloads are global, as in libc++, so unqualified calls also pick the right type.
-#define __WASMICC_MATH1(fn) \
+#define __WASMCC_MATH1(fn) \
     inline float fn(float x) { return fn##f(x); } \
     inline long double fn(long double x) { return fn##l(x); } \
     template <typename T, std::__math_int_t<T> = 0> inline double fn(T x) { return fn(static_cast<double>(x)); }
 
-#define __WASMICC_MATH2(fn) \
+#define __WASMCC_MATH2(fn) \
     inline float fn(float x, float y) { return fn##f(x, y); } \
     inline long double fn(long double x, long double y) { return fn##l(x, y); } \
     template <typename A, typename B, std::__math_two_t<A, B> = 0> inline std::__math_promote_t<A, B> fn(A x, B y) \
@@ -43,80 +43,80 @@ template <typename A, typename B> using __math_two_t = enable_if_t<is_arithmetic
         return fn(static_cast<R>(x), static_cast<R>(y)); \
     }
 
-#define __WASMICC_MATH_INT(ret, fn) \
+#define __WASMCC_MATH_INT(ret, fn) \
     inline ret fn(float x) { return fn##f(x); } \
     inline ret fn(long double x) { return fn##l(x); } \
     template <typename T, std::__math_int_t<T> = 0> inline ret fn(T x) { return fn(static_cast<double>(x)); }
 
-#define __WASMICC_MATH_CMP(fn, expr) \
+#define __WASMCC_MATH_CMP(fn, expr) \
     template <typename A, typename B, std::__math_two_t<A, B> = 0> inline bool fn(A a, B b) \
     { \
         std::__math_promote_t<A, B> x = a, y = b; \
         return expr; \
     }
 
-__WASMICC_MATH1(fabs)
-__WASMICC_MATH1(floor)
-__WASMICC_MATH1(ceil)
-__WASMICC_MATH1(trunc)
-__WASMICC_MATH1(round)
-__WASMICC_MATH1(rint)
-__WASMICC_MATH1(nearbyint)
-__WASMICC_MATH1(sqrt)
-__WASMICC_MATH1(cbrt)
-__WASMICC_MATH1(sin)
-__WASMICC_MATH1(cos)
-__WASMICC_MATH1(tan)
-__WASMICC_MATH1(asin)
-__WASMICC_MATH1(acos)
-__WASMICC_MATH1(atan)
-__WASMICC_MATH1(sinh)
-__WASMICC_MATH1(cosh)
-__WASMICC_MATH1(tanh)
-__WASMICC_MATH1(asinh)
-__WASMICC_MATH1(acosh)
-__WASMICC_MATH1(atanh)
-__WASMICC_MATH1(exp)
-__WASMICC_MATH1(exp2)
-__WASMICC_MATH1(expm1)
-__WASMICC_MATH1(log)
-__WASMICC_MATH1(log2)
-__WASMICC_MATH1(log10)
-__WASMICC_MATH1(log1p)
-__WASMICC_MATH1(logb)
-__WASMICC_MATH1(erf)
-__WASMICC_MATH1(erfc)
-__WASMICC_MATH1(tgamma)
-__WASMICC_MATH1(lgamma)
+__WASMCC_MATH1(fabs)
+__WASMCC_MATH1(floor)
+__WASMCC_MATH1(ceil)
+__WASMCC_MATH1(trunc)
+__WASMCC_MATH1(round)
+__WASMCC_MATH1(rint)
+__WASMCC_MATH1(nearbyint)
+__WASMCC_MATH1(sqrt)
+__WASMCC_MATH1(cbrt)
+__WASMCC_MATH1(sin)
+__WASMCC_MATH1(cos)
+__WASMCC_MATH1(tan)
+__WASMCC_MATH1(asin)
+__WASMCC_MATH1(acos)
+__WASMCC_MATH1(atan)
+__WASMCC_MATH1(sinh)
+__WASMCC_MATH1(cosh)
+__WASMCC_MATH1(tanh)
+__WASMCC_MATH1(asinh)
+__WASMCC_MATH1(acosh)
+__WASMCC_MATH1(atanh)
+__WASMCC_MATH1(exp)
+__WASMCC_MATH1(exp2)
+__WASMCC_MATH1(expm1)
+__WASMCC_MATH1(log)
+__WASMCC_MATH1(log2)
+__WASMCC_MATH1(log10)
+__WASMCC_MATH1(log1p)
+__WASMCC_MATH1(logb)
+__WASMCC_MATH1(erf)
+__WASMCC_MATH1(erfc)
+__WASMCC_MATH1(tgamma)
+__WASMCC_MATH1(lgamma)
 
-__WASMICC_MATH2(fmod)
-__WASMICC_MATH2(remainder)
-__WASMICC_MATH2(copysign)
-__WASMICC_MATH2(fmin)
-__WASMICC_MATH2(fmax)
-__WASMICC_MATH2(fdim)
-__WASMICC_MATH2(hypot)
-__WASMICC_MATH2(atan2)
-__WASMICC_MATH2(pow)
-__WASMICC_MATH2(nextafter)
+__WASMCC_MATH2(fmod)
+__WASMCC_MATH2(remainder)
+__WASMCC_MATH2(copysign)
+__WASMCC_MATH2(fmin)
+__WASMCC_MATH2(fmax)
+__WASMCC_MATH2(fdim)
+__WASMCC_MATH2(hypot)
+__WASMCC_MATH2(atan2)
+__WASMCC_MATH2(pow)
+__WASMCC_MATH2(nextafter)
 
-__WASMICC_MATH_INT(int, ilogb)
-__WASMICC_MATH_INT(long, lround)
-__WASMICC_MATH_INT(long long, llround)
-__WASMICC_MATH_INT(long, lrint)
-__WASMICC_MATH_INT(long long, llrint)
+__WASMCC_MATH_INT(int, ilogb)
+__WASMCC_MATH_INT(long, lround)
+__WASMCC_MATH_INT(long long, llround)
+__WASMCC_MATH_INT(long, lrint)
+__WASMCC_MATH_INT(long long, llrint)
 
-__WASMICC_MATH_CMP(isgreater, x > y)
-__WASMICC_MATH_CMP(isgreaterequal, x >= y)
-__WASMICC_MATH_CMP(isless, x < y)
-__WASMICC_MATH_CMP(islessequal, x <= y)
-__WASMICC_MATH_CMP(islessgreater, x < y || x > y)
-__WASMICC_MATH_CMP(isunordered, x != x || y != y)
+__WASMCC_MATH_CMP(isgreater, x > y)
+__WASMCC_MATH_CMP(isgreaterequal, x >= y)
+__WASMCC_MATH_CMP(isless, x < y)
+__WASMCC_MATH_CMP(islessequal, x <= y)
+__WASMCC_MATH_CMP(islessgreater, x < y || x > y)
+__WASMCC_MATH_CMP(isunordered, x != x || y != y)
 
-#undef __WASMICC_MATH1
-#undef __WASMICC_MATH2
-#undef __WASMICC_MATH_INT
-#undef __WASMICC_MATH_CMP
+#undef __WASMCC_MATH1
+#undef __WASMCC_MATH2
+#undef __WASMCC_MATH_INT
+#undef __WASMCC_MATH_CMP
 
 inline float fma(float x, float y, float z) { return fmaf(x, y, z); }
 inline long double fma(long double x, long double y, long double z) { return fmal(x, y, z); }
@@ -153,23 +153,23 @@ inline float nexttoward(float x, long double y) { return nexttowardf(x, y); }
 inline long double nexttoward(long double x, long double y) { return nexttowardl(x, y); }
 template <typename T, std::__math_int_t<T> = 0> inline double nexttoward(T x, long double y) { return nexttoward(static_cast<double>(x), y); }
 
-inline bool isnan(float x) { return __wasmicc_isnan(static_cast<double>(x)) != 0; }
-inline bool isnan(double x) { return __wasmicc_isnan(static_cast<double>(x)) != 0; }
-inline bool isnan(long double x) { return __wasmicc_isnan(static_cast<double>(x)) != 0; }
-inline bool isinf(float x) { return __wasmicc_isinf(static_cast<double>(x)) != 0; }
-inline bool isinf(double x) { return __wasmicc_isinf(static_cast<double>(x)) != 0; }
-inline bool isinf(long double x) { return __wasmicc_isinf(static_cast<double>(x)) != 0; }
-inline bool isfinite(float x) { return __wasmicc_isfinite(static_cast<double>(x)) != 0; }
-inline bool isfinite(double x) { return __wasmicc_isfinite(static_cast<double>(x)) != 0; }
-inline bool isfinite(long double x) { return __wasmicc_isfinite(static_cast<double>(x)) != 0; }
-inline bool signbit(float x) { return __wasmicc_signbit(static_cast<double>(x)) != 0; }
-inline bool signbit(double x) { return __wasmicc_signbit(static_cast<double>(x)) != 0; }
-inline bool signbit(long double x) { return __wasmicc_signbit(static_cast<double>(x)) != 0; }
-inline int fpclassify(float x) { return __wasmicc_fpclassifyf(x); }
+inline bool isnan(float x) { return __wasmcc_isnan(static_cast<double>(x)) != 0; }
+inline bool isnan(double x) { return __wasmcc_isnan(static_cast<double>(x)) != 0; }
+inline bool isnan(long double x) { return __wasmcc_isnan(static_cast<double>(x)) != 0; }
+inline bool isinf(float x) { return __wasmcc_isinf(static_cast<double>(x)) != 0; }
+inline bool isinf(double x) { return __wasmcc_isinf(static_cast<double>(x)) != 0; }
+inline bool isinf(long double x) { return __wasmcc_isinf(static_cast<double>(x)) != 0; }
+inline bool isfinite(float x) { return __wasmcc_isfinite(static_cast<double>(x)) != 0; }
+inline bool isfinite(double x) { return __wasmcc_isfinite(static_cast<double>(x)) != 0; }
+inline bool isfinite(long double x) { return __wasmcc_isfinite(static_cast<double>(x)) != 0; }
+inline bool signbit(float x) { return __wasmcc_signbit(static_cast<double>(x)) != 0; }
+inline bool signbit(double x) { return __wasmcc_signbit(static_cast<double>(x)) != 0; }
+inline bool signbit(long double x) { return __wasmcc_signbit(static_cast<double>(x)) != 0; }
+inline int fpclassify(float x) { return __wasmcc_fpclassifyf(x); }
 inline bool isnormal(float x) { return fpclassify(x) == FP_NORMAL; }
-inline int fpclassify(double x) { return __wasmicc_fpclassify(static_cast<double>(x)); }
+inline int fpclassify(double x) { return __wasmcc_fpclassify(static_cast<double>(x)); }
 inline bool isnormal(double x) { return fpclassify(x) == FP_NORMAL; }
-inline int fpclassify(long double x) { return __wasmicc_fpclassify(static_cast<double>(x)); }
+inline int fpclassify(long double x) { return __wasmcc_fpclassify(static_cast<double>(x)); }
 inline bool isnormal(long double x) { return fpclassify(x) == FP_NORMAL; }
 template <typename T, std::__math_int_t<T> = 0> inline bool isnan(T x) { return isnan(static_cast<double>(x)); }
 template <typename T, std::__math_int_t<T> = 0> inline bool isinf(T x) { return isinf(static_cast<double>(x)); }

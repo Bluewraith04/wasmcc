@@ -2,22 +2,22 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import {
-    WASMICC_HOST_ABI_VERSION,
-    wasmiccCreateHost,
-    wasmiccAttachInput,
+    WASMCC_HOST_ABI_VERSION,
+    wasmccCreateHost,
+    wasmccAttachInput,
     validateModuleImports,
-} from "../../platform/host_abi/wasmicc_host.mjs";
+} from "../../platform/host_abi/wasmcc_host.mjs";
 
 const HOST_FROM_CPP = String.raw`#include <cstdio>
 #include <random>
 #include <wasm_sys.h>
-#include <wasmicc.h>
-extern "C" { WASMICC_IMPORT("wasmicc_sys", "sys_wall_time_ms") double wall(void); }
-namespace host { WASMICC_IMPORT("wasmicc_sys", "sys_monotonic_ms") double now(); }
-extern "C" int version(void) __attribute__((import_module("wasmicc_sys"), import_name("sys_abi_version")));
-WASMICC_EXPORT("twice") int twice(int x) { return 2 * x; }
-extern "C" WASMICC_EXPORT("triple") int triple(int x) { return 3 * x; }
-WASMICC_EXPORT("main") int main() {
+#include <wasmcc.h>
+extern "C" { WASMCC_IMPORT("wasmcc_sys", "sys_wall_time_ms") double wall(void); }
+namespace host { WASMCC_IMPORT("wasmcc_sys", "sys_monotonic_ms") double now(); }
+extern "C" int version(void) __attribute__((import_module("wasmcc_sys"), import_name("sys_abi_version")));
+WASMCC_EXPORT("twice") int twice(int x) { return 2 * x; }
+extern "C" WASMCC_EXPORT("triple") int triple(int x) { return 3 * x; }
+WASMCC_EXPORT("main") int main() {
     std::random_device device;
     unsigned first = device(), changes = 0;
     for (int i = 0; i < 20; ++i) changes += device() != first;
@@ -29,17 +29,17 @@ WASMICC_EXPORT("main") int main() {
 `;
 
 /** C++ reaches the host through the same headers and attributes as C. */
-async function checkHostFromCpp({ WASMICCPP, outDir, fail }) {
+async function checkHostFromCpp({ WASMCCPP, outDir, fail }) {
     const src = path.join(outDir, "host_from_cpp.cpp");
     const out = path.join(outDir, "host_from_cpp.wasm");
     fs.writeFileSync(src, HOST_FROM_CPP, "utf8");
-    const built = spawnSync(WASMICCPP, [src, "--sysroot", "build/dist/sysroot", "-lstl_rt", "-lc", "-o", out], { encoding: "utf8" });
+    const built = spawnSync(WASMCCPP, [src, "--sysroot", "build/dist/sysroot", "-lstl_rt", "-lc", "-o", out], { encoding: "utf8" });
     if (built.status !== 0) {
         fail(`host_from_cpp compile failed:\n${built.stderr}`);
         return;
     }
     let text = "";
-    const host = wasmiccCreateHost({ onStdout: (t) => { text += t; }, onStderr: () => {} });
+    const host = wasmccCreateHost({ onStdout: (t) => { text += t; }, onStderr: () => {} });
     const { instance } = await WebAssembly.instantiate(fs.readFileSync(out), host.importObject);
     host.bindMemory(instance.exports.memory);
     const rc = instance.exports.main(0, 0);
@@ -53,8 +53,8 @@ async function checkSoundAndGamepads(fail) {
     const memory = new WebAssembly.Memory({ initial: 16 });
     let played = 0, submitted = 0;
     const audio = { open: () => { played = submitted = 0; }, submit: (s) => { submitted += s.length; }, played: () => played };
-    const host = wasmiccCreateHost({ memory, audio });
-    const { audio_init, audio_submit_pcm, audio_queued_frames } = host.importObject.wasmicc_audio;
+    const host = wasmccCreateHost({ memory, audio });
+    const { audio_init, audio_submit_pcm, audio_queued_frames } = host.importObject.wasmcc_audio;
     audio_init(8000, 1, 0);
     equal("frames taken", audio_submit_pcm(0, 1000), 1000);
     played = 300;
@@ -67,7 +67,7 @@ async function checkSoundAndGamepads(fail) {
     equal("frames waiting after audio_init", audio_queued_frames(), 0);
 
     // Without a player the samples pass at their normal speed.
-    const silent = wasmiccCreateHost({ memory }).importObject.wasmicc_audio;
+    const silent = wasmccCreateHost({ memory }).importObject.wasmcc_audio;
     const start = performance.now();
     equal("frames taken without audio_init", silent.audio_submit_pcm(0, 4410), 4410);
     while (silent.audio_queued_frames() > 0) {
@@ -76,7 +76,7 @@ async function checkSoundAndGamepads(fail) {
     }
     if (performance.now() - start < 99) fail("host_abi the silent player is faster than the sound");
 
-    const { input_gamepad_buttons, input_gamepad_axis } = host.importObject.wasmicc_input;
+    const { input_gamepad_buttons, input_gamepad_axis } = host.importObject.wasmcc_input;
     host.setGamepads([null, { buttons: 4097, axes: [0.5, -1] }]);
     equal("buttons", input_gamepad_buttons(1), 4097);
     equal("axis", input_gamepad_axis(1, 1), -1);
@@ -84,7 +84,7 @@ async function checkSoundAndGamepads(fail) {
     equal("buttons of a missing gamepad", input_gamepad_buttons(0) + input_gamepad_buttons(7), 0);
 }
 
-export async function runHostAbiTests({ WASMICC, WASMICCPP, OUT_DIR, FEATURES, fail }) {
+export async function runHostAbiTests({ WASMCC, WASMCCPP, OUT_DIR, FEATURES, fail }) {
     const ROOT = process.cwd();
     const outDir = path.join(OUT_DIR, "host_abi_tests");
     fs.mkdirSync(outDir, { recursive: true });
@@ -94,7 +94,7 @@ export async function runHostAbiTests({ WASMICC, WASMICCPP, OUT_DIR, FEATURES, f
         (n) => path.join(libcOutDir, `${n}.o`)
     );
 
-    await checkHostFromCpp({ WASMICCPP, outDir, fail });
+    await checkHostFromCpp({ WASMCCPP, outDir, fail });
 
     const appC = path.join(outDir, "host_app.c");
     const appW = path.join(outDir, "host_app.wasm");
@@ -102,25 +102,25 @@ export async function runHostAbiTests({ WASMICC, WASMICCPP, OUT_DIR, FEATURES, f
         appC,
         `#include <stdint.h>
 #include <stdio.h>
-#include <wasmicc.h>
+#include <wasmcc.h>
 
-WASMICC_IMPORT("wasmicc_gfx", "gfx_init") int gfx_init(int w, int h);
-WASMICC_IMPORT("wasmicc_gfx", "gfx_clear") void gfx_clear(uint32_t rgba);
-WASMICC_IMPORT("wasmicc_gfx", "gfx_fill_rect") void gfx_fill_rect(int x, int y, int w, int h, uint32_t rgba);
-WASMICC_IMPORT("wasmicc_gfx", "gfx_present") int gfx_present(const uint32_t *fb, int w, int h);
-WASMICC_IMPORT("wasmicc_input", "input_key_down") int input_key_down(int code);
-WASMICC_IMPORT("wasmicc_input", "input_poll_events") int input_poll_events(void *out, int max_ev);
-WASMICC_IMPORT("wasmicc_audio", "audio_init") int audio_init(int rate, int ch, int frames);
-WASMICC_IMPORT("wasmicc_audio", "audio_submit_pcm") int audio_submit_pcm(const float *pcm, int frames);
-WASMICC_IMPORT("wasmicc_sys", "sys_abi_version") int sys_abi_version(void);
-WASMICC_IMPORT("wasmicc_sys", "sys_monotonic_ms") double sys_monotonic_ms(void);
-WASMICC_IMPORT("wasmicc_sys", "sys_wall_time_sec") int64_t sys_wall_time_sec(void);
-WASMICC_IMPORT("wasmicc_sys", "sys_kv_get") int sys_kv_get(const char *k, int kl, char *v, int vc);
-WASMICC_IMPORT("wasmicc_sys", "sys_kv_set") int sys_kv_set(const char *k, int kl, const char *v, int vl);
+WASMCC_IMPORT("wasmcc_gfx", "gfx_init") int gfx_init(int w, int h);
+WASMCC_IMPORT("wasmcc_gfx", "gfx_clear") void gfx_clear(uint32_t rgba);
+WASMCC_IMPORT("wasmcc_gfx", "gfx_fill_rect") void gfx_fill_rect(int x, int y, int w, int h, uint32_t rgba);
+WASMCC_IMPORT("wasmcc_gfx", "gfx_present") int gfx_present(const uint32_t *fb, int w, int h);
+WASMCC_IMPORT("wasmcc_input", "input_key_down") int input_key_down(int code);
+WASMCC_IMPORT("wasmcc_input", "input_poll_events") int input_poll_events(void *out, int max_ev);
+WASMCC_IMPORT("wasmcc_audio", "audio_init") int audio_init(int rate, int ch, int frames);
+WASMCC_IMPORT("wasmcc_audio", "audio_submit_pcm") int audio_submit_pcm(const float *pcm, int frames);
+WASMCC_IMPORT("wasmcc_sys", "sys_abi_version") int sys_abi_version(void);
+WASMCC_IMPORT("wasmcc_sys", "sys_monotonic_ms") double sys_monotonic_ms(void);
+WASMCC_IMPORT("wasmcc_sys", "sys_wall_time_sec") int64_t sys_wall_time_sec(void);
+WASMCC_IMPORT("wasmcc_sys", "sys_kv_get") int sys_kv_get(const char *k, int kl, char *v, int vc);
+WASMCC_IMPORT("wasmcc_sys", "sys_kv_set") int sys_kv_set(const char *k, int kl, const char *v, int vl);
 
-WASMICC_EXPORT("run_all")
+WASMCC_EXPORT("run_all")
 int run_all(void) {
-    if (sys_abi_version() != ${WASMICC_HOST_ABI_VERSION}) return 1;
+    if (sys_abi_version() != ${WASMCC_HOST_ABI_VERSION}) return 1;
     if (gfx_init(16, 16) != 0) return 2;
     gfx_clear(0x112233ffu);
     gfx_fill_rect(2, 2, 4, 4, 0xff0000ffu);
@@ -155,7 +155,7 @@ int run_all(void) {
         "utf8"
     );
 
-    const comp = spawnSync(WASMICC, ["-I", libcInc, appC, ...libcObjs, "-o", appW], { encoding: "utf8" });
+    const comp = spawnSync(WASMCC, ["-I", libcInc, appC, ...libcObjs, "-o", appW], { encoding: "utf8" });
     if (comp.status !== 0) {
         fail(`host_abi host_app compile failed:\n${comp.stderr}`);
         return;
@@ -173,7 +173,7 @@ int run_all(void) {
     // 1. Run in browser shim
     let stdoutText = "";
     const heard = [];
-    const browserHost = wasmiccCreateHost({
+    const browserHost = wasmccCreateHost({
         audio: { open: (...format) => heard.push(format), submit: (samples) => heard.push([...samples]), played: () => 0 },
         onStdout: (s) => { stdoutText += s; },
         onStderr: () => {},
@@ -182,12 +182,12 @@ int run_all(void) {
     // The buttons of a browser (left, middle, right) become WASM_MOUSE_LEFT, _MIDDLE and _RIGHT.
     const mouse = new EventTarget();
     Object.assign(mouse, { width: 4, height: 4, getBoundingClientRect: () => ({ left: 0, top: 0, width: 4, height: 4 }) });
-    const mouseHost = wasmiccCreateHost();
-    const detachMouse = wasmiccAttachInput(mouse, mouseHost);
+    const mouseHost = wasmccCreateHost();
+    const detachMouse = wasmccAttachInput(mouse, mouseHost);
     const press = (type, button) => mouse.dispatchEvent(Object.assign(new Event(type), { button, clientX: 1, clientY: 1 }));
     for (const [button, want] of [[0, 1], [1, 4], [2, 2]]) {
         press("pointerdown", button);
-        const held = mouseHost.importObject.wasmicc_input.input_pointer_buttons();
+        const held = mouseHost.importObject.wasmcc_input.input_pointer_buttons();
         press("pointerup", button);
         if (held !== want) fail(`host_abi mouse button ${button} gave ${held}, want ${want}`);
     }
@@ -208,14 +208,14 @@ int run_all(void) {
     const wantHeard = [[44100, 2], [...new Float32Array([0.1, -0.1, 0.2, -0.2, 0, 0, 0.5, -0.5])]];
     if (JSON.stringify(heard) !== JSON.stringify(wantHeard)) fail(`host_abi the player got ${JSON.stringify(heard)}`);
     await checkSoundAndGamepads(fail);
-    if (!stdoutText.includes(`abi=${WASMICC_HOST_ABI_VERSION} runs=1`)) {
+    if (!stdoutText.includes(`abi=${WASMCC_HOST_ABI_VERSION} runs=1`)) {
         fail(`host_abi stdout mismatch: ${JSON.stringify(stdoutText)}`);
     }
 
     // 2. Run identical .wasm in native runner twice (FR-HOST-06 + persistent KV)
     const kvFile = path.join(outDir, "runner_kv.json");
     if (fs.existsSync(kvFile)) fs.unlinkSync(kvFile);
-    const runnerScript = path.join(ROOT, "platform", "host_abi", "wasmicc_run.mjs");
+    const runnerScript = path.join(ROOT, "platform", "host_abi", "wasmcc_run.mjs");
     const r1 = spawnSync("node", [runnerScript, `--kv=${kvFile}`, "--entry=run_all", appW], { encoding: "utf8" });
     if (r1.status !== 0 || !r1.stdout.includes("runs=1")) {
         fail(`host_abi native runner run 1 failed (status=${r1.status}):\n${r1.stdout}\n${r1.stderr}`);
@@ -225,40 +225,40 @@ int run_all(void) {
         fail(`host_abi native runner run 2 failed (status=${r2.status}):\n${r2.stdout}\n${r2.stderr}`);
     }
 
-    // 3. Refusal checks: unsupported extension group (wasmicc_gpu) and wasmicc_js (LIB-ENV-16)
+    // 3. Refusal checks: unsupported extension group (wasmcc_gpu) and wasmcc_js (LIB-ENV-16)
     const gpuC = path.join(outDir, "need_gpu.c");
     const gpuW = path.join(outDir, "need_gpu.wasm");
     fs.writeFileSync(
         gpuC,
-        `#include <wasmicc.h>\nWASMICC_IMPORT("wasmicc_gpu", "gpu_init") int gpu_init(void);\nWASMICC_EXPORT("main") int main(void) { return gpu_init(); }\n`,
+        `#include <wasmcc.h>\nWASMCC_IMPORT("wasmcc_gpu", "gpu_init") int gpu_init(void);\nWASMCC_EXPORT("main") int main(void) { return gpu_init(); }\n`,
         "utf8"
     );
-    spawnSync(WASMICC, [gpuC, "-o", gpuW], { encoding: "utf8" });
+    spawnSync(WASMCC, [gpuC, "-o", gpuW], { encoding: "utf8" });
     const gpuRun = spawnSync("node", [runnerScript, gpuW], { encoding: "utf8" });
-    if (gpuRun.status === 0 || !gpuRun.stderr.includes("wasmicc_gpu")) {
-        fail(`host_abi expected refusal naming wasmicc_gpu, got status=${gpuRun.status} stderr=${gpuRun.stderr}`);
+    if (gpuRun.status === 0 || !gpuRun.stderr.includes("wasmcc_gpu")) {
+        fail(`host_abi expected refusal naming wasmcc_gpu, got status=${gpuRun.status} stderr=${gpuRun.stderr}`);
     }
 
     const jsC = path.join(outDir, "need_js.c");
     const jsW = path.join(outDir, "need_js.wasm");
     fs.writeFileSync(
         jsC,
-        `#include <wasmicc.h>\nWASMICC_IMPORT("wasmicc_js", "alert_msg") void alert_msg(int x);\nWASMICC_EXPORT("main") int main(void) { alert_msg(1); return 0; }\n`,
+        `#include <wasmcc.h>\nWASMCC_IMPORT("wasmcc_js", "alert_msg") void alert_msg(int x);\nWASMCC_EXPORT("main") int main(void) { alert_msg(1); return 0; }\n`,
         "utf8"
     );
-    spawnSync(WASMICC, [jsC, "-o", jsW], { encoding: "utf8" });
+    spawnSync(WASMCC, [jsC, "-o", jsW], { encoding: "utf8" });
     const jsRun = spawnSync("node", [runnerScript, jsW], { encoding: "utf8" });
-    if (jsRun.status === 0 || !jsRun.stderr.includes("wasmicc_js")) {
-        fail(`LIB-ENV-16 expected refusal naming wasmicc_js, got status=${jsRun.status} stderr=${jsRun.stderr}`);
+    if (jsRun.status === 0 || !jsRun.stderr.includes("wasmcc_js")) {
+        fail(`LIB-ENV-16 expected refusal naming wasmcc_js, got status=${jsRun.status} stderr=${jsRun.stderr}`);
     }
 
     // 4. LIB-HOST-07: Fuzz all host shim functions with 5,000 adversarial calls
     const fuzzMem = new WebAssembly.Memory({ initial: 1 });
-    const fuzzHost = wasmiccCreateHost({ memory: fuzzMem, onStdout: () => {}, onStderr: () => {} });
+    const fuzzHost = wasmccCreateHost({ memory: fuzzMem, onStdout: () => {}, onStderr: () => {} });
     const fns = [];
-    for (const grp of ["wasmicc_gfx", "wasmicc_input", "wasmicc_audio", "wasmicc_sys", "env"]) {
+    for (const grp of ["wasmcc_gfx", "wasmcc_input", "wasmcc_audio", "wasmcc_sys", "env"]) {
         for (const [name, fn] of Object.entries(fuzzHost.importObject[grp])) {
-            if (grp === "env" && name === "wasmicc_exit") continue; // throws by design to end the program
+            if (grp === "env" && name === "wasmcc_exit") continue; // throws by design to end the program
             fns.push({ name: `${grp}.${name}`, fn });
         }
     }

@@ -2,11 +2,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 
-export async function runLinkTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
+export async function runLinkTests({ WASMCC, OUT_DIR, FEATURES, fail }) {
     const linkDir = path.join(OUT_DIR, "link_tests");
     fs.mkdirSync(linkDir, { recursive: true });
 
-    const run = (args) => spawnSync(WASMICC, args, { encoding: "utf8" });
+    const run = (args) => spawnSync(WASMCC, args, { encoding: "utf8" });
     const validate = (wasmPath) => {
         const res = spawnSync("wasm-tools", ["validate", `--features=${FEATURES}`, wasmPath], { encoding: "utf8" });
         if (res.status !== 0) {
@@ -25,12 +25,12 @@ export async function runLinkTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
 
     fs.writeFileSync(aC,
         "#include <stdint.h>\n" +
-        "#include <wasmicc.h>\n" +
+        "#include <wasmcc.h>\n" +
         "typedef int32_t (*bin_op)(int32_t, int32_t);\n" +
         "extern int32_t g_shared;\n" +
         "int32_t add_cross(int32_t x, int32_t y);\n" +
         "bin_op get_fn(void);\n" +
-        "WASMICC_EXPORT(\"entry\") int32_t entry(void) {\n" +
+        "WASMCC_EXPORT(\"entry\") int32_t entry(void) {\n" +
         "    bin_op fp = get_fn();\n" +
         "    return add_cross(g_shared, 5) + fp(3, 4);\n" +
         "}\n"
@@ -73,10 +73,10 @@ export async function runLinkTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
     const deadWasm = path.join(linkDir, "dead.wasm");
     fs.writeFileSync(deadC,
         "#include <stdint.h>\n" +
-        "#include <wasmicc.h>\n" +
+        "#include <wasmcc.h>\n" +
         "const uint8_t g_unused_big[8192] = { 1, 2, 3 };\n" +
         "int32_t unused_fn(int32_t x) { return x + g_unused_big[0]; }\n" +
-        "WASMICC_EXPORT(\"entry\") int32_t entry(void) { return 9; }\n"
+        "WASMCC_EXPORT(\"entry\") int32_t entry(void) { return 9; }\n"
     );
     r = run([deadC, "-o", deadWasm]);
     if (r.status !== 0) {
@@ -94,10 +94,10 @@ export async function runLinkTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
     const u1O = path.join(linkDir, "u1.o");
     const u2O = path.join(linkDir, "u2.o");
     fs.writeFileSync(u1C,
-        "#include <wasmicc.h>\n" +
+        "#include <wasmcc.h>\n" +
         "int missing_sym(void);\n" +
         "int helper_u2(void);\n" +
-        "WASMICC_EXPORT(\"entry\") int entry(void) { return missing_sym() + helper_u2(); }\n"
+        "WASMCC_EXPORT(\"entry\") int entry(void) { return missing_sym() + helper_u2(); }\n"
     );
     fs.writeFileSync(u2C,
         "int missing_sym(void);\n" +
@@ -141,11 +141,11 @@ export async function runLinkTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
     const flagsC = path.join(linkDir, "flags.src");
     const flagsWasm = path.join(linkDir, "flags.wasm");
     fs.writeFileSync(flagsC,
-        "#include <wasmicc.h>\n" +
+        "#include <wasmcc.h>\n" +
         "#ifdef DROP_ME\n" +
         "#error should have been undefined\n" +
         "#endif\n" +
-        "WASMICC_EXPORT(\"entry\") int entry(void) { return VAL; }\n"
+        "WASMCC_EXPORT(\"entry\") int entry(void) { return VAL; }\n"
     );
     r = run([
         "-std=c99", "-O2", "-Wall", "-Wtotally-unknown-flag", "-g",

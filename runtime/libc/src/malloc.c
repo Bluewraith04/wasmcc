@@ -17,39 +17,39 @@ extern uint8_t __heap_base[];
 #define SMALL_LISTS 32u
 #define LISTS       64u
 
-typedef struct wasmicc_blk_hdr {
+typedef struct wasmcc_blk_hdr {
     size_t size; /* payload bytes; 0 only at the end of a region */
     int free;
-    struct wasmicc_blk_hdr *prev; /* the block before this one in the region, or NULL */
+    struct wasmcc_blk_hdr *prev; /* the block before this one in the region, or NULL */
     uint32_t magic;               /* only set in debug builds */
-} wasmicc_blk_hdr;
+} wasmcc_blk_hdr;
 
 /* What the payload of a free block holds. */
 typedef struct free_links {
-    wasmicc_blk_hdr *next;
-    wasmicc_blk_hdr *prev;
+    wasmcc_blk_hdr *next;
+    wasmcc_blk_hdr *prev;
 } free_links;
 
-#define HDR_SIZE ((sizeof(wasmicc_blk_hdr) + (ALLOC_ALIGN - 1u)) & ~(size_t)(ALLOC_ALIGN - 1u))
+#define HDR_SIZE ((sizeof(wasmcc_blk_hdr) + (ALLOC_ALIGN - 1u)) & ~(size_t)(ALLOC_ALIGN - 1u))
 
-static wasmicc_blk_hdr *g_lists[LISTS];
+static wasmcc_blk_hdr *g_lists[LISTS];
 static uint32_t g_filled[LISTS / 32u]; /* one bit for each list that is not empty */
-static wasmicc_blk_hdr *g_end;         /* the end of the newest region */
+static wasmcc_blk_hdr *g_end;         /* the end of the newest region */
 
-#ifdef __WASMICC_DEBUG__
+#ifdef __WASMCC_DEBUG__
 static size_t g_live_blocks;
 static size_t g_live_bytes;
 
 /* Traps unless ptr is a block in use. */
 static void check_used(const void *ptr)
 {
-    const wasmicc_blk_hdr *blk;
+    const wasmcc_blk_hdr *blk;
     if ((uintptr_t)ptr < (uintptr_t)__heap_base + HDR_SIZE ||
         (uintptr_t)ptr >= (uintptr_t)__builtin_wasm_memory_size(0) * WASM_PAGE_BYTES ||
         ((uintptr_t)ptr & (ALLOC_ALIGN - 1u)) != 0u) {
         __builtin_trap();
     }
-    blk = (const wasmicc_blk_hdr *)((const uint8_t *)ptr - HDR_SIZE);
+    blk = (const wasmcc_blk_hdr *)((const uint8_t *)ptr - HDR_SIZE);
     if (blk->magic != HEAP_MAGIC || blk->free != 0) __builtin_trap();
 }
 
@@ -64,19 +64,19 @@ static void check_used(const void *ptr)
 #define COUNT_DEAD(blk)      ((void)0)
 #endif
 
-static void *payload_of(wasmicc_blk_hdr *blk)
+static void *payload_of(wasmcc_blk_hdr *blk)
 {
     return (uint8_t *)blk + HDR_SIZE;
 }
 
-static wasmicc_blk_hdr *block_of(void *ptr)
+static wasmcc_blk_hdr *block_of(void *ptr)
 {
-    return (wasmicc_blk_hdr *)((uint8_t *)ptr - HDR_SIZE);
+    return (wasmcc_blk_hdr *)((uint8_t *)ptr - HDR_SIZE);
 }
 
-static wasmicc_blk_hdr *next_of(wasmicc_blk_hdr *blk)
+static wasmcc_blk_hdr *next_of(wasmcc_blk_hdr *blk)
 {
-    return (wasmicc_blk_hdr *)((uint8_t *)blk + HDR_SIZE + blk->size);
+    return (wasmcc_blk_hdr *)((uint8_t *)blk + HDR_SIZE + blk->size);
 }
 
 /* The payload size of a block for size bytes, or 0 when there cannot be one. */
@@ -116,7 +116,7 @@ static uint32_t filled_list(uint32_t list)
     return list + ((bits & 1u) == 0u ? 1u : 0u);
 }
 
-static void add_free(wasmicc_blk_hdr *blk)
+static void add_free(wasmcc_blk_hdr *blk)
 {
     uint32_t list = list_of(blk->size);
     free_links *links = (free_links *)payload_of(blk);
@@ -128,7 +128,7 @@ static void add_free(wasmicc_blk_hdr *blk)
     blk->free = 1;
 }
 
-static void remove_free(wasmicc_blk_hdr *blk)
+static void remove_free(wasmcc_blk_hdr *blk)
 {
     const free_links *links = (const free_links *)payload_of(blk);
     if (links->next != NULL) ((free_links *)payload_of(links->next))->prev = links->prev;
@@ -143,16 +143,16 @@ static void remove_free(wasmicc_blk_hdr *blk)
 }
 
 /* Makes a used block free, together with free blocks beside it. */
-static void release(wasmicc_blk_hdr *blk)
+static void release(wasmcc_blk_hdr *blk)
 {
-    wasmicc_blk_hdr *next = next_of(blk);
+    wasmcc_blk_hdr *next = next_of(blk);
     if (next->free) {
         remove_free(next);
         SET_MAGIC(next, 0u);
         blk->size += HDR_SIZE + next->size;
     }
     if (blk->prev != NULL && blk->prev->free) {
-        wasmicc_blk_hdr *prev = blk->prev;
+        wasmcc_blk_hdr *prev = blk->prev;
         remove_free(prev);
         SET_MAGIC(blk, 0u);
         prev->size += HDR_SIZE + blk->size;
@@ -163,11 +163,11 @@ static void release(wasmicc_blk_hdr *blk)
 }
 
 /* Gives back what a used block has beyond size bytes, if that is enough for a block. */
-static void trim(wasmicc_blk_hdr *blk, size_t size)
+static void trim(wasmcc_blk_hdr *blk, size_t size)
 {
-    wasmicc_blk_hdr *rest;
+    wasmcc_blk_hdr *rest;
     if (blk->size < size + HDR_SIZE + ALLOC_ALIGN) return;
-    rest = (wasmicc_blk_hdr *)((uint8_t *)blk + HDR_SIZE + size);
+    rest = (wasmcc_blk_hdr *)((uint8_t *)blk + HDR_SIZE + size);
     rest->size = blk->size - size - HDR_SIZE;
     rest->free = 0;
     rest->prev = blk;
@@ -179,9 +179,9 @@ static void trim(wasmicc_blk_hdr *blk, size_t size)
 /* Adds the memory from start to end to the heap; it continues the newest region when it follows that. */
 static void add_memory(uintptr_t start, uintptr_t end)
 {
-    wasmicc_blk_hdr *blk = g_end;
+    wasmcc_blk_hdr *blk = g_end;
     if (blk == NULL || (uintptr_t)blk + HDR_SIZE != start) {
-        blk = (wasmicc_blk_hdr *)start;
+        blk = (wasmcc_blk_hdr *)start;
         blk->prev = NULL;
         SET_MAGIC(blk, HEAP_MAGIC);
     }
@@ -215,10 +215,10 @@ static void start_heap(void)
     if (end > start && end - start >= 2u * HDR_SIZE + ALLOC_ALIGN) add_memory(start, end);
 }
 
-static wasmicc_blk_hdr *find_free(size_t size)
+static wasmcc_blk_hdr *find_free(size_t size)
 {
     uint32_t list = list_of(size);
-    wasmicc_blk_hdr *blk;
+    wasmcc_blk_hdr *blk;
     for (blk = g_lists[list]; blk != NULL; blk = ((free_links *)payload_of(blk))->next) {
         if (blk->size >= size) return blk;
     }
@@ -228,7 +228,7 @@ static wasmicc_blk_hdr *find_free(size_t size)
 
 void *malloc(size_t size)
 {
-    wasmicc_blk_hdr *blk;
+    wasmcc_blk_hdr *blk;
     size = rounded_size(size);
     if (size == 0u) return NULL;
     if (g_end == NULL) start_heap();
@@ -264,7 +264,7 @@ void *calloc(size_t nmemb, size_t size)
 
 void *realloc(void *ptr, size_t size)
 {
-    wasmicc_blk_hdr *blk, *next;
+    wasmcc_blk_hdr *blk, *next;
     void *moved;
     if (ptr == NULL) return malloc(size);
     if (size == 0u) {
@@ -297,7 +297,7 @@ void *realloc(void *ptr, size_t size)
 
 void *aligned_alloc(size_t alignment, size_t size)
 {
-    wasmicc_blk_hdr *blk, *front;
+    wasmcc_blk_hdr *blk, *front;
     uintptr_t at;
     void *p;
     if (alignment <= ALLOC_ALIGN) return malloc(size);
@@ -333,13 +333,13 @@ void *aligned_alloc(size_t alignment, size_t size)
     return payload_of(blk);
 }
 
-#ifdef __WASMICC_DEBUG__
-size_t __wasmicc_heap_live_blocks(void)
+#ifdef __WASMCC_DEBUG__
+size_t __wasmcc_heap_live_blocks(void)
 {
     return g_live_blocks;
 }
 
-size_t __wasmicc_heap_live_bytes(void)
+size_t __wasmcc_heap_live_bytes(void)
 {
     return g_live_bytes;
 }

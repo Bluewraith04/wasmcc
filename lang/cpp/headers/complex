@@ -1,5 +1,5 @@
-#ifndef WASMICC_CPP_COMPLEX
-#define WASMICC_CPP_COMPLEX
+#ifndef WASMCC_CPP_COMPLEX
+#define WASMCC_CPP_COMPLEX
 #include <cmath>
 #include <istream>
 #include <limits>
@@ -13,7 +13,7 @@ template <typename T> complex<T> operator*(const complex<T> &x, const complex<T>
 template <typename T> complex<T> operator/(const complex<T> &x, const complex<T> &y);
 
 /* The members that every complex type has. */
-#define __WASMICC_COMPLEX(T) \
+#define __WASMCC_COMPLEX(T) \
     T re_; \
     T im_; \
 public: \
@@ -35,14 +35,14 @@ public: \
 
 template <typename T>
 class complex {
-    __WASMICC_COMPLEX(T)
+    __WASMCC_COMPLEX(T)
     constexpr complex(const T &re = T(), const T &im = T()) : re_(re), im_(im) {}
     template <typename X> constexpr complex(const complex<X> &z) : re_(z.real()), im_(z.imag()) {}
 };
 
 template <>
 class complex<float> {
-    __WASMICC_COMPLEX(float)
+    __WASMCC_COMPLEX(float)
     constexpr complex(float re = 0, float im = 0) : re_(re), im_(im) {}
     explicit constexpr complex(const complex<double> &z);
     explicit constexpr complex(const complex<long double> &z);
@@ -50,7 +50,7 @@ class complex<float> {
 
 template <>
 class complex<double> {
-    __WASMICC_COMPLEX(double)
+    __WASMCC_COMPLEX(double)
     constexpr complex(double re = 0, double im = 0) : re_(re), im_(im) {}
     constexpr complex(const complex<float> &z);
     explicit constexpr complex(const complex<long double> &z);
@@ -58,13 +58,13 @@ class complex<double> {
 
 template <>
 class complex<long double> {
-    __WASMICC_COMPLEX(long double)
+    __WASMCC_COMPLEX(long double)
     constexpr complex(long double re = 0, long double im = 0) : re_(re), im_(im) {}
     constexpr complex(const complex<float> &z);
     constexpr complex(const complex<double> &z);
 };
 
-#undef __WASMICC_COMPLEX
+#undef __WASMCC_COMPLEX
 
 constexpr complex<float>::complex(const complex<double> &z) : re_(float(z.real())), im_(float(z.imag())) {}
 constexpr complex<float>::complex(const complex<long double> &z) : re_(float(z.real())), im_(float(z.imag())) {}
@@ -74,7 +74,7 @@ constexpr complex<long double>::complex(const complex<float> &z) : re_(z.real())
 constexpr complex<long double>::complex(const complex<double> &z) : re_(z.real()), im_(z.imag()) {}
 }
 
-namespace __wasmicc {
+namespace __wasmcc {
 /* The size-one stand-in for an infinite part, or a zero for a finite one. */
 template <typename T> T unit_of(T v) { return std::copysign(T(std::isinf(v)), v); }
 template <typename T> T without_nan(T v) { return std::isnan(v) ? std::copysign(T(0), v) : v; }
@@ -159,13 +159,13 @@ template <typename T> complex<T> operator/(const T &x, const complex<T> &y) { re
 
 template <typename T> complex<T> operator*(const complex<T> &x, const complex<T> &y) {
     const T a = x.real(), b = x.imag(), c = y.real(), d = y.imag();
-    if constexpr (is_floating_point_v<T>) return __wasmicc::multiply(a, b, c, d);
+    if constexpr (is_floating_point_v<T>) return __wasmcc::multiply(a, b, c, d);
     else return complex<T>(a * c - b * d, a * d + b * c);
 }
 template <typename T> complex<T> operator/(const complex<T> &x, const complex<T> &y) {
     const T a = x.real(), b = x.imag(), c = y.real(), d = y.imag();
     if constexpr (is_floating_point_v<T>) {
-        return __wasmicc::divide(a, b, c, d);
+        return __wasmcc::divide(a, b, c, d);
     } else {
         const T below = c * c + d * d;
         return complex<T>((a * c + b * d) / below, (b * c - a * d) / below);
@@ -267,7 +267,7 @@ complex<__math_promote_t<T, U>> pow(const T &x, const complex<U> &y) {
 }
 
 template <typename T> complex<T> asinh(const complex<T> &z) {
-    const T re = z.real(), im = z.imag(), pi = __wasmicc::half_turn<T>;
+    const T re = z.real(), im = z.imag(), pi = __wasmcc::half_turn<T>;
     if (std::isinf(re)) {
         if (std::isnan(im)) return z;
         return complex<T>(re, std::copysign(std::isinf(im) ? pi * T(0.25) : T(0), im));
@@ -277,11 +277,11 @@ template <typename T> complex<T> asinh(const complex<T> &z) {
         return im == 0 ? z : complex<T>(re, re);
     }
     if (std::isinf(im)) return complex<T>(std::copysign(im, re), std::copysign(pi / T(2), im));
-    return __wasmicc::with_signs(log(z + sqrt(__wasmicc::square(z) + T(1))), z);
+    return __wasmcc::with_signs(log(z + sqrt(__wasmcc::square(z) + T(1))), z);
 }
 
 template <typename T> complex<T> acosh(const complex<T> &z) {
-    const T re = z.real(), im = z.imag(), pi = __wasmicc::half_turn<T>;
+    const T re = z.real(), im = z.imag(), pi = __wasmcc::half_turn<T>;
     if (std::isinf(re)) {
         if (std::isnan(im)) return complex<T>(std::fabs(re), im);
         const T angle = std::isinf(im) ? pi * T(re > 0 ? 0.25 : 0.75) : re < 0 ? pi : T(0);
@@ -289,17 +289,17 @@ template <typename T> complex<T> acosh(const complex<T> &z) {
     }
     if (std::isnan(re)) return complex<T>(std::isinf(im) ? std::fabs(im) : re, re);
     if (std::isinf(im)) return complex<T>(std::fabs(im), std::copysign(pi / T(2), im));
-    return __wasmicc::with_signs(log(z + sqrt(__wasmicc::square(z) - T(1))), complex<T>(0, im));
+    return __wasmcc::with_signs(log(z + sqrt(__wasmcc::square(z) - T(1))), complex<T>(0, im));
 }
 
 template <typename T> complex<T> atanh(const complex<T> &z) {
-    const T re = z.real(), im = z.imag(), right = __wasmicc::half_turn<T> / T(2);
+    const T re = z.real(), im = z.imag(), right = __wasmcc::half_turn<T> / T(2);
     if (std::isinf(im)) return complex<T>(std::copysign(T(0), re), std::copysign(right, im));
     if (std::isnan(im)) return complex<T>(std::isinf(re) || re == 0 ? std::copysign(T(0), re) : im, im);
     if (std::isnan(re)) return complex<T>(re, re);
     if (std::isinf(re)) return complex<T>(std::copysign(T(0), re), std::copysign(right, im));
     if (std::fabs(re) == T(1) && im == 0) return complex<T>(std::copysign(T(INFINITY), re), std::copysign(T(0), im));
-    return __wasmicc::with_signs(log((T(1) + z) / (T(1) - z)) / T(2), z);
+    return __wasmcc::with_signs(log((T(1) + z) / (T(1) - z)) / T(2), z);
 }
 
 template <typename T> complex<T> sinh(const complex<T> &z) {
@@ -330,7 +330,7 @@ template <typename T> complex<T> tanh(const complex<T> &z) {
 }
 
 template <typename T> complex<T> acos(const complex<T> &z) {
-    const T re = z.real(), im = z.imag(), pi = __wasmicc::half_turn<T>;
+    const T re = z.real(), im = z.imag(), pi = __wasmcc::half_turn<T>;
     if (std::isinf(re)) {
         if (std::isnan(im)) return complex<T>(im, re);
         if (std::isinf(im)) return complex<T>(T(re < 0 ? 0.75 : 0.25) * pi, -im);
@@ -338,15 +338,15 @@ template <typename T> complex<T> acos(const complex<T> &z) {
     }
     if (std::isnan(re)) return complex<T>(re, std::isinf(im) ? -im : re);
     if (std::isinf(im) || (re == 0 && (im == 0 || std::isnan(im)))) return complex<T>(pi / T(2), -im);
-    const complex<T> w = log(z + sqrt(__wasmicc::square(z) - T(1)));
+    const complex<T> w = log(z + sqrt(__wasmcc::square(z) - T(1)));
     return complex<T>(std::fabs(w.imag()), std::signbit(im) ? std::fabs(w.real()) : -std::fabs(w.real()));
 }
 
-template <typename T> complex<T> asin(const complex<T> &z) { return __wasmicc::over_i(asinh(__wasmicc::times_i(z))); }
-template <typename T> complex<T> atan(const complex<T> &z) { return __wasmicc::over_i(atanh(__wasmicc::times_i(z))); }
-template <typename T> complex<T> sin(const complex<T> &z) { return __wasmicc::over_i(sinh(__wasmicc::times_i(z))); }
-template <typename T> complex<T> cos(const complex<T> &z) { return cosh(__wasmicc::times_i(z)); }
-template <typename T> complex<T> tan(const complex<T> &z) { return __wasmicc::over_i(tanh(__wasmicc::times_i(z))); }
+template <typename T> complex<T> asin(const complex<T> &z) { return __wasmcc::over_i(asinh(__wasmcc::times_i(z))); }
+template <typename T> complex<T> atan(const complex<T> &z) { return __wasmcc::over_i(atanh(__wasmcc::times_i(z))); }
+template <typename T> complex<T> sin(const complex<T> &z) { return __wasmcc::over_i(sinh(__wasmcc::times_i(z))); }
+template <typename T> complex<T> cos(const complex<T> &z) { return cosh(__wasmcc::times_i(z)); }
+template <typename T> complex<T> tan(const complex<T> &z) { return __wasmcc::over_i(tanh(__wasmcc::times_i(z))); }
 
 /* ---------- Reading and writing: x, (x) or (x,y) ---------- */
 

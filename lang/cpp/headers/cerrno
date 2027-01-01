@@ -1,4 +1,4 @@
-#ifndef WASMICC_CPP_CERRNO
-#define WASMICC_CPP_CERRNO
+#ifndef WASMCC_CPP_CERRNO
+#define WASMCC_CPP_CERRNO
 #include <errno.h>
 #endif

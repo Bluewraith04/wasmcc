@@ -1,5 +1,5 @@
-#ifndef WASMICC_CPP_UTILITY
-#define WASMICC_CPP_UTILITY
+#ifndef WASMCC_CPP_UTILITY
+#define WASMCC_CPP_UTILITY
 #include <cstddef>
 #include <initializer_list>
 #include <type_traits>
@@ -47,7 +47,7 @@ template <size_t... I>
 using index_sequence = integer_sequence<size_t, I...>;
 }
 
-namespace __wasmicc {
+namespace __wasmcc {
 template <typename A, typename B>
 struct join_sequences;
 template <typename T, T... I, T... J>
@@ -68,7 +68,7 @@ struct count_up<T, 1> { using type = std::integer_sequence<T, 0>; };
 
 namespace std {
 template <typename T, T N>
-using make_integer_sequence = typename __wasmicc::count_up<T, static_cast<size_t>(N)>::type;
+using make_integer_sequence = typename __wasmcc::count_up<T, static_cast<size_t>(N)>::type;
 
 template <size_t N>
 using make_index_sequence = make_integer_sequence<size_t, N>;
@@ -104,7 +104,7 @@ template <size_t I, typename T>
 using tuple_element_t = typename tuple_element<I, T>::type;
 }
 
-namespace __wasmicc {
+namespace __wasmcc {
 template <typename T, typename = void>
 struct size_of_const {};
 template <typename T>
@@ -125,18 +125,18 @@ void take(const T &);
 template <typename T, typename = void>
 struct has_plain_default : std::false_type {};
 template <typename T>
-struct has_plain_default<T, decltype(__wasmicc::take<T>({}))> : std::is_default_constructible<T> {};
+struct has_plain_default<T, decltype(__wasmcc::take<T>({}))> : std::is_default_constructible<T> {};
 
 struct unusable;
 }
 
 namespace std {
 template <typename T>
-struct tuple_size<const T> : __wasmicc::size_of_const<T> {};
+struct tuple_size<const T> : __wasmcc::size_of_const<T> {};
 template <typename T>
-struct tuple_size<volatile T> : __wasmicc::size_of_const<T> {};
+struct tuple_size<volatile T> : __wasmcc::size_of_const<T> {};
 template <typename T>
-struct tuple_size<const volatile T> : __wasmicc::size_of_const<T> {};
+struct tuple_size<const volatile T> : __wasmcc::size_of_const<T> {};
 template <typename T>
 inline constexpr size_t tuple_size_v = tuple_size<T>::value;
 
@@ -165,11 +165,11 @@ struct pair {
     pair(pair &&) = default;
 
     template <typename A = T1, typename B = T2,
-              enable_if_t<__wasmicc::has_plain_default<A>::value && __wasmicc::has_plain_default<B>::value, int> = 0>
+              enable_if_t<__wasmcc::has_plain_default<A>::value && __wasmcc::has_plain_default<B>::value, int> = 0>
     constexpr pair() : first(), second() {}
     template <typename A = T1, typename B = T2,
               enable_if_t<is_default_constructible<A>::value && is_default_constructible<B>::value &&
-                          !(__wasmicc::has_plain_default<A>::value && __wasmicc::has_plain_default<B>::value), int> = 0>
+                          !(__wasmcc::has_plain_default<A>::value && __wasmcc::has_plain_default<B>::value), int> = 0>
     explicit constexpr pair() : first(), second() {}
 
     template <typename A = T1, typename B = T2,
@@ -213,13 +213,13 @@ struct pair {
         : pair(a, b, index_sequence_for<A...>(), index_sequence_for<B...>()) {}
 
     pair &operator=(conditional_t<is_copy_assignable<T1>::value && is_copy_assignable<T2>::value,
-                                  pair, __wasmicc::unusable> const &p) {
+                                  pair, __wasmcc::unusable> const &p) {
         first = p.first;
         second = p.second;
         return *this;
     }
     pair &operator=(conditional_t<is_move_assignable<T1>::value && is_move_assignable<T2>::value,
-                                  pair, __wasmicc::unusable> &&p) {
+                                  pair, __wasmcc::unusable> &&p) {
         first = std::forward<T1>(p.first);
         second = std::forward<T2>(p.second);
         return *this;
@@ -256,8 +256,8 @@ template <typename T1, typename T2>
 pair(T1, T2) -> pair<T1, T2>;
 
 template <typename T1, typename T2>
-constexpr pair<__wasmicc::stored_t<T1>, __wasmicc::stored_t<T2>> make_pair(T1 &&a, T2 &&b) {
-    return pair<__wasmicc::stored_t<T1>, __wasmicc::stored_t<T2>>(std::forward<T1>(a), std::forward<T2>(b));
+constexpr pair<__wasmcc::stored_t<T1>, __wasmcc::stored_t<T2>> make_pair(T1 &&a, T2 &&b) {
+    return pair<__wasmcc::stored_t<T1>, __wasmcc::stored_t<T2>>(std::forward<T1>(a), std::forward<T2>(b));
 }
 
 template <typename T1, typename T2>

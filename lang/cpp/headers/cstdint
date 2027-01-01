@@ -1,5 +1,5 @@
-#ifndef WASMICC_CPP_CSTDINT
-#define WASMICC_CPP_CSTDINT
+#ifndef WASMCC_CPP_CSTDINT
+#define WASMCC_CPP_CSTDINT
 #include <stdint.h>
 namespace std {
 using int8_t = ::int8_t;

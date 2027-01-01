@@ -11,9 +11,9 @@ typedef struct feature_text {
 
 static const feature_text features[] = {
     { NULL, NULL, 0 },
-    { "exceptions are not supported: wasmicc++ compiles with exceptions and RTTI disabled",
+    { "exceptions are not supported: wasmcc++ compiles with exceptions and RTTI disabled",
       "return a value that tells whether it worked, such as a std::optional", 0 },
-    { "RTTI (dynamic_cast and typeid) is not supported: wasmicc++ compiles with exceptions and RTTI disabled",
+    { "RTTI (dynamic_cast and typeid) is not supported: wasmcc++ compiles with exceptions and RTTI disabled",
       "call a virtual function instead", 0 },
     { "multiple inheritance is not supported", "keep one base class and make the others members", 0 },
     { "virtual inheritance is not supported", "use a member instead of a shared base class", 0 },
@@ -95,7 +95,7 @@ cx_feature cx_feature_of_word(const char *name)
 }
 
 /* Reports a feature that is missing, once however often the program uses it. */
-void cx_error_unsupported(cx_parser *p, cx_feature feature, wasmicc_span sp)
+void cx_error_unsupported(cx_parser *p, cx_feature feature, wasmcc_span sp)
 {
     /* the two kinds of inheritance come together */
     const unsigned bit = 1u << (feature == CXFEAT_VIRTUAL_BASES ? CXFEAT_MULTIPLE_BASES : feature);
@@ -111,7 +111,7 @@ void cx_error_unsupported(cx_parser *p, cx_feature feature, wasmicc_span sp)
 }
 
 /* The message for a header that was not found. */
-const char *wasmicc_cpp_missing_header(wasmicc_arena *arena, const char *name, const char **out_fix)
+const char *wasmcc_cpp_missing_header(wasmcc_arena *arena, const char *name, const char **out_fix)
 {
     const char *before = "included file '", *after = "' not found";
     const cx_feature feature =
@@ -126,36 +126,36 @@ const char *wasmicc_cpp_missing_header(wasmicc_arena *arena, const char *name, c
     }
     if (has_name(later_headers, name)) {
         before = "the header '";
-        after = "' belongs to a later version of C++; wasmicc++ supports C++17";
+        after = "' belongs to a later version of C++; wasmcc++ supports C++17";
     } else if (has_name(other_headers, name)) {
         before = "the standard header '";
         after = "' is not supported";
     } else if (strcmp(name, "bits/stdc++.h") == 0) {
         *out_fix = "include the headers that you use, such as <iostream>";
     } else if (len > 2u && strcmp(name + len - 2u, ".h") == 0) {
-        const char *plain = wasmicc_arena_strndup(arena, name, len - 2u);
-        if (wasmicc_cpp_header_lookup(plain, &ignored) != NULL) *out_fix = "leave out '.h'";
+        const char *plain = wasmcc_arena_strndup(arena, name, len - 2u);
+        if (wasmcc_cpp_header_lookup(plain, &ignored) != NULL) *out_fix = "leave out '.h'";
     }
     start = strlen(before);
-    text = (char *)wasmicc_arena_alloc(arena, start + len + strlen(after) + 1u);
+    text = (char *)wasmcc_arena_alloc(arena, start + len + strlen(after) + 1u);
     memcpy(text, before, start);
     memcpy(text + start, name, len);
     memcpy(text + start + len, after, strlen(after) + 1u);
     return text;
 }
 
-static int is_punct(const cx_parser *p, size_t k, wasmicc_cpp_punct_id id)
+static int is_punct(const cx_parser *p, size_t k, wasmcc_cpp_punct_id id)
 {
-    return k < p->count && p->toks[k].kind == WASMICC_TOK_PUNCT && p->toks[k].subkind == id;
+    return k < p->count && p->toks[k].kind == WASMCC_TOK_PUNCT && p->toks[k].subkind == id;
 }
 
-static int is_kw(const cx_parser *p, size_t k, wasmicc_cpp_kw_id id)
+static int is_kw(const cx_parser *p, size_t k, wasmcc_cpp_kw_id id)
 {
-    return k < p->count && p->toks[k].kind == WASMICC_TOK_KEYWORD && p->toks[k].subkind == id;
+    return k < p->count && p->toks[k].kind == WASMCC_TOK_KEYWORD && p->toks[k].subkind == id;
 }
 
 /* The place of the bracket that closes the one at k. */
-static size_t closing(const cx_parser *p, size_t k, wasmicc_cpp_punct_id open_p, wasmicc_cpp_punct_id close_p)
+static size_t closing(const cx_parser *p, size_t k, wasmcc_cpp_punct_id open_p, wasmcc_cpp_punct_id close_p)
 {
     int depth = 0;
     for (; k < p->count; ++k) {
@@ -168,22 +168,22 @@ static size_t closing(const cx_parser *p, size_t k, wasmicc_cpp_punct_id open_p,
 /* Says whether the token at k follows the parameters of a function, and not a statement. */
 static int follows_params(const cx_parser *p, size_t k)
 {
-    const wasmicc_tok *before;
+    const wasmcc_tok *before;
     int depth = 0;
     if (k == 0u) return 0;
     before = &p->toks[--k];
-    if (before->kind == WASMICC_TOK_IDENT) return 1; /* override, or a result type */
-    if (before->kind == WASMICC_TOK_KEYWORD) return !is_kw(p, k, WASMICC_CPPKW_ELSE) && !is_kw(p, k, WASMICC_CPPKW_DO);
-    if (is_punct(p, k, WASMICC_CPPPUNCT_GT) || is_punct(p, k, WASMICC_CPPPUNCT_STAR) || is_punct(p, k, WASMICC_CPPPUNCT_AMP)) return 1;
-    if (!is_punct(p, k, WASMICC_CPPPUNCT_RPAREN)) return 0;
+    if (before->kind == WASMCC_TOK_IDENT) return 1; /* override, or a result type */
+    if (before->kind == WASMCC_TOK_KEYWORD) return !is_kw(p, k, WASMCC_CPPKW_ELSE) && !is_kw(p, k, WASMCC_CPPKW_DO);
+    if (is_punct(p, k, WASMCC_CPPPUNCT_GT) || is_punct(p, k, WASMCC_CPPPUNCT_STAR) || is_punct(p, k, WASMCC_CPPPUNCT_AMP)) return 1;
+    if (!is_punct(p, k, WASMCC_CPPPUNCT_RPAREN)) return 0;
     for (; k > 0u; --k) {
-        if (is_punct(p, k, WASMICC_CPPPUNCT_RPAREN)) depth++;
-        else if (is_punct(p, k, WASMICC_CPPPUNCT_LPAREN) && --depth == 0) break;
+        if (is_punct(p, k, WASMCC_CPPPUNCT_RPAREN)) depth++;
+        else if (is_punct(p, k, WASMCC_CPPPUNCT_LPAREN) && --depth == 0) break;
     }
     if (k == 0u) return 0;
     k--;
-    return !is_kw(p, k, WASMICC_CPPKW_IF) && !is_kw(p, k, WASMICC_CPPKW_WHILE) && !is_kw(p, k, WASMICC_CPPKW_FOR) &&
-           !is_kw(p, k, WASMICC_CPPKW_SWITCH) && !is_kw(p, k, WASMICC_CPPKW_CONSTEXPR);
+    return !is_kw(p, k, WASMCC_CPPKW_IF) && !is_kw(p, k, WASMCC_CPPKW_WHILE) && !is_kw(p, k, WASMCC_CPPKW_FOR) &&
+           !is_kw(p, k, WASMCC_CPPKW_SWITCH) && !is_kw(p, k, WASMCC_CPPKW_CONSTEXPR);
 }
 
 /* Marks the tokens from start up to end to be left out. */
@@ -197,18 +197,18 @@ static void leave_out_handlers(cx_parser *p, size_t k)
 {
     size_t end;
     for (++k; k < p->count; ++k) {
-        if (is_punct(p, k, WASMICC_CPPPUNCT_LPAREN)) {
-            k = closing(p, k, WASMICC_CPPPUNCT_LPAREN, WASMICC_CPPPUNCT_RPAREN);
-        } else if (is_punct(p, k, WASMICC_CPPPUNCT_LBRACE)) {
-            const int is_body = !(p->toks[k - 1u].kind == WASMICC_TOK_IDENT || is_punct(p, k - 1u, WASMICC_CPPPUNCT_GT));
-            k = closing(p, k, WASMICC_CPPPUNCT_LBRACE, WASMICC_CPPPUNCT_RBRACE);
+        if (is_punct(p, k, WASMCC_CPPPUNCT_LPAREN)) {
+            k = closing(p, k, WASMCC_CPPPUNCT_LPAREN, WASMCC_CPPPUNCT_RPAREN);
+        } else if (is_punct(p, k, WASMCC_CPPPUNCT_LBRACE)) {
+            const int is_body = !(p->toks[k - 1u].kind == WASMCC_TOK_IDENT || is_punct(p, k - 1u, WASMCC_CPPPUNCT_GT));
+            k = closing(p, k, WASMCC_CPPPUNCT_LBRACE, WASMCC_CPPPUNCT_RBRACE);
             if (is_body) break;
         }
     }
-    for (++k; is_kw(p, k, WASMICC_CPPKW_CATCH) && is_punct(p, k + 1u, WASMICC_CPPPUNCT_LPAREN); k = end) {
-        end = closing(p, k + 1u, WASMICC_CPPPUNCT_LPAREN, WASMICC_CPPPUNCT_RPAREN) + 1u;
-        if (!is_punct(p, end, WASMICC_CPPPUNCT_LBRACE)) break;
-        end = closing(p, end, WASMICC_CPPPUNCT_LBRACE, WASMICC_CPPPUNCT_RBRACE) + 1u;
+    for (++k; is_kw(p, k, WASMCC_CPPKW_CATCH) && is_punct(p, k + 1u, WASMCC_CPPPUNCT_LPAREN); k = end) {
+        end = closing(p, k + 1u, WASMCC_CPPPUNCT_LPAREN, WASMCC_CPPPUNCT_RPAREN) + 1u;
+        if (!is_punct(p, end, WASMCC_CPPPUNCT_LBRACE)) break;
+        end = closing(p, end, WASMCC_CPPPUNCT_LBRACE, WASMCC_CPPPUNCT_RBRACE) + 1u;
         leave_out(p, k, end);
     }
 }
@@ -220,14 +220,14 @@ void cx_settle_exception_heads(cx_parser *p)
     int is_changed = 0;
     if (p->is_unbalanced) return;
     for (i = 0u; i < p->count; ++i) {
-        const int is_try = is_kw(p, i, WASMICC_CPPKW_TRY);
-        if (p->toks[i].text == NULL || (!is_try && !(is_kw(p, i, WASMICC_CPPKW_THROW) && is_punct(p, i + 1u, WASMICC_CPPPUNCT_LPAREN))) ||
+        const int is_try = is_kw(p, i, WASMCC_CPPKW_TRY);
+        if (p->toks[i].text == NULL || (!is_try && !(is_kw(p, i, WASMCC_CPPKW_THROW) && is_punct(p, i + 1u, WASMCC_CPPPUNCT_LPAREN))) ||
             !follows_params(p, i)) {
             continue;
         }
         is_changed = 1;
-        if (!is_try && is_punct(p, i + 2u, WASMICC_CPPPUNCT_RPAREN)) {
-            p->toks[i].subkind = WASMICC_CPPKW_NOEXCEPT;
+        if (!is_try && is_punct(p, i + 2u, WASMCC_CPPPUNCT_RPAREN)) {
+            p->toks[i].subkind = WASMCC_CPPKW_NOEXCEPT;
             p->toks[i].text = "noexcept";
             p->toks[i].text_len = 8u;
             leave_out(p, i + 1u, i + 3u);
@@ -236,11 +236,11 @@ void cx_settle_exception_heads(cx_parser *p)
         p->is_quiet = 0;
         cx_error_unsupported(p, CXFEAT_EXCEPTIONS, p->toks[i].span);
         if (is_try) leave_out_handlers(p, i);
-        leave_out(p, i, is_try ? i + 1u : closing(p, i + 1u, WASMICC_CPPPUNCT_LPAREN, WASMICC_CPPPUNCT_RPAREN) + 1u);
+        leave_out(p, i, is_try ? i + 1u : closing(p, i + 1u, WASMCC_CPPPUNCT_LPAREN, WASMCC_CPPPUNCT_RPAREN) + 1u);
     }
     if (!is_changed) return;
     for (i = 0u; i < p->count; ++i) {
-        if (p->toks[i].text != NULL || p->toks[i].kind == WASMICC_TOK_EOF) p->toks[kept++] = p->toks[i];
+        if (p->toks[i].text != NULL || p->toks[i].kind == WASMCC_TOK_EOF) p->toks[kept++] = p->toks[i];
     }
     p->count = kept;
     p->total = kept;

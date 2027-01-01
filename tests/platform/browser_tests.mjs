@@ -4,7 +4,7 @@ import http from "node:http";
 import assert from "node:assert/strict";
 import { chromium } from "./browser_deps/node_modules/playwright/index.mjs";
 import { pathToFileURL } from "node:url";
-import { exportStandaloneHtml, wasmiccCreateCompiler } from "../../platform/embed/wasmicc_embed.mjs";
+import { exportStandaloneHtml, wasmccCreateCompiler } from "../../platform/embed/wasmcc_embed.mjs";
 import { buildPacks } from "../../scripts/build_packs.mjs";
 
 const ROOT = process.cwd();
@@ -81,21 +81,21 @@ async function main() {
 
         // 1. Web Worker compile + libc + wasm_gfx + canvas + structured diags + wasm_js
         const res = await page.evaluate(async () => {
-            const { wasmiccCreateCompiler } = await import("/platform/embed/wasmicc_embed.mjs");
-            const { wasmiccCreateHost, createJsMemoryHelpers, validateModuleImports } = await import("/platform/host_abi/wasmicc_host.mjs");
+            const { wasmccCreateCompiler } = await import("/platform/embed/wasmcc_embed.mjs");
+            const { wasmccCreateHost, createJsMemoryHelpers, validateModuleImports } = await import("/platform/host_abi/wasmcc_host.mjs");
 
-            const compiler = await wasmiccCreateCompiler({
-                wasmUrl: "/build/dist/wasmicc.wasm",
+            const compiler = await wasmccCreateCompiler({
+                wasmUrl: "/build/dist/wasmcc.wasm",
                 manifestUrl: "/build/dist/packs/manifest.json",
                 useWorker: true,
             });
 
             // UC1-UC4 + LIB-UC1: compile in Web Worker with libc + wasm_gfx
             const gfxC = `#include <stdio.h>
-#include <wasmicc.h>
+#include <wasmcc.h>
 #include <wasm_gfx.h>
 #include <wasm_sys.h>
-WASMICC_EXPORT("draw")
+WASMCC_EXPORT("draw")
 int draw(void) {
     gfx_init(64, 64);
     gfx_clear(wasm_rgba(16, 32, 48, 255));
@@ -113,7 +113,7 @@ int draw(void) {
             validateModuleImports(mod, { allowJs: false });
             const canvas = document.getElementById("cv");
             let stdout = "";
-            const host = wasmiccCreateHost({
+            const host = wasmccCreateHost({
                 canvas,
                 onStdout: (s) => { stdout += s; },
             });
@@ -134,7 +134,7 @@ int draw(void) {
                 .then(() => "no error", (e) => e.message);
 
             // LIB-UC9: wasm_js.h interop
-            const jsC = `#include <wasmicc.h>
+            const jsC = `#include <wasmcc.h>
 #include <wasm_js.h>
 WASM_JS_IMPORT(int, page_cb, (const char *s, int len));
 WASM_JS_EXPORT(run_js)
@@ -151,7 +151,7 @@ int run_js(void) {
             validateModuleImports(modJs, { allowJs: true });
             let helpers = null;
             let seenStr = "";
-            const jsHost = wasmiccCreateHost({
+            const jsHost = wasmccCreateHost({
                 jsImports: {
                     page_cb(ptr, len) {
                         seenStr = helpers.readUtf8(ptr, len);
@@ -201,12 +201,12 @@ int run_js(void) {
         const offlinePage = await browser.newPage();
         await offlinePage.route("**/*", (route) => route.abort());
         await offlinePage.setContent(standaloneHtml);
-        await offlinePage.waitForFunction(() => typeof window.__wasmiccResult === "number");
+        await offlinePage.waitForFunction(() => typeof window.__wasmccResult === "number");
         const offRes = await offlinePage.evaluate(() => {
             const cv = document.getElementById("c");
             const px = Array.from(cv.getContext("2d").getImageData(12, 12, 1, 1).data);
             return {
-                result: window.__wasmiccResult,
+                result: window.__wasmccResult,
                 px,
                 outText: document.getElementById("out").textContent,
             };
@@ -216,9 +216,9 @@ int run_js(void) {
         assert.ok(offRes.outText.includes("browser_abi=1"));
 
         // A C++ program as one offline HTML file: iostreams, input, a global object's destructor, exit status
-        const cppCompiler = await wasmiccCreateCompiler({
+        const cppCompiler = await wasmccCreateCompiler({
             language: "c++",
-            wasmBytes: fs.readFileSync(path.join(ROOT, "build", "dist", "wasmicc++.wasm")),
+            wasmBytes: fs.readFileSync(path.join(ROOT, "build", "dist", "wasmcc++.wasm")),
             manifest: JSON.parse(fs.readFileSync(path.join(ROOT, "build", "dist", "packs", "manifest.json"), "utf8")),
             baseUrl: pathToFileURL(path.join(ROOT, "build", "dist") + path.sep).href,
         });
@@ -228,7 +228,7 @@ int run_js(void) {
         cppPage.on("pageerror", (e) => errors.push(e.message));
         await cppPage.route("**/*", (route) => route.abort());
         await cppPage.setContent(exportStandaloneHtml({ title: "C++ <app>", wasmBytes: cppRes.wasm, stdin: "5 7 30\n" }));
-        await cppPage.waitForFunction(() => window.__wasmiccResult === 9 && document.getElementById("out").textContent.includes("frame 3"));
+        await cppPage.waitForFunction(() => window.__wasmccResult === 9 && document.getElementById("out").textContent.includes("frame 3"));
         const cppOut = await cppPage.textContent("#out");
         assert.equal(cppOut, "made\nsum 42\nframe 1\nframe 2\nframe 3\ngone\n");
         assert.equal(await cppPage.title(), "C++ <app>");

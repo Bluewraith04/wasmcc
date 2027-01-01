@@ -1,6 +1,6 @@
 // C programs for floats, enums, switch, goto, function pointers, varargs, bit-fields, initialisers and VLAs.
-const HDR = "#include <stdint.h>\n#include <stddef.h>\n#include <stdbool.h>\n#include <stdarg.h>\n#include <wasmicc.h>\n";
-const EXP = "WASMICC_EXPORT(\"entry\") int32_t entry(void)";
+const HDR = "#include <stdint.h>\n#include <stddef.h>\n#include <stdbool.h>\n#include <stdarg.h>\n#include <wasmcc.h>\n";
+const EXP = "WASMCC_EXPORT(\"entry\") int32_t entry(void)";
 
 function wrap(body, top = "") {
     return `${HDR}${top}\n${EXP} {\n${body}\n}\n`;

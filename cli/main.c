@@ -2,7 +2,7 @@
 #include "driver/driver.h"
 #include "source/arena.h"
 #include "c_frontend.h"
-#if WASMICC_WITH_CPP
+#if WASMCC_WITH_CPP
 #include "cpp_frontend.h"
 #endif
 
@@ -10,16 +10,16 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct wasmicc_cli_buf {
+typedef struct wasmcc_cli_buf {
     char *data;
-    struct wasmicc_cli_buf *next;
-} wasmicc_cli_buf;
+    struct wasmcc_cli_buf *next;
+} wasmcc_cli_buf;
 
-typedef struct wasmicc_cli_ctx {
-    wasmicc_cli_buf *bufs;
-} wasmicc_cli_ctx;
+typedef struct wasmcc_cli_ctx {
+    wasmcc_cli_buf *bufs;
+} wasmcc_cli_ctx;
 
-static void wasmicc_cli_write(void *user_data, int is_error, const char *text, size_t len)
+static void wasmcc_cli_write(void *user_data, int is_error, const char *text, size_t len)
 {
     FILE *stream = is_error ? stderr : stdout;
     (void)user_data;
@@ -28,14 +28,14 @@ static void wasmicc_cli_write(void *user_data, int is_error, const char *text, s
     }
 }
 
-static int wasmicc_cli_read_file(void *user_data, const char *path, const char **out_data, size_t *out_len)
+static int wasmcc_cli_read_file(void *user_data, const char *path, const char **out_data, size_t *out_len)
 {
-    wasmicc_cli_ctx *ctx = (wasmicc_cli_ctx *)user_data;
+    wasmcc_cli_ctx *ctx = (wasmcc_cli_ctx *)user_data;
     FILE *f;
     long sz;
     char *buf;
     size_t nread;
-    wasmicc_cli_buf *node;
+    wasmcc_cli_buf *node;
 
     if (path == NULL || out_data == NULL || out_len == NULL) {
         return -1;
@@ -63,7 +63,7 @@ static int wasmicc_cli_read_file(void *user_data, const char *path, const char *
     fclose(f);
     buf[nread] = '\0';
 
-    node = (wasmicc_cli_buf *)malloc(sizeof(wasmicc_cli_buf));
+    node = (wasmcc_cli_buf *)malloc(sizeof(wasmcc_cli_buf));
     if (node != NULL && ctx != NULL) {
         node->data = buf;
         node->next = ctx->bufs;
@@ -75,7 +75,7 @@ static int wasmicc_cli_read_file(void *user_data, const char *path, const char *
     return 0;
 }
 
-static int wasmicc_cli_write_file(void *user_data, const char *path, const uint8_t *data, size_t len)
+static int wasmcc_cli_write_file(void *user_data, const char *path, const uint8_t *data, size_t len)
 {
     FILE *f;
     size_t written;
@@ -93,7 +93,7 @@ static int wasmicc_cli_write_file(void *user_data, const char *path, const uint8
     return written == len ? 0 : -1;
 }
 
-static int wasmicc_cli_file_exists(const char *path)
+static int wasmcc_cli_file_exists(const char *path)
 {
     FILE *f = fopen(path, "rb");
     if (f == NULL) return 0;
@@ -101,10 +101,10 @@ static int wasmicc_cli_file_exists(const char *path)
     return 1;
 }
 
-/** Default sysroot: $WASMICC_SYSROOT, else sysroot/ or dist/sysroot/ in the executable's directory or a parent. */
-static const char *wasmicc_cli_find_sysroot(const char *argv0, char *buf, size_t cap)
+/** Default sysroot: $WASMCC_SYSROOT, else sysroot/ or dist/sysroot/ in the executable's directory or a parent. */
+static const char *wasmcc_cli_find_sysroot(const char *argv0, char *buf, size_t cap)
 {
-    const char *env = getenv("WASMICC_SYSROOT");
+    const char *env = getenv("WASMCC_SYSROOT");
     static const char *const subdirs[] = { "sysroot", "dist/sysroot" };
     size_t dlen;
     int up, k;
@@ -125,7 +125,7 @@ static const char *wasmicc_cli_find_sysroot(const char *argv0, char *buf, size_t
             buf[dlen] = '/';
             memcpy(buf + dlen + 1u, subdirs[k], sl);
             memcpy(buf + dlen + 1u + sl, "/include/stdio.h", 17u);
-            if (wasmicc_cli_file_exists(buf)) {
+            if (wasmcc_cli_file_exists(buf)) {
                 buf[dlen + 1u + sl] = '\0';
                 return buf;
             }
@@ -138,42 +138,42 @@ static const char *wasmicc_cli_find_sysroot(const char *argv0, char *buf, size_t
 /* Ends the compiler when memory is out. */
 static void stop_when_full(void)
 {
-    fputs("wasmicc: error: there is not enough memory to compile this program\n", stderr);
+    fputs("wasmcc: error: there is not enough memory to compile this program\n", stderr);
     exit(1);
 }
 
 int main(int argc, char **argv)
 {
-    wasmicc_cli_ctx ctx;
-    wasmicc_host host;
+    wasmcc_cli_ctx ctx;
+    wasmcc_host host;
     static char sysroot_buf[4096];
     const char **args = NULL;
     int has_sysroot = 0, k;
-#if WASMICC_WITH_CPP
-    const wasmicc_frontend *frontends[2];
+#if WASMCC_WITH_CPP
+    const wasmcc_frontend *frontends[2];
 #else
-    const wasmicc_frontend *frontends[1];
+    const wasmcc_frontend *frontends[1];
 #endif
     int rc;
 
-    wasmicc_arena_when_full(stop_when_full);
+    wasmcc_arena_when_full(stop_when_full);
     ctx.bufs = NULL;
-    host.write = wasmicc_cli_write;
-    host.read_file = wasmicc_cli_read_file;
-    host.write_file = wasmicc_cli_write_file;
+    host.write = wasmcc_cli_write;
+    host.read_file = wasmcc_cli_read_file;
+    host.write_file = wasmcc_cli_write_file;
     host.on_diag = NULL;
     host.user_data = &ctx;
 
-    frontends[0] = wasmicc_c_frontend();
-#if WASMICC_WITH_CPP
-    frontends[1] = wasmicc_cpp_frontend();
+    frontends[0] = wasmcc_c_frontend();
+#if WASMCC_WITH_CPP
+    frontends[1] = wasmcc_cpp_frontend();
 #endif
 
     for (k = 1; k < argc; ++k) {
         if (strncmp(argv[k], "--sysroot", 9) == 0) has_sysroot = 1;
     }
     if (!has_sysroot) {
-        const char *sr = wasmicc_cli_find_sysroot(argv[0], sysroot_buf, sizeof(sysroot_buf));
+        const char *sr = wasmcc_cli_find_sysroot(argv[0], sysroot_buf, sizeof(sysroot_buf));
         if (sr != NULL) {
             args = (const char **)malloc(sizeof(const char *) * (size_t)(argc + 2));
             if (args != NULL) {
@@ -184,7 +184,7 @@ int main(int argc, char **argv)
         }
     }
 
-    rc = wasmicc_driver_run(
+    rc = wasmcc_driver_run(
         &host,
         frontends,
         sizeof(frontends) / sizeof(frontends[0]),
@@ -194,7 +194,7 @@ int main(int argc, char **argv)
     free((void *)args);
 
     while (ctx.bufs != NULL) {
-        wasmicc_cli_buf *next = ctx.bufs->next;
+        wasmcc_cli_buf *next = ctx.bufs->next;
         free(ctx.bufs->data);
         free(ctx.bufs);
         ctx.bufs = next;

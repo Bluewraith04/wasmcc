@@ -1,5 +1,5 @@
-#ifndef _WASMICC_INTTYPES_H
-#define _WASMICC_INTTYPES_H
+#ifndef _WASMCC_INTTYPES_H
+#define _WASMCC_INTTYPES_H
 
 #include <stdint.h>
 
@@ -167,4 +167,4 @@ uintmax_t strtoumax(const char *nptr, char **endptr, int base);
 #ifdef __cplusplus
 #include <cinttypes>
 #endif
-#endif /* _WASMICC_INTTYPES_H */
+#endif /* _WASMCC_INTTYPES_H */

@@ -1,6 +1,6 @@
 {
-  "name": "wasmicc playground",
-  "short_name": "wasmicc",
+  "name": "wasmcc playground",
+  "short_name": "wasmcc",
   "description": "Write C and C++, compile it to WebAssembly and run it in the browser, offline.",
   "start_url": "./",
   "scope": "./",

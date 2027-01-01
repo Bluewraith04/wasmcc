@@ -1,7 +1,7 @@
-#ifndef WASMICC_CPP_TREE
-#define WASMICC_CPP_TREE
-#include <__wasmicc_element_iterator>
-#include <__wasmicc_node_handle>
+#ifndef WASMCC_CPP_TREE
+#define WASMCC_CPP_TREE
+#include <__wasmcc_element_iterator>
+#include <__wasmcc_node_handle>
 #include <cstddef>
 #include <functional>
 #include <initializer_list>
@@ -10,7 +10,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace __wasmicc {
+namespace __wasmcc {
 /* ---------- The links of a red-black tree ---------- */
 
 struct tree_link;

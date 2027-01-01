@@ -1,5 +1,5 @@
-#ifndef WASMICC_CPP_ERRC
-#define WASMICC_CPP_ERRC
+#ifndef WASMCC_CPP_ERRC
+#define WASMCC_CPP_ERRC
 #include <cerrno>
 
 namespace std {

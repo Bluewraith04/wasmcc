@@ -1,6 +1,6 @@
 // C programs for arithmetic, control flow, functions, pointers, arrays, structs and the preprocessor.
-const HDR = "#include <stdint.h>\n#include <stddef.h>\n#include <stdbool.h>\n#include <limits.h>\n#include <wasmicc.h>\n";
-const EXP = "WASMICC_EXPORT(\"entry\") int32_t entry(void)";
+const HDR = "#include <stdint.h>\n#include <stddef.h>\n#include <stdbool.h>\n#include <limits.h>\n#include <wasmcc.h>\n";
+const EXP = "WASMCC_EXPORT(\"entry\") int32_t entry(void)";
 
 function wrap(body, top = "") {
     return `${HDR}${top}\n${EXP} {\n${body}\n}\n`;
@@ -86,8 +86,8 @@ export const C_BASIC_PROGRAMS = [
     { name: "fn_rec_gcd", code: wrap("return gcd(48, 18);", "static int32_t gcd(int32_t a, int32_t b) { if (b == 0) return a; return gcd(b, a % b); }") },
     { name: "fn_mutual_proto", code: wrap("return even(8) * 10 + odd(7);", "static int32_t odd(int32_t n); static int32_t even(int32_t n) { return n == 0 ? 1 : odd(n - 1); } static int32_t odd(int32_t n) { return n == 0 ? 0 : even(n - 1); }") },
     { name: "fn_forward_call", code: wrap("return helper(11);", "static int32_t helper(int32_t x);") + "\nstatic int32_t helper(int32_t x) { return x * 3; }\n" },
-    { name: "fn_import_emit", code: wrap("emit(10); emit(20); emit(30); return 60;", "WASMICC_IMPORT(\"env\", \"emit\") void emit(int32_t v);") },
-    { name: "fn_import_loop", code: wrap("for (int32_t i = 1; i <= 4; i++) emit(i * i); return 4;", "WASMICC_IMPORT(\"env\", \"emit\") void emit(int32_t v);") },
+    { name: "fn_import_emit", code: wrap("emit(10); emit(20); emit(30); return 60;", "WASMCC_IMPORT(\"env\", \"emit\") void emit(int32_t v);") },
+    { name: "fn_import_loop", code: wrap("for (int32_t i = 1; i <= 4; i++) emit(i * i); return 4;", "WASMCC_IMPORT(\"env\", \"emit\") void emit(int32_t v);") },
     { name: "fn_i64_ret", code: wrap("int64_t v = mul64(100000, 100000); return (int32_t)(v / 1000000LL);", "static int64_t mul64(int64_t a, int64_t b) { return a * b; }") },
     { name: "fn_shadow_param", code: wrap("return tweak(10);", "static int32_t tweak(int32_t x) { int32_t *p = &x; *p += 5; return x; }") },
 

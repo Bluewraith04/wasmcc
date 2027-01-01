@@ -1,8 +1,8 @@
-#ifndef WASMICC_CPP_LINKS
-#define WASMICC_CPP_LINKS
+#ifndef WASMCC_CPP_LINKS
+#define WASMCC_CPP_LINKS
 #include <cstddef>
 
-namespace __wasmicc {
+namespace __wasmcc {
 /* Joins two sorted chains that end with a null `next`; of equal values those of `a` come first. */
 template <typename Link, typename Less>
 Link *merge_links(Link *a, Link *b, Less &less) {

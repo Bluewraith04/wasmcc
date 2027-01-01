@@ -4,7 +4,7 @@
 #include <string.h>
 
 typedef struct mangle_buf {
-    wasmicc_arena *arena;
+    wasmcc_arena *arena;
     char *data;
     size_t len;
     size_t cap;
@@ -18,7 +18,7 @@ static void mb_grow(mangle_buf *b, size_t extra)
     if (need <= b->cap) return;
     nc = b->cap == 0u ? 64u : b->cap * 2u;
     while (nc < need) nc *= 2u;
-    nd = (char *)wasmicc_arena_alloc(b->arena, nc);
+    nd = (char *)wasmcc_arena_alloc(b->arena, nc);
     if (nd == NULL) return;
     if (b->len > 0u && b->data != NULL) memcpy(nd, b->data, b->len);
     b->data = nd;
@@ -62,7 +62,7 @@ static void mb_u64(mangle_buf *b, uint64_t v)
     }
 }
 
-static void mangle_type(mangle_buf *b, const wasmicc_cx_type *ty, int top_level);
+static void mangle_type(mangle_buf *b, const wasmcc_cx_type *ty, int top_level);
 
 static void mb_source_name(mangle_buf *b, const char *name)
 {
@@ -153,7 +153,7 @@ static void refer_or_keep(shortener *z, const char *s, size_t n, size_t mark, si
     if (refer(z, s, n, mark, first)) return;
     if (z->cnt == z->cap) {
         size_t nc = z->cap == 0u ? 16u : z->cap * 2u;
-        name_piece *ns = (name_piece *)wasmicc_arena_alloc(z->out.arena, nc * sizeof(name_piece));
+        name_piece *ns = (name_piece *)wasmcc_arena_alloc(z->out.arena, nc * sizeof(name_piece));
         if (z->cnt > 0u) memcpy(ns, z->seen, z->cnt * sizeof(name_piece));
         z->seen = ns;
         z->cap = nc;
@@ -312,7 +312,7 @@ static const struct { const char *op, *code, *unary; } op_codes[] = {
     { " delete", "dl", NULL }, { " delete[]", "da", NULL }
 };
 
-const char *wasmicc_cx_op_of_code(const char *code)
+const char *wasmcc_cx_op_of_code(const char *code)
 {
     size_t i;
     for (i = 0u; i < sizeof(op_codes) / sizeof(op_codes[0]); ++i) {
@@ -322,7 +322,7 @@ const char *wasmicc_cx_op_of_code(const char *code)
     return NULL;
 }
 
-static void mb_op_or_name(mangle_buf *b, const char *name, const wasmicc_cx_type *func_type, int arity_offset)
+static void mb_op_or_name(mangle_buf *b, const char *name, const wasmcc_cx_type *func_type, int arity_offset)
 {
     size_t i;
     if (name != NULL && strncmp(name, "operator", 8) == 0) {
@@ -341,7 +341,7 @@ static void mb_op_or_name(mangle_buf *b, const char *name, const wasmicc_cx_type
     mb_source_name(b, name);
 }
 
-static void mangle_type(mangle_buf *b, const wasmicc_cx_type *ty, int top_level)
+static void mangle_type(mangle_buf *b, const wasmcc_cx_type *ty, int top_level)
 {
     if (ty == NULL) {
         mb_ch(b, 'i');
@@ -352,39 +352,39 @@ static void mangle_type(mangle_buf *b, const wasmicc_cx_type *ty, int top_level)
         if (ty->is_const) mb_ch(b, 'K');
     }
     switch (ty->kind) {
-    case WASMICC_CX_VOID:   mb_ch(b, 'v'); break;
-    case WASMICC_CX_BOOL:   mb_ch(b, 'b'); break;
-    case WASMICC_CX_CHAR:   mb_ch(b, 'c'); break;
-    case WASMICC_CX_SCHAR:  mb_ch(b, 'a'); break;
-    case WASMICC_CX_UCHAR:  mb_ch(b, 'h'); break;
-    case WASMICC_CX_WCHAR:  mb_ch(b, 'w'); break;
-    case WASMICC_CX_CHAR16: mb_ch(b, 'D'); mb_ch(b, 's'); break;
-    case WASMICC_CX_CHAR32: mb_ch(b, 'D'); mb_ch(b, 'i'); break;
-    case WASMICC_CX_SHORT:  mb_ch(b, 's'); break;
-    case WASMICC_CX_USHORT: mb_ch(b, 't'); break;
-    case WASMICC_CX_INT:    mb_ch(b, 'i'); break;
-    case WASMICC_CX_UINT:   mb_ch(b, 'j'); break;
-    case WASMICC_CX_LONG:   mb_ch(b, 'l'); break;
-    case WASMICC_CX_ULONG:  mb_ch(b, 'm'); break;
-    case WASMICC_CX_LLONG:  mb_ch(b, 'x'); break;
-    case WASMICC_CX_ULLONG: mb_ch(b, 'y'); break;
-    case WASMICC_CX_FLOAT:  mb_ch(b, 'f'); break;
-    case WASMICC_CX_DOUBLE: mb_ch(b, 'd'); break;
-    case WASMICC_CX_LDOUBLE: mb_ch(b, 'e'); break;
-    case WASMICC_CX_NULLPTR: mb_ch(b, 'D'); mb_ch(b, 'n'); break;
-    case WASMICC_CX_PTR:
+    case WASMCC_CX_VOID:   mb_ch(b, 'v'); break;
+    case WASMCC_CX_BOOL:   mb_ch(b, 'b'); break;
+    case WASMCC_CX_CHAR:   mb_ch(b, 'c'); break;
+    case WASMCC_CX_SCHAR:  mb_ch(b, 'a'); break;
+    case WASMCC_CX_UCHAR:  mb_ch(b, 'h'); break;
+    case WASMCC_CX_WCHAR:  mb_ch(b, 'w'); break;
+    case WASMCC_CX_CHAR16: mb_ch(b, 'D'); mb_ch(b, 's'); break;
+    case WASMCC_CX_CHAR32: mb_ch(b, 'D'); mb_ch(b, 'i'); break;
+    case WASMCC_CX_SHORT:  mb_ch(b, 's'); break;
+    case WASMCC_CX_USHORT: mb_ch(b, 't'); break;
+    case WASMCC_CX_INT:    mb_ch(b, 'i'); break;
+    case WASMCC_CX_UINT:   mb_ch(b, 'j'); break;
+    case WASMCC_CX_LONG:   mb_ch(b, 'l'); break;
+    case WASMCC_CX_ULONG:  mb_ch(b, 'm'); break;
+    case WASMCC_CX_LLONG:  mb_ch(b, 'x'); break;
+    case WASMCC_CX_ULLONG: mb_ch(b, 'y'); break;
+    case WASMCC_CX_FLOAT:  mb_ch(b, 'f'); break;
+    case WASMCC_CX_DOUBLE: mb_ch(b, 'd'); break;
+    case WASMCC_CX_LDOUBLE: mb_ch(b, 'e'); break;
+    case WASMCC_CX_NULLPTR: mb_ch(b, 'D'); mb_ch(b, 'n'); break;
+    case WASMCC_CX_PTR:
         mb_ch(b, 'P');
         mangle_type(b, ty->pointee, 0);
         break;
-    case WASMICC_CX_LREF:
+    case WASMCC_CX_LREF:
         mb_ch(b, 'R');
         mangle_type(b, ty->pointee, 0);
         break;
-    case WASMICC_CX_RREF:
+    case WASMCC_CX_RREF:
         mb_ch(b, 'O');
         mangle_type(b, ty->pointee, 0);
         break;
-    case WASMICC_CX_ARRAY:
+    case WASMCC_CX_ARRAY:
         if (top_level) {
             mb_ch(b, 'P');
             mangle_type(b, ty->elem, 0);
@@ -395,15 +395,15 @@ static void mangle_type(mangle_buf *b, const wasmicc_cx_type *ty, int top_level)
             mangle_type(b, ty->elem, 0);
         }
         break;
-    case WASMICC_CX_STRUCT:
-    case WASMICC_CX_UNION:
-    case WASMICC_CX_ENUM:
+    case WASMCC_CX_STRUCT:
+    case WASMCC_CX_UNION:
+    case WASMCC_CX_ENUM:
         if (is_nested(ty->ns_parts, ty->ns_count)) mb_ch(b, 'N');
         mb_scope(b, ty->ns_parts, ty->ns_count);
         mb_source_name(b, ty->mangled_tag != NULL ? ty->mangled_tag : ty->tag);
         if (is_nested(ty->ns_parts, ty->ns_count)) mb_ch(b, 'E');
         break;
-    case WASMICC_CX_FUNC: {
+    case WASMCC_CX_FUNC: {
         size_t i;
         mb_ch(b, 'F');
         mangle_type(b, ty->ret, 1);
@@ -418,23 +418,23 @@ static void mangle_type(mangle_buf *b, const wasmicc_cx_type *ty, int top_level)
         mb_ch(b, 'E');
         break;
     }
-    case WASMICC_CX_MEMPTR:
+    case WASMCC_CX_MEMPTR:
         mb_ch(b, 'M');
         mangle_type(b, ty->owner_class, 1);
         mangle_type(b, ty->pointee, 0); /* its const tells member pointers apart */
         break;
-    case WASMICC_CX_TPARAM:
+    case WASMCC_CX_TPARAM:
         mb_source_name(b, ty->tag != NULL ? ty->tag : "T");
         break;
     }
 }
 
-const char *wasmicc_cx_mangle_func(
-    wasmicc_arena *arena,
+const char *wasmcc_cx_mangle_func(
+    wasmcc_arena *arena,
     const char *const *ns_parts,
     size_t ns_count,
     const char *name,
-    const wasmicc_cx_type *func_type
+    const wasmcc_cx_type *func_type
 )
 {
     mangle_buf b;
@@ -459,8 +459,8 @@ const char *wasmicc_cx_mangle_func(
     return shorten(&b);
 }
 
-const char *wasmicc_cx_mangle_var(
-    wasmicc_arena *arena,
+const char *wasmcc_cx_mangle_var(
+    wasmcc_arena *arena,
     const char *const *ns_parts,
     size_t ns_count,
     const char *name
@@ -478,7 +478,7 @@ const char *wasmicc_cx_mangle_var(
     return shorten(&b);
 }
 
-static void mb_tmpl_args(mangle_buf *b, const wasmicc_cx_mangle_targ *targs, size_t cnt)
+static void mb_tmpl_args(mangle_buf *b, const wasmcc_cx_mangle_targ *targs, size_t cnt)
 {
     size_t i;
     if (cnt == 0u || targs == NULL) return;
@@ -488,7 +488,7 @@ static void mb_tmpl_args(mangle_buf *b, const wasmicc_cx_mangle_targ *targs, siz
             mangle_type(b, targs[i].type, 0);
         } else if (targs[i].kind == 1) {
             mb_ch(b, 'L');
-            mangle_type(b, targs[i].val_ty != NULL ? targs[i].val_ty : wasmicc_cx_type_prim(WASMICC_CX_INT), 1);
+            mangle_type(b, targs[i].val_ty != NULL ? targs[i].val_ty : wasmcc_cx_type_prim(WASMCC_CX_INT), 1);
             if (targs[i].val < 0) {
                 uint64_t uv = (uint64_t)(-(targs[i].val + 1)) + 1u;
                 mb_ch(b, 'n');
@@ -508,10 +508,10 @@ static void mb_tmpl_args(mangle_buf *b, const wasmicc_cx_mangle_targ *targs, siz
     mb_ch(b, 'E');
 }
 
-const char *wasmicc_cx_mangle_tmpl_name(
-    wasmicc_arena *arena,
+const char *wasmcc_cx_mangle_tmpl_name(
+    wasmcc_arena *arena,
     const char *name,
-    const wasmicc_cx_mangle_targ *targs,
+    const wasmcc_cx_mangle_targ *targs,
     size_t targ_count
 )
 {
@@ -523,13 +523,13 @@ const char *wasmicc_cx_mangle_tmpl_name(
     return b.data != NULL ? b.data : name;
 }
 
-const char *wasmicc_cx_mangle_func_tmpl(
-    wasmicc_arena *arena,
+const char *wasmcc_cx_mangle_func_tmpl(
+    wasmcc_arena *arena,
     const char *const *ns_parts,
     size_t ns_count,
     const char *name,
-    const wasmicc_cx_type *func_type,
-    const wasmicc_cx_mangle_targ *targs,
+    const wasmcc_cx_type *func_type,
+    const wasmcc_cx_mangle_targ *targs,
     size_t targ_count
 )
 {
@@ -556,15 +556,15 @@ const char *wasmicc_cx_mangle_func_tmpl(
     return shorten(&b);
 }
 
-const char *wasmicc_cx_mangle_method_tmpl(
-    wasmicc_arena *arena,
+const char *wasmcc_cx_mangle_method_tmpl(
+    wasmcc_arena *arena,
     const char *const *ns_parts,
     size_t ns_count,
     int is_const,
     int ctor_kind,
     const char *name,
-    const wasmicc_cx_type *func_type,
-    const wasmicc_cx_mangle_targ *targs,
+    const wasmcc_cx_type *func_type,
+    const wasmcc_cx_mangle_targ *targs,
     size_t targ_count
 )
 {
@@ -600,14 +600,14 @@ const char *wasmicc_cx_mangle_method_tmpl(
     return shorten(&b);
 }
 
-const char *wasmicc_cx_mangle_method(
-    wasmicc_arena *arena,
+const char *wasmcc_cx_mangle_method(
+    wasmcc_arena *arena,
     const char *const *ns_parts,
     size_t ns_count,
     int is_const,
     int ctor_kind,
     const char *name,
-    const wasmicc_cx_type *func_type
+    const wasmcc_cx_type *func_type
 )
 {
     mangle_buf b;

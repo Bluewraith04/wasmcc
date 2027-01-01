@@ -1,90 +1,90 @@
 #include "webgpu.h"
 #include <string.h>
 
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_create_instance")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_create_instance")
 static uint32_t _wgpu_create_instance(void);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_process_events")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_process_events")
 static void _wgpu_process_events(void);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_future_done")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_future_done")
 static int _wgpu_future_done(uint32_t id);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_request_adapter")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_request_adapter")
 static uint32_t _wgpu_request_adapter(uint32_t inst, uint32_t pwr, uint32_t cb, uint32_t u1, uint32_t u2);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_create_surface")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_create_surface")
 static uint32_t _wgpu_create_surface(uint32_t inst, const char *sel, uint32_t sel_len);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_request_device")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_request_device")
 static uint32_t _wgpu_request_device(uint32_t adapter, uint32_t cb, uint32_t u1, uint32_t u2);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_get_queue")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_get_queue")
 static uint32_t _wgpu_get_queue(uint32_t dev);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_create_buffer")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_create_buffer")
 static uint32_t _wgpu_create_buffer(uint32_t dev, uint32_t usage, uint32_t size, uint32_t mapped);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_create_shader")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_create_shader")
 static uint32_t _wgpu_create_shader(uint32_t dev, const char *code, uint32_t len);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_create_rpipe")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_create_rpipe")
 static uint32_t _wgpu_create_rpipe(
     uint32_t dev, uint32_t vs, const char *ve, uint32_t vel,
     uint32_t fs, const char *fe, uint32_t fel,
     uint32_t stride, const void *attrs, uint32_t attr_cnt,
     uint32_t fmt, uint32_t topo, uint32_t has_blend
 );
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_create_cpipe")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_create_cpipe")
 static uint32_t _wgpu_create_cpipe(uint32_t dev, uint32_t cs, const char *ep, uint32_t epl);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_get_bgl")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_get_bgl")
 static uint32_t _wgpu_get_bgl(uint32_t pipe, uint32_t idx);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_create_bg")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_create_bg")
 static uint32_t _wgpu_create_bg(uint32_t dev, uint32_t bgl, const void *entries, uint32_t cnt);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_create_enc")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_create_enc")
 static uint32_t _wgpu_create_enc(uint32_t dev);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_write_buf")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_write_buf")
 static void _wgpu_write_buf(uint32_t q, uint32_t buf, uint32_t off, const void *data, uint32_t sz);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_submit")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_submit")
 static void _wgpu_submit(uint32_t q, const uint32_t *cmds, uint32_t cnt);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_surf_cfg")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_surf_cfg")
 static void _wgpu_surf_cfg(uint32_t surf, uint32_t dev, uint32_t fmt, uint32_t w, uint32_t h);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_surf_tex")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_surf_tex")
 static uint32_t _wgpu_surf_tex(uint32_t surf, uint32_t *out_status);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_surf_present")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_surf_present")
 static uint32_t _wgpu_surf_present(uint32_t surf);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_tex_view")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_tex_view")
 static uint32_t _wgpu_tex_view(uint32_t tex);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_begin_rp")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_begin_rp")
 static uint32_t _wgpu_begin_rp(uint32_t enc, uint32_t view, uint32_t load, uint32_t store, float r, float g, float b, float a);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_begin_cp")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_begin_cp")
 static uint32_t _wgpu_begin_cp(uint32_t enc);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_copy_b2b")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_copy_b2b")
 static void _wgpu_copy_b2b(uint32_t enc, uint32_t src, uint32_t soff, uint32_t dst, uint32_t doff, uint32_t sz);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_enc_finish")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_enc_finish")
 static uint32_t _wgpu_enc_finish(uint32_t enc);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_rp_pipe")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_rp_pipe")
 static void _wgpu_rp_pipe(uint32_t rp, uint32_t pipe);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_rp_vb")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_rp_vb")
 static void _wgpu_rp_vb(uint32_t rp, uint32_t slot, uint32_t buf, uint32_t off, uint32_t sz);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_rp_ib")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_rp_ib")
 static void _wgpu_rp_ib(uint32_t rp, uint32_t buf, uint32_t fmt, uint32_t off, uint32_t sz);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_rp_bg")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_rp_bg")
 static void _wgpu_rp_bg(uint32_t rp, uint32_t idx, uint32_t bg);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_rp_draw")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_rp_draw")
 static void _wgpu_rp_draw(uint32_t rp, uint32_t vc, uint32_t ic, uint32_t fv, uint32_t fi);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_rp_draw_idx")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_rp_draw_idx")
 static void _wgpu_rp_draw_idx(uint32_t rp, uint32_t ic, uint32_t inc, uint32_t fi, int32_t bv, uint32_t finst);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_rp_end")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_rp_end")
 static void _wgpu_rp_end(uint32_t rp);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_cp_pipe")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_cp_pipe")
 static void _wgpu_cp_pipe(uint32_t cp, uint32_t pipe);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_cp_bg")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_cp_bg")
 static void _wgpu_cp_bg(uint32_t cp, uint32_t idx, uint32_t bg);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_cp_disp")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_cp_disp")
 static void _wgpu_cp_disp(uint32_t cp, uint32_t x, uint32_t y, uint32_t z);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_cp_end")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_cp_end")
 static void _wgpu_cp_end(uint32_t cp);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_buf_map")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_buf_map")
 static uint32_t _wgpu_buf_map(uint32_t buf, uint32_t mode, uint32_t off, uint32_t sz, uint32_t cb, uint32_t u1, uint32_t u2);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_buf_mapped")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_buf_mapped")
 static uint32_t _wgpu_buf_mapped(uint32_t buf, uint32_t off, uint32_t sz);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_buf_unmap")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_buf_unmap")
 static void _wgpu_buf_unmap(uint32_t buf);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_release")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_release")
 static void _wgpu_release(uint32_t h);
-WASMICC_IMPORT("wasmicc_webgpu", "wgpu_next_event")
+WASMCC_IMPORT("wasmcc_webgpu", "wgpu_next_event")
 static int _wgpu_next_event(uint32_t *kind, uint32_t *cb, uint32_t *st, uint32_t *h, uint32_t *u1, uint32_t *u2);
 
 static void _tramp_adapter(uint32_t fn, uint32_t st, uint32_t ad, uint32_t u1, uint32_t u2) {

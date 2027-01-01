@@ -1,7 +1,7 @@
 // Builds the static site in build/site: docs.md rendered as one page per section, the playground,
-// and the compiler files (the npm package's dist/ folder) under wasmicc/.
+// and the compiler files (the npm package's dist/ folder) under wasmcc/.
 // Every URL in the site is relative, so it works at a domain root or under a sub-path such as
-// https://<user>.github.io/wasmicc/.
+// https://<user>.github.io/wasmcc/.
 //
 // docs.md stays plain Markdown on GitHub. A few HTML comments, which GitHub does not show, ask
 // for the site's components:
@@ -169,7 +169,7 @@ const SUN = '<svg class="theme-sun" width="16" height="16" viewBox="0 0 16 16" f
 const MOON = '<svg class="theme-moon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M13.5 10.2A5.8 5.8 0 0 1 5.8 2.5a5.8 5.8 0 1 0 7.7 7.7z"/></svg>';
 
 /** The inline <head> script that applies the saved or system theme before first paint. */
-export const THEME_BOOT = `<script>try{document.documentElement.dataset.theme=localStorage.getItem("wasmicc-theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch(e){}</script>`;
+export const THEME_BOOT = `<script>try{document.documentElement.dataset.theme=localStorage.getItem("wasmcc-theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch(e){}</script>`;
 
 /** The light, dark or system choice; theme.js makes it work. */
 const THEME_CHOICE = `<fieldset class="seg"><legend class="sr-only">Theme</legend>${["Light", "Dark", "System"].map((n) => `<label><input type="radio" name="theme" value="${n.toLowerCase()}"><span>${n}</span></label>`).join("")}</fieldset>`;
@@ -187,7 +187,7 @@ function pageHtml({ title, pages, page, body }) {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${escapeHtml(title)}</title>
-  <meta name="description" content="wasmicc: a small C and C++ compiler that runs in the browser and compiles to WebAssembly.">
+  <meta name="description" content="wasmcc: a small C and C++ compiler that runs in the browser and compiles to WebAssembly.">
   ${THEME_BOOT}
   <link rel="stylesheet" href="assets/site.css">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
@@ -195,7 +195,7 @@ function pageHtml({ title, pages, page, body }) {
 <body>
   <header class="site-header">
     <div class="inner">
-      <a class="logo" href="index.html">wasmicc<span>_</span></a>
+      <a class="logo" href="index.html">wasmcc<span>_</span></a>
       <nav class="site-nav" aria-label="Site">
         <a class="nav-docs" href="index.html" aria-current="page">Docs</a>
         <a href="playground/">Playground</a>
@@ -207,7 +207,7 @@ function pageHtml({ title, pages, page, body }) {
   <div class="layout">
     <div class="backdrop"></div>
     <aside class="sidebar" id="pages">
-      <div class="menu-head"><a class="logo" href="index.html">wasmicc<span>_</span></a><button type="button" class="icon-btn" id="btn-menu-close" aria-label="Close menu">${CLOSE}</button></div>
+      <div class="menu-head"><a class="logo" href="index.html">wasmcc<span>_</span></a><button type="button" class="icon-btn" id="btn-menu-close" aria-label="Close menu">${CLOSE}</button></div>
       <nav aria-label="Documentation">
         ${side}
       </nav>
@@ -286,7 +286,7 @@ export function renderDocs(markdown) {
             // The first paragraph is the tagline; the hero replaces the page title.
             const tag = blocks.findIndex((b) => b.type === "para");
             out.push(`<div class="hero">
-        <h1>wasmicc</h1>
+        <h1>wasmcc</h1>
         <p>${inline(blocks[tag].text, ctx)}</p>
         <div class="actions"><a class="btn" href="playground/">Open the playground</a><a class="btn outline" href="api-reference.html">API reference</a></div>
       </div>`);
@@ -309,7 +309,7 @@ export function renderDocs(markdown) {
         }
         flush();
         page.html = pageHtml({
-            title: page.file === "index.html" ? "wasmicc — a small C and C++ compiler that runs in the browser" : `${page.title} — wasmicc`,
+            title: page.file === "index.html" ? "wasmcc — a small C and C++ compiler that runs in the browser" : `${page.title} — wasmcc`,
             pages, page, body: out.join("\n"),
         });
     }
@@ -338,7 +338,7 @@ export function buildSite() {
     copyDir(path.join(SITE_SRC, "fonts"), path.join(OUT, "assets", "fonts"));
 
     // The compiler, packs and host files: the same files the npm package ships.
-    copyDir(path.join(packageDir, "dist"), path.join(OUT, "wasmicc"));
+    copyDir(path.join(packageDir, "dist"), path.join(OUT, "wasmcc"));
     copyDir(PLAYGROUND_SRC, path.join(OUT, "playground"));
     // GitHub Pages: serve files as they are (no Jekyll processing).
     fs.writeFileSync(path.join(OUT, ".nojekyll"), "");

@@ -1,5 +1,5 @@
-#ifndef WASMICC_CPP_IOSTREAM
-#define WASMICC_CPP_IOSTREAM
+#ifndef WASMCC_CPP_IOSTREAM
+#define WASMCC_CPP_IOSTREAM
 #include <cstdio>
 #include <ios>
 #include <istream>
@@ -7,7 +7,7 @@
 #include <streambuf>
 
 /* The standard streams keep no characters of their own, so they mix with printf and scanf in order. */
-namespace __wasmicc {
+namespace __wasmcc {
 class standard_output : public std::streambuf {
     bool is_error_;
     std::FILE *file() const { return is_error_ ? stderr : stdout; }
@@ -74,9 +74,9 @@ inline kept<standard_istream> input_stream(&input_buffer.value, &output_stream.v
 }
 
 namespace std {
-inline ostream &cout = __wasmicc::output_stream.value;
-inline ostream &cerr = __wasmicc::error_stream.value;
-inline ostream &clog = __wasmicc::log_stream.value;
-inline istream &cin = __wasmicc::input_stream.value;
+inline ostream &cout = __wasmcc::output_stream.value;
+inline ostream &cerr = __wasmcc::error_stream.value;
+inline ostream &clog = __wasmcc::log_stream.value;
+inline istream &cin = __wasmcc::input_stream.value;
 }
 #endif

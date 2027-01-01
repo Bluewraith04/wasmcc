@@ -3,42 +3,42 @@
 #include <stdint.h>
 #include <string.h>
 
-typedef struct wasmicc_sym_def {
+typedef struct wasmcc_sym_def {
     const char *name;
     size_t mod_idx;
     uint32_t item_idx;
     int is_func;
     int is_weak;
-} wasmicc_sym_def;
+} wasmcc_sym_def;
 
-typedef struct wasmicc_unres_entry {
+typedef struct wasmcc_unres_entry {
     const char *name;
     const char **refs;
     size_t ref_count;
     size_t ref_cap;
-} wasmicc_unres_entry;
+} wasmcc_unres_entry;
 
-typedef struct wasmicc_func_ref_pair {
+typedef struct wasmcc_func_ref_pair {
     size_t mod_idx;
     uint32_t func_idx;
-} wasmicc_func_ref_pair;
+} wasmcc_func_ref_pair;
 
-static void link_err_str(wasmicc_write_fn w, void *ud, const char *s)
+static void link_err_str(wasmcc_write_fn w, void *ud, const char *s)
 {
     if (w != NULL && s != NULL) {
         w(ud, 1, s, strlen(s));
     }
 }
 
-typedef struct wasmicc_sym_table {
-    wasmicc_sym_def *defs;
+typedef struct wasmcc_sym_table {
+    wasmcc_sym_def *defs;
     size_t count;
     size_t cap;
     uint32_t *slots; /* two for each place in defs: the number of a definition from 1, or 0; found by its name */
-} wasmicc_sym_table;
+} wasmcc_sym_table;
 
 /* The slot that holds the definition of name or is free for it. */
-static uint32_t *sym_def_slot(const wasmicc_sym_table *t, const char *name, int is_func)
+static uint32_t *sym_def_slot(const wasmcc_sym_table *t, const char *name, int is_func)
 {
     uint32_t hash = 2166136261u + (uint32_t)is_func;
     const char *c;
@@ -51,22 +51,22 @@ static uint32_t *sym_def_slot(const wasmicc_sym_table *t, const char *name, int 
     }
 }
 
-static wasmicc_sym_def *find_sym_def(const wasmicc_sym_table *t, const char *name, int is_func)
+static wasmcc_sym_def *find_sym_def(const wasmcc_sym_table *t, const char *name, int is_func)
 {
     const uint32_t n = name != NULL && t->cap != 0u ? *sym_def_slot(t, name, is_func) : 0u;
     return n != 0u ? &t->defs[n - 1u] : NULL;
 }
 
 /* Adds a definition whose name the table does not have yet; 0 when there is no memory. */
-static int add_sym_def(wasmicc_arena *arena, wasmicc_sym_table *t, const wasmicc_sym_def *def)
+static int add_sym_def(wasmcc_arena *arena, wasmcc_sym_table *t, const wasmcc_sym_def *def)
 {
     if (t->count == t->cap) {
         const size_t nc = t->cap == 0u ? 32u : t->cap * 2u;
-        wasmicc_sym_def *nd = (wasmicc_sym_def *)wasmicc_arena_alloc(arena, nc * sizeof(wasmicc_sym_def));
-        uint32_t *slots = (uint32_t *)wasmicc_arena_calloc(arena, nc * 2u, sizeof(uint32_t));
+        wasmcc_sym_def *nd = (wasmcc_sym_def *)wasmcc_arena_alloc(arena, nc * sizeof(wasmcc_sym_def));
+        uint32_t *slots = (uint32_t *)wasmcc_arena_calloc(arena, nc * 2u, sizeof(uint32_t));
         size_t i;
         if (nd == NULL || slots == NULL) return 0;
-        if (t->count > 0u) memcpy(nd, t->defs, t->count * sizeof(wasmicc_sym_def));
+        if (t->count > 0u) memcpy(nd, t->defs, t->count * sizeof(wasmcc_sym_def));
         t->defs = nd;
         t->cap = nc;
         t->slots = slots;
@@ -78,8 +78,8 @@ static int add_sym_def(wasmicc_arena *arena, wasmicc_sym_table *t, const wasmicc
 }
 
 static void record_unresolved(
-    wasmicc_arena *arena,
-    wasmicc_unres_entry **list,
+    wasmcc_arena *arena,
+    wasmcc_unres_entry **list,
     size_t *count,
     size_t *cap,
     const char *sym_name,
@@ -87,7 +87,7 @@ static void record_unresolved(
 )
 {
     size_t i, j;
-    wasmicc_unres_entry *ent = NULL;
+    wasmcc_unres_entry *ent = NULL;
     if (sym_name == NULL) sym_name = "<unknown>";
     if (filename == NULL) filename = "<input>";
 
@@ -100,10 +100,10 @@ static void record_unresolved(
     if (ent == NULL) {
         if (*count == *cap) {
             size_t nc = *cap == 0u ? 8u : *cap * 2u;
-            wasmicc_unres_entry *nl = (wasmicc_unres_entry *)wasmicc_arena_alloc(
-                arena, nc * sizeof(wasmicc_unres_entry));
+            wasmcc_unres_entry *nl = (wasmcc_unres_entry *)wasmcc_arena_alloc(
+                arena, nc * sizeof(wasmcc_unres_entry));
             if (nl == NULL) return;
-            if (*count > 0u) memcpy(nl, *list, *count * sizeof(wasmicc_unres_entry));
+            if (*count > 0u) memcpy(nl, *list, *count * sizeof(wasmcc_unres_entry));
             *list = nl;
             *cap = nc;
         }
@@ -118,7 +118,7 @@ static void record_unresolved(
     }
     if (ent->ref_count == ent->ref_cap) {
         size_t nc = ent->ref_cap == 0u ? 4u : ent->ref_cap * 2u;
-        const char **nr = (const char **)wasmicc_arena_alloc(arena, nc * sizeof(const char *));
+        const char **nr = (const char **)wasmcc_arena_alloc(arena, nc * sizeof(const char *));
         if (nr == NULL) return;
         if (ent->ref_count > 0u) memcpy(nr, ent->refs, ent->ref_count * sizeof(const char *));
         ent->refs = nr;
@@ -128,15 +128,15 @@ static void record_unresolved(
 }
 
 /** True when atexit or the stdio module (the one defining fflush) is reachable: libc's exit hook has work. */
-static int wasmicc_link_needs_finish(const wasmicc_link_input *inputs, size_t input_count, uint8_t **func_reach)
+static int wasmcc_link_needs_finish(const wasmcc_link_input *inputs, size_t input_count, uint8_t **func_reach)
 {
     size_t m, i;
     for (m = 0u; m < input_count; ++m) {
-        const wasmicc_ir_module *mod = inputs[m].mod;
+        const wasmcc_ir_module *mod = inputs[m].mod;
         int is_stdio = 0, any_reach = 0;
         if (mod == NULL || !inputs[m].is_library) continue;
         for (i = 0u; i < mod->func_count; ++i) {
-            const wasmicc_ir_func *fn = mod->funcs[i];
+            const wasmcc_ir_func *fn = mod->funcs[i];
             if (fn->is_extern || fn->name == NULL) continue;
             if (strcmp(fn->name, "fflush") == 0) is_stdio = 1;
             if (func_reach[m][i]) {
@@ -150,32 +150,32 @@ static int wasmicc_link_needs_finish(const wasmicc_link_input *inputs, size_t in
 }
 
 /* Says whether mod has the same record already, as when two files use one type. */
-static int has_debug_ext(const wasmicc_ir_module *mod, const wasmicc_ir_debug_ext *ext)
+static int has_debug_ext(const wasmcc_ir_module *mod, const wasmcc_ir_debug_ext *ext)
 {
     size_t i;
     for (i = 0u; i < mod->debug_ext_count; ++i) {
-        const wasmicc_ir_debug_ext *e = &mod->debug_ext[i];
+        const wasmcc_ir_debug_ext *e = &mod->debug_ext[i];
         if (e->kind == ext->kind && strcmp(e->name, ext->name) == 0 && strcmp(e->detail, ext->detail) == 0) return 1;
     }
     return 0;
 }
 
-static const char *shown_name(wasmicc_arena *arena, wasmicc_readable_name_fn readable_name, const char *name)
+static const char *shown_name(wasmcc_arena *arena, wasmcc_readable_name_fn readable_name, const char *name)
 {
     return readable_name != NULL ? readable_name(arena, name) : name;
 }
 
-int wasmicc_link(
-    wasmicc_arena *arena,
-    const wasmicc_link_input *inputs,
+int wasmcc_link(
+    wasmcc_arena *arena,
+    const wasmcc_link_input *inputs,
     size_t input_count,
-    wasmicc_ir_module *out_mod,
-    wasmicc_readable_name_fn readable_name,
-    wasmicc_write_fn err_write,
+    wasmcc_ir_module *out_mod,
+    wasmcc_readable_name_fn readable_name,
+    wasmcc_write_fn err_write,
     void *err_user_data
 )
 {
-    wasmicc_sym_table syms = { NULL, 0u, 0u, NULL };
+    wasmcc_sym_table syms = { NULL, 0u, 0u, NULL };
     int has_error = 0;
     int has_main = 0;
     int finish_pending = 0;
@@ -188,12 +188,12 @@ int wasmicc_link(
     uint32_t **data_remap = NULL;
     uint32_t **sig_remap = NULL;
 
-    wasmicc_func_ref_pair *queue = NULL;
+    wasmcc_func_ref_pair *queue = NULL;
     size_t q_head = 0u;
     size_t q_tail = 0u;
     size_t q_cap = 0u;
 
-    wasmicc_unres_entry *unres = NULL;
+    wasmcc_unres_entry *unres = NULL;
     size_t unres_count = 0u;
     size_t unres_cap = 0u;
     size_t m, i;
@@ -201,26 +201,26 @@ int wasmicc_link(
     if (arena == NULL || inputs == NULL || out_mod == NULL) {
         return 0;
     }
-    wasmicc_ir_module_init(out_mod, arena);
+    wasmcc_ir_module_init(out_mod, arena);
     if (input_count == 0u) {
         return 1;
     }
 
     /* 1. Collect global definitions and check for duplicates. */
     for (m = 0u; m < input_count; ++m) {
-        const wasmicc_ir_module *mod = inputs[m].mod;
+        const wasmcc_ir_module *mod = inputs[m].mod;
         const char *fname = inputs[m].filename != NULL ? inputs[m].filename : "<input>";
         if (mod == NULL) continue;
 
         for (i = 0u; i < mod->func_count; ++i) {
-            const wasmicc_ir_func *fn = mod->funcs[i];
-            wasmicc_sym_def *prev, def;
+            const wasmcc_ir_func *fn = mod->funcs[i];
+            wasmcc_sym_def *prev, def;
             if (fn->is_extern || fn->is_static || fn->name == NULL) continue;
             prev = find_sym_def(&syms, fn->name, 1);
             if (prev != NULL && inputs[m].is_library) continue; /* user (or earlier library) definition wins */
             if (prev != NULL && fn->is_import) {
                 /* The same host import declared in two files is not a conflict. */
-                const wasmicc_ir_func *pfn = inputs[prev->mod_idx].mod->funcs[prev->item_idx];
+                const wasmcc_ir_func *pfn = inputs[prev->mod_idx].mod->funcs[prev->item_idx];
                 if (pfn->is_import && pfn->import_module != NULL && fn->import_module != NULL &&
                     pfn->import_name != NULL && fn->import_name != NULL &&
                     strcmp(pfn->import_module, fn->import_module) == 0 &&
@@ -241,7 +241,7 @@ int wasmicc_link(
                 {
                     const char *pf = inputs[prev->mod_idx].filename != NULL
                         ? inputs[prev->mod_idx].filename : "<input>";
-                    link_err_str(err_write, err_user_data, "wasmicc: error: duplicate symbol '");
+                    link_err_str(err_write, err_user_data, "wasmcc: error: duplicate symbol '");
                     link_err_str(err_write, err_user_data, shown_name(arena, readable_name, fn->name));
                     link_err_str(err_write, err_user_data, "' defined in ");
                     link_err_str(err_write, err_user_data, pf);
@@ -262,8 +262,8 @@ int wasmicc_link(
         }
 
         for (i = 0u; i < mod->data_obj_count; ++i) {
-            const wasmicc_ir_data_obj *obj = &mod->data_objs[i];
-            wasmicc_sym_def *prev, def;
+            const wasmcc_ir_data_obj *obj = &mod->data_objs[i];
+            wasmcc_sym_def *prev, def;
             if (obj->is_extern || obj->is_static || obj->name == NULL) continue;
             prev = find_sym_def(&syms, obj->name, 0);
             if (prev != NULL && inputs[m].is_library) continue;
@@ -280,7 +280,7 @@ int wasmicc_link(
                 {
                     const char *pf = inputs[prev->mod_idx].filename != NULL
                         ? inputs[prev->mod_idx].filename : "<input>";
-                    link_err_str(err_write, err_user_data, "wasmicc: error: duplicate symbol '");
+                    link_err_str(err_write, err_user_data, "wasmcc: error: duplicate symbol '");
                     link_err_str(err_write, err_user_data, shown_name(arena, readable_name, obj->name));
                     link_err_str(err_write, err_user_data, "' defined in ");
                     link_err_str(err_write, err_user_data, pf);
@@ -305,20 +305,20 @@ int wasmicc_link(
     }
 
     /* 2. Allocate reachability & remap tables. */
-    func_reach = (uint8_t **)wasmicc_arena_calloc(arena, input_count, sizeof(uint8_t *));
-    data_reach = (uint8_t **)wasmicc_arena_calloc(arena, input_count, sizeof(uint8_t *));
-    func_remap = (uint32_t **)wasmicc_arena_calloc(arena, input_count, sizeof(uint32_t *));
-    data_remap = (uint32_t **)wasmicc_arena_calloc(arena, input_count, sizeof(uint32_t *));
-    sig_remap = (uint32_t **)wasmicc_arena_calloc(arena, input_count, sizeof(uint32_t *));
+    func_reach = (uint8_t **)wasmcc_arena_calloc(arena, input_count, sizeof(uint8_t *));
+    data_reach = (uint8_t **)wasmcc_arena_calloc(arena, input_count, sizeof(uint8_t *));
+    func_remap = (uint32_t **)wasmcc_arena_calloc(arena, input_count, sizeof(uint32_t *));
+    data_remap = (uint32_t **)wasmcc_arena_calloc(arena, input_count, sizeof(uint32_t *));
+    sig_remap = (uint32_t **)wasmcc_arena_calloc(arena, input_count, sizeof(uint32_t *));
 
     q_cap = 64u;
-    queue = (wasmicc_func_ref_pair *)wasmicc_arena_alloc(arena, q_cap * sizeof(wasmicc_func_ref_pair));
+    queue = (wasmcc_func_ref_pair *)wasmcc_arena_alloc(arena, q_cap * sizeof(wasmcc_func_ref_pair));
 
     for (m = 0u; m < input_count && !has_main; ++m) {
-        const wasmicc_ir_module *mod = inputs[m].mod;
+        const wasmcc_ir_module *mod = inputs[m].mod;
         if (mod == NULL) continue;
         for (i = 0u; i < mod->func_count; ++i) {
-            const wasmicc_ir_func *fn = mod->funcs[i];
+            const wasmcc_ir_func *fn = mod->funcs[i];
             if (!fn->is_extern && !fn->is_import && fn->export_name != NULL && strcmp(fn->export_name, "main") == 0) {
                 has_main = 1;
                 break;
@@ -327,36 +327,36 @@ int wasmicc_link(
     }
 
     for (m = 0u; m < input_count; ++m) {
-        const wasmicc_ir_module *mod = inputs[m].mod;
+        const wasmcc_ir_module *mod = inputs[m].mod;
         size_t fc = (mod != NULL && mod->func_count > 0u) ? mod->func_count : 1u;
         size_t dc = (mod != NULL && mod->data_obj_count > 0u) ? mod->data_obj_count : 1u;
         size_t sc = (mod != NULL && mod->indirect_sig_count > 0u) ? mod->indirect_sig_count : 1u;
-        func_reach[m] = (uint8_t *)wasmicc_arena_calloc(arena, fc, 1u);
-        data_reach[m] = (uint8_t *)wasmicc_arena_calloc(arena, dc, 1u);
-        func_remap[m] = (uint32_t *)wasmicc_arena_calloc(arena, fc, sizeof(uint32_t));
-        data_remap[m] = (uint32_t *)wasmicc_arena_calloc(arena, dc, sizeof(uint32_t));
-        sig_remap[m] = (uint32_t *)wasmicc_arena_calloc(arena, sc, sizeof(uint32_t));
+        func_reach[m] = (uint8_t *)wasmcc_arena_calloc(arena, fc, 1u);
+        data_reach[m] = (uint8_t *)wasmcc_arena_calloc(arena, dc, 1u);
+        func_remap[m] = (uint32_t *)wasmcc_arena_calloc(arena, fc, sizeof(uint32_t));
+        data_remap[m] = (uint32_t *)wasmcc_arena_calloc(arena, dc, sizeof(uint32_t));
+        sig_remap[m] = (uint32_t *)wasmcc_arena_calloc(arena, sc, sizeof(uint32_t));
 
         if (mod == NULL) continue;
         for (i = 0u; i < mod->func_count; ++i) {
-            const wasmicc_ir_func *fn = mod->funcs[i];
+            const wasmcc_ir_func *fn = mod->funcs[i];
             if (!fn->is_extern && !fn->is_import && fn->export_name != NULL) {
                 if (fn->is_weak && fn->name != NULL) {
-                    const wasmicc_sym_def *d = find_sym_def(&syms, fn->name, 1);
+                    const wasmcc_sym_def *d = find_sym_def(&syms, fn->name, 1);
                     if (d != NULL && (d->mod_idx != m || d->item_idx != (uint32_t)i)) continue;
                 }
                 /* libc's exit hook is rooted later, only if the program uses stdio or atexit. */
-                if (strcmp(fn->export_name, "__wasmicc_finish") == 0) {
+                if (strcmp(fn->export_name, "__wasmcc_finish") == 0) {
                     if (has_main) { finish_m = m; finish_i = i; finish_pending = 1; }
                     continue;
                 }
                 func_reach[m][i] = 1u;
                 if (q_tail == q_cap) {
                     size_t nc = q_cap * 2u;
-                    wasmicc_func_ref_pair *nq = (wasmicc_func_ref_pair *)wasmicc_arena_alloc(
-                        arena, nc * sizeof(wasmicc_func_ref_pair));
+                    wasmcc_func_ref_pair *nq = (wasmcc_func_ref_pair *)wasmcc_arena_alloc(
+                        arena, nc * sizeof(wasmcc_func_ref_pair));
                     if (nq == NULL) return 0;
-                    memcpy(nq, queue, q_tail * sizeof(wasmicc_func_ref_pair));
+                    memcpy(nq, queue, q_tail * sizeof(wasmcc_func_ref_pair));
                     queue = nq;
                     q_cap = nc;
                 }
@@ -373,10 +373,10 @@ int wasmicc_link(
                     func_reach[m][fid] = 1u;
                     if (q_tail == q_cap) {
                         size_t nc = q_cap * 2u;
-                        wasmicc_func_ref_pair *nq = (wasmicc_func_ref_pair *)wasmicc_arena_alloc(
-                            arena, nc * sizeof(wasmicc_func_ref_pair));
+                        wasmcc_func_ref_pair *nq = (wasmcc_func_ref_pair *)wasmcc_arena_alloc(
+                            arena, nc * sizeof(wasmcc_func_ref_pair));
                         if (nq == NULL) return 0;
-                        memcpy(nq, queue, q_tail * sizeof(wasmicc_func_ref_pair));
+                        memcpy(nq, queue, q_tail * sizeof(wasmcc_func_ref_pair));
                         queue = nq;
                         q_cap = nc;
                     }
@@ -390,34 +390,34 @@ int wasmicc_link(
 
     /* 3. Reachability BFS from exported functions (and data relocations). */
     {
-        uint8_t **data_scanned = (uint8_t **)wasmicc_arena_calloc(arena, input_count, sizeof(uint8_t *));
+        uint8_t **data_scanned = (uint8_t **)wasmcc_arena_calloc(arena, input_count, sizeof(uint8_t *));
         for (m = 0u; m < input_count; ++m) {
-            const wasmicc_ir_module *mod = inputs[m].mod;
+            const wasmcc_ir_module *mod = inputs[m].mod;
             size_t dc = (mod != NULL && mod->data_obj_count > 0u) ? mod->data_obj_count : 1u;
-            data_scanned[m] = (uint8_t *)wasmicc_arena_calloc(arena, dc, 1u);
+            data_scanned[m] = (uint8_t *)wasmcc_arena_calloc(arena, dc, 1u);
         }
 
         for (;;) {
             int progress = 0;
             while (q_head < q_tail) {
-                wasmicc_func_ref_pair cur = queue[q_head++];
-                const wasmicc_ir_module *mod = inputs[cur.mod_idx].mod;
-                const wasmicc_ir_func *fn = mod->funcs[cur.func_idx];
+                wasmcc_func_ref_pair cur = queue[q_head++];
+                const wasmcc_ir_module *mod = inputs[cur.mod_idx].mod;
+                const wasmcc_ir_func *fn = mod->funcs[cur.func_idx];
                 const char *cur_file = inputs[cur.mod_idx].filename;
                 size_t opi;
 
                 if (fn->is_import || fn->is_extern) continue;
                 for (opi = 0u; opi < fn->op_count; ++opi) {
-                    const wasmicc_ir_op *op = &fn->ops[opi];
-                    if (op->kind == WASMICC_OP_CALL || op->kind == WASMICC_OP_FUNC_ADDR) {
+                    const wasmcc_ir_op *op = &fn->ops[opi];
+                    if (op->kind == WASMCC_OP_CALL || op->kind == WASMCC_OP_FUNC_ADDR) {
                         uint32_t fid = op->imm.u32;
-                        const wasmicc_ir_func *tfn;
+                        const wasmcc_ir_func *tfn;
                         size_t tm = cur.mod_idx;
                         uint32_t ti = fid;
                         if (fid >= mod->func_count) continue;
                         tfn = mod->funcs[fid];
                         if (tfn->is_extern || tfn->is_weak) {
-                            const wasmicc_sym_def *d = find_sym_def(&syms, tfn->name, 1);
+                            const wasmcc_sym_def *d = find_sym_def(&syms, tfn->name, 1);
                             if (d == NULL) {
                                 record_unresolved(arena, &unres, &unres_count, &unres_cap, tfn->name, cur_file);
                                 continue;
@@ -429,10 +429,10 @@ int wasmicc_link(
                             func_reach[tm][ti] = 1u;
                             if (q_tail == q_cap) {
                                 size_t nc = q_cap * 2u;
-                                wasmicc_func_ref_pair *nq = (wasmicc_func_ref_pair *)wasmicc_arena_alloc(
-                                    arena, nc * sizeof(wasmicc_func_ref_pair));
+                                wasmcc_func_ref_pair *nq = (wasmcc_func_ref_pair *)wasmcc_arena_alloc(
+                                    arena, nc * sizeof(wasmcc_func_ref_pair));
                                 if (nq == NULL) return 0;
-                                memcpy(nq, queue, q_tail * sizeof(wasmicc_func_ref_pair));
+                                memcpy(nq, queue, q_tail * sizeof(wasmcc_func_ref_pair));
                                 queue = nq;
                                 q_cap = nc;
                             }
@@ -441,15 +441,15 @@ int wasmicc_link(
                             q_tail++;
                             progress = 1;
                         }
-                    } else if (op->kind == WASMICC_OP_DATA_ADDR) {
+                    } else if (op->kind == WASMCC_OP_DATA_ADDR) {
                         uint32_t did = op->imm.u32;
-                        const wasmicc_ir_data_obj *dobj;
+                        const wasmcc_ir_data_obj *dobj;
                         size_t tm = cur.mod_idx;
                         uint32_t ti = did;
                         if (did >= mod->data_obj_count) continue;
                         dobj = &mod->data_objs[did];
                         if (dobj->is_extern || dobj->is_weak) {
-                            const wasmicc_sym_def *d = find_sym_def(&syms, dobj->name, 0);
+                            const wasmcc_sym_def *d = find_sym_def(&syms, dobj->name, 0);
                             if (d == NULL) {
                                 record_unresolved(arena, &unres, &unres_count, &unres_cap, dobj->name, cur_file);
                                 continue;
@@ -466,25 +466,25 @@ int wasmicc_link(
             }
 
             for (m = 0u; m < input_count; ++m) {
-                const wasmicc_ir_module *mod = inputs[m].mod;
+                const wasmcc_ir_module *mod = inputs[m].mod;
                 const char *cur_file = inputs[m].filename;
                 if (mod == NULL) continue;
                 for (i = 0u; i < mod->data_obj_count; ++i) {
-                    const wasmicc_ir_data_obj *obj = &mod->data_objs[i];
+                    const wasmcc_ir_data_obj *obj = &mod->data_objs[i];
                     size_t rk;
                     if (!data_reach[m][i] || data_scanned[m][i]) continue;
                     data_scanned[m][i] = 1u;
                     for (rk = 0u; rk < obj->reloc_count; ++rk) {
-                        const wasmicc_ir_reloc *rel = &obj->relocs[rk];
-                        if (rel->kind == WASMICC_RELOC_FUNC) {
+                        const wasmcc_ir_reloc *rel = &obj->relocs[rk];
+                        if (rel->kind == WASMCC_RELOC_FUNC) {
                             uint32_t fid = rel->target_id;
-                            const wasmicc_ir_func *tfn;
+                            const wasmcc_ir_func *tfn;
                             size_t tm = m;
                             uint32_t ti = fid;
                             if (fid >= mod->func_count) continue;
                             tfn = mod->funcs[fid];
                             if (tfn->is_extern || tfn->is_weak) {
-                                const wasmicc_sym_def *d = find_sym_def(&syms, tfn->name, 1);
+                                const wasmcc_sym_def *d = find_sym_def(&syms, tfn->name, 1);
                                 if (d == NULL) {
                                     record_unresolved(arena, &unres, &unres_count, &unres_cap, tfn->name, cur_file);
                                     continue;
@@ -496,10 +496,10 @@ int wasmicc_link(
                                 func_reach[tm][ti] = 1u;
                                 if (q_tail == q_cap) {
                                     size_t nc = q_cap * 2u;
-                                    wasmicc_func_ref_pair *nq = (wasmicc_func_ref_pair *)wasmicc_arena_alloc(
-                                        arena, nc * sizeof(wasmicc_func_ref_pair));
+                                    wasmcc_func_ref_pair *nq = (wasmcc_func_ref_pair *)wasmcc_arena_alloc(
+                                        arena, nc * sizeof(wasmcc_func_ref_pair));
                                     if (nq == NULL) return 0;
-                                    memcpy(nq, queue, q_tail * sizeof(wasmicc_func_ref_pair));
+                                    memcpy(nq, queue, q_tail * sizeof(wasmcc_func_ref_pair));
                                     queue = nq;
                                     q_cap = nc;
                                 }
@@ -510,13 +510,13 @@ int wasmicc_link(
                             }
                         } else {
                             uint32_t did = rel->target_id;
-                            const wasmicc_ir_data_obj *dobj;
+                            const wasmcc_ir_data_obj *dobj;
                             size_t tm = m;
                             uint32_t ti = did;
                             if (did >= mod->data_obj_count) continue;
                             dobj = &mod->data_objs[did];
                             if (dobj->is_extern || dobj->is_weak) {
-                                const wasmicc_sym_def *d = find_sym_def(&syms, dobj->name, 0);
+                                const wasmcc_sym_def *d = find_sym_def(&syms, dobj->name, 0);
                                 if (d == NULL) {
                                     record_unresolved(arena, &unres, &unres_count, &unres_cap, dobj->name, cur_file);
                                     continue;
@@ -534,7 +534,7 @@ int wasmicc_link(
             }
 
             if (!progress && q_head == q_tail) {
-                if (finish_pending && wasmicc_link_needs_finish(inputs, input_count, func_reach)) {
+                if (finish_pending && wasmcc_link_needs_finish(inputs, input_count, func_reach)) {
                     finish_pending = 0;
                     func_reach[finish_m][finish_i] = 1u;
                     q_head = 0u;
@@ -552,7 +552,7 @@ int wasmicc_link(
     if (unres_count > 0u) {
         for (i = 0u; i < unres_count; ++i) {
             size_t j;
-            link_err_str(err_write, err_user_data, "wasmicc: error: unresolved symbol '");
+            link_err_str(err_write, err_user_data, "wasmcc: error: unresolved symbol '");
             link_err_str(err_write, err_user_data, shown_name(arena, readable_name, unres[i].name));
             link_err_str(err_write, err_user_data, "' referenced by ");
             for (j = 0u; j < unres[i].ref_count; ++j) {
@@ -566,13 +566,13 @@ int wasmicc_link(
 
     /* 4. Emit reachable data objects, indirect sigs, and functions into out_mod. */
     for (m = 0u; m < input_count; ++m) {
-        const wasmicc_ir_module *mod = inputs[m].mod;
+        const wasmcc_ir_module *mod = inputs[m].mod;
         if (mod == NULL) continue;
         if (mod->debug_info) {
             out_mod->debug_info = 1;
             for (i = 0u; i < mod->debug_ext_count; ++i) {
                 if (has_debug_ext(out_mod, &mod->debug_ext[i])) continue;
-                wasmicc_ir_add_debug_ext(
+                wasmcc_ir_add_debug_ext(
                     out_mod,
                     mod->debug_ext[i].kind,
                     mod->debug_ext[i].name,
@@ -581,9 +581,9 @@ int wasmicc_link(
             }
         }
         for (i = 0u; i < mod->data_obj_count; ++i) {
-            const wasmicc_ir_data_obj *obj = &mod->data_objs[i];
+            const wasmcc_ir_data_obj *obj = &mod->data_objs[i];
             if (!obj->is_extern && data_reach[m][i]) {
-                uint32_t ndid = wasmicc_ir_add_data_obj(
+                uint32_t ndid = wasmcc_ir_add_data_obj(
                     out_mod, obj->name, obj->is_static, 0, obj->bytes, obj->size, obj->align);
                 data_remap[m][i] = ndid;
                 if (ndid < out_mod->data_obj_count) {
@@ -595,15 +595,15 @@ int wasmicc_link(
             sig_remap[m][i] = UINT32_MAX; /* added on first use by a kept function (step 5) */
         }
         for (i = 0u; i < mod->func_count; ++i) {
-            const wasmicc_ir_func *fn = mod->funcs[i];
-            wasmicc_ir_func *nfn;
+            const wasmcc_ir_func *fn = mod->funcs[i];
+            wasmcc_ir_func *nfn;
             if (fn->is_extern || !func_reach[m][i]) continue;
             if (fn->is_import) {
-                nfn = wasmicc_ir_add_import(
+                nfn = wasmcc_ir_add_import(
                     out_mod, fn->name, fn->import_module, fn->import_name,
                     fn->param_types, fn->param_count, fn->ret_type);
             } else {
-                nfn = wasmicc_ir_add_func(
+                nfn = wasmcc_ir_add_func(
                     out_mod, fn->name, fn->export_name,
                     fn->param_types, fn->param_count, fn->ret_type);
             }
@@ -611,7 +611,7 @@ int wasmicc_link(
                 size_t fvi;
                 nfn->is_static = fn->is_static;
                 for (fvi = 0u; fvi < fn->frame_var_count; ++fvi) {
-                    wasmicc_ir_func_add_frame_var(
+                    wasmcc_ir_func_add_frame_var(
                         out_mod, nfn, fn->frame_vars[fvi].name,
                         fn->frame_vars[fvi].offset, fn->frame_vars[fvi].size,
                         fn->frame_vars[fvi].type_name);
@@ -623,82 +623,82 @@ int wasmicc_link(
 
     /* 5. Copy and remap data relocations and function bodies. */
     for (m = 0u; m < input_count; ++m) {
-        const wasmicc_ir_module *mod = inputs[m].mod;
+        const wasmcc_ir_module *mod = inputs[m].mod;
         if (mod == NULL) continue;
         for (i = 0u; i < mod->data_obj_count; ++i) {
-            const wasmicc_ir_data_obj *obj = &mod->data_objs[i];
+            const wasmcc_ir_data_obj *obj = &mod->data_objs[i];
             size_t rk;
             if (obj->is_extern || !data_reach[m][i]) continue;
             for (rk = 0u; rk < obj->reloc_count; ++rk) {
-                const wasmicc_ir_reloc *rel = &obj->relocs[rk];
+                const wasmcc_ir_reloc *rel = &obj->relocs[rk];
                 uint32_t new_tid = 0u;
-                if (rel->kind == WASMICC_RELOC_FUNC) {
-                    const wasmicc_ir_func *tfn = mod->funcs[rel->target_id];
+                if (rel->kind == WASMCC_RELOC_FUNC) {
+                    const wasmcc_ir_func *tfn = mod->funcs[rel->target_id];
                     if (tfn->is_extern || tfn->is_weak) {
-                        const wasmicc_sym_def *d = find_sym_def(&syms, tfn->name, 1);
+                        const wasmcc_sym_def *d = find_sym_def(&syms, tfn->name, 1);
                         new_tid = func_remap[d->mod_idx][d->item_idx];
                     } else {
                         new_tid = func_remap[m][rel->target_id];
                     }
                 } else {
-                    const wasmicc_ir_data_obj *dobj = &mod->data_objs[rel->target_id];
+                    const wasmcc_ir_data_obj *dobj = &mod->data_objs[rel->target_id];
                     if (dobj->is_extern || dobj->is_weak) {
-                        const wasmicc_sym_def *d = find_sym_def(&syms, dobj->name, 0);
+                        const wasmcc_sym_def *d = find_sym_def(&syms, dobj->name, 0);
                         new_tid = data_remap[d->mod_idx][d->item_idx];
                     } else {
                         new_tid = data_remap[m][rel->target_id];
                     }
                 }
-                wasmicc_ir_data_add_reloc(
+                wasmcc_ir_data_add_reloc(
                     out_mod, data_remap[m][i], rel->offset, rel->kind, new_tid, rel->addend);
             }
         }
     }
 
     for (m = 0u; m < input_count; ++m) {
-        const wasmicc_ir_module *mod = inputs[m].mod;
+        const wasmcc_ir_module *mod = inputs[m].mod;
         if (mod == NULL) continue;
         for (i = 0u; i < mod->func_count; ++i) {
-            const wasmicc_ir_func *fn = mod->funcs[i];
-            wasmicc_ir_func *nfn;
+            const wasmcc_ir_func *fn = mod->funcs[i];
+            wasmcc_ir_func *nfn;
             size_t k;
             if (fn->is_extern || fn->is_import || !func_reach[m][i]) continue;
             nfn = out_mod->funcs[func_remap[m][i]];
             for (k = 0u; k < fn->local_count; ++k) {
-                wasmicc_ir_func_add_local(nfn, fn->local_types[k]);
+                wasmcc_ir_func_add_local(nfn, fn->local_types[k]);
             }
             nfn->frame_size = fn->frame_size;
             nfn->op_count = fn->op_count;
             nfn->op_cap = fn->op_count > 0u ? fn->op_count : 1u;
             if (fn->op_count > 0u) {
-                nfn->ops = (wasmicc_ir_op *)wasmicc_arena_alloc(
-                    arena, fn->op_count * sizeof(wasmicc_ir_op));
-                memcpy(nfn->ops, fn->ops, fn->op_count * sizeof(wasmicc_ir_op));
+                nfn->ops = (wasmcc_ir_op *)wasmcc_arena_alloc(
+                    arena, fn->op_count * sizeof(wasmcc_ir_op));
+                memcpy(nfn->ops, fn->ops, fn->op_count * sizeof(wasmcc_ir_op));
                 for (k = 0u; k < nfn->op_count; ++k) {
-                    wasmicc_ir_op *op = &nfn->ops[k];
-                    if (op->kind == WASMICC_OP_CALL || op->kind == WASMICC_OP_FUNC_ADDR) {
+                    wasmcc_ir_op *op = &nfn->ops[k];
+                    if (op->kind == WASMCC_OP_CALL || op->kind == WASMCC_OP_FUNC_ADDR) {
                         uint32_t fid = op->imm.u32;
-                        const wasmicc_ir_func *tfn = mod->funcs[fid];
+                        const wasmcc_ir_func *tfn = mod->funcs[fid];
                         if (tfn->is_extern || tfn->is_weak) {
-                            const wasmicc_sym_def *d = find_sym_def(&syms, tfn->name, 1);
+                            const wasmcc_sym_def *d = find_sym_def(&syms, tfn->name, 1);
                             op->imm.u32 = func_remap[d->mod_idx][d->item_idx];
                         } else {
                             op->imm.u32 = func_remap[m][fid];
                         }
-                    } else if (op->kind == WASMICC_OP_DATA_ADDR) {
+                    } else if (op->kind == WASMCC_OP_DATA_ADDR) {
                         uint32_t did = op->imm.u32;
-                        const wasmicc_ir_data_obj *dobj = &mod->data_objs[did];
+                        const wasmcc_ir_data_obj *dobj = &mod->data_objs[did];
                         if (dobj->is_extern || dobj->is_weak) {
-                            const wasmicc_sym_def *d = find_sym_def(&syms, dobj->name, 0);
+                            const wasmcc_sym_def *d = find_sym_def(&syms, dobj->name, 0);
                             op->imm.u32 = data_remap[d->mod_idx][d->item_idx];
                         } else {
                             op->imm.u32 = data_remap[m][did];
                         }
-                    } else if (op->kind == WASMICC_OP_CALL_INDIRECT) {
+                    } else if (op->kind == WASMCC_OP_CALL_INDIRECT) {
                         uint32_t sid = op->imm.u32;
                         if (sig_remap[m][sid] == UINT32_MAX) {
-                            const wasmicc_ir_sig *sig = &mod->indirect_sigs[sid];
-                            sig_remap[m][sid] = wasmicc_ir_add_indirect_sig(
+                            const wasmcc_ir_sig *sig = &mod->indirect_sigs[sid];
+                            sig_remap[m][sid] = wasmcc_ir_add_indirect_sig(
                                 out_mod, sig->params, sig->param_count, sig->ret_type);
                         }
                         op->imm.u32 = sig_remap[m][sid];
@@ -709,16 +709,16 @@ int wasmicc_link(
     }
 
     if (total_init_funcs > 0u) {
-        wasmicc_ir_func *init_fn = wasmicc_ir_add_func(
-            out_mod, "__wasmicc_init", "__wasmicc_init", NULL, 0u, WASMICC_IR_VOID);
+        wasmcc_ir_func *init_fn = wasmcc_ir_add_func(
+            out_mod, "__wasmcc_init", "__wasmcc_init", NULL, 0u, WASMCC_IR_VOID);
         if (init_fn != NULL) {
             for (m = 0u; m < input_count; ++m) {
-                const wasmicc_ir_module *mod = inputs[m].mod;
+                const wasmcc_ir_module *mod = inputs[m].mod;
                 if (mod == NULL) continue;
                 for (i = 0u; i < mod->init_func_count; ++i) {
                     uint32_t fid = mod->init_funcs[i];
                     if (fid < mod->func_count) {
-                        wasmicc_ir_emit_u32(out_mod, init_fn, WASMICC_OP_CALL, func_remap[m][fid]);
+                        wasmcc_ir_emit_u32(out_mod, init_fn, WASMCC_OP_CALL, func_remap[m][fid]);
                     }
                 }
             }

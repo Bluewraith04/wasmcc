@@ -1,5 +1,5 @@
-#ifndef WASMICC_CPP_CLOCALE
-#define WASMICC_CPP_CLOCALE
+#ifndef WASMCC_CPP_CLOCALE
+#define WASMCC_CPP_CLOCALE
 #include <locale.h>
 namespace std {
 using ::lconv;

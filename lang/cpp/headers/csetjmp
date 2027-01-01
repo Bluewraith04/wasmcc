@@ -1,12 +1,12 @@
-#ifndef WASMICC_CPP_CSETJMP
-#define WASMICC_CPP_CSETJMP
+#ifndef WASMCC_CPP_CSETJMP
+#define WASMCC_CPP_CSETJMP
 #include <setjmp.h>
 
 /* std::longjmp must be a function; a program that calls it does not link. */
 #undef longjmp
 [[noreturn]] inline void longjmp(jmp_buf, int)
 {
-    __wasmicc_longjmp_unsupported();
+    __wasmcc_longjmp_unsupported();
     for (;;) {}
 }
 

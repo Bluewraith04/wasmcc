@@ -1,5 +1,5 @@
-#ifndef WASMICC_CPP_LIMITS
-#define WASMICC_CPP_LIMITS
+#ifndef WASMCC_CPP_LIMITS
+#define WASMCC_CPP_LIMITS
 
 #include <cfloat>
 
@@ -17,7 +17,7 @@ enum float_denorm_style { denorm_indeterminate = -1, denorm_absent = 0, denorm_p
 
 } // namespace std
 
-namespace __wasmicc {
+namespace __wasmcc {
 
 /* What std::numeric_limits says about a type it does not know. */
 struct no_limits {
@@ -82,12 +82,12 @@ struct float_limits : no_limits {
     static constexpr int radix = FLT_RADIX;
 };
 
-} // namespace __wasmicc
+} // namespace __wasmcc
 
 namespace std {
 
 template <typename T>
-class numeric_limits : public __wasmicc::no_limits {
+class numeric_limits : public __wasmcc::no_limits {
 public:
     static constexpr T min() noexcept { return T(); }
     static constexpr T max() noexcept { return T(); }
@@ -104,23 +104,23 @@ template <typename T> class numeric_limits<const T> : public numeric_limits<T> {
 template <typename T> class numeric_limits<volatile T> : public numeric_limits<T> {};
 template <typename T> class numeric_limits<const volatile T> : public numeric_limits<T> {};
 
-template <> class numeric_limits<char> : public __wasmicc::int_limits<char> {};
-template <> class numeric_limits<signed char> : public __wasmicc::int_limits<signed char> {};
-template <> class numeric_limits<unsigned char> : public __wasmicc::int_limits<unsigned char> {};
-template <> class numeric_limits<wchar_t> : public __wasmicc::int_limits<wchar_t> {};
-template <> class numeric_limits<char16_t> : public __wasmicc::int_limits<char16_t> {};
-template <> class numeric_limits<char32_t> : public __wasmicc::int_limits<char32_t> {};
-template <> class numeric_limits<short> : public __wasmicc::int_limits<short> {};
-template <> class numeric_limits<unsigned short> : public __wasmicc::int_limits<unsigned short> {};
-template <> class numeric_limits<int> : public __wasmicc::int_limits<int> {};
-template <> class numeric_limits<unsigned int> : public __wasmicc::int_limits<unsigned int> {};
-template <> class numeric_limits<long> : public __wasmicc::int_limits<long> {};
-template <> class numeric_limits<unsigned long> : public __wasmicc::int_limits<unsigned long> {};
-template <> class numeric_limits<long long> : public __wasmicc::int_limits<long long> {};
-template <> class numeric_limits<unsigned long long> : public __wasmicc::int_limits<unsigned long long> {};
+template <> class numeric_limits<char> : public __wasmcc::int_limits<char> {};
+template <> class numeric_limits<signed char> : public __wasmcc::int_limits<signed char> {};
+template <> class numeric_limits<unsigned char> : public __wasmcc::int_limits<unsigned char> {};
+template <> class numeric_limits<wchar_t> : public __wasmcc::int_limits<wchar_t> {};
+template <> class numeric_limits<char16_t> : public __wasmcc::int_limits<char16_t> {};
+template <> class numeric_limits<char32_t> : public __wasmcc::int_limits<char32_t> {};
+template <> class numeric_limits<short> : public __wasmcc::int_limits<short> {};
+template <> class numeric_limits<unsigned short> : public __wasmcc::int_limits<unsigned short> {};
+template <> class numeric_limits<int> : public __wasmcc::int_limits<int> {};
+template <> class numeric_limits<unsigned int> : public __wasmcc::int_limits<unsigned int> {};
+template <> class numeric_limits<long> : public __wasmcc::int_limits<long> {};
+template <> class numeric_limits<unsigned long> : public __wasmcc::int_limits<unsigned long> {};
+template <> class numeric_limits<long long> : public __wasmcc::int_limits<long long> {};
+template <> class numeric_limits<unsigned long long> : public __wasmcc::int_limits<unsigned long long> {};
 
 template <>
-class numeric_limits<bool> : public __wasmicc::int_limits<bool> {
+class numeric_limits<bool> : public __wasmcc::int_limits<bool> {
 public:
     static constexpr bool is_modulo = false;
     static constexpr bool traps = false;
@@ -132,7 +132,7 @@ public:
 };
 
 template <>
-class numeric_limits<float> : public __wasmicc::float_limits {
+class numeric_limits<float> : public __wasmcc::float_limits {
 public:
     static constexpr int digits = FLT_MANT_DIG;
     static constexpr int digits10 = FLT_DIG;
@@ -153,7 +153,7 @@ public:
 };
 
 template <>
-class numeric_limits<double> : public __wasmicc::float_limits {
+class numeric_limits<double> : public __wasmcc::float_limits {
 public:
     static constexpr int digits = DBL_MANT_DIG;
     static constexpr int digits10 = DBL_DIG;
@@ -175,7 +175,7 @@ public:
 
 /* long double has the size and precision of double here. */
 template <>
-class numeric_limits<long double> : public __wasmicc::float_limits {
+class numeric_limits<long double> : public __wasmcc::float_limits {
 public:
     static constexpr int digits = LDBL_MANT_DIG;
     static constexpr int digits10 = LDBL_DIG;

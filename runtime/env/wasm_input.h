@@ -1,8 +1,8 @@
-#ifndef WASMICC_WASM_INPUT_H
-#define WASMICC_WASM_INPUT_H
+#ifndef WASMCC_WASM_INPUT_H
+#define WASMCC_WASM_INPUT_H
 
 #include <stdint.h>
-#include <wasmicc.h>
+#include <wasmcc.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -93,32 +93,32 @@ typedef struct wasm_input_event {
     int32_t reserved;
 } wasm_input_event;
 
-WASMICC_IMPORT("wasmicc_input", "input_key_down")
+WASMCC_IMPORT("wasmcc_input", "input_key_down")
 int input_key_down(int code);
 
-WASMICC_IMPORT("wasmicc_input", "input_key_pressed")
+WASMCC_IMPORT("wasmcc_input", "input_key_pressed")
 int input_key_pressed(int code);
 
-WASMICC_IMPORT("wasmicc_input", "input_pointer_x")
+WASMCC_IMPORT("wasmcc_input", "input_pointer_x")
 int input_pointer_x(void);
 
-WASMICC_IMPORT("wasmicc_input", "input_pointer_y")
+WASMCC_IMPORT("wasmcc_input", "input_pointer_y")
 int input_pointer_y(void);
 
-WASMICC_IMPORT("wasmicc_input", "input_pointer_buttons")
+WASMCC_IMPORT("wasmcc_input", "input_pointer_buttons")
 int input_pointer_buttons(void);
 
-WASMICC_IMPORT("wasmicc_input", "input_gamepad_buttons")
+WASMCC_IMPORT("wasmcc_input", "input_gamepad_buttons")
 int input_gamepad_buttons(int pad);
 
-WASMICC_IMPORT("wasmicc_input", "input_gamepad_axis")
+WASMCC_IMPORT("wasmcc_input", "input_gamepad_axis")
 float input_gamepad_axis(int pad, int axis);
 
-WASMICC_IMPORT("wasmicc_input", "input_poll_events")
+WASMCC_IMPORT("wasmcc_input", "input_poll_events")
 int input_poll_events(wasm_input_event *out_events, int max_events);
 
 
 #ifdef __cplusplus
 }
 #endif
-#endif /* WASMICC_WASM_INPUT_H */
+#endif /* WASMCC_WASM_INPUT_H */

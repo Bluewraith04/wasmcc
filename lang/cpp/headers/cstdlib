@@ -1,5 +1,5 @@
-#ifndef WASMICC_CPP_CSTDLIB
-#define WASMICC_CPP_CSTDLIB
+#ifndef WASMCC_CPP_CSTDLIB
+#define WASMCC_CPP_CSTDLIB
 #include <stdlib.h>
 #include <math.h>
 
@@ -14,7 +14,7 @@ inline lldiv_t div(long long x, long long y) { return lldiv(x, y); }
 /* The functions below are missing from the C library, so C++ defines them here. */
 inline int mblen(const char *s, size_t n) { return mbtowc(nullptr, s, n); }
 
-namespace __wasmicc {
+namespace __wasmcc {
 /* The functions that quick_exit calls, last one first. */
 struct quick_exit_list {
     void (*functions[32])();
@@ -25,7 +25,7 @@ inline quick_exit_list quick_exits;
 
 inline int at_quick_exit(void (*f)())
 {
-    __wasmicc::quick_exit_list &list = __wasmicc::quick_exits;
+    __wasmcc::quick_exit_list &list = __wasmcc::quick_exits;
     if (f == nullptr || list.count == 32) return -1;
     list.functions[list.count++] = f;
     return 0;
@@ -33,7 +33,7 @@ inline int at_quick_exit(void (*f)())
 
 [[noreturn]] inline void quick_exit(int status)
 {
-    __wasmicc::quick_exit_list &list = __wasmicc::quick_exits;
+    __wasmcc::quick_exit_list &list = __wasmcc::quick_exits;
     while (list.count > 0) list.functions[--list.count]();
     _Exit(status);
 }

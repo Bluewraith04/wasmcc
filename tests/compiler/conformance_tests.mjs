@@ -6,10 +6,10 @@ import { COMPILE_JOBS, pool, run } from "../support/pool.mjs";
 export const GCC_TORTURE_SUBSET = [
     {
         name: "torture_01_struct_ret_copy",
-        code: `#include <wasmicc.h>
+        code: `#include <wasmcc.h>
 struct S { int a; long long b; char c; };
 static struct S make_s(int x) { struct S r = { x, (long long)x * 1000000007LL, (char)(x + 65) }; return r; }
-WASMICC_EXPORT("entry") int entry(void) {
+WASMCC_EXPORT("entry") int entry(void) {
     struct S s1 = make_s(7);
     struct S s2 = s1;
     s1.a = 0;
@@ -18,9 +18,9 @@ WASMICC_EXPORT("entry") int entry(void) {
     },
     {
         name: "torture_02_bitfield_sign_wrap",
-        code: `#include <wasmicc.h>
+        code: `#include <wasmcc.h>
 struct B { signed int a : 5; unsigned int b : 6; signed int c : 13; };
-WASMICC_EXPORT("entry") int entry(void) {
+WASMCC_EXPORT("entry") int entry(void) {
     struct B x = { -7, 63u, -123 };
     x.a += 3;
     x.b += 5;
@@ -29,8 +29,8 @@ WASMICC_EXPORT("entry") int entry(void) {
     },
     {
         name: "torture_03_shift_edge",
-        code: `#include <wasmicc.h>
-WASMICC_EXPORT("entry") int entry(void) {
+        code: `#include <wasmcc.h>
+WASMCC_EXPORT("entry") int entry(void) {
     unsigned int u = 0x80000001u;
     int s = -1024;
     long long ll = -1LL << 40;
@@ -39,8 +39,8 @@ WASMICC_EXPORT("entry") int entry(void) {
     },
     {
         name: "torture_04_int_promotions",
-        code: `#include <wasmicc.h>
-WASMICC_EXPORT("entry") int entry(void) {
+        code: `#include <wasmcc.h>
+WASMCC_EXPORT("entry") int entry(void) {
     signed char sc = -1;
     unsigned char uc = 255;
     unsigned short us = 65535;
@@ -51,9 +51,9 @@ WASMICC_EXPORT("entry") int entry(void) {
     },
     {
         name: "torture_05_ptr_diff_arith",
-        code: `#include <wasmicc.h>
+        code: `#include <wasmcc.h>
 struct P { int x; int y; int z; };
-WASMICC_EXPORT("entry") int entry(void) {
+WASMCC_EXPORT("entry") int entry(void) {
     struct P arr[6];
     for (int i = 0; i < 6; i++) { arr[i].x = i; arr[i].y = i * 2; arr[i].z = i * 3; }
     struct P *p = &arr[1];
@@ -63,8 +63,8 @@ WASMICC_EXPORT("entry") int entry(void) {
     },
     {
         name: "torture_06_switch_fallthrough_duff",
-        code: `#include <wasmicc.h>
-WASMICC_EXPORT("entry") int entry(void) {
+        code: `#include <wasmcc.h>
+WASMCC_EXPORT("entry") int entry(void) {
     int n = 13, sum = 0, i = 0;
     int r = (n + 3) / 4;
     switch (n % 4) {
@@ -79,8 +79,8 @@ WASMICC_EXPORT("entry") int entry(void) {
     },
     {
         name: "torture_07_goto_backward_forward",
-        code: `#include <wasmicc.h>
-WASMICC_EXPORT("entry") int entry(void) {
+        code: `#include <wasmcc.h>
+WASMCC_EXPORT("entry") int entry(void) {
     int i = 0, acc = 1;
 loop:
     if (i >= 6) goto done;
@@ -94,12 +94,12 @@ done:
     },
     {
         name: "torture_08_func_ptr_array",
-        code: `#include <wasmicc.h>
+        code: `#include <wasmcc.h>
 static int f0(int x) { return x + 1; }
 static int f1(int x) { return x * 3; }
 static int f2(int x) { return x - 5; }
 typedef int (*op_t)(int);
-WASMICC_EXPORT("entry") int entry(void) {
+WASMCC_EXPORT("entry") int entry(void) {
     op_t ops[3] = { f0, f1, f2 };
     int v = 4;
     for (int i = 0; i < 6; i++) v = ops[i % 3](v);
@@ -108,7 +108,7 @@ WASMICC_EXPORT("entry") int entry(void) {
     },
     {
         name: "torture_09_varargs_mixed",
-        code: `#include <wasmicc.h>
+        code: `#include <wasmcc.h>
 #include <stdarg.h>
 static int sum_mix(int n, ...) {
     va_list ap;
@@ -121,16 +121,16 @@ static int sum_mix(int n, ...) {
     va_end(ap);
     return (int)(acc * 10.0);
 }
-WASMICC_EXPORT("entry") int entry(void) {
+WASMCC_EXPORT("entry") int entry(void) {
     return sum_mix(4, 10, 2.5, 20, 1.5);
 }`
     },
     {
         name: "torture_10_designated_nested",
-        code: `#include <wasmicc.h>
+        code: `#include <wasmcc.h>
 struct Inner { int a[3]; int b; };
 struct Outer { struct Inner in[2]; int tail; };
-WASMICC_EXPORT("entry") int entry(void) {
+WASMCC_EXPORT("entry") int entry(void) {
     struct Outer o = {
         .in = { [1] = { .a = { [2] = 9 }, .b = 4 } },
         .tail = 5
@@ -140,7 +140,7 @@ WASMICC_EXPORT("entry") int entry(void) {
     },
     {
         name: "torture_11_vla_nested_scope",
-        code: `#include <wasmicc.h>
+        code: `#include <wasmcc.h>
 static int sum_vla(int n) {
     int a[n];
     for (int i = 0; i < n; i++) a[i] = i + 1;
@@ -148,16 +148,16 @@ static int sum_vla(int n) {
     for (int i = 0; i < n; i++) s += a[i];
     return s;
 }
-WASMICC_EXPORT("entry") int entry(void) {
+WASMCC_EXPORT("entry") int entry(void) {
     return sum_vla(5) + sum_vla(8);
 }`
     },
     {
         name: "torture_12_compound_lit_lvalue",
-        code: `#include <wasmicc.h>
+        code: `#include <wasmcc.h>
 struct Pt { int x; int y; };
 static int dot(struct Pt a, struct Pt b) { return a.x * b.x + a.y * b.y; }
-WASMICC_EXPORT("entry") int entry(void) {
+WASMCC_EXPORT("entry") int entry(void) {
     struct Pt *p = &(struct Pt){ 3, 4 };
     p->x += 2;
     return dot(*p, (struct Pt){ 1, 2 });
@@ -165,8 +165,8 @@ WASMICC_EXPORT("entry") int entry(void) {
     },
     {
         name: "torture_13_float_double_conv",
-        code: `#include <wasmicc.h>
-WASMICC_EXPORT("entry") int entry(void) {
+        code: `#include <wasmcc.h>
+WASMCC_EXPORT("entry") int entry(void) {
     float f = 3.75f;
     double d = -12.25;
     unsigned int u = (unsigned int)(f * 4.0f);
@@ -176,10 +176,10 @@ WASMICC_EXPORT("entry") int entry(void) {
     },
     {
         name: "torture_14_short_circuit_side_effects",
-        code: `#include <wasmicc.h>
+        code: `#include <wasmcc.h>
 static int g = 0;
 static int bump(int v) { g += v; return v; }
-WASMICC_EXPORT("entry") int entry(void) {
+WASMCC_EXPORT("entry") int entry(void) {
     g = 0;
     int a = (0 && bump(10)) || (1 && bump(3)) || bump(99);
     int b = (1 || bump(50)) && (0 && bump(77));
@@ -188,8 +188,8 @@ WASMICC_EXPORT("entry") int entry(void) {
     },
     {
         name: "torture_15_ternary_nested",
-        code: `#include <wasmicc.h>
-WASMICC_EXPORT("entry") int entry(void) {
+        code: `#include <wasmcc.h>
+WASMCC_EXPORT("entry") int entry(void) {
     int s = 0;
     for (int i = 0; i < 10; i++) {
         s += (i < 3) ? i : (i < 7 ? i * 2 : i * 3);
@@ -199,10 +199,10 @@ WASMICC_EXPORT("entry") int entry(void) {
     },
     {
         name: "torture_16_union_type_pun",
-        code: `#include <wasmicc.h>
+        code: `#include <wasmcc.h>
 #include <stdint.h>
 union U { float f; uint32_t u; };
-WASMICC_EXPORT("entry") int entry(void) {
+WASMCC_EXPORT("entry") int entry(void) {
     union U x;
     x.f = 1.0f;
     return (x.u == 0x3f800000u) ? 1 : 0;
@@ -210,20 +210,20 @@ WASMICC_EXPORT("entry") int entry(void) {
     },
     {
         name: "torture_17_recursion_ackermann",
-        code: `#include <wasmicc.h>
+        code: `#include <wasmcc.h>
 static int ack(int m, int n) {
     if (m == 0) return n + 1;
     if (n == 0) return ack(m - 1, 1);
     return ack(m - 1, ack(m, n - 1));
 }
-WASMICC_EXPORT("entry") int entry(void) {
+WASMCC_EXPORT("entry") int entry(void) {
     return ack(3, 3);
 }`
     },
     {
         name: "torture_18_comma_expr",
-        code: `#include <wasmicc.h>
-WASMICC_EXPORT("entry") int entry(void) {
+        code: `#include <wasmcc.h>
+WASMCC_EXPORT("entry") int entry(void) {
     int a = 1, b = 2;
     int c = (a += 3, b += a, a * b);
     return c + a + b;
@@ -231,32 +231,32 @@ WASMICC_EXPORT("entry") int entry(void) {
     },
     {
         name: "torture_19_flex_array_member",
-        code: `#include <wasmicc.h>
+        code: `#include <wasmcc.h>
 struct Flex { int len; int data[]; };
-WASMICC_EXPORT("entry") int entry(void) {
+WASMCC_EXPORT("entry") int entry(void) {
     return (int)sizeof(struct Flex);
 }`
     },
     {
         name: "torture_20_kr_func",
-        code: `#include <wasmicc.h>
+        code: `#include <wasmcc.h>
 static int kr_mul(a, b) int a; int b; { return a * b + 1; }
-WASMICC_EXPORT("entry") int entry(void) {
+WASMCC_EXPORT("entry") int entry(void) {
     return kr_mul(6, 7);
 }`
     },
     {
         name: "torture_21_escape_strings",
-        code: `#include <wasmicc.h>
-WASMICC_EXPORT("entry") int entry(void) {
+        code: `#include <wasmcc.h>
+WASMCC_EXPORT("entry") int entry(void) {
     const char *s = "\\x41\\102\\n\\0Z";
     return s[0] + s[1] + s[2] + s[3] + s[4];
 }`
     },
     {
         name: "torture_22_u64_div_mod_cmp",
-        code: `#include <wasmicc.h>
-WASMICC_EXPORT("entry") int entry(void) {
+        code: `#include <wasmcc.h>
+WASMCC_EXPORT("entry") int entry(void) {
     unsigned long long a = 0xFFFFFFFFFFFFFF00ULL;
     unsigned long long b = 17ULL;
     return (int)(a / b % 1000ULL) + (int)(a % b);
@@ -264,18 +264,18 @@ WASMICC_EXPORT("entry") int entry(void) {
     },
     {
         name: "torture_23_global_reloc_chain",
-        code: `#include <wasmicc.h>
+        code: `#include <wasmcc.h>
 static int vals[3] = { 11, 22, 33 };
 static int *p0 = &vals[1];
 static int **pp = &p0;
-WASMICC_EXPORT("entry") int entry(void) {
+WASMCC_EXPORT("entry") int entry(void) {
     return (*pp)[0] + (*pp)[1];
 }`
     },
     {
         name: "torture_24_do_while_continue_break",
-        code: `#include <wasmicc.h>
-WASMICC_EXPORT("entry") int entry(void) {
+        code: `#include <wasmcc.h>
+WASMCC_EXPORT("entry") int entry(void) {
     int i = 0, s = 0;
     do {
         i++;
@@ -288,10 +288,10 @@ WASMICC_EXPORT("entry") int entry(void) {
     },
     {
         name: "torture_25_nested_struct_ptr_assign",
-        code: `#include <wasmicc.h>
+        code: `#include <wasmcc.h>
 struct A { int x; int y; };
 struct B { struct A a; int z; };
-WASMICC_EXPORT("entry") int entry(void) {
+WASMCC_EXPORT("entry") int entry(void) {
     struct B b1 = { { 1, 2 }, 3 };
     struct B b2 = { { 0, 0 }, 0 };
     struct B *p = &b2;
@@ -312,7 +312,7 @@ const CT_SKIP = new Set([
     "00210.c", "00213.c", "00214.c", "00216.c",
 ]);
 
-export async function runConformanceTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
+export async function runConformanceTests({ WASMCC, OUT_DIR, FEATURES, fail }) {
     const ROOT = process.cwd();
     const outDir = path.join(OUT_DIR, "conformance");
     fs.mkdirSync(outDir, { recursive: true });
@@ -324,9 +324,9 @@ export async function runConformanceTests({ WASMICC, OUT_DIR, FEATURES, fail }) 
         const clangPath = path.join(outDir, `${tc.name}_clang.wasm`);
         fs.writeFileSync(cPath, tc.code, "utf8");
 
-        const r1 = await run(WASMICC, [cPath, "-o", wPath]);
+        const r1 = await run(WASMCC, [cPath, "-o", wPath]);
         if (r1.status !== 0) {
-            fail(`${tc.name}: wasmicc compile failed:\n${r1.stderr}`);
+            fail(`${tc.name}: wasmcc compile failed:\n${r1.stderr}`);
             return;
         }
         const v1 = await run("wasm-tools", ["validate", `--features=${FEATURES}`, wPath]);
@@ -348,7 +348,7 @@ export async function runConformanceTests({ WASMICC, OUT_DIR, FEATURES, fail }) 
         const a = instA.exports.entry();
         const b = instB.exports.entry();
         if (a !== b) {
-            fail(`${tc.name}: mismatch wasmicc=${a} clang=${b}`);
+            fail(`${tc.name}: mismatch wasmcc=${a} clang=${b}`);
         }
     });
 
@@ -364,7 +364,7 @@ export async function runConformanceTests({ WASMICC, OUT_DIR, FEATURES, fail }) 
     const libcObjs = [];
     for (const f of ["malloc.c", "string.c", "ctype.c", "stdlib.c", "math.c", "stdio.c", "misc.c"]) {
         const obj = path.join(outDir, `libc_${f}.o`);
-        const r = spawnSync(WASMICC, ["-c", "-I", libcInc, path.join(libcSrcDir, f), "-o", obj], { encoding: "utf8" });
+        const r = spawnSync(WASMCC, ["-c", "-I", libcInc, path.join(libcSrcDir, f), "-o", obj], { encoding: "utf8" });
         if (r.status !== 0) {
             fail(`conformance libc -c ${f} failed:\n${r.stderr}`);
             return;
@@ -376,10 +376,10 @@ export async function runConformanceTests({ WASMICC, OUT_DIR, FEATURES, fail }) 
     const entry0O = path.join(outDir, "ct_entry0.o");
     const entry2C = path.join(outDir, "ct_entry2.c");
     const entry2O = path.join(outDir, "ct_entry2.o");
-    fs.writeFileSync(entry0C, "#include <wasmicc.h>\nint main(void);\nWASMICC_EXPORT(\"entry\") int _ct_entry(void) { return main(); }\n", "utf8");
-    fs.writeFileSync(entry2C, "#include <wasmicc.h>\nint main(int argc, char **argv);\nWASMICC_EXPORT(\"entry\") int _ct_entry(void) { static char *av[2] = {\"prog\", 0}; return main(1, av); }\n", "utf8");
-    spawnSync(WASMICC, ["-c", entry0C, "-o", entry0O], { encoding: "utf8" });
-    spawnSync(WASMICC, ["-c", entry2C, "-o", entry2O], { encoding: "utf8" });
+    fs.writeFileSync(entry0C, "#include <wasmcc.h>\nint main(void);\nWASMCC_EXPORT(\"entry\") int _ct_entry(void) { return main(); }\n", "utf8");
+    fs.writeFileSync(entry2C, "#include <wasmcc.h>\nint main(int argc, char **argv);\nWASMCC_EXPORT(\"entry\") int _ct_entry(void) { static char *av[2] = {\"prog\", 0}; return main(1, av); }\n", "utf8");
+    spawnSync(WASMCC, ["-c", entry0C, "-o", entry0O], { encoding: "utf8" });
+    spawnSync(WASMCC, ["-c", entry2C, "-o", entry2O], { encoding: "utf8" });
 
     const files = fs.readdirSync(ctDir).filter((f) => f.endsWith(".c")).sort();
     let passed = 0;
@@ -398,7 +398,7 @@ export async function runConformanceTests({ WASMICC, OUT_DIR, FEATURES, fail }) 
         const wPath = path.join(outDir, `${fname}.wasm`);
 
         const comp = await run(
-            WASMICC,
+            WASMCC,
             ["-I", libcInc, srcPath, usesArgc ? entry2O : entry0O, ...libcObjs, "-o", wPath],
             { timeout: 5000 }
         );
@@ -411,13 +411,13 @@ export async function runConformanceTests({ WASMICC, OUT_DIR, FEATURES, fail }) 
             let memory = null;
             const { instance } = await WebAssembly.instantiate(fs.readFileSync(wPath), {
                 env: {
-                    wasmicc_read_fd: () => 0, wasmicc_write_fd: (_fd, ptr, len) => {
+                    wasmcc_read_fd: () => 0, wasmcc_write_fd: (_fd, ptr, len) => {
                         if (memory) {
                             stdout += Buffer.from(memory.buffer, ptr, len).toString("utf8");
                         }
                         return len;
                     },
-                    wasmicc_exit: (code) => {
+                    wasmcc_exit: (code) => {
                         throw { isExit: true, code };
                     },
                 },

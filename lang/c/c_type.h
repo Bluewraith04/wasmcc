@@ -1,39 +1,39 @@
-#ifndef WASMICC_C_TYPE_H
-#define WASMICC_C_TYPE_H
+#ifndef WASMCC_C_TYPE_H
+#define WASMCC_C_TYPE_H
 
 #include "source/arena.h"
 
 #include <stddef.h>
 #include <stdint.h>
 
-typedef struct wasmicc_c_type wasmicc_c_type;
+typedef struct wasmcc_c_type wasmcc_c_type;
 
-typedef enum wasmicc_c_type_kind {
-    WASMICC_CTYPE_VOID = 0,
-    WASMICC_CTYPE_BOOL,
-    WASMICC_CTYPE_CHAR,
-    WASMICC_CTYPE_UCHAR,
-    WASMICC_CTYPE_SHORT,
-    WASMICC_CTYPE_USHORT,
-    WASMICC_CTYPE_INT,
-    WASMICC_CTYPE_UINT,
-    WASMICC_CTYPE_LONG,
-    WASMICC_CTYPE_ULONG,
-    WASMICC_CTYPE_LLONG,
-    WASMICC_CTYPE_ULLONG,
-    WASMICC_CTYPE_FLOAT,
-    WASMICC_CTYPE_DOUBLE,
-    WASMICC_CTYPE_PTR,
-    WASMICC_CTYPE_ARRAY,
-    WASMICC_CTYPE_STRUCT,
-    WASMICC_CTYPE_UNION,
-    WASMICC_CTYPE_FUNC,
-    WASMICC_CTYPE_V128
-} wasmicc_c_type_kind;
+typedef enum wasmcc_c_type_kind {
+    WASMCC_CTYPE_VOID = 0,
+    WASMCC_CTYPE_BOOL,
+    WASMCC_CTYPE_CHAR,
+    WASMCC_CTYPE_UCHAR,
+    WASMCC_CTYPE_SHORT,
+    WASMCC_CTYPE_USHORT,
+    WASMCC_CTYPE_INT,
+    WASMCC_CTYPE_UINT,
+    WASMCC_CTYPE_LONG,
+    WASMCC_CTYPE_ULONG,
+    WASMCC_CTYPE_LLONG,
+    WASMCC_CTYPE_ULLONG,
+    WASMCC_CTYPE_FLOAT,
+    WASMCC_CTYPE_DOUBLE,
+    WASMCC_CTYPE_PTR,
+    WASMCC_CTYPE_ARRAY,
+    WASMCC_CTYPE_STRUCT,
+    WASMCC_CTYPE_UNION,
+    WASMCC_CTYPE_FUNC,
+    WASMCC_CTYPE_V128
+} wasmcc_c_type_kind;
 
-typedef struct wasmicc_c_field {
+typedef struct wasmcc_c_field {
     const char *name;
-    const wasmicc_c_type *type;
+    const wasmcc_c_type *type;
     uint32_t offset;
     uint32_t explicit_align;
     int is_const;
@@ -43,21 +43,21 @@ typedef struct wasmicc_c_field {
     uint8_t max_align; /* what "packed" or #pragma pack limits the alignment to, or 0 */
     uint8_t bit_width;
     uint8_t bit_offset;
-} wasmicc_c_field;
+} wasmcc_c_field;
 
-struct wasmicc_c_type {
-    wasmicc_c_type_kind kind;
+struct wasmcc_c_type {
+    wasmcc_c_type_kind kind;
     uint32_t size;
     uint32_t align;
-    const wasmicc_c_type *pointee;
-    const wasmicc_c_type *elem;
+    const wasmcc_c_type *pointee;
+    const wasmcc_c_type *elem;
     uint32_t array_len;
     const char *tag;
-    wasmicc_c_field *fields;
+    wasmcc_c_field *fields;
     size_t field_count;
     int is_complete;
-    const wasmicc_c_type *ret;
-    const wasmicc_c_type **params;
+    const wasmcc_c_type *ret;
+    const wasmcc_c_type **params;
     size_t param_count;
     int is_variadic;
     int is_schar;      /* char written as 'signed char' (same layout, distinct in _Generic) */
@@ -66,41 +66,41 @@ struct wasmicc_c_type {
     int is_loose;      /* function without a prototype, so a call with other arguments only gets a warning */
 };
 
-const wasmicc_c_type *wasmicc_c_type_prim(wasmicc_c_type_kind kind);
-wasmicc_c_type *wasmicc_c_type_ptr(wasmicc_arena *arena, const wasmicc_c_type *pointee);
-wasmicc_c_type *wasmicc_c_type_array(wasmicc_arena *arena, const wasmicc_c_type *elem, uint32_t len);
-wasmicc_c_type *wasmicc_c_type_struct(wasmicc_arena *arena, const char *tag);
-wasmicc_c_type *wasmicc_c_type_union(wasmicc_arena *arena, const char *tag);
-wasmicc_c_type *wasmicc_c_type_func(
-    wasmicc_arena *arena,
-    const wasmicc_c_type *ret,
-    const wasmicc_c_type **params,
+const wasmcc_c_type *wasmcc_c_type_prim(wasmcc_c_type_kind kind);
+wasmcc_c_type *wasmcc_c_type_ptr(wasmcc_arena *arena, const wasmcc_c_type *pointee);
+wasmcc_c_type *wasmcc_c_type_array(wasmcc_arena *arena, const wasmcc_c_type *elem, uint32_t len);
+wasmcc_c_type *wasmcc_c_type_struct(wasmcc_arena *arena, const char *tag);
+wasmcc_c_type *wasmcc_c_type_union(wasmcc_arena *arena, const char *tag);
+wasmcc_c_type *wasmcc_c_type_func(
+    wasmcc_arena *arena,
+    const wasmcc_c_type *ret,
+    const wasmcc_c_type **params,
     size_t param_count,
     int is_variadic
 );
 
 /* Limits the alignment of a member; returns 0 for a bit-field, which cannot be packed yet. */
-int wasmicc_c_field_limit(wasmicc_c_field *f, uint32_t max_align);
+int wasmcc_c_field_limit(wasmcc_c_field *f, uint32_t max_align);
 
 /* Says whether a struct of these fields fits in memory. */
-int wasmicc_c_fields_fit(const wasmicc_c_field *fields, size_t count);
-void wasmicc_c_type_layout_struct_arena(
-    wasmicc_arena *arena, wasmicc_c_type *ty, wasmicc_c_field *fields, size_t count);
-void wasmicc_c_type_layout_union_arena(
-    wasmicc_arena *arena, wasmicc_c_type *ty, wasmicc_c_field *fields, size_t count);
-void wasmicc_c_type_layout_struct(wasmicc_c_type *ty, wasmicc_c_field *fields, size_t count);
-void wasmicc_c_type_layout_union(wasmicc_c_type *ty, wasmicc_c_field *fields, size_t count);
+int wasmcc_c_fields_fit(const wasmcc_c_field *fields, size_t count);
+void wasmcc_c_type_layout_struct_arena(
+    wasmcc_arena *arena, wasmcc_c_type *ty, wasmcc_c_field *fields, size_t count);
+void wasmcc_c_type_layout_union_arena(
+    wasmcc_arena *arena, wasmcc_c_type *ty, wasmcc_c_field *fields, size_t count);
+void wasmcc_c_type_layout_struct(wasmcc_c_type *ty, wasmcc_c_field *fields, size_t count);
+void wasmcc_c_type_layout_union(wasmcc_c_type *ty, wasmcc_c_field *fields, size_t count);
 
-int wasmicc_c_type_is_int(const wasmicc_c_type *ty);
-int wasmicc_c_type_is_float(const wasmicc_c_type *ty);
-int wasmicc_c_type_is_signed(const wasmicc_c_type *ty);
-int wasmicc_c_type_is_ptr(const wasmicc_c_type *ty);
-const wasmicc_c_type *wasmicc_c_type_promote(const wasmicc_c_type *ty);
-const wasmicc_c_type *wasmicc_c_type_usual_arith(const wasmicc_c_type *a, const wasmicc_c_type *b);
-int wasmicc_c_type_is_scalar(const wasmicc_c_type *ty);
-int wasmicc_c_type_equal(const wasmicc_c_type *a, const wasmicc_c_type *b);
-int wasmicc_c_type_generic_match(const wasmicc_c_type *a, const wasmicc_c_type *b);
-const wasmicc_c_type *wasmicc_c_type_schar(void);
-const wasmicc_c_field *wasmicc_c_type_find_field(const wasmicc_c_type *ty, const char *name);
+int wasmcc_c_type_is_int(const wasmcc_c_type *ty);
+int wasmcc_c_type_is_float(const wasmcc_c_type *ty);
+int wasmcc_c_type_is_signed(const wasmcc_c_type *ty);
+int wasmcc_c_type_is_ptr(const wasmcc_c_type *ty);
+const wasmcc_c_type *wasmcc_c_type_promote(const wasmcc_c_type *ty);
+const wasmcc_c_type *wasmcc_c_type_usual_arith(const wasmcc_c_type *a, const wasmcc_c_type *b);
+int wasmcc_c_type_is_scalar(const wasmcc_c_type *ty);
+int wasmcc_c_type_equal(const wasmcc_c_type *a, const wasmcc_c_type *b);
+int wasmcc_c_type_generic_match(const wasmcc_c_type *a, const wasmcc_c_type *b);
+const wasmcc_c_type *wasmcc_c_type_schar(void);
+const wasmcc_c_field *wasmcc_c_type_find_field(const wasmcc_c_type *ty, const char *name);
 
-#endif /* WASMICC_C_TYPE_H */
+#endif /* WASMCC_C_TYPE_H */

@@ -1,5 +1,5 @@
-#ifndef WASMICC_CPP_CUCHAR
-#define WASMICC_CPP_CUCHAR
+#ifndef WASMCC_CPP_CUCHAR
+#define WASMCC_CPP_CUCHAR
 #include <uchar.h>
 namespace std {
 using ::mbstate_t;

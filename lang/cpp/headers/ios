@@ -1,6 +1,6 @@
-#ifndef WASMICC_CPP_IOS
-#define WASMICC_CPP_IOS
-#include <__wasmicc_fail>
+#ifndef WASMCC_CPP_IOS
+#define WASMCC_CPP_IOS
+#include <__wasmcc_fail>
 #include <cstddef>
 #include <iosfwd>
 #include <system_error>
@@ -13,7 +13,7 @@ enum class io_errc { stream = 1 };
 template <> struct is_error_code_enum<io_errc> : true_type {};
 }
 
-namespace __wasmicc {
+namespace __wasmcc {
 struct stream_errors : generic_errors {
     const char *name() const noexcept override { return "iostream"; }
     std::string message(int value) const override { return value == 1 ? "unspecified iostream_category error" : generic_errors::message(value); }
@@ -22,7 +22,7 @@ struct stream_errors : generic_errors {
 
 namespace std {
 inline const error_category &iostream_category() noexcept {
-    return __wasmicc::lasting<__wasmicc::stream_errors>();
+    return __wasmcc::lasting<__wasmcc::stream_errors>();
 }
 inline error_code make_error_code(io_errc e) noexcept { return error_code(static_cast<int>(e), iostream_category()); }
 inline error_condition make_error_condition(io_errc e) noexcept { return error_condition(static_cast<int>(e), iostream_category()); }
@@ -112,9 +112,9 @@ protected:
     void (*stop_)(iostate) = nullptr; /* set with stop_bits_, so that other programs do not hold its message */
 
     [[noreturn]] static void stop_at(iostate state) {
-        __wasmicc::print_error("ios clear: ");
-        __wasmicc::print_error((state & badbit) != 0 ? "badbit" : (state & failbit) != 0 ? "failbit" : "eofbit");
-        __wasmicc::fail(" was set, and exceptions() asks to stop then");
+        __wasmcc::print_error("ios clear: ");
+        __wasmcc::print_error((state & badbit) != 0 ? "badbit" : (state & failbit) != 0 ? "failbit" : "eofbit");
+        __wasmcc::fail(" was set, and exceptions() asks to stop then");
     }
 
     constexpr ios_base() {}

@@ -1,5 +1,5 @@
-#ifndef WASMICC_CPP_NEW
-#define WASMICC_CPP_NEW
+#ifndef WASMCC_CPP_NEW
+#define WASMCC_CPP_NEW
 #include <cstddef>
 namespace std {
 struct nothrow_t { explicit nothrow_t() = default; };

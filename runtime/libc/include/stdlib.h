@@ -1,5 +1,5 @@
-#ifndef _WASMICC_STDLIB_H
-#define _WASMICC_STDLIB_H
+#ifndef _WASMCC_STDLIB_H
+#define _WASMCC_STDLIB_H
 
 #include <stddef.h>
 
@@ -81,4 +81,4 @@ size_t wcstombs(char *s, const wchar_t *pwcs, size_t n);
 #ifdef __cplusplus
 #include <cstdlib>
 #endif
-#endif /* _WASMICC_STDLIB_H */
+#endif /* _WASMCC_STDLIB_H */

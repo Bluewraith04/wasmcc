@@ -1,5 +1,5 @@
-#ifndef _WASMICC_STDATOMIC_H
-#define _WASMICC_STDATOMIC_H
+#ifndef _WASMCC_STDATOMIC_H
+#define _WASMCC_STDATOMIC_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -54,18 +54,18 @@ typedef struct atomic_flag {
 #define atomic_store(obj, val) (*(obj) = (val))
 #define atomic_store_explicit(obj, val, order) ((void)(order), (*(obj) = (val)))
 
-#define atomic_fetch_add(obj, val) __wasmicc_atomic_add((obj), (val))
-#define atomic_fetch_add_explicit(obj, val, order) ((void)(order), __wasmicc_atomic_add((obj), (val)))
-#define atomic_fetch_sub(obj, val) __wasmicc_atomic_sub((obj), (val))
-#define atomic_fetch_sub_explicit(obj, val, order) ((void)(order), __wasmicc_atomic_sub((obj), (val)))
+#define atomic_fetch_add(obj, val) __wasmcc_atomic_add((obj), (val))
+#define atomic_fetch_add_explicit(obj, val, order) ((void)(order), __wasmcc_atomic_add((obj), (val)))
+#define atomic_fetch_sub(obj, val) __wasmcc_atomic_sub((obj), (val))
+#define atomic_fetch_sub_explicit(obj, val, order) ((void)(order), __wasmcc_atomic_sub((obj), (val)))
 
-static inline int __wasmicc_atomic_add(volatile int *obj, int val) {
+static inline int __wasmcc_atomic_add(volatile int *obj, int val) {
     int old = *obj;
     *obj = old + val;
     return old;
 }
 
-static inline int __wasmicc_atomic_sub(volatile int *obj, int val) {
+static inline int __wasmcc_atomic_sub(volatile int *obj, int val) {
     int old = *obj;
     *obj = old - val;
     return old;
@@ -100,4 +100,4 @@ static inline void atomic_flag_clear(volatile atomic_flag *obj) {
 #ifdef __cplusplus
 }
 #endif
-#endif /* _WASMICC_STDATOMIC_H */
+#endif /* _WASMCC_STDATOMIC_H */

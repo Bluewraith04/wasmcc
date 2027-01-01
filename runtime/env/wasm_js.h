@@ -1,18 +1,18 @@
-#ifndef WASMICC_WASM_JS_H
-#define WASMICC_WASM_JS_H
+#ifndef WASMCC_WASM_JS_H
+#define WASMCC_WASM_JS_H
 
 #include <stddef.h>
 #include <stdint.h>
-#include <wasmicc.h>
+#include <wasmcc.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 #define WASM_JS_IMPORT(ret_type, name, params) \
-    WASMICC_IMPORT("wasmicc_js", #name) extern ret_type name params
+    WASMCC_IMPORT("wasmcc_js", #name) extern ret_type name params
 
-#define WASM_JS_EXPORT(name) WASMICC_EXPORT(#name)
+#define WASM_JS_EXPORT(name) WASMCC_EXPORT(#name)
 
 static inline size_t wasm_js_str_len(const char *s)
 {
@@ -30,4 +30,4 @@ static inline size_t wasm_js_str_len(const char *s)
 #ifdef __cplusplus
 }
 #endif
-#endif /* WASMICC_WASM_JS_H */
+#endif /* WASMCC_WASM_JS_H */

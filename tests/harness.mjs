@@ -27,14 +27,14 @@ import { runGuardrailChecks } from "../scripts/check_guardrails.mjs";
 import { runSimdTests } from "./compiler/simd_tests.mjs";
 import { runFeatureTests } from "./features/feature_tests.mjs";
 import { COMPILE_JOBS, pool, run } from "./support/pool.mjs";
-import { WASMICC, WASMICCPP, BIN_DIR, EXE_EXT } from "../scripts/paths.mjs";
+import { WASMCC, WASMCCPP, BIN_DIR, EXE_EXT } from "../scripts/paths.mjs";
 
 const ALL_CORPUS = [...C_BASIC_PROGRAMS, ...C_EXTENDED_PROGRAMS];
 
 const ROOT = process.cwd();
 const OUT_DIR = path.join(ROOT, "build", "test_out");
-const CPP_RAW_LIMIT = Math.floor(1.5 * 1024 * 1024); // for Tier 1 of wasmicc++ only
-const CPP_GZ_LIMIT = Math.floor(0.4 * 1024 * 1024); // for Tier 1 of wasmicc++ only
+const CPP_RAW_LIMIT = Math.floor(1.5 * 1024 * 1024); // for Tier 1 of wasmcc++ only
+const CPP_GZ_LIMIT = Math.floor(0.4 * 1024 * 1024); // for Tier 1 of wasmcc++ only
 const FEATURES = "mvp,sign-extension,saturating-float-to-int,bulk-memory,mutable-global";
 
 fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -68,9 +68,9 @@ async function runWasm(wasmPath) {
 {
     const builders = path.join(OUT_DIR, "builders.wasm");
     const buildersInit = path.join(OUT_DIR, "builders_init.wasm");
-    for (const name of ["wasmicc_tests", "wasmicc_pp_tests", "wasmicc_c_tests"]) {
+    for (const name of ["wasmcc_tests", "wasmcc_pp_tests", "wasmcc_c_tests"]) {
         const bin = path.join(BIN_DIR, `${name}${EXE_EXT}`);
-        const r = spawnSync(bin, name === "wasmicc_c_tests" ? [builders, buildersInit] : [], { encoding: "utf8" });
+        const r = spawnSync(bin, name === "wasmcc_c_tests" ? [builders, buildersInit] : [], { encoding: "utf8" });
         if (r.status !== 0) fail(`${name} failed (${r.error?.message || `exit ${r.status}`}):\n${r.stdout}${r.stderr}`);
     }
     try {
@@ -81,7 +81,7 @@ async function runWasm(wasmPath) {
         fail(`module built from C trees did not run: ${err.message}`);
     }
     try {
-        const { runMain } = await import("../platform/host_abi/wasmicc_host.mjs");
+        const { runMain } = await import("../platform/host_abi/wasmcc_host.mjs");
         const initLog = [];
         const { instance } = await WebAssembly.instantiate(fs.readFileSync(buildersInit), { env: { emit: (v) => initLog.push(v) } });
         const rc = runMain(instance);
@@ -102,9 +102,9 @@ await pool(ALL_CORPUS, COMPILE_JOBS, async (tc) => {
 
     fs.writeFileSync(cPath, tc.code, "utf8");
 
-    const wRes = await run(WASMICC, [cPath, "-o", wPath]);
+    const wRes = await run(WASMCC, [cPath, "-o", wPath]);
     if (wRes.status !== 0) {
-        fail(`${tc.name}: wasmicc compile failed:\n${wRes.stderr}`);
+        fail(`${tc.name}: wasmcc compile failed:\n${wRes.stderr}`);
         return;
     }
 
@@ -127,9 +127,9 @@ await pool(ALL_CORPUS, COMPILE_JOBS, async (tc) => {
         const a = await runWasm(wPath);
         const b = await runWasm(clangPath);
         if (a.ret !== b.ret) {
-            fail(`${tc.name}: return mismatch: wasmicc=${a.ret} clang=${b.ret}`);
+            fail(`${tc.name}: return mismatch: wasmcc=${a.ret} clang=${b.ret}`);
         } else if (JSON.stringify(a.log) !== JSON.stringify(b.log)) {
-            fail(`${tc.name}: import log mismatch: wasmicc=${JSON.stringify(a.log)} clang=${JSON.stringify(b.log)}`);
+            fail(`${tc.name}: import log mismatch: wasmcc=${JSON.stringify(a.log)} clang=${JSON.stringify(b.log)}`);
         } else if (a.sp !== 65536) {
             fail(`${tc.name}: __stack_pointer leak: sp=${a.sp} (expected 65536)`);
         }
@@ -144,7 +144,7 @@ function checkDiag(name, args, fileContent, fileName, expectedSubstr) {
     if (fileContent !== null) {
         fs.writeFileSync(fPath, fileContent, "utf8");
     }
-    const res = spawnSync(WASMICC, args.map((a) => (a === "{FILE}" ? fPath : a)), { encoding: "utf8" });
+    const res = spawnSync(WASMCC, args.map((a) => (a === "{FILE}" ? fPath : a)), { encoding: "utf8" });
     if (res.status === 0) {
         fail(`diag_${name}: expected non-zero exit status`);
         return;
@@ -157,20 +157,20 @@ function checkDiag(name, args, fileContent, fileName, expectedSubstr) {
 checkDiag("undeclared", ["{FILE}", "-o", path.join(OUT_DIR, "d1.wasm")], "int f(void) { return xyz; }\n", "diag_undeclared.c", ":1:22: error: use of undeclared identifier 'xyz'");
 checkDiag("bad_member", ["{FILE}", "-o", path.join(OUT_DIR, "d2.wasm")], "struct A { int x; };\nint f(void) { struct A a; return a.nope; }\n", "diag_member.c", ":2:36: error: no member with that name in struct or union");
 checkDiag("pp_error", ["{FILE}", "-o", path.join(OUT_DIR, "d3.wasm")], "#error custom stop\nint f(void) { return 0; }\n", "diag_pp.c", ":1:2: error: #error directive");
-checkDiag("cpp_refusal", ["{FILE}", "-o", path.join(OUT_DIR, "d4.wasm")], "int main() { return 0; }\n", "diag_cpp.cpp", "wasmicc: error: C++ is not included in this build; use wasmicc++");
+checkDiag("cpp_refusal", ["{FILE}", "-o", path.join(OUT_DIR, "d4.wasm")], "int main() { return 0; }\n", "diag_cpp.cpp", "wasmcc: error: C++ is not included in this build; use wasmcc++");
 checkDiag("complex_err", ["{FILE}", "-o", path.join(OUT_DIR, "d5.wasm")], "_Complex double z;\n", "diag_complex.c", ":1:1: error: _Complex types are not supported");
 checkDiag("asm_err", ["{FILE}", "-o", path.join(OUT_DIR, "d6.wasm")], "void f(void) { asm(\"nop\"); }\n", "diag_asm.c", ":1:16: error: inline assembly is not supported");
 
 for (const [i, size] of ["", "0", "8", "1000", "12k", "0x", "1073741840", "99999999999999999999"].entries()) {
-    checkDiag(`stack_size_${i}`, [`-Wl,-z,stack-size=${size}`, "{FILE}", "-o", path.join(OUT_DIR, "d7.wasm")], "int f(void) { return 0; }\n", "diag_stack.c", `wasmicc: error: the stack size must be a multiple of 16, at most 1073741824: 'stack-size=${size}'`);
+    checkDiag(`stack_size_${i}`, [`-Wl,-z,stack-size=${size}`, "{FILE}", "-o", path.join(OUT_DIR, "d7.wasm")], "int f(void) { return 0; }\n", "diag_stack.c", `wasmcc: error: the stack size must be a multiple of 16, at most 1073741824: 'stack-size=${size}'`);
 }
 
-// 2b. wasmicc-specific documented D-03 check: sizeof(long double) == 8 (FR-CDEC-02)
+// 2b. wasmcc-specific documented D-03 check: sizeof(long double) == 8 (FR-CDEC-02)
 {
     const cPath = path.join(OUT_DIR, "d03_ldbl.c");
     const wPath = path.join(OUT_DIR, "d03_ldbl.wasm");
-    fs.writeFileSync(cPath, "#include <wasmicc.h>\nWASMICC_EXPORT(\"entry\") int entry(void) { return (int)sizeof(long double); }\n", "utf8");
-    execFileSync(WASMICC, [cPath, "-o", wPath]);
+    fs.writeFileSync(cPath, "#include <wasmcc.h>\nWASMCC_EXPORT(\"entry\") int entry(void) { return (int)sizeof(long double); }\n", "utf8");
+    execFileSync(WASMCC, [cPath, "-o", wPath]);
     const res = await runWasm(wPath);
     if (res.ret !== 8) {
         fail(`D-03 sizeof(long double): expected 8, got ${res.ret}`);
@@ -181,18 +181,18 @@ for (const [i, size] of ["", "0", "8", "1000", "12k", "0x", "1073741840", "99999
 const emptyC = path.join(OUT_DIR, "empty.c");
 const emptyW = path.join(OUT_DIR, "empty.wasm");
 fs.writeFileSync(emptyC, "void f(void) {}\n", "utf8");
-execFileSync(WASMICC, [emptyC, "-o", emptyW]);
+execFileSync(WASMCC, [emptyC, "-o", emptyW]);
 const emptySize = fs.statSync(emptyW).size;
 console.log(`[bench] empty module size: ${emptySize} bytes (NFR-SIZE-07 limit < 200 bytes)`);
 if (emptySize >= 200) {
     fail(`empty module size ${emptySize} >= 200 bytes`);
 }
 
-let lines300 = "#include <stdint.h>\n#include <wasmicc.h>\n";
+let lines300 = "#include <stdint.h>\n#include <wasmcc.h>\n";
 for (let i = 0; i < 70; i++) {
     lines300 += `static int32_t fn_${i}(int32_t x) {\n    int32_t y = x + ${i};\n    return y * 2 - ${i};\n}\n`;
 }
-lines300 += "WASMICC_EXPORT(\"entry\") int32_t entry(void) {\n    int32_t s = 0;\n";
+lines300 += "WASMCC_EXPORT(\"entry\") int32_t entry(void) {\n    int32_t s = 0;\n";
 for (let i = 0; i < 16; i++) {
     lines300 += `    s += fn_${i}(${i});\n`;
 }
@@ -205,7 +205,7 @@ const lineCount = lines300.split("\n").length - 1;
 const times = [];
 for (let i = 0; i < 10; i++) {
     const t0 = performance.now();
-    execFileSync(WASMICC, [benchC, "-o", benchW]);
+    execFileSync(WASMCC, [benchC, "-o", benchW]);
     times.push(performance.now() - t0);
 }
 times.sort((a, b) => a - b);
@@ -213,31 +213,31 @@ const medianMs = times[Math.floor(times.length / 2)];
 const benchSize = fs.statSync(benchW).size;
 console.log(`[bench] ${lineCount}-line C compile (CLI process median/10): ${medianMs.toFixed(2)} ms, output: ${benchSize} bytes`);
 
-await runLinkTests({ WASMICC, OUT_DIR, FEATURES, fail });
-await runLibcTests({ WASMICC, OUT_DIR, FEATURES, fail });
-runAllocTests({ WASMICC, OUT_DIR, fail });
-await runSelfhostTests({ WASMICC, OUT_DIR, FEATURES, fail });
-await runStbTests({ WASMICC, OUT_DIR, FEATURES, fail });
-await runC11C23Tests({ WASMICC, OUT_DIR, FEATURES, fail });
-await runLimitTests({ WASMICC, WASMICCPP, OUT_DIR, FEATURES, fail });
-await runCppSizeTests({ WASMICCPP, OUT_DIR, fail });
-await runDiagTests({ WASMICC, WASMICCPP, OUT_DIR, fail });
-await runDebugTests({ WASMICC, WASMICCPP, OUT_DIR, FEATURES, fail });
-await runConformanceTests({ WASMICC, OUT_DIR, FEATURES, fail });
+await runLinkTests({ WASMCC, OUT_DIR, FEATURES, fail });
+await runLibcTests({ WASMCC, OUT_DIR, FEATURES, fail });
+runAllocTests({ WASMCC, OUT_DIR, fail });
+await runSelfhostTests({ WASMCC, OUT_DIR, FEATURES, fail });
+await runStbTests({ WASMCC, OUT_DIR, FEATURES, fail });
+await runC11C23Tests({ WASMCC, OUT_DIR, FEATURES, fail });
+await runLimitTests({ WASMCC, WASMCCPP, OUT_DIR, FEATURES, fail });
+await runCppSizeTests({ WASMCCPP, OUT_DIR, fail });
+await runDiagTests({ WASMCC, WASMCCPP, OUT_DIR, fail });
+await runDebugTests({ WASMCC, WASMCCPP, OUT_DIR, FEATURES, fail });
+await runConformanceTests({ WASMCC, OUT_DIR, FEATURES, fail });
 try {
     const wasmRes = buildWasmCompiler();
     if (wasmRes.rawBytes > 350 * 1024) {
-        fail(`wasmicc.wasm raw size ${wasmRes.rawBytes} exceeds 350 KB`);
+        fail(`wasmcc.wasm raw size ${wasmRes.rawBytes} exceeds 350 KB`);
     }
     if (wasmRes.gzBytes > 120 * 1024) {
-        fail(`wasmicc.wasm gz size ${wasmRes.gzBytes} exceeds 120 KB`);
+        fail(`wasmcc.wasm gz size ${wasmRes.gzBytes} exceeds 120 KB`);
     }
 
     // 3b. In-memory compile latency, throughput, and instantiation benchmarks (NFR-PERF-01..04)
-    const { wasmiccCreateCompiler } = await import("../platform/embed/wasmicc_embed.mjs");
+    const { wasmccCreateCompiler } = await import("../platform/embed/wasmcc_embed.mjs");
     const compilerBytes = fs.readFileSync(wasmRes.path);
     const tInst0 = performance.now();
-    const memCompiler = await wasmiccCreateCompiler({ wasmBytes: compilerBytes });
+    const memCompiler = await wasmccCreateCompiler({ wasmBytes: compilerBytes });
     const instMs = performance.now() - tInst0;
 
     // Warm up once, then 10x 300-line in-memory compile
@@ -253,11 +253,11 @@ try {
     const memMedianMs = memTimes[Math.floor(memTimes.length / 2)];
 
     // Sustained throughput (~2100 lines)
-    let bigLines = "#include <stdint.h>\n#include <wasmicc.h>\n";
+    let bigLines = "#include <stdint.h>\n#include <wasmcc.h>\n";
     for (let i = 0; i < 520; i++) {
         bigLines += `static int32_t bfn_${i}(int32_t x) {\n    int32_t y = x + ${i};\n    return y * 2 - ${i};\n}\n`;
     }
-    bigLines += "WASMICC_EXPORT(\"entry\") int32_t entry(void) { return bfn_0(1); }\n";
+    bigLines += "WASMCC_EXPORT(\"entry\") int32_t entry(void) { return bfn_0(1); }\n";
     const bigLineCount = bigLines.split("\n").length - 1;
     const tBig0 = performance.now();
     const bigRes = await memCompiler.compile({ files: { "/big.c": bigLines }, args: ["-o", "/big.wasm", "/big.c"] });
@@ -282,13 +282,13 @@ try {
         for (const h of fs.readdirSync(libcIncDir)) {
             const hp = path.join(libcIncDir, h);
             if (fs.statSync(hp).isFile()) {
-                stbFiles[`/wasmicc/include/${h}`] = fs.readFileSync(hp, "utf8");
+                stbFiles[`/wasmcc/include/${h}`] = fs.readFileSync(hp, "utf8");
             }
         }
         const tStb0 = performance.now();
         const stbRes = await memCompiler.compile({
             files: stbFiles,
-            args: ["-I", "/wasmicc/include", "-I", "/", "-c", "-o", "/stb.o", "/stb_bench.c"],
+            args: ["-I", "/wasmcc/include", "-I", "/", "-c", "-o", "/stb.o", "/stb_bench.c"],
         });
         stbMs = performance.now() - tStb0;
         if (!stbRes.ok) fail(`NFR-PERF-02 stb_image compile failed: ${stbRes.stderr}`);
@@ -304,29 +304,29 @@ try {
     fail(`buildWasmCompiler failed: ${err && err.message ? err.message : String(err)}`);
 }
 
-// 3c. wasmicc++.wasm size budget (NFR-SIZE-03/04)
+// 3c. wasmcc++.wasm size budget (NFR-SIZE-03/04)
 try {
     const cppRes = buildWasmCppCompiler();
-    console.log(`[size] wasmicc++.wasm raw=${cppRes.rawBytes} B (<= ${CPP_RAW_LIMIT}), gz=${cppRes.gzBytes} B (<= ${CPP_GZ_LIMIT})`);
-    if (!cppRes.usedWasmOpt) fail("wasmicc++.wasm was built without wasm-opt, so its size cannot be checked");
-    if (cppRes.rawBytes > CPP_RAW_LIMIT) fail(`wasmicc++.wasm raw size ${cppRes.rawBytes} exceeds ${CPP_RAW_LIMIT}`);
-    if (cppRes.gzBytes > CPP_GZ_LIMIT) fail(`wasmicc++.wasm gz size ${cppRes.gzBytes} exceeds ${CPP_GZ_LIMIT}`);
-    runCppLimitTests({ WASMICCPP, WASM_PATH: cppRes.path, OUT_DIR, fail });
+    console.log(`[size] wasmcc++.wasm raw=${cppRes.rawBytes} B (<= ${CPP_RAW_LIMIT}), gz=${cppRes.gzBytes} B (<= ${CPP_GZ_LIMIT})`);
+    if (!cppRes.usedWasmOpt) fail("wasmcc++.wasm was built without wasm-opt, so its size cannot be checked");
+    if (cppRes.rawBytes > CPP_RAW_LIMIT) fail(`wasmcc++.wasm raw size ${cppRes.rawBytes} exceeds ${CPP_RAW_LIMIT}`);
+    if (cppRes.gzBytes > CPP_GZ_LIMIT) fail(`wasmcc++.wasm gz size ${cppRes.gzBytes} exceeds ${CPP_GZ_LIMIT}`);
+    runCppLimitTests({ WASMCCPP, WASM_PATH: cppRes.path, OUT_DIR, fail });
 } catch (err) {
     fail(`the browser build of the C++ compiler failed: ${err && err.message ? err.message : String(err)}`);
 }
-await runEmbedTests({ WASMICC, OUT_DIR, FEATURES, fail });
-await runHostAbiTests({ WASMICC, WASMICCPP, OUT_DIR, FEATURES, fail });
-await runEnvTests({ WASMICC, OUT_DIR, FEATURES, fail });
+await runEmbedTests({ WASMCC, OUT_DIR, FEATURES, fail });
+await runHostAbiTests({ WASMCC, WASMCCPP, OUT_DIR, FEATURES, fail });
+await runEnvTests({ WASMCC, OUT_DIR, FEATURES, fail });
 await runPackSysrootTests({ OUT_DIR, FEATURES, fail });
 await runGuardrailChecks({ fail });
-await runSimdTests({ WASMICC, OUT_DIR, fail });
+await runSimdTests({ WASMCC, OUT_DIR, fail });
 await runFeatureTests({ fail });
-const perfRes = await runPerfBench({ WASMICC, OUT_DIR, fail });
+const perfRes = await runPerfBench({ WASMCC, OUT_DIR, fail });
 if (!perfRes || perfRes.geomean > 5.0) {
     fail(`NFR-PERF-05 failed: geomean=${perfRes ? perfRes.geomean.toFixed(2) : "null"} > 5.00x`);
 }
-const cppPerf = runCppPerfBench({ WASMICCPP, OUT_DIR, fail });
+const cppPerf = runCppPerfBench({ WASMCCPP, OUT_DIR, fail });
 if (!cppPerf || cppPerf.geomean > 5.0) {
     fail(`NFR-PERF-05 failed for C++: geomean=${cppPerf ? cppPerf.geomean.toFixed(2) : "null"} > 5.00x`);
 }

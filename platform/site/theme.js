@@ -3,7 +3,7 @@
 (function () {
     var root = document.documentElement, system = matchMedia("(prefers-color-scheme: dark)");
     var saved = null;
-    try { saved = localStorage.getItem("wasmicc-theme"); } catch (e) { /* storage blocked */ }
+    try { saved = localStorage.getItem("wasmcc-theme"); } catch (e) { /* storage blocked */ }
     var buttons = document.querySelectorAll("[data-theme-toggle]"), choices = document.querySelectorAll('input[name="theme"]');
     function show() {
         root.dataset.theme = saved || (system.matches ? "dark" : "light");
@@ -12,7 +12,7 @@
     }
     function choose(theme) {
         saved = theme === "system" ? null : theme;
-        try { if (saved) localStorage.setItem("wasmicc-theme", saved); else localStorage.removeItem("wasmicc-theme"); } catch (e) { /* storage blocked */ }
+        try { if (saved) localStorage.setItem("wasmcc-theme", saved); else localStorage.removeItem("wasmcc-theme"); } catch (e) { /* storage blocked */ }
         show();
     }
     buttons.forEach(function (b) { b.addEventListener("click", function () { choose(root.dataset.theme === "dark" ? "light" : "dark"); }); });

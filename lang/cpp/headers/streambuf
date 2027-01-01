@@ -1,5 +1,5 @@
-#ifndef WASMICC_CPP_STREAMBUF
-#define WASMICC_CPP_STREAMBUF
+#ifndef WASMCC_CPP_STREAMBUF
+#define WASMCC_CPP_STREAMBUF
 #include <ios>
 #include <utility>
 

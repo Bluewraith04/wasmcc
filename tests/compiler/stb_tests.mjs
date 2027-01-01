@@ -104,7 +104,7 @@ function makeJpeg8x8() {
     ]);
 }
 
-export async function runStbTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
+export async function runStbTests({ WASMCC, OUT_DIR, FEATURES, fail }) {
     const ROOT = process.cwd();
     const libcInc = path.join(ROOT, "runtime", "libc", "include");
     const fixInc = path.join(ROOT, "tests", "fixtures");
@@ -116,20 +116,20 @@ export async function runStbTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
     fs.writeFileSync(driverC,
         "#include <stdint.h>\n" +
         "#include <stdlib.h>\n" +
-        "#ifdef __WASMICC__\n" +
-        "#include <wasmicc.h>\n" +
+        "#ifdef __WASMCC__\n" +
+        "#include <wasmcc.h>\n" +
         "#else\n" +
-        "#define WASMICC_EXPORT(name) __attribute__((export_name(name)))\n" +
+        "#define WASMCC_EXPORT(name) __attribute__((export_name(name)))\n" +
         "#endif\n" +
         "#define STB_IMAGE_IMPLEMENTATION\n" +
         "#define STBI_NO_STDIO\n" +
         "#define STBI_NO_THREAD_LOCALS\n" +
         "#include \"stb_image.h\"\n" +
         "\n" +
-        "WASMICC_EXPORT(\"alloc_buf\")\n" +
+        "WASMCC_EXPORT(\"alloc_buf\")\n" +
         "uint8_t *alloc_buf(int32_t n) { return (uint8_t *)malloc((size_t)n); }\n" +
         "\n" +
-        "WASMICC_EXPORT(\"decode_img\")\n" +
+        "WASMCC_EXPORT(\"decode_img\")\n" +
         "uint32_t decode_img(const uint8_t *buf, int32_t len) {\n" +
         "    int w = 0, h = 0, c = 0;\n" +
         "    uint8_t *px = stbi_load_from_memory(buf, len, &w, &h, &c, 4);\n" +
@@ -151,15 +151,15 @@ export async function runStbTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
         (n) => path.join(libcOutDir, `${n}_zig.o`)
     );
 
-    const wWasm = path.join(outDir, "stb_wasmicc.wasm");
-    const rW = spawnSync(WASMICC, ["-I", libcInc, "-I", fixInc, driverC, ...libcObjs, "-o", wWasm], { encoding: "utf8" });
+    const wWasm = path.join(outDir, "stb_wasmcc.wasm");
+    const rW = spawnSync(WASMCC, ["-I", libcInc, "-I", fixInc, driverC, ...libcObjs, "-o", wWasm], { encoding: "utf8" });
     if (rW.status !== 0) {
-        fail(`stb_image wasmicc compile/link failed:\n${rW.stderr}`);
+        fail(`stb_image wasmcc compile/link failed:\n${rW.stderr}`);
         return;
     }
     const vW = spawnSync("wasm-tools", ["validate", `--features=${FEATURES}`, wWasm], { encoding: "utf8" });
     if (vW.status !== 0) {
-        fail(`stb_image wasmicc validate failed:\n${vW.stderr}`);
+        fail(`stb_image wasmcc validate failed:\n${vW.stderr}`);
         return;
     }
 
@@ -180,7 +180,7 @@ export async function runStbTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
 
     const runDecode = async (wasmPath, imgBytes) => {
         const { instance } = await WebAssembly.instantiate(fs.readFileSync(wasmPath), {
-            env: { wasmicc_read_fd: () => 0, wasmicc_write_fd: (_fd, _p, len) => len },
+            env: { wasmcc_read_fd: () => 0, wasmcc_write_fd: (_fd, _p, len) => len },
         });
         const ptr = instance.exports.alloc_buf(imgBytes.length);
         new Uint8Array(instance.exports.memory.buffer, ptr, imgBytes.length).set(imgBytes);
@@ -197,7 +197,7 @@ export async function runStbTests({ WASMICC, OUT_DIR, FEATURES, fail }) {
         const gotW = await runDecode(wWasm, fx.data);
         const gotZ = await runDecode(zWasm, fx.data);
         if (gotW === 0 || gotW !== gotZ) {
-            fail(`stb_image ${fx.name} mismatch: wasmicc=${gotW}, zig=${gotZ}`);
+            fail(`stb_image ${fx.name} mismatch: wasmcc=${gotW}, zig=${gotZ}`);
         }
     }
 }

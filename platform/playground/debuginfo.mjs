@@ -1,4 +1,4 @@
-// Reads the "wasmicc.debug" section of a program built with -g and shows the values in its memory.
+// Reads the "wasmcc.debug" section of a program built with -g and shows the values in its memory.
 //
 // A type is the text the program would use, such as "std::vector<int> &". The section describes the
 // classes and enums; everything else follows from the text.
@@ -31,7 +31,7 @@ const hex = (n) => "0x" + n.toString(16).padStart(8, "0");
 
 /** The debug records of a WebAssembly.Module; null when it was not built with -g. */
 export function readDebugInfo(mod) {
-    const section = WebAssembly.Module.customSections(mod, "wasmicc.debug")[0];
+    const section = WebAssembly.Module.customSections(mod, "wasmcc.debug")[0];
     if (!section) return null;
     const bytes = new Uint8Array(section);
     let at = 8;
@@ -95,7 +95,7 @@ function typeOf(info, type) {
 }
 
 /** The type as shown to people: lambdas, unnamed classes and classes inside functions lose their numbers. */
-export const typeText = (type) => type.replace(/__lambda_\d+/g, "lambda").replace(/__unnamed_\d+/g, "(unnamed)").replaceAll("__wasmicc::", "").replace(/\.\d+(?=::)/g, "");
+export const typeText = (type) => type.replace(/__lambda_\d+/g, "lambda").replace(/__unnamed_\d+/g, "(unnamed)").replaceAll("__wasmcc::", "").replace(/\.\d+(?=::)/g, "");
 
 function charText(code, quote) {
     const known = { 0: "\\0", 9: "\\t", 10: "\\n", 13: "\\r", 34: quote === '"' ? '\\"' : '"', 39: quote === "'" ? "\\'" : "'", 92: "\\\\" }[code];

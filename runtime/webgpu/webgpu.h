@@ -1,9 +1,9 @@
-#ifndef WASMICC_WEBGPU_H
-#define WASMICC_WEBGPU_H
+#ifndef WASMCC_WEBGPU_H
+#define WASMCC_WEBGPU_H
 
 #include <stddef.h>
 #include <stdint.h>
-#include <wasmicc.h>
+#include <wasmcc.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -601,4 +601,4 @@ void wgpuBufferRelease(WGPUBuffer buffer);
 }
 #endif
 
-#endif /* WASMICC_WEBGPU_H */
+#endif /* WASMCC_WEBGPU_H */

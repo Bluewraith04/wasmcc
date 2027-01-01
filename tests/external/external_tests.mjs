@@ -1,4 +1,4 @@
-// Runs the public GCC and libc++ test suites on wasmicc and wasmicc++ and records every result.
+// Runs the public GCC and libc++ test suites on wasmcc and wasmcc++ and records every result.
 // The suites are not part of the repository: they are cloned into build/conformance/gcc and build/conformance/llvm.
 // Usage: node tests/external/external_tests.mjs gcc-c-run|gcc-c-std|gcc-cpp|libcxx [filter]
 // With --fill, headers from build/conformance/fill stand in for missing ones, to show what they hide.
@@ -9,7 +9,7 @@ import path from "node:path";
 import { Worker } from "node:worker_threads";
 import { COMPILE_JOBS, pool, run } from "../support/pool.mjs";
 import { gccCpp, gccCStandard, gccCTorture, libcxx, LIBCXX_DIR, SUITE_DIR } from "./external_suites.mjs";
-import { ROOT, WASMICC, WASMICCPP } from "../../scripts/paths.mjs";
+import { ROOT, WASMCC, WASMCCPP } from "../../scripts/paths.mjs";
 
 const SUITES = { "gcc-c-run": gccCTorture, "gcc-c-std": gccCStandard, "gcc-cpp": gccCpp, libcxx };
 const LIMIT_MS = 20000;
@@ -72,7 +72,7 @@ async function check(t, i) {
     else args.push("-c");
     if (!isCpp) args.push("-Wl,-z,stack-size=8388608"); // GCC's programs expect the usual 8 MB
     args.push("-o", out);
-    const c = await run(isCpp ? WASMICCPP : WASMICC, args, { timeout: LIMIT_MS });
+    const c = await run(isCpp ? WASMCCPP : WASMCC, args, { timeout: LIMIT_MS });
     const res = { ...t };
     try {
         if (c.status === null || c.status < 0 || c.status > 2) return { ...res, result: "crash", detail: `compiler ended with ${c.status}: ${c.stderr.slice(-200)}` };

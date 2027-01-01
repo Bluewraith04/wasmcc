@@ -4,19 +4,19 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { wasmicc_vfs } from "../../platform/playground/vfs.mjs";
+import { wasmcc_vfs } from "../../platform/playground/vfs.mjs";
 import { hexDump } from "../../platform/playground/memview.mjs";
 import { EXAMPLES } from "./sample_programs.mjs";
 import { createZip, readZip } from "../../platform/playground/zip.mjs";
-import { wasmiccCreateCompiler } from "../../platform/embed/wasmicc_embed.mjs";
-import { wasmiccCreateHost, runMain, startFrameLoop } from "../../platform/host_abi/wasmicc_host.mjs";
+import { wasmccCreateCompiler } from "../../platform/embed/wasmcc_embed.mjs";
+import { wasmccCreateHost, runMain, startFrameLoop } from "../../platform/host_abi/wasmcc_host.mjs";
 import { isCppSource, isSource } from "../../platform/playground/languages.mjs";
 import { buildSite } from "../../scripts/build_site.mjs";
 import { startSiteServer } from "../../scripts/serve_site.mjs";
 
 const ROOT = process.cwd();
 const PLAYWRIGHT_ENTRY = path.join(ROOT, "tests", "platform", "browser_deps", "node_modules", "playwright", "index.mjs");
-const BASE = "/wasmicc/";
+const BASE = "/wasmcc/";
 
 function fail(msg) {
     console.error("FAIL [platform]:", msg);
@@ -57,19 +57,19 @@ export async function runPlatformTests() {
     console.log("  [platform] Rust bindings cargo test: PASSED");
 
     // 2. The playground's project files and compile arguments, in Node
-    const vfs = new wasmicc_vfs({ preferOpfs: false });
+    const vfs = new wasmcc_vfs({ preferOpfs: false });
     await vfs.init();
     await vfs.writeFile("util.h", "static inline int mul2(int x) { return x * 2; }\n");
     await vfs.writeFile("main.c", '#include "util.h"\nint helper(void);\nint main(void) { return mul2(helper()); }\n');
     await vfs.writeFile("helper.c", "int helper(void) { return 21; }\n");
-    const compiler = await wasmiccCreateCompiler({
-        wasmUrl: pathToFileURL(path.join(ROOT, "build", "dist", "wasmicc.wasm")).href,
+    const compiler = await wasmccCreateCompiler({
+        wasmUrl: pathToFileURL(path.join(ROOT, "build", "dist", "wasmcc.wasm")).href,
         manifestUrl: pathToFileURL(path.join(ROOT, "build", "dist", "packs", "manifest.json")).href,
     });
     const sources = vfs.listFiles().filter((f) => f.endsWith(".c")).map((f) => `/project/${f}`);
     const cRes = await compiler.compile({ files: vfs.toVirtualFilesMap("/project"), args: ["-I", "/project", ...sources, "-o", "/out.wasm"] });
     if (!cRes.ok) fail(`multi-file compile failed:\n${cRes.stderr}`);
-    const host = wasmiccCreateHost();
+    const host = wasmccCreateHost();
     const inst = (await WebAssembly.instantiate(cRes.wasm, host.importObject)).instance;
     host.bindMemory(inst.exports.memory);
     if (runMain(inst) !== 42) fail("multi-file program did not return 42");
@@ -103,7 +103,7 @@ export async function runPlatformTests() {
         const r = await compiler.compile({ files: { "/f.c": frameSrc(end) }, args: ["/f.c", "-o", "/f.wasm"] });
         if (!r.ok) fail(`frame program failed to compile:\n${r.stderr}`);
         let out = "";
-        const h = wasmiccCreateHost({ onStdout: (t) => { out += t; } });
+        const h = wasmccCreateHost({ onStdout: (t) => { out += t; } });
         const i = (await WebAssembly.instantiate(r.wasm, h.importObject)).instance;
         h.bindMemory(i.exports.memory);
         runMain(i, h);
@@ -115,9 +115,9 @@ export async function runPlatformTests() {
     console.log("  [platform] frame loop (sys_on_frame, startFrameLoop): PASSED");
 
     // 4. Every example compiles
-    const cppCompiler = await wasmiccCreateCompiler({
+    const cppCompiler = await wasmccCreateCompiler({
         language: "c++",
-        wasmUrl: pathToFileURL(path.join(ROOT, "build", "dist", "wasmicc++.wasm")).href,
+        wasmUrl: pathToFileURL(path.join(ROOT, "build", "dist", "wasmcc++.wasm")).href,
         manifestUrl: pathToFileURL(path.join(ROOT, "build", "dist", "packs", "manifest.json")).href,
     });
     // Global C++ objects live until the frame loop ends: by NULL, exit(), the page's stop(), or stop() inside a frame
@@ -130,7 +130,7 @@ export async function runPlatformTests() {
         const r = await cppCompiler.compile({ files: { "/f.cpp": loopSrc(end) }, args: ["/f.cpp", "-o", "/f.wasm"] });
         if (!r.ok) fail(`C++ frame program failed to compile:\n${r.stderr}`);
         let out = "", loop = null, frames = 0;
-        const h = wasmiccCreateHost({ onStdout: (t) => { out += t; if (stopAt === "inside" && out.endsWith("frame 3\n")) loop.stop(); } });
+        const h = wasmccCreateHost({ onStdout: (t) => { out += t; if (stopAt === "inside" && out.endsWith("frame 3\n")) loop.stop(); } });
         const i = (await WebAssembly.instantiate(r.wasm, h.importObject)).instance;
         h.bindMemory(i.exports.memory);
         const rc = runMain(i, h);
@@ -177,7 +177,7 @@ export async function runPlatformTests() {
         const requests = [];
         const pageRequests = []; // without the requests the service worker makes to answer them
         context.on("request", (q) => { requests.push(q.url()); if (!q.serviceWorker()) pageRequests.push(q.url()); });
-        const cppLoads = (list = requests) => list.filter((u) => /wasmicc\+\+\.wasm|stl-rt\.pack\.json/.test(u));
+        const cppLoads = (list = requests) => list.filter((u) => /wasmcc\+\+\.wasm|stl-rt\.pack\.json/.test(u));
         // Prompts take answers from promptAnswers (first in, first out); other dialogs are accepted.
         const promptAnswers = [];
         page.on("dialog", (d) => (d.type() === "prompt" && promptAnswers.length ? d.accept(promptAnswers.shift()) : d.accept()));
@@ -190,14 +190,14 @@ export async function runPlatformTests() {
 
         // Docs: the overview page, the theme toggle, a section page.
         await page.goto(url, { waitUntil: "networkidle" });
-        if (!(await page.textContent(".hero h1")).includes("wasmicc")) fail("docs index has no hero");
+        if (!(await page.textContent(".hero h1")).includes("wasmcc")) fail("docs index has no hero");
         // The site ships its fonts; both must load from assets/fonts.
         const fontsLoaded = () => page.evaluate(async () => { await document.fonts.ready; return [...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family.replace(/"/g, "")); });
         const docFonts = await fontsLoaded();
         if (!docFonts.includes("Inter") || !docFonts.includes("JetBrains Mono")) fail(`docs fonts not loaded: ${docFonts}`);
         await page.click("[data-theme-toggle]");
         if ((await page.getAttribute("html", "data-theme")) !== "dark") fail("theme toggle did not switch to dark");
-        for (const [title, file, text] of [["API reference", "api-reference", "wasmiccCreateCompiler"], ["Limitations", "limitations", "Exceptions are not supported"]]) {
+        for (const [title, file, text] of [["API reference", "api-reference", "wasmccCreateCompiler"], ["Limitations", "limitations", "Exceptions are not supported"]]) {
             await page.click(`nav[aria-label=Documentation] >> text=${title}`);
             await page.waitForURL(new RegExp(`/${file}\\.html$`));
             if ((await page.textContent("h1.page-title")) !== title) fail(`the title of ${file}.html is missing`);
@@ -436,7 +436,7 @@ export async function runPlatformTests() {
             if (!r.out.includes(text) || r.status !== "exited with code 0") fail(`example "${title}": ${JSON.stringify(r)}`);
         }
         const loads = cppLoads(pageRequests);
-        if (loads.filter((u) => u.endsWith("wasmicc++.wasm")).length !== 1 || loads.length !== 2) fail(`loads of the C++ compiler: ${loads}`);
+        if (loads.filter((u) => u.endsWith("wasmcc++.wasm")).length !== 1 || loads.length !== 2) fail(`loads of the C++ compiler: ${loads}`);
         // Names of the C++ library and keywords are coloured, and an error in a .cpp file is marked.
         const keyword = await page.evaluate(() => [...document.querySelectorAll("#editor .cm-line span")].some((s) => s.textContent === "template"));
         if (!keyword) fail("the editor does not colour C++ keywords");
@@ -528,8 +528,8 @@ export async function runPlatformTests() {
         const oldPage = await older.newPage();
         await oldPage.goto(url);
         await oldPage.evaluate(async () => {
-            localStorage.setItem("wasmicc-playground", JSON.stringify({ flags: "-std=c++17", tabs: ["main.cpp"], active: "main.cpp", example: "x", layout: "side" }));
-            const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle("wasmicc_project", { create: true });
+            localStorage.setItem("wasmcc-playground", JSON.stringify({ flags: "-std=c++17", tabs: ["main.cpp"], active: "main.cpp", example: "x", layout: "side" }));
+            const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle("wasmcc_project", { create: true });
             const w = await (await dir.getFileHandle("main.cpp", { create: true })).createWritable();
             await w.write("int main() { return 6; }\n");
             await w.close();
@@ -541,6 +541,41 @@ export async function runPlatformTests() {
         await oldPage.waitForSelector('#editor-tabs button[title="main.c"]');
         await older.close();
         console.log("  [platform] an older C++ project is kept: PASSED");
+
+        // Projects, settings and a program's data saved under the old name are copied, once.
+        const renamed = await browser.newContext();
+        const renamedPage = await renamed.newPage();
+        await renamedPage.goto(url);
+        await renamedPage.evaluate(async () => {
+            localStorage.setItem("wasmicc-playground", JSON.stringify({ lang: "c", flags: "-std=c17", tabs: ["main.c"], active: "main.c", name: "Old work" }));
+            localStorage.setItem("wasmicc-theme", "dark");
+            localStorage.setItem("wasmicc_kv:score", "42");
+            const root = await navigator.storage.getDirectory();
+            for (const [folder, sub, file, text] of [["wasmicc_project", "", "main.c", "int main(void) { return 7; }\n"], ["wasmicc_project", "lib", "a.h", "int a;\n"], ["wasmicc_project_cpp", "", "main.cpp", "int main() { return 8; }\n"]]) {
+                let dir = await root.getDirectoryHandle(folder, { create: true });
+                if (sub) dir = await dir.getDirectoryHandle(sub, { create: true });
+                const w = await (await dir.getFileHandle(file, { create: true })).createWritable();
+                await w.write(text);
+                await w.close();
+            }
+        });
+        const openRenamed = async () => {
+            await renamedPage.goto(url + "playground/");
+            await renamedPage.waitForFunction(() => document.documentElement.dataset.ready === "1", null, { timeout: 30000 });
+        };
+        await openRenamed();
+        const moved = await renamedPage.evaluate(async () => {
+            const root = await navigator.storage.getDirectory();
+            const read = async (folder, ...names) => { let d = await root.getDirectoryHandle(folder); while (names.length > 1) d = await d.getDirectoryHandle(names.shift()); return (await (await d.getFileHandle(names[0])).getFile()).text(); };
+            return { editor: document.querySelector("#editor .cm-content").textContent, name: document.querySelector(".project-name").textContent, header: await read("wasmcc_project", "lib", "a.h"),
+                cpp: await read("wasmcc_project_cpp", "main.cpp"), theme: localStorage.getItem("wasmcc-theme"), score: localStorage.getItem("wasmcc_kv:score") };
+        });
+        if (!moved.editor.includes("return 7;") || moved.name !== "Old work" || moved.header !== "int a;\n" || !moved.cpp.includes("return 8;") || moved.theme !== "dark" || moved.score !== "42") fail(`data saved under the old name: ${JSON.stringify(moved)}`);
+        await renamedPage.evaluate(() => localStorage.setItem("wasmcc_kv:score", "43"));
+        await openRenamed();
+        if (await renamedPage.evaluate(() => localStorage.getItem("wasmcc_kv:score")) !== "43") fail("data saved under the old name was copied twice");
+        await renamed.close();
+        console.log("  [platform] projects saved under the old name are kept: PASSED");
 
         // Layout: the output moves below the editor and back; the file panel hides and shows (button and Ctrl+B).
         const layout = () => page.getAttribute("#work", "data-layout");
@@ -785,7 +820,7 @@ async function checkDocsExamples(browser, url, compiler, cppCompiler) {
         if (!r.ok || r.diags.length) fail(`the program in docs.md, "${b.heading}", gives messages:\n${r.stderr}`);
         if (!(b.heading in prints)) continue;
         let out = "";
-        const h = wasmiccCreateHost({ kvMap: new Map(), onStdout: (t) => { out += t; }, onStderr: (t) => { out += t; } });
+        const h = wasmccCreateHost({ kvMap: new Map(), onStdout: (t) => { out += t; }, onStderr: (t) => { out += t; } });
         const { instance } = await WebAssembly.instantiate(r.wasm, h.importObject);
         h.bindMemory(instance.exports.memory);
         try { runMain(instance); } catch (e) { if (b.lang !== "cpp") throw e; }

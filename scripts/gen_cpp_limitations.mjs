@@ -23,7 +23,7 @@ const count = (st) => ALL_CPP.filter((t) => t.status === st).length;
 function cppChecks() {
     const headers = fs.readdirSync(HEADERS_DIR);
     let md = `# C++ checks\n\n`;
-    md += `Each check compiles a program with \`wasmicc++\` and with \`zig c++\` and compares the output (\`tests/features/feature_tests.mjs\`). `;
+    md += `Each check compiles a program with \`wasmcc++\` and with \`zig c++\` and compares the output (\`tests/features/feature_tests.mjs\`). `;
     md += `"supported" means the outputs match; "limitation" means it is known not to work; "reject" means it must give an error.\n\n`;
     md += `${count("supported")} supported, ${count("limitation")} limitations, ${count("reject")} must be rejected. `;
     md += `${headers.length} headers are embedded from \`lang/cpp/headers/\`.\n`;

@@ -54,40 +54,40 @@ static int g_trace_stages = 0;
 
 static void fuzz_one(const char *buf, size_t len)
 {
-    wasmicc_arena arena;
-    wasmicc_source_mgr src;
-    wasmicc_diag_list diags;
-    wasmicc_pp pp;
-    wasmicc_pp_opts opts;
-    wasmicc_file_id fid;
-    wasmicc_tok *toks = NULL;
+    wasmcc_arena arena;
+    wasmcc_source_mgr src;
+    wasmcc_diag_list diags;
+    wasmcc_pp pp;
+    wasmcc_pp_opts opts;
+    wasmcc_file_id fid;
+    wasmcc_tok *toks = NULL;
     size_t tok_count = 0u;
-    wasmicc_c_tu tu;
+    wasmcc_c_tu tu;
 
-    wasmicc_arena_init(&arena, 0u);
-    wasmicc_source_init(&src, &arena, NULL);
-    wasmicc_diag_init(&diags, &arena, 20u);
+    wasmcc_arena_init(&arena, 0u);
+    wasmcc_source_init(&src, &arena, NULL);
+    wasmcc_diag_init(&diags, &arena, 20u);
     memset(&opts, 0, sizeof(opts));
-    opts.tables = wasmicc_c_lex_tables();
-    wasmicc_pp_init(&pp, &arena, &src, &diags, &opts);
+    opts.tables = wasmcc_c_lex_tables();
+    wasmcc_pp_init(&pp, &arena, &src, &diags, &opts);
 
-    fid = wasmicc_source_add_buffer(&src, "fuzz.c", buf, len);
+    fid = wasmcc_source_add_buffer(&src, "fuzz.c", buf, len);
     if (g_trace_stages) { fprintf(stderr, "  [stage pp]\n"); fflush(stderr); }
-    if (wasmicc_pp_process_file(&pp, fid, &toks, &tok_count)) {
+    if (wasmcc_pp_process_file(&pp, fid, &toks, &tok_count)) {
         if (g_trace_stages) { fprintf(stderr, "  [stage parse]\n"); fflush(stderr); }
-        if (wasmicc_c_parse(&arena, &diags, toks, tok_count, NULL, &tu)) {
-            wasmicc_ir_module mod;
+        if (wasmcc_c_parse(&arena, &diags, toks, tok_count, NULL, &tu)) {
+            wasmcc_ir_module mod;
             if (g_trace_stages) { fprintf(stderr, "  [stage lower]\n"); fflush(stderr); }
-            if (wasmicc_c_lower(&arena, &diags, &tu, 0, 0, &mod)) {
+            if (wasmcc_c_lower(&arena, &diags, &tu, 0, 0, &mod)) {
                 uint8_t *bytes = NULL;
                 size_t out_len = 0u;
                 if (g_trace_stages) { fprintf(stderr, "  [stage emit]\n"); fflush(stderr); }
-                (void)wasmicc_wasm_emit(&arena, &mod, &bytes, &out_len);
+                (void)wasmcc_wasm_emit(&arena, &mod, &bytes, &out_len);
             }
         }
     }
     if (g_trace_stages) { fprintf(stderr, "  [stage done]\n"); fflush(stderr); }
-    wasmicc_arena_destroy(&arena);
+    wasmcc_arena_destroy(&arena);
 }
 
 int main(int argc, char **argv)
@@ -176,6 +176,6 @@ int main(int argc, char **argv)
         fuzz_one(buf, len);
     }
 
-    printf("wasmicc_fuzz: %u iterations clean (zero crashes, zero hangs)\n", (unsigned)total_iters);
+    printf("wasmcc_fuzz: %u iterations clean (zero crashes, zero hangs)\n", (unsigned)total_iters);
     return 0;
 }

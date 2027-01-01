@@ -6,7 +6,7 @@ import zlib from "node:zlib";
 import { spawnSync } from "node:child_process";
 import { chromium } from "./browser_deps/node_modules/playwright/index.mjs";
 import { buildPacks } from "../../scripts/build_packs.mjs";
-import { WASMICC, WASMICCPP } from "../../scripts/paths.mjs";
+import { WASMCC, WASMCCPP } from "../../scripts/paths.mjs";
 
 const ROOT = process.cwd();
 const OUT_DIR = path.join(ROOT, "build", "test_out", "gpu");
@@ -44,7 +44,7 @@ function startServer() {
 }
 
 async function runMockWebGpuCheck(uc2Wasm, uc3Wasm) {
-    const { wasmiccCreateGpuHost } = await import("../../platform/host_abi/wasmicc_gpu.mjs");
+    const { wasmccCreateGpuHost } = await import("../../platform/host_abi/wasmcc_gpu.mjs");
     const ops = [];
     const mockBufData = new Uint8Array(2048);
     mockBufData.set([255, 0, 0, 255]);
@@ -99,7 +99,7 @@ async function runMockWebGpuCheck(uc2Wasm, uc3Wasm) {
         getContext: (kind) => (kind === "webgpu" ? { configure: () => {}, getCurrentTexture: () => ({ createView: () => ({}) }) } : null),
     };
     let mem = null;
-    const gpu = wasmiccCreateGpuHost({
+    const gpu = wasmccCreateGpuHost({
         canvas: mockCanvas,
         preferredBackend: "webgpu",
         getMemory: () => mem,
@@ -107,7 +107,7 @@ async function runMockWebGpuCheck(uc2Wasm, uc3Wasm) {
     const be = await gpu.init();
     assert.equal(be, 1, "mock WebGPU backend must be 1");
 
-    const inst2 = (await WebAssembly.instantiate(uc2Wasm, { wasmicc_gpu: gpu.imports })).instance;
+    const inst2 = (await WebAssembly.instantiate(uc2Wasm, { wasmcc_gpu: gpu.imports })).instance;
     mem = inst2.exports.memory;
     const r2 = inst2.exports.run_frame();
     assert.equal(r2, 1, "UC2 on mock WebGPU must return 1");
@@ -115,7 +115,7 @@ async function runMockWebGpuCheck(uc2Wasm, uc3Wasm) {
     gpu.beginFrame();
     assert.equal(inst2.exports.check_readback(), 1, "UC2 readback on mock WebGPU must complete on next frame");
 
-    const inst3 = (await WebAssembly.instantiate(uc3Wasm, { wasmicc_gpu: gpu.imports })).instance;
+    const inst3 = (await WebAssembly.instantiate(uc3Wasm, { wasmcc_gpu: gpu.imports })).instance;
     mem = inst3.exports.memory;
     const r3 = inst3.exports.run_uc3();
     assert.equal(r3, 1, "UC3 custom WGSL + compute on mock WebGPU must return 1");
@@ -131,9 +131,9 @@ export async function runGpuTests() {
 
     // 1. Static checks: LIB-GPU-02, LIB-NFR-SIZE-06 (the power pack with its host JS)
     const hdrText = fs.readFileSync(path.join(ROOT, "runtime", "gpu", "wasm_gpu.h"), "utf8");
-    const fnCount = (hdrText.match(/WASMICC_IMPORT\("wasmicc_gpu"/g) || []).length;
+    const fnCount = (hdrText.match(/WASMCC_IMPORT\("wasmcc_gpu"/g) || []).length;
     assert.ok(fnCount > 0 && fnCount <= 64, `LIB-GPU-02: fnCount=${fnCount} > 64`);
-    const shimGz = ["wasmicc_gpu.mjs", "wasmicc_webgpu.mjs"].reduce((sum, name) =>
+    const shimGz = ["wasmcc_gpu.mjs", "wasmcc_webgpu.mjs"].reduce((sum, name) =>
         sum + zlib.gzipSync(fs.readFileSync(path.join(ROOT, "platform", "host_abi", name)), { level: 9 }).length, 0);
     const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "build", "dist", "packs", "manifest.json"), "utf8"));
     const power = manifest.packs.power;
@@ -277,10 +277,10 @@ int run_uc3(void) {
     const stringC = path.join(ROOT, "runtime", "libc", "src", "string.c");
 
     for (const [cmd, args, label] of [
-        [WASMICC, ["-I", incGpu, "-I", incLibc, "-o", rectWasm, rectC], "tex_rect.c"],
-        [WASMICC, ["-I", incGpu, "-I", incLibc, "-o", uc2WasmPath, uc2C, stringC], "uc2.c"],
-        [WASMICCPP, ["-I", incGpu, "-I", incLibc, "-o", uc2CppWasm, uc2Cpp], "uc2_cpp.cpp"],
-        [WASMICC, ["-I", incGpu, "-I", incLibc, "-o", uc3WasmPath, uc3C, stringC], "uc3.c"],
+        [WASMCC, ["-I", incGpu, "-I", incLibc, "-o", rectWasm, rectC], "tex_rect.c"],
+        [WASMCC, ["-I", incGpu, "-I", incLibc, "-o", uc2WasmPath, uc2C, stringC], "uc2.c"],
+        [WASMCCPP, ["-I", incGpu, "-I", incLibc, "-o", uc2CppWasm, uc2Cpp], "uc2_cpp.cpp"],
+        [WASMCC, ["-I", incGpu, "-I", incLibc, "-o", uc3WasmPath, uc3C, stringC], "uc3.c"],
     ]) {
         const r = spawnSync(cmd, args, { encoding: "utf8" });
         if (r.status !== 0) {
@@ -292,9 +292,9 @@ int run_uc3(void) {
     assert.ok(rectBytes < 16 * 1024, `LIB-NFR-SIZE-08: one textured rectangle=${rectBytes} B, limit < 16384 B`);
     console.log(`[gpu] one textured rectangle: ${rectBytes} B (< 16384)`);
 
-    // 3. LIB-GPU-26: Native runner refuses wasmicc_gpu with message naming gpu
-    const rNative = spawnSync("node", [path.join(ROOT, "platform", "host_abi", "wasmicc_run.mjs"), uc2WasmPath], { encoding: "utf8" });
-    assert.notEqual(rNative.status, 0, "LIB-GPU-26: native runner must refuse wasmicc_gpu");
+    // 3. LIB-GPU-26: Native runner refuses wasmcc_gpu with message naming gpu
+    const rNative = spawnSync("node", [path.join(ROOT, "platform", "host_abi", "wasmcc_run.mjs"), uc2WasmPath], { encoding: "utf8" });
+    assert.notEqual(rNative.status, 0, "LIB-GPU-26: native runner must refuse wasmcc_gpu");
     assert.ok(/gpu/i.test(rNative.stderr), `LIB-GPU-26: expected message naming gpu, got: ${rNative.stderr}`);
 
     // 4. Playwright Chrome/Chromium verification (WebGL2 + live Chrome WebGPU)
@@ -310,7 +310,7 @@ int run_uc3(void) {
         const page = await browser.newPage();
         await page.goto(`${baseUrl}/gpu_test.html`);
         const res = await page.evaluate(async () => {
-            const { wasmiccCreateGpuHost } = await import("/platform/host_abi/wasmicc_gpu.mjs");
+            const { wasmccCreateGpuHost } = await import("/platform/host_abi/wasmcc_gpu.mjs");
             const uc2Bytes = new Uint8Array(await (await fetch("/build/test_out/gpu/uc2.wasm")).arrayBuffer());
             const rectBytes = new Uint8Array(await (await fetch("/build/test_out/gpu/tex_rect.wasm")).arrayBuffer());
             const uc3Bytes = new Uint8Array(await (await fetch("/build/test_out/gpu/uc3.wasm")).arrayBuffer());
@@ -318,10 +318,10 @@ int run_uc3(void) {
             const runGl = async () => {
                 const cv = document.getElementById("cv1");
                 let mem = null;
-                const gpu = wasmiccCreateGpuHost({ canvas: cv, preferredBackend: "webgl2", getMemory: () => mem });
+                const gpu = wasmccCreateGpuHost({ canvas: cv, preferredBackend: "webgl2", getMemory: () => mem });
                 const be = await gpu.init();
                 if (be !== 2) return { ok: false, reason: `expected webgl2 (2), got ${be}` };
-                const inst = (await WebAssembly.instantiate(uc2Bytes, { wasmicc_gpu: gpu.imports })).instance;
+                const inst = (await WebAssembly.instantiate(uc2Bytes, { wasmcc_gpu: gpu.imports })).instance;
                 mem = inst.exports.memory;
                 const r1 = inst.exports.run_frame();
                 await Promise.resolve();
@@ -337,7 +337,7 @@ int run_uc3(void) {
                     return [px[i], px[i + 1], px[i + 2], px[i + 3]];
                 };
                 const uc2 = { redBox: at(10, 10), greenTri: at(46, 14), texBox: at(10, 42) };
-                const rect = (await WebAssembly.instantiate(rectBytes, { wasmicc_gpu: gpu.imports })).instance;
+                const rect = (await WebAssembly.instantiate(rectBytes, { wasmcc_gpu: gpu.imports })).instance;
                 mem = rect.exports.memory;
                 const rRect = rect.exports.run_frame();
                 gl.readPixels(0, 0, 64, 64, gl.RGBA, gl.UNSIGNED_BYTE, px);
@@ -354,13 +354,13 @@ int run_uc3(void) {
                     if (ad) {
                         const cv2 = document.getElementById("cv2");
                         let mem2 = null;
-                        const gpu2 = wasmiccCreateGpuHost({ canvas: cv2, preferredBackend: "webgpu", getMemory: () => mem2 });
+                        const gpu2 = wasmccCreateGpuHost({ canvas: cv2, preferredBackend: "webgpu", getMemory: () => mem2 });
                         const be2 = await gpu2.init();
                         if (be2 === 1) {
-                            const inst2 = (await WebAssembly.instantiate(uc2Bytes, { wasmicc_gpu: gpu2.imports })).instance;
+                            const inst2 = (await WebAssembly.instantiate(uc2Bytes, { wasmcc_gpu: gpu2.imports })).instance;
                             mem2 = inst2.exports.memory;
                             const r1 = inst2.exports.run_frame();
-                            const inst3 = (await WebAssembly.instantiate(uc3Bytes, { wasmicc_gpu: gpu2.imports })).instance;
+                            const inst3 = (await WebAssembly.instantiate(uc3Bytes, { wasmcc_gpu: gpu2.imports })).instance;
                             mem2 = inst3.exports.memory;
                             const r3 = inst3.exports.run_uc3();
                             gpu2.releaseAll();

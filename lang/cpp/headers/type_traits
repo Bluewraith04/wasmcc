@@ -1,5 +1,5 @@
-#ifndef WASMICC_CPP_TYPE_TRAITS
-#define WASMICC_CPP_TYPE_TRAITS
+#ifndef WASMCC_CPP_TYPE_TRAITS
+#define WASMCC_CPP_TYPE_TRAITS
 
 #include <cstddef>
 
@@ -84,7 +84,7 @@ template <typename T> inline constexpr bool is_void_v = is_void<T>::value;
 
 } // namespace std
 
-namespace __wasmicc {
+namespace __wasmcc {
 
 template <typename T, bool IsVoid>
 struct make_refs {
@@ -100,15 +100,15 @@ struct make_refs<T, true> {
 };
 template <typename T> using refs_of = make_refs<T, std::is_void<T>::value>;
 
-} // namespace __wasmicc
+} // namespace __wasmcc
 
 namespace std {
 
-template <typename T> struct add_lvalue_reference { using type = typename __wasmicc::refs_of<T>::left; };
+template <typename T> struct add_lvalue_reference { using type = typename __wasmcc::refs_of<T>::left; };
 template <typename T> using add_lvalue_reference_t = typename add_lvalue_reference<T>::type;
-template <typename T> struct add_rvalue_reference { using type = typename __wasmicc::refs_of<T>::right; };
+template <typename T> struct add_rvalue_reference { using type = typename __wasmcc::refs_of<T>::right; };
 template <typename T> using add_rvalue_reference_t = typename add_rvalue_reference<T>::type;
-template <typename T> struct add_pointer { using type = typename __wasmicc::refs_of<T>::pointer; };
+template <typename T> struct add_pointer { using type = typename __wasmcc::refs_of<T>::pointer; };
 template <typename T> using add_pointer_t = typename add_pointer<T>::type;
 
 template <typename T>
@@ -195,7 +195,7 @@ template <typename T> inline constexpr bool is_enum_v = __is_enum(T);
 
 } // namespace std
 
-namespace __wasmicc {
+namespace __wasmcc {
 
 template <typename T> struct pointer_kind : std::false_type {};
 template <typename T> struct pointer_kind<T*> : std::true_type {};
@@ -245,25 +245,25 @@ template <typename From, typename To> struct copy_cv<const From, To> { using typ
 template <typename From, typename To> struct copy_cv<volatile From, To> { using type = volatile To; };
 template <typename From, typename To> struct copy_cv<const volatile From, To> { using type = const volatile To; };
 
-} // namespace __wasmicc
+} // namespace __wasmcc
 
 namespace std {
 
-template <typename T> struct is_pointer : __wasmicc::pointer_kind<remove_cv_t<T>> {};
+template <typename T> struct is_pointer : __wasmcc::pointer_kind<remove_cv_t<T>> {};
 template <typename T> inline constexpr bool is_pointer_v = is_pointer<T>::value;
 
-template <typename T> struct is_member_pointer : bool_constant<__wasmicc::member_pointer_kind<remove_cv_t<T>>::value> {};
+template <typename T> struct is_member_pointer : bool_constant<__wasmcc::member_pointer_kind<remove_cv_t<T>>::value> {};
 template <typename T> inline constexpr bool is_member_pointer_v = is_member_pointer<T>::value;
 template <typename T> struct is_member_function_pointer
-    : bool_constant<__wasmicc::member_pointer_kind<remove_cv_t<T>>::to_function> {};
+    : bool_constant<__wasmcc::member_pointer_kind<remove_cv_t<T>>::to_function> {};
 template <typename T> inline constexpr bool is_member_function_pointer_v = is_member_function_pointer<T>::value;
 template <typename T> struct is_member_object_pointer
     : bool_constant<is_member_pointer<T>::value && !is_member_function_pointer<T>::value> {};
 template <typename T> inline constexpr bool is_member_object_pointer_v = is_member_object_pointer<T>::value;
 
-template <typename T> struct is_integral : bool_constant<__wasmicc::is_int<remove_cv_t<T>>::value> {};
+template <typename T> struct is_integral : bool_constant<__wasmcc::is_int<remove_cv_t<T>>::value> {};
 template <typename T> inline constexpr bool is_integral_v = is_integral<T>::value;
-template <typename T> struct is_floating_point : bool_constant<__wasmicc::is_float<remove_cv_t<T>>::value> {};
+template <typename T> struct is_floating_point : bool_constant<__wasmcc::is_float<remove_cv_t<T>>::value> {};
 template <typename T> inline constexpr bool is_floating_point_v = is_floating_point<T>::value;
 template <typename T> struct is_arithmetic : bool_constant<is_integral<T>::value || is_floating_point<T>::value> {};
 template <typename T> inline constexpr bool is_arithmetic_v = is_arithmetic<T>::value;
@@ -283,7 +283,7 @@ template <typename T> inline constexpr bool is_object_v = is_object<T>::value;
 
 } // namespace std
 
-namespace __wasmicc {
+namespace __wasmcc {
 
 template <typename T, bool IsNumber> struct signedness { static constexpr bool is_signed = false, is_unsigned = false; };
 template <typename T>
@@ -293,25 +293,25 @@ struct signedness<T, true> {
 };
 template <typename T> using sign_of = signedness<std::remove_cv_t<T>, std::is_arithmetic<T>::value>;
 
-} // namespace __wasmicc
+} // namespace __wasmcc
 
 namespace std {
 
-template <typename T> struct is_signed : bool_constant<__wasmicc::sign_of<T>::is_signed> {};
+template <typename T> struct is_signed : bool_constant<__wasmcc::sign_of<T>::is_signed> {};
 template <typename T> inline constexpr bool is_signed_v = is_signed<T>::value;
-template <typename T> struct is_unsigned : bool_constant<__wasmicc::sign_of<T>::is_unsigned> {};
+template <typename T> struct is_unsigned : bool_constant<__wasmcc::sign_of<T>::is_unsigned> {};
 template <typename T> inline constexpr bool is_unsigned_v = is_unsigned<T>::value;
 
 template <typename T> struct make_signed {
     static_assert((is_integral<T>::value || is_enum<T>::value) && !__is_same(remove_cv_t<T>, bool),
                   "std::make_signed needs an integer or enum type other than bool");
-    using type = typename __wasmicc::copy_cv<T, typename __wasmicc::sign_pair<remove_cv_t<T>>::with_sign>::type;
+    using type = typename __wasmcc::copy_cv<T, typename __wasmcc::sign_pair<remove_cv_t<T>>::with_sign>::type;
 };
 template <typename T> using make_signed_t = typename make_signed<T>::type;
 template <typename T> struct make_unsigned {
     static_assert((is_integral<T>::value || is_enum<T>::value) && !__is_same(remove_cv_t<T>, bool),
                   "std::make_unsigned needs an integer or enum type other than bool");
-    using type = typename __wasmicc::copy_cv<T, typename __wasmicc::sign_pair<remove_cv_t<T>>::without_sign>::type;
+    using type = typename __wasmcc::copy_cv<T, typename __wasmcc::sign_pair<remove_cv_t<T>>::without_sign>::type;
 };
 template <typename T> using make_unsigned_t = typename make_unsigned<T>::type;
 
@@ -422,39 +422,39 @@ inline enable_if_t<is_swappable<T>::value> swap(T (&a)[N], T (&b)[N]) {
 
 } // namespace std
 
-namespace __wasmicc {
+namespace __wasmcc {
 using std::swap;
 template <typename T, typename U, typename = void>
 struct can_swap : std::false_type {};
 template <typename T, typename U>
 struct can_swap<T, U, std::void_t<decltype(swap(std::declval<T>(), std::declval<U>())),
                                   decltype(swap(std::declval<U>(), std::declval<T>()))>> : std::true_type {};
-} // namespace __wasmicc
+} // namespace __wasmcc
 
 namespace std {
 
-template <typename T, typename U> struct is_swappable_with : bool_constant<__wasmicc::can_swap<T, U>::value> {};
+template <typename T, typename U> struct is_swappable_with : bool_constant<__wasmcc::can_swap<T, U>::value> {};
 template <typename T, typename U> inline constexpr bool is_swappable_with_v = is_swappable_with<T, U>::value;
 template <typename T> struct is_swappable
-    : bool_constant<__wasmicc::can_swap<add_lvalue_reference_t<T>, add_lvalue_reference_t<T>>::value> {};
+    : bool_constant<__wasmcc::can_swap<add_lvalue_reference_t<T>, add_lvalue_reference_t<T>>::value> {};
 template <typename T> inline constexpr bool is_swappable_v = is_swappable<T>::value;
 
 /* Other type changes */
 
 } // namespace std
 
-namespace __wasmicc {
+namespace __wasmcc {
 
 template <typename T, bool IsArray, bool IsFunction> struct decayed { using type = std::remove_cv_t<T>; };
 template <typename T> struct decayed<T, true, false> { using type = std::remove_extent_t<T>*; };
 template <typename T> struct decayed<T, false, true> { using type = T*; };
 
-} // namespace __wasmicc
+} // namespace __wasmcc
 
 namespace std {
 
 template <typename T> struct decay {
-    using type = typename __wasmicc::decayed<remove_reference_t<T>, is_array<remove_reference_t<T>>::value,
+    using type = typename __wasmcc::decayed<remove_reference_t<T>, is_array<remove_reference_t<T>>::value,
                                              is_function<remove_reference_t<T>>::value>::type;
 };
 template <typename T> using decay_t = typename decay<T>::type;
@@ -466,7 +466,7 @@ template <typename... T> struct common_type;
 
 } // namespace std
 
-namespace __wasmicc {
+namespace __wasmcc {
 
 template <typename A, typename B>
 using choice_t = std::decay_t<decltype(false ? std::declval<A>() : std::declval<B>())>;
@@ -484,21 +484,21 @@ template <typename A, typename B, typename... R>
 struct common_many<std::void_t<typename std::common_type<A, B>::type>, A, B, R...>
     : std::common_type<typename std::common_type<A, B>::type, R...> {};
 
-} // namespace __wasmicc
+} // namespace __wasmcc
 
 namespace std {
 
 template <> struct common_type<> {};
 template <typename T> struct common_type<T> : common_type<T, T> {};
 template <typename A, typename B> struct common_type<A, B>
-    : __wasmicc::common_two<A, B, __is_same(A, decay_t<A>) && __is_same(B, decay_t<B>)> {};
+    : __wasmcc::common_two<A, B, __is_same(A, decay_t<A>) && __is_same(B, decay_t<B>)> {};
 template <typename A, typename B, typename C, typename... R> struct common_type<A, B, C, R...>
-    : __wasmicc::common_many<void, A, B, C, R...> {};
+    : __wasmcc::common_many<void, A, B, C, R...> {};
 template <typename... T> using common_type_t = typename common_type<T...>::type;
 
 } // namespace std
 
-namespace __wasmicc {
+namespace __wasmcc {
 
 constexpr size_t largest() { return 0; }
 template <typename... R> constexpr size_t largest(size_t first, R... rest) {
@@ -513,21 +513,21 @@ constexpr size_t align_for(size_t len) {
     return align;
 }
 
-} // namespace __wasmicc
+} // namespace __wasmcc
 
 namespace std {
 
-template <size_t Len, size_t Align = __wasmicc::align_for(Len)>
+template <size_t Len, size_t Align = __wasmcc::align_for(Len)>
 struct aligned_storage {
     struct type { alignas(Align) unsigned char bytes[Len]; };
 };
-template <size_t Len, size_t Align = __wasmicc::align_for(Len)>
+template <size_t Len, size_t Align = __wasmcc::align_for(Len)>
 using aligned_storage_t = typename aligned_storage<Len, Align>::type;
 
 template <size_t Len, typename... T>
 struct aligned_union {
-    static constexpr size_t alignment_value = __wasmicc::largest(alignof(T)...);
-    using type = typename aligned_storage<__wasmicc::largest(Len, sizeof(T)...), alignment_value>::type;
+    static constexpr size_t alignment_value = __wasmcc::largest(alignof(T)...);
+    using type = typename aligned_storage<__wasmcc::largest(Len, sizeof(T)...), alignment_value>::type;
 };
 template <size_t Len, typename... T> using aligned_union_t = typename aligned_union<Len, T...>::type;
 
@@ -537,7 +537,7 @@ template <typename T> class reference_wrapper;
 
 /* Calls: f(args...), or a member of the first argument when f is a member pointer. */
 
-namespace __wasmicc {
+namespace __wasmcc {
 
 template <typename T> struct is_ref_wrapper : std::false_type {};
 template <typename T> struct is_ref_wrapper<std::reference_wrapper<T>> : std::true_type {};
@@ -568,32 +568,32 @@ constexpr auto invoke(M C::*f, T &&t) -> decltype((object_of<C>(static_cast<T &&
 
 template <typename, typename F, typename... A> struct call_result { static constexpr bool valid = false; };
 template <typename F, typename... A>
-struct call_result<std::void_t<decltype(__wasmicc::invoke(std::declval<F>(), std::declval<A>()...))>, F, A...> {
+struct call_result<std::void_t<decltype(__wasmcc::invoke(std::declval<F>(), std::declval<A>()...))>, F, A...> {
     static constexpr bool valid = true;
-    using type = decltype(__wasmicc::invoke(std::declval<F>(), std::declval<A>()...));
+    using type = decltype(__wasmcc::invoke(std::declval<F>(), std::declval<A>()...));
 };
 
 template <typename R, typename Call, bool Valid> struct gives : std::false_type {};
 template <typename R, typename Call> struct gives<R, Call, true>
     : std::bool_constant<std::is_void<R>::value || __is_convertible(typename Call::type, R)> {};
 
-} // namespace __wasmicc
+} // namespace __wasmcc
 
 namespace std {
 
-template <typename F, typename... A> struct invoke_result : __wasmicc::call_result<void, F, A...> {};
+template <typename F, typename... A> struct invoke_result : __wasmcc::call_result<void, F, A...> {};
 template <typename F, typename... A> using invoke_result_t = typename invoke_result<F, A...>::type;
 template <typename F, typename... A> struct is_invocable
-    : bool_constant<__wasmicc::call_result<void, F, A...>::valid> {};
+    : bool_constant<__wasmcc::call_result<void, F, A...>::valid> {};
 template <typename F, typename... A> inline constexpr bool is_invocable_v = is_invocable<F, A...>::value;
 template <typename R, typename F, typename... A> struct is_invocable_r
-    : bool_constant<__wasmicc::gives<R, __wasmicc::call_result<void, F, A...>,
-                                     __wasmicc::call_result<void, F, A...>::valid>::value> {};
+    : bool_constant<__wasmcc::gives<R, __wasmcc::call_result<void, F, A...>,
+                                     __wasmcc::call_result<void, F, A...>::valid>::value> {};
 template <typename R, typename F, typename... A>
 inline constexpr bool is_invocable_r_v = is_invocable_r<R, F, A...>::value;
 
 template <typename> struct result_of;
-template <typename F, typename... A> struct result_of<F(A...)> : __wasmicc::call_result<void, F, A...> {};
+template <typename F, typename... A> struct result_of<F(A...)> : __wasmcc::call_result<void, F, A...> {};
 template <typename T> using result_of_t = typename result_of<T>::type;
 
 } // namespace std

@@ -1,5 +1,5 @@
-#ifndef _WASMICC_TGMATH_H
-#define _WASMICC_TGMATH_H
+#ifndef _WASMCC_TGMATH_H
+#define _WASMCC_TGMATH_H
 
 #include <math.h>
 
@@ -11,4 +11,4 @@ extern "C" {
 #ifdef __cplusplus
 }
 #endif
-#endif /* _WASMICC_TGMATH_H */
+#endif /* _WASMCC_TGMATH_H */

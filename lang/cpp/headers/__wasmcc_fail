@@ -1,14 +1,14 @@
-#ifndef WASMICC_CPP_FAIL
-#define WASMICC_CPP_FAIL
+#ifndef WASMCC_CPP_FAIL
+#define WASMCC_CPP_FAIL
 #include <cstddef>
 
-extern "C" int wasmicc_write_fd(int fd, const void *buf, std::size_t len);
+extern "C" int wasmcc_write_fd(int fd, const void *buf, std::size_t len);
 
-namespace __wasmicc {
+namespace __wasmcc {
 inline void print_error(const char *text) {
     std::size_t n = 0;
     while (text[n] != '\0') ++n;
-    wasmicc_write_fd(2, text, n);
+    wasmcc_write_fd(2, text, n);
 }
 inline void print_error(std::size_t number) {
     char digits[24];
@@ -40,7 +40,7 @@ inline void print_error(std::size_t number) {
     print_error(size);
     fail("");
 }
-#ifdef __WASMICC_DEBUG__
+#ifdef __WASMCC_DEBUG__
 /* Where the program calls operator[]: the compiler sets it before each such call, and to null for calls in the library. */
 inline const char *call_place = nullptr;
 

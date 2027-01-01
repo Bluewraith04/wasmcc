@@ -70,7 +70,7 @@ jobs:
           xmake -y
           node scripts/build_packs.mjs
 
-      - name: Compile every test program with a sanitized wasmicc++
+      - name: Compile every test program with a sanitized wasmcc++
         run: node --no-warnings tests/compiler/sanitizer_tests.mjs
 
   build-and-test:
@@ -234,20 +234,20 @@ jobs:
       - name: CMake build
         run: |
           cmake -S . -B build/cmake -DCMAKE_BUILD_TYPE=Release ${{ matrix.cmake_flags }}
-          cmake --build build/cmake --config Release --target wasmicc wasmicc++
+          cmake --build build/cmake --config Release --target wasmcc wasmcc++
 
       - name: Upload build output
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: wasmicc-${{ matrix.plat }}-${{ matrix.arch }}
+          name: wasmcc-${{ matrix.plat }}-${{ matrix.arch }}
           if-no-files-found: ignore
           retention-days: 14
           path: |
-            build/${{ matrix.plat }}/${{ matrix.arch }}/release/wasmicc${{ matrix.exe }}
-            build/${{ matrix.plat }}/${{ matrix.arch }}/release/wasmicc++${{ matrix.exe }}
-            build/dist/wasmicc.wasm
+            build/${{ matrix.plat }}/${{ matrix.arch }}/release/wasmcc${{ matrix.exe }}
+            build/${{ matrix.plat }}/${{ matrix.arch }}/release/wasmcc++${{ matrix.exe }}
+            build/dist/wasmcc.wasm
             build/dist/packs/
             build/dist/sysroot/
             build/dist/cpp_limitations.md
-            build/npm/wasmicc-*.tgz
+            build/npm/wasmcc-*.tgz

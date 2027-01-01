@@ -1,9 +1,9 @@
-#ifndef WASMICC_CPP_NUMERIC
-#define WASMICC_CPP_NUMERIC
+#ifndef WASMCC_CPP_NUMERIC
+#define WASMCC_CPP_NUMERIC
 #include <iterator>
 #include <type_traits>
 #include <utility>
-namespace __wasmicc {
+namespace __wasmcc {
 struct plus {
     template <typename A, typename B>
     constexpr auto operator()(const A &a, const B &b) const { return a + b; }
@@ -58,7 +58,7 @@ T reduce(It first, It last, T init, Op op) {
     return init;
 }
 template <typename It, typename T>
-T reduce(It first, It last, T init) { return std::reduce(first, last, init, __wasmicc::plus()); }
+T reduce(It first, It last, T init) { return std::reduce(first, last, init, __wasmcc::plus()); }
 template <typename It>
 typename iterator_traits<It>::value_type reduce(It first, It last) {
     return std::reduce(first, last, typename iterator_traits<It>::value_type{});
@@ -75,7 +75,7 @@ T transform_reduce(A a, A a_end, B b, T init, Add add, Mul mul) {
 }
 template <typename A, typename B, typename T>
 T transform_reduce(A a, A a_end, B b, T init) {
-    return std::transform_reduce(a, a_end, b, std::move(init), __wasmicc::plus(), __wasmicc::times());
+    return std::transform_reduce(a, a_end, b, std::move(init), __wasmcc::plus(), __wasmcc::times());
 }
 
 /* ---------- One result for each element ---------- */
@@ -96,7 +96,7 @@ Out partial_sum(It first, It last, Out out, Op op) {
     return out;
 }
 template <typename It, typename Out>
-Out partial_sum(It first, It last, Out out) { return std::partial_sum(first, last, out, __wasmicc::plus()); }
+Out partial_sum(It first, It last, Out out) { return std::partial_sum(first, last, out, __wasmcc::plus()); }
 template <typename It, typename Out, typename Op>
 Out adjacent_difference(It first, It last, Out out, Op op) {
     if (first == last) return out;
@@ -132,7 +132,7 @@ Out inclusive_scan(It first, It last, Out out, Op op) {
     return std::inclusive_scan(first, last, out, op, init);
 }
 template <typename It, typename Out>
-Out inclusive_scan(It first, It last, Out out) { return std::inclusive_scan(first, last, out, __wasmicc::plus()); }
+Out inclusive_scan(It first, It last, Out out) { return std::inclusive_scan(first, last, out, __wasmcc::plus()); }
 /* Each result leaves out its own element; it is read before the result is stored, which may be in its place. */
 template <typename It, typename Out, typename T, typename Op>
 Out exclusive_scan(It first, It last, Out out, T init, Op op) {
@@ -148,7 +148,7 @@ Out exclusive_scan(It first, It last, Out out, T init, Op op) {
 }
 template <typename It, typename Out, typename T>
 Out exclusive_scan(It first, It last, Out out, T init) {
-    return std::exclusive_scan(first, last, out, init, __wasmicc::plus());
+    return std::exclusive_scan(first, last, out, init, __wasmcc::plus());
 }
 template <typename It, typename Out, typename Op, typename Fn, typename T>
 Out transform_inclusive_scan(It first, It last, Out out, Op op, Fn fn, T init) {
@@ -185,9 +185,9 @@ Out transform_exclusive_scan(It first, It last, Out out, T init, Op op, Fn fn) {
 template <typename A, typename B>
 constexpr common_type_t<A, B> gcd(A a, B b) {
     using Result = common_type_t<A, B>;
-    __wasmicc::check_integers<A, B>();
+    __wasmcc::check_integers<A, B>();
     using Unsigned = make_unsigned_t<Result>;
-    Unsigned x = __wasmicc::magnitude<Unsigned>(a), y = __wasmicc::magnitude<Unsigned>(b);
+    Unsigned x = __wasmcc::magnitude<Unsigned>(a), y = __wasmcc::magnitude<Unsigned>(b);
     while (y != 0) {
         const Unsigned rest = x % y;
         x = y;
@@ -198,10 +198,10 @@ constexpr common_type_t<A, B> gcd(A a, B b) {
 template <typename A, typename B>
 constexpr common_type_t<A, B> lcm(A a, B b) {
     using Result = common_type_t<A, B>;
-    __wasmicc::check_integers<A, B>();
+    __wasmcc::check_integers<A, B>();
     using Unsigned = make_unsigned_t<Result>;
     if (a == 0 || b == 0) return 0;
-    return Result(__wasmicc::magnitude<Unsigned>(a)) / std::gcd(a, b) * Result(__wasmicc::magnitude<Unsigned>(b));
+    return Result(__wasmcc::magnitude<Unsigned>(a)) / std::gcd(a, b) * Result(__wasmcc::magnitude<Unsigned>(b));
 }
 }
 #endif
