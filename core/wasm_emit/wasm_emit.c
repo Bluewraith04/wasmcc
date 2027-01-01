@@ -174,6 +174,129 @@ static void emit_restore_sp(wasmicc_byte_buf *code, uint32_t fp_local, uint32_t 
     buf_uleb128(code, 0u);
 }
 
+/* The opcode of each operation that is one byte, or a load or store; 0 for the others. */
+static const uint8_t simple_opcodes[WASMICC_OP_STACK_HIGH + 1] = {
+    [WASMICC_OP_LOAD_I8_S]         = 0x2cu,
+    [WASMICC_OP_LOAD_I8_U]         = 0x2du,
+    [WASMICC_OP_LOAD_I16_S]        = 0x2eu,
+    [WASMICC_OP_LOAD_I16_U]        = 0x2fu,
+    [WASMICC_OP_LOAD_I32]          = 0x28u,
+    [WASMICC_OP_LOAD_I64]          = 0x29u,
+    [WASMICC_OP_STORE_I8]          = 0x3au,
+    [WASMICC_OP_STORE_I16]         = 0x3bu,
+    [WASMICC_OP_STORE_I32]         = 0x36u,
+    [WASMICC_OP_STORE_I64]         = 0x37u,
+    [WASMICC_OP_I32_EQZ]           = 0x45u,
+    [WASMICC_OP_I32_EQ]            = 0x46u,
+    [WASMICC_OP_I32_NE]            = 0x47u,
+    [WASMICC_OP_I32_LT_S]          = 0x48u,
+    [WASMICC_OP_I32_LT_U]          = 0x49u,
+    [WASMICC_OP_I32_GT_S]          = 0x4au,
+    [WASMICC_OP_I32_GT_U]          = 0x4bu,
+    [WASMICC_OP_I32_LE_S]          = 0x4cu,
+    [WASMICC_OP_I32_LE_U]          = 0x4du,
+    [WASMICC_OP_I32_GE_S]          = 0x4eu,
+    [WASMICC_OP_I32_GE_U]          = 0x4fu,
+    [WASMICC_OP_I64_EQZ]           = 0x50u,
+    [WASMICC_OP_I64_EQ]            = 0x51u,
+    [WASMICC_OP_I64_NE]            = 0x52u,
+    [WASMICC_OP_I64_LT_S]          = 0x53u,
+    [WASMICC_OP_I64_LT_U]          = 0x54u,
+    [WASMICC_OP_I64_GT_S]          = 0x55u,
+    [WASMICC_OP_I64_GT_U]          = 0x56u,
+    [WASMICC_OP_I64_LE_S]          = 0x57u,
+    [WASMICC_OP_I64_LE_U]          = 0x58u,
+    [WASMICC_OP_I64_GE_S]          = 0x59u,
+    [WASMICC_OP_I64_GE_U]          = 0x5au,
+    [WASMICC_OP_I32_ADD]           = 0x6au,
+    [WASMICC_OP_I32_SUB]           = 0x6bu,
+    [WASMICC_OP_I32_MUL]           = 0x6cu,
+    [WASMICC_OP_I32_DIV_S]         = 0x6du,
+    [WASMICC_OP_I32_DIV_U]         = 0x6eu,
+    [WASMICC_OP_I32_REM_S]         = 0x6fu,
+    [WASMICC_OP_I32_REM_U]         = 0x70u,
+    [WASMICC_OP_I32_AND]           = 0x71u,
+    [WASMICC_OP_I32_OR]            = 0x72u,
+    [WASMICC_OP_I32_XOR]           = 0x73u,
+    [WASMICC_OP_I32_SHL]           = 0x74u,
+    [WASMICC_OP_I32_SHR_S]         = 0x75u,
+    [WASMICC_OP_I32_SHR_U]         = 0x76u,
+    [WASMICC_OP_I64_ADD]           = 0x7cu,
+    [WASMICC_OP_I64_SUB]           = 0x7du,
+    [WASMICC_OP_I64_MUL]           = 0x7eu,
+    [WASMICC_OP_I64_DIV_S]         = 0x7fu,
+    [WASMICC_OP_I64_DIV_U]         = 0x80u,
+    [WASMICC_OP_I64_REM_S]         = 0x81u,
+    [WASMICC_OP_I64_REM_U]         = 0x82u,
+    [WASMICC_OP_I64_AND]           = 0x83u,
+    [WASMICC_OP_I64_OR]            = 0x84u,
+    [WASMICC_OP_I64_XOR]           = 0x85u,
+    [WASMICC_OP_I64_SHL]           = 0x86u,
+    [WASMICC_OP_I64_SHR_S]         = 0x87u,
+    [WASMICC_OP_I64_SHR_U]         = 0x88u,
+    [WASMICC_OP_I32_WRAP_I64]      = 0xa7u,
+    [WASMICC_OP_I64_EXTEND_I32_S]  = 0xacu,
+    [WASMICC_OP_I64_EXTEND_I32_U]  = 0xadu,
+    [WASMICC_OP_I32_EXTEND8_S]     = 0xc0u,
+    [WASMICC_OP_I32_EXTEND16_S]    = 0xc1u,
+    [WASMICC_OP_LOAD_F32]          = 0x2au,
+    [WASMICC_OP_LOAD_F64]          = 0x2bu,
+    [WASMICC_OP_STORE_F32]         = 0x38u,
+    [WASMICC_OP_STORE_F64]         = 0x39u,
+    [WASMICC_OP_F32_EQ]            = 0x5bu,
+    [WASMICC_OP_F32_NE]            = 0x5cu,
+    [WASMICC_OP_F32_LT]            = 0x5du,
+    [WASMICC_OP_F32_GT]            = 0x5eu,
+    [WASMICC_OP_F32_LE]            = 0x5fu,
+    [WASMICC_OP_F32_GE]            = 0x60u,
+    [WASMICC_OP_F64_EQ]            = 0x61u,
+    [WASMICC_OP_F64_NE]            = 0x62u,
+    [WASMICC_OP_F64_LT]            = 0x63u,
+    [WASMICC_OP_F64_GT]            = 0x64u,
+    [WASMICC_OP_F64_LE]            = 0x65u,
+    [WASMICC_OP_F64_GE]            = 0x66u,
+    [WASMICC_OP_F32_NEG]           = 0x8cu,
+    [WASMICC_OP_F32_ADD]           = 0x92u,
+    [WASMICC_OP_F32_SUB]           = 0x93u,
+    [WASMICC_OP_F32_MUL]           = 0x94u,
+    [WASMICC_OP_F32_DIV]           = 0x95u,
+    [WASMICC_OP_F64_NEG]           = 0x9au,
+    [WASMICC_OP_F64_ADD]           = 0xa0u,
+    [WASMICC_OP_F64_SUB]           = 0xa1u,
+    [WASMICC_OP_F64_MUL]           = 0xa2u,
+    [WASMICC_OP_F64_DIV]           = 0xa3u,
+    [WASMICC_OP_F32_ABS]           = 0x8bu,
+    [WASMICC_OP_F32_CEIL]          = 0x8du,
+    [WASMICC_OP_F32_FLOOR]         = 0x8eu,
+    [WASMICC_OP_F32_TRUNC]         = 0x8fu,
+    [WASMICC_OP_F32_NEAREST]       = 0x90u,
+    [WASMICC_OP_F32_SQRT]          = 0x91u,
+    [WASMICC_OP_F32_COPYSIGN]      = 0x98u,
+    [WASMICC_OP_F64_ABS]           = 0x99u,
+    [WASMICC_OP_F64_CEIL]          = 0x9bu,
+    [WASMICC_OP_F64_FLOOR]         = 0x9cu,
+    [WASMICC_OP_F64_TRUNC]         = 0x9du,
+    [WASMICC_OP_F64_NEAREST]       = 0x9eu,
+    [WASMICC_OP_F64_SQRT]          = 0x9fu,
+    [WASMICC_OP_F64_COPYSIGN]      = 0xa6u,
+    [WASMICC_OP_F32_CONVERT_I32_S] = 0xb2u,
+    [WASMICC_OP_F32_CONVERT_I32_U] = 0xb3u,
+    [WASMICC_OP_F32_CONVERT_I64_S] = 0xb4u,
+    [WASMICC_OP_F32_CONVERT_I64_U] = 0xb5u,
+    [WASMICC_OP_F32_DEMOTE_F64]    = 0xb6u,
+    [WASMICC_OP_F64_CONVERT_I32_S] = 0xb7u,
+    [WASMICC_OP_F64_CONVERT_I32_U] = 0xb8u,
+    [WASMICC_OP_F64_CONVERT_I64_S] = 0xb9u,
+    [WASMICC_OP_F64_CONVERT_I64_U] = 0xbau,
+    [WASMICC_OP_F64_PROMOTE_F32]   = 0xbbu,
+    [WASMICC_OP_ELSE]              = 0x05u,
+    [WASMICC_OP_END]               = 0x0bu,
+    [WASMICC_OP_DROP]              = 0x1au,
+};
+
+/* The alignment of the loads and stores from 0x28 to 0x3b, as a power of two. */
+static const uint8_t access_align[20] = { 2, 3, 2, 3, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 2, 3, 2, 3, 0, 1 };
+
 static void emit_func_body(
     wasmicc_arena *arena,
     const wasmicc_ir_func *fn,
@@ -241,6 +364,15 @@ static void emit_func_body(
     /* Instructions */
     for (i = 0u; i < fn->op_count; ++i) {
         const wasmicc_ir_op *op = &fn->ops[i];
+        const uint8_t simple = simple_opcodes[op->kind];
+        if (simple != 0u) {
+            buf_u8(&code, simple);
+            if (simple >= 0x28u && simple <= 0x3bu) { /* a load or store: its alignment and offset */
+                buf_u8(&code, access_align[simple - 0x28u]);
+                buf_uleb128(&code, op->imm.u32);
+            }
+            continue;
+        }
         switch (op->kind) {
         case WASMICC_OP_CONST_I32:
             buf_u8(&code, 0x41u);
@@ -300,76 +432,6 @@ static void emit_func_body(
             buf_sleb128_i32(&code, (int32_t)heap_base);
             break;
 
-        case WASMICC_OP_LOAD_I8_S:  buf_u8(&code, 0x2cu); buf_u8(&code, 0u); buf_u8(&code, 0u); break;
-        case WASMICC_OP_LOAD_I8_U:  buf_u8(&code, 0x2du); buf_u8(&code, 0u); buf_u8(&code, 0u); break;
-        case WASMICC_OP_LOAD_I16_S: buf_u8(&code, 0x2eu); buf_u8(&code, 1u); buf_u8(&code, 0u); break;
-        case WASMICC_OP_LOAD_I16_U: buf_u8(&code, 0x2fu); buf_u8(&code, 1u); buf_u8(&code, 0u); break;
-        case WASMICC_OP_LOAD_I32:   buf_u8(&code, 0x28u); buf_u8(&code, 2u); buf_u8(&code, 0u); break;
-        case WASMICC_OP_LOAD_I64:   buf_u8(&code, 0x29u); buf_u8(&code, 3u); buf_u8(&code, 0u); break;
-
-        case WASMICC_OP_STORE_I8:   buf_u8(&code, 0x3au); buf_u8(&code, 0u); buf_u8(&code, 0u); break;
-        case WASMICC_OP_STORE_I16:  buf_u8(&code, 0x3bu); buf_u8(&code, 1u); buf_u8(&code, 0u); break;
-        case WASMICC_OP_STORE_I32:  buf_u8(&code, 0x36u); buf_u8(&code, 2u); buf_u8(&code, 0u); break;
-        case WASMICC_OP_STORE_I64:  buf_u8(&code, 0x37u); buf_u8(&code, 3u); buf_u8(&code, 0u); break;
-
-        case WASMICC_OP_I32_EQZ:   buf_u8(&code, 0x45u); break;
-        case WASMICC_OP_I32_EQ:    buf_u8(&code, 0x46u); break;
-        case WASMICC_OP_I32_NE:    buf_u8(&code, 0x47u); break;
-        case WASMICC_OP_I32_LT_S:  buf_u8(&code, 0x48u); break;
-        case WASMICC_OP_I32_LT_U:  buf_u8(&code, 0x49u); break;
-        case WASMICC_OP_I32_GT_S:  buf_u8(&code, 0x4au); break;
-        case WASMICC_OP_I32_GT_U:  buf_u8(&code, 0x4bu); break;
-        case WASMICC_OP_I32_LE_S:  buf_u8(&code, 0x4cu); break;
-        case WASMICC_OP_I32_LE_U:  buf_u8(&code, 0x4du); break;
-        case WASMICC_OP_I32_GE_S:  buf_u8(&code, 0x4eu); break;
-        case WASMICC_OP_I32_GE_U:  buf_u8(&code, 0x4fu); break;
-
-        case WASMICC_OP_I64_EQZ:   buf_u8(&code, 0x50u); break;
-        case WASMICC_OP_I64_EQ:    buf_u8(&code, 0x51u); break;
-        case WASMICC_OP_I64_NE:    buf_u8(&code, 0x52u); break;
-        case WASMICC_OP_I64_LT_S:  buf_u8(&code, 0x53u); break;
-        case WASMICC_OP_I64_LT_U:  buf_u8(&code, 0x54u); break;
-        case WASMICC_OP_I64_GT_S:  buf_u8(&code, 0x55u); break;
-        case WASMICC_OP_I64_GT_U:  buf_u8(&code, 0x56u); break;
-        case WASMICC_OP_I64_LE_S:  buf_u8(&code, 0x57u); break;
-        case WASMICC_OP_I64_LE_U:  buf_u8(&code, 0x58u); break;
-        case WASMICC_OP_I64_GE_S:  buf_u8(&code, 0x59u); break;
-        case WASMICC_OP_I64_GE_U:  buf_u8(&code, 0x5au); break;
-
-        case WASMICC_OP_I32_ADD:   buf_u8(&code, 0x6au); break;
-        case WASMICC_OP_I32_SUB:   buf_u8(&code, 0x6bu); break;
-        case WASMICC_OP_I32_MUL:   buf_u8(&code, 0x6cu); break;
-        case WASMICC_OP_I32_DIV_S: buf_u8(&code, 0x6du); break;
-        case WASMICC_OP_I32_DIV_U: buf_u8(&code, 0x6eu); break;
-        case WASMICC_OP_I32_REM_S: buf_u8(&code, 0x6fu); break;
-        case WASMICC_OP_I32_REM_U: buf_u8(&code, 0x70u); break;
-        case WASMICC_OP_I32_AND:   buf_u8(&code, 0x71u); break;
-        case WASMICC_OP_I32_OR:    buf_u8(&code, 0x72u); break;
-        case WASMICC_OP_I32_XOR:   buf_u8(&code, 0x73u); break;
-        case WASMICC_OP_I32_SHL:   buf_u8(&code, 0x74u); break;
-        case WASMICC_OP_I32_SHR_S: buf_u8(&code, 0x75u); break;
-        case WASMICC_OP_I32_SHR_U: buf_u8(&code, 0x76u); break;
-
-        case WASMICC_OP_I64_ADD:   buf_u8(&code, 0x7cu); break;
-        case WASMICC_OP_I64_SUB:   buf_u8(&code, 0x7du); break;
-        case WASMICC_OP_I64_MUL:   buf_u8(&code, 0x7eu); break;
-        case WASMICC_OP_I64_DIV_S: buf_u8(&code, 0x7fu); break;
-        case WASMICC_OP_I64_DIV_U: buf_u8(&code, 0x80u); break;
-        case WASMICC_OP_I64_REM_S: buf_u8(&code, 0x81u); break;
-        case WASMICC_OP_I64_REM_U: buf_u8(&code, 0x82u); break;
-        case WASMICC_OP_I64_AND:   buf_u8(&code, 0x83u); break;
-        case WASMICC_OP_I64_OR:    buf_u8(&code, 0x84u); break;
-        case WASMICC_OP_I64_XOR:   buf_u8(&code, 0x85u); break;
-        case WASMICC_OP_I64_SHL:   buf_u8(&code, 0x86u); break;
-        case WASMICC_OP_I64_SHR_S: buf_u8(&code, 0x87u); break;
-        case WASMICC_OP_I64_SHR_U: buf_u8(&code, 0x88u); break;
-
-        case WASMICC_OP_I32_WRAP_I64:     buf_u8(&code, 0xa7u); break;
-        case WASMICC_OP_I64_EXTEND_I32_S: buf_u8(&code, 0xacu); break;
-        case WASMICC_OP_I64_EXTEND_I32_U: buf_u8(&code, 0xadu); break;
-        case WASMICC_OP_I32_EXTEND8_S:    buf_u8(&code, 0xc0u); break;
-        case WASMICC_OP_I32_EXTEND16_S:   buf_u8(&code, 0xc1u); break;
-
         case WASMICC_OP_CONST_F32: {
             uint8_t fbytes[4];
             memcpy(fbytes, &op->imm.f32, 4u);
@@ -384,61 +446,6 @@ static void emit_func_body(
             buf_bytes(&code, dbytes, 8u);
             break;
         }
-        case WASMICC_OP_LOAD_F32:  buf_u8(&code, 0x2au); buf_u8(&code, 2u); buf_u8(&code, 0u); break;
-        case WASMICC_OP_LOAD_F64:  buf_u8(&code, 0x2bu); buf_u8(&code, 3u); buf_u8(&code, 0u); break;
-        case WASMICC_OP_STORE_F32: buf_u8(&code, 0x38u); buf_u8(&code, 2u); buf_u8(&code, 0u); break;
-        case WASMICC_OP_STORE_F64: buf_u8(&code, 0x39u); buf_u8(&code, 3u); buf_u8(&code, 0u); break;
-
-        case WASMICC_OP_F32_EQ:  buf_u8(&code, 0x5bu); break;
-        case WASMICC_OP_F32_NE:  buf_u8(&code, 0x5cu); break;
-        case WASMICC_OP_F32_LT:  buf_u8(&code, 0x5du); break;
-        case WASMICC_OP_F32_GT:  buf_u8(&code, 0x5eu); break;
-        case WASMICC_OP_F32_LE:  buf_u8(&code, 0x5fu); break;
-        case WASMICC_OP_F32_GE:  buf_u8(&code, 0x60u); break;
-
-        case WASMICC_OP_F64_EQ:  buf_u8(&code, 0x61u); break;
-        case WASMICC_OP_F64_NE:  buf_u8(&code, 0x62u); break;
-        case WASMICC_OP_F64_LT:  buf_u8(&code, 0x63u); break;
-        case WASMICC_OP_F64_GT:  buf_u8(&code, 0x64u); break;
-        case WASMICC_OP_F64_LE:  buf_u8(&code, 0x65u); break;
-        case WASMICC_OP_F64_GE:  buf_u8(&code, 0x66u); break;
-
-        case WASMICC_OP_F32_NEG: buf_u8(&code, 0x8cu); break;
-        case WASMICC_OP_F32_ADD: buf_u8(&code, 0x92u); break;
-        case WASMICC_OP_F32_SUB: buf_u8(&code, 0x93u); break;
-        case WASMICC_OP_F32_MUL: buf_u8(&code, 0x94u); break;
-        case WASMICC_OP_F32_DIV: buf_u8(&code, 0x95u); break;
-
-        case WASMICC_OP_F64_NEG: buf_u8(&code, 0x9au); break;
-        case WASMICC_OP_F64_ADD: buf_u8(&code, 0xa0u); break;
-        case WASMICC_OP_F64_SUB: buf_u8(&code, 0xa1u); break;
-        case WASMICC_OP_F64_MUL: buf_u8(&code, 0xa2u); break;
-        case WASMICC_OP_F64_DIV: buf_u8(&code, 0xa3u); break;
-        case WASMICC_OP_F32_ABS:      buf_u8(&code, 0x8bu); break;
-        case WASMICC_OP_F32_CEIL:     buf_u8(&code, 0x8du); break;
-        case WASMICC_OP_F32_FLOOR:    buf_u8(&code, 0x8eu); break;
-        case WASMICC_OP_F32_TRUNC:    buf_u8(&code, 0x8fu); break;
-        case WASMICC_OP_F32_NEAREST:  buf_u8(&code, 0x90u); break;
-        case WASMICC_OP_F32_SQRT:     buf_u8(&code, 0x91u); break;
-        case WASMICC_OP_F32_COPYSIGN: buf_u8(&code, 0x98u); break;
-        case WASMICC_OP_F64_ABS:      buf_u8(&code, 0x99u); break;
-        case WASMICC_OP_F64_CEIL:     buf_u8(&code, 0x9bu); break;
-        case WASMICC_OP_F64_FLOOR:    buf_u8(&code, 0x9cu); break;
-        case WASMICC_OP_F64_TRUNC:    buf_u8(&code, 0x9du); break;
-        case WASMICC_OP_F64_NEAREST:  buf_u8(&code, 0x9eu); break;
-        case WASMICC_OP_F64_SQRT:     buf_u8(&code, 0x9fu); break;
-        case WASMICC_OP_F64_COPYSIGN: buf_u8(&code, 0xa6u); break;
-
-        case WASMICC_OP_F32_CONVERT_I32_S: buf_u8(&code, 0xb2u); break;
-        case WASMICC_OP_F32_CONVERT_I32_U: buf_u8(&code, 0xb3u); break;
-        case WASMICC_OP_F32_CONVERT_I64_S: buf_u8(&code, 0xb4u); break;
-        case WASMICC_OP_F32_CONVERT_I64_U: buf_u8(&code, 0xb5u); break;
-        case WASMICC_OP_F32_DEMOTE_F64:    buf_u8(&code, 0xb6u); break;
-        case WASMICC_OP_F64_CONVERT_I32_S: buf_u8(&code, 0xb7u); break;
-        case WASMICC_OP_F64_CONVERT_I32_U: buf_u8(&code, 0xb8u); break;
-        case WASMICC_OP_F64_CONVERT_I64_S: buf_u8(&code, 0xb9u); break;
-        case WASMICC_OP_F64_CONVERT_I64_U: buf_u8(&code, 0xbau); break;
-        case WASMICC_OP_F64_PROMOTE_F32:   buf_u8(&code, 0xbbu); break;
 
         case WASMICC_OP_I32_TRUNC_SAT_F32_S: buf_u8(&code, 0xfcu); buf_uleb128(&code, 0u); break;
         case WASMICC_OP_I32_TRUNC_SAT_F32_U: buf_u8(&code, 0xfcu); buf_uleb128(&code, 1u); break;
@@ -460,12 +467,6 @@ static void emit_func_body(
         case WASMICC_OP_IF:
             buf_u8(&code, 0x04u);
             buf_u8(&code, encode_valtype(op->imm.block_type));
-            break;
-        case WASMICC_OP_ELSE:
-            buf_u8(&code, 0x05u);
-            break;
-        case WASMICC_OP_END:
-            buf_u8(&code, 0x0bu);
             break;
         case WASMICC_OP_BR:
             buf_u8(&code, 0x0cu);
@@ -498,9 +499,6 @@ static void emit_func_body(
                 }
             }
             buf_u8(&code, 0x0fu);
-            break;
-        case WASMICC_OP_DROP:
-            buf_u8(&code, 0x1au);
             break;
         case WASMICC_OP_CALL:
             buf_u8(&code, 0x10u);
