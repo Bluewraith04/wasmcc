@@ -918,7 +918,8 @@ async function checkSmallWindows(browser, url, pages) {
 }
 
 // Edge draws both WebGPU and the page in software with these, so no GPU is needed.
-const SOFTWARE_GPU = ["--use-webgpu-adapter=swiftshader", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
+const SOFTWARE_GPU = ["--enable-features=Vulkan", "--use-vulkan=swiftshader", "--use-webgpu-adapter=swiftshader", "--use-angle=swiftshader",
+    "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"];
 
 /**
  * Runs the WebGPU example and checks the triangle's pixels, on a software GPU or on the real one.
