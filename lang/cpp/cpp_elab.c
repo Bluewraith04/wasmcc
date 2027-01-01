@@ -281,7 +281,7 @@ static wasmicc_c_expr *elab_expr(elab_ctx *ec, const wasmicc_cx_expr *e)
     return change != NULL ? change : build_expr(ec, e);
 }
 
-/* The text for a place, "main.cpp:12:5"; a null pointer for one inside the library. */
+/* The text for a place, "main.cpp:12:5"; a null pointer for one inside the library. The last 12 bytes hold the column and the first 12 the line. */
 static wasmicc_c_expr *place_text(elab_ctx *ec, wasmicc_span sp)
 {
     const wasmicc_cx_type *chars;
@@ -293,7 +293,7 @@ static wasmicc_c_expr *place_text(elab_ctx *ec, wasmicc_span sp)
     if (wasmicc_source_is_library(ec->src, sp)) return wasmicc_c_build_int(ec->arena, 0, ec->call_place->type, sp);
     loc = wasmicc_source_locate(ec->src, sp);
     digits[--at] = '\0';
-    for (v = loc.col; at > 0u; v /= 10u) {
+    for (v = loc.col; at > 12u; v /= 10u) {
         digits[--at] = (char)('0' + v % 10u);
         if (v < 10u) break;
     }
