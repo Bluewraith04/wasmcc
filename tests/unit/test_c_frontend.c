@@ -213,7 +213,7 @@ static void test_builders_lower(const char *out_path)
     wasmicc_c_tu tu;
     wasmicc_ir_module mod;
     wasmicc_span span;
-    wasmicc_c_sym *p64[2], *pavg[2], *pn[1];
+    wasmicc_c_sym *p64[2], *pavg[2], *pn[1], *px;
     const wasmicc_c_type *ll = wasmicc_c_type_prim(WASMICC_CTYPE_LLONG);
     const wasmicc_c_type *dbl = wasmicc_c_type_prim(WASMICC_CTYPE_DOUBLE);
     const wasmicc_c_type *i32 = wasmicc_c_type_prim(WASMICC_CTYPE_INT);
@@ -254,10 +254,10 @@ static void test_builders_lower(const char *out_path)
 
     /* Statement expression: ({ int t = x * 2; t += 1; t + 3; }) */
     {
-        wasmicc_c_sym *px = wasmicc_c_new_sym(&arena, "x", i32, WASMICC_CSYM_PARAM, span);
         wasmicc_c_sym *lt = wasmicc_c_new_sym(&arena, "t", i32, WASMICC_CSYM_LOCAL, span);
         wasmicc_c_stmt **stmts = (wasmicc_c_stmt **)wasmicc_arena_alloc(&arena, 2u * sizeof(wasmicc_c_stmt *));
         wasmicc_c_expr *res_expr;
+        px = wasmicc_c_new_sym(&arena, "x", i32, WASMICC_CSYM_PARAM, span);
         stmts[0] = wasmicc_c_new_stmt(&arena, WASMICC_CSTMT_VAR_DECL, span);
         stmts[0]->as.var_decl.sym = lt;
         stmts[0]->as.var_decl.init = wasmicc_c_build_binary(&arena, WASMICC_CBIN_MUL,
