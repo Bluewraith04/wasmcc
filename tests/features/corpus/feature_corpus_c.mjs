@@ -474,6 +474,93 @@ int main(void) {
 `,
     },
     {
+        id: "c99_small_objects", area: C99, title: "Copying, clearing and returning structs of many sizes", status: "supported",
+        code: c`#include <stdio.h>
+#include <string.h>
+#define BYTES(n) \
+    struct b##n { unsigned char a[n]; }; \
+    static struct b##n make##n(int k) { struct b##n r; int i; for (i = 0; i < n; ++i) r.a[i] = (unsigned char)(k + i * 7); return r; } \
+    static struct b##n pass##n(struct b##n v) { v.a[n - 1] ^= 1; return v; } \
+    static void test##n(void) { \
+        struct { unsigned char before; struct b##n v[3]; unsigned char after; } g; \
+        struct b##n zero = { { 0 } }, *p = &g.v[1]; unsigned sum = 0; int i; \
+        memset(&g, 0xee, sizeof g); \
+        g.v[1] = make##n(n); g.v[1] = *p; g.v[0] = pass##n(g.v[1]); \
+        for (i = 0; i < (int)sizeof g; ++i) sum = sum * 31 + ((unsigned char *)&g)[i]; \
+        g.v[1] = zero; \
+        for (i = 0; i < (int)sizeof g; ++i) sum = sum * 31 + ((unsigned char *)&g)[i]; \
+        printf("%d %u\n", n, sum); }
+BYTES(1)
+BYTES(2)
+BYTES(3)
+BYTES(4)
+BYTES(5)
+BYTES(7)
+BYTES(8)
+BYTES(9)
+BYTES(12)
+BYTES(13)
+BYTES(15)
+BYTES(16)
+BYTES(17)
+BYTES(20)
+BYTES(24)
+BYTES(28)
+BYTES(31)
+BYTES(32)
+BYTES(33)
+BYTES(40)
+BYTES(64)
+struct pair { int a, b; };
+struct mixed { int i; double d; short s; char c; };
+struct nest { struct pair p; long long l; struct pair q; float f; };
+struct bits { unsigned a : 3, b : 11; int c; };
+union either { int i[3]; double d; };
+static struct pair swap(struct pair p) { return (struct pair){ p.b, p.a }; }
+static struct pair part(int v) { return (struct pair){ .b = v }; }
+static struct mixed mix(int v) { return (struct mixed){ v, v * 0.5, (short)-v, 'x' }; }
+static struct nest nested(struct pair p) { return (struct nest){ swap(p), 1LL << 40, .q = { 7 }, .f = 2.5f }; }
+static struct bits field(int v) { return (struct bits){ 5, v, .c = -v }; }
+static union either any(int v) { return (union either){ .i = { v, v + 1 } }; }
+static struct pair again(int n, struct pair p) { return n == 0 ? p : again(n - 1, swap(p)); }
+int main(void) {
+    struct pair p = { 1, 2 }, list[3] = { { 3, 4 }, { 5 } }, order[2] = { [1] = { .b = 9, .a = 8 } };
+    struct mixed m; struct nest n; struct bits b; union either e;
+    test1();
+    test2();
+    test3();
+    test4();
+    test5();
+    test7();
+    test8();
+    test9();
+    test12();
+    test13();
+    test15();
+    test16();
+    test17();
+    test20();
+    test24();
+    test28();
+    test31();
+    test32();
+    test33();
+    test40();
+    test64();
+    p = swap(p); printf("%d %d\n", p.a, p.b);
+    p = (struct pair){ p.b, p.a }; printf("%d %d\n", p.a, p.b);
+    p = again(5, p); printf("%d %d\n", p.a, p.b);
+    p = part(6); printf("%d %d\n", p.a, p.b);
+    m = mix(-9); printf("%d %g %d %c\n", m.i, m.d, m.s, m.c);
+    n = nested(p); printf("%d %d %lld %d %d %g\n", n.p.a, n.p.b, n.l, n.q.a, n.q.b, n.f);
+    b = field(1000); printf("%u %u %d\n", b.a, b.b, b.c);
+    e = any(4); printf("%d %d %d\n", e.i[0], e.i[1], e.i[2]);
+    printf("%d %d %d %d %d %d\n", list[1].a, list[1].b, list[2].a, order[0].b, order[1].a, order[1].b);
+    return 0;
+}
+`,
+    },
+    {
         id: "c99_jump_into_block", area: C99, title: "goto into nested blocks, past the declarations of their variables", status: "supported",
         code: c`#include <stdio.h>
 typedef struct P { int x, y; } P;

@@ -28,6 +28,7 @@ typedef struct wasmicc_c_lower_ctx {
     uint32_t break_depth; /* the block that break leaves, else 0 */
     uint32_t cont_depth;  /* the block that continue leaves, else 0 */
     uint32_t cur_va_param;
+    uint32_t copy_src; /* the locals copy_src - 1 and copy_src hold the addresses of a small copy; 0 if not made yet */
     int cur_sret_active;
     const wasmicc_c_type *cur_ret_type;
     int debug_info;
@@ -320,6 +321,99 @@ static void emit_store_for_type(wasmicc_c_lower_ctx *ctx, const wasmicc_c_type *
     default:                   wasmicc_ir_emit(ctx->mod, ctx->cur_fn, WASMICC_OP_STORE_I32); break;
     }
 }
+
+#define SMALL_OBJECT 32u /* bytes; engines move this much faster with loads and stores than with memory.copy */
+
+static uint32_t piece_size(uint32_t left, uint32_t max)
+{
+    return left >= 8u && max >= 8u ? 8u : left >= 4u ? 4u : left >= 2u ? 2u : 1u;
+}
+
+static void emit_piece(wasmicc_c_lower_ctx *ctx, int is_store, uint32_t size, uint32_t offset)
+{
+    wasmicc_ir_op_kind kind = size == 8u ? (is_store ? WASMICC_OP_STORE_I64 : WASMICC_OP_LOAD_I64)
+        : size == 4u ? (is_store ? WASMICC_OP_STORE_I32 : WASMICC_OP_LOAD_I32)
+        : size == 2u ? (is_store ? WASMICC_OP_STORE_I16 : WASMICC_OP_LOAD_I16_U)
+        : (is_store ? WASMICC_OP_STORE_I8 : WASMICC_OP_LOAD_I8_U);
+    wasmicc_ir_emit_u32(ctx->mod, ctx->cur_fn, kind, offset);
+}
+
+static void make_copy_locals(wasmicc_c_lower_ctx *ctx)
+{
+    if (ctx->copy_src != 0u) return;
+    (void)wasmicc_ir_func_add_local(ctx->cur_fn, WASMICC_IR_I32);
+    ctx->copy_src = wasmicc_ir_func_add_local(ctx->cur_fn, WASMICC_IR_I32);
+}
+
+/*
+ * Copies an object; the addresses of the target and the source are on the stack. Members of four
+ * bytes are not copied in pairs: reading two that were just written as one value is slow.
+ */
+static void emit_copy(wasmicc_c_lower_ctx *ctx, uint32_t size, const wasmicc_c_type *ty)
+{
+    const uint32_t max = ty != NULL && ty->align == 4u ? 4u : 8u;
+    uint32_t at, piece = piece_size(size, max);
+    if (size == 0u || size > SMALL_OBJECT) {
+        wasmicc_ir_emit_i32(ctx->mod, ctx->cur_fn, WASMICC_OP_CONST_I32, (int32_t)size);
+        wasmicc_ir_emit(ctx->mod, ctx->cur_fn, WASMICC_OP_MEMORY_COPY);
+        return;
+    }
+    if (piece == size) {
+        emit_piece(ctx, 0, size, 0u);
+        emit_piece(ctx, 1, size, 0u);
+        return;
+    }
+    make_copy_locals(ctx);
+    wasmicc_ir_emit_u32(ctx->mod, ctx->cur_fn, WASMICC_OP_LOCAL_SET, ctx->copy_src);
+    wasmicc_ir_emit_u32(ctx->mod, ctx->cur_fn, WASMICC_OP_LOCAL_SET, ctx->copy_src - 1u);
+    for (at = 0u; at < size; at += piece) {
+        piece = piece_size(size - at, max);
+        wasmicc_ir_emit_u32(ctx->mod, ctx->cur_fn, WASMICC_OP_LOCAL_GET, ctx->copy_src - 1u);
+        wasmicc_ir_emit_u32(ctx->mod, ctx->cur_fn, WASMICC_OP_LOCAL_GET, ctx->copy_src);
+        emit_piece(ctx, 0, piece, at);
+        emit_piece(ctx, 1, piece, at);
+    }
+}
+
+/* Fills an object with zeros; its address is on the stack. */
+static void emit_clear(wasmicc_c_lower_ctx *ctx, uint32_t size)
+{
+    uint32_t at, piece = piece_size(size, 8u);
+    if (size == 0u || size > SMALL_OBJECT) {
+        wasmicc_ir_emit_i32(ctx->mod, ctx->cur_fn, WASMICC_OP_CONST_I32, 0);
+        wasmicc_ir_emit_i32(ctx->mod, ctx->cur_fn, WASMICC_OP_CONST_I32, (int32_t)size);
+        wasmicc_ir_emit(ctx->mod, ctx->cur_fn, WASMICC_OP_MEMORY_FILL);
+        return;
+    }
+    if (piece != size) {
+        make_copy_locals(ctx);
+        wasmicc_ir_emit_u32(ctx->mod, ctx->cur_fn, WASMICC_OP_LOCAL_SET, ctx->copy_src);
+    }
+    for (at = 0u; at < size; at += piece) {
+        piece = piece_size(size - at, 8u);
+        if (piece != size) wasmicc_ir_emit_u32(ctx->mod, ctx->cur_fn, WASMICC_OP_LOCAL_GET, ctx->copy_src);
+        if (piece == 8u) wasmicc_ir_emit_i64(ctx->mod, ctx->cur_fn, WASMICC_OP_CONST_I64, 0);
+        else wasmicc_ir_emit_i32(ctx->mod, ctx->cur_fn, WASMICC_OP_CONST_I32, 0);
+        emit_piece(ctx, 1, piece, at);
+    }
+}
+
+static void emit_init_into_addr(wasmicc_c_lower_ctx *ctx, uint32_t addr_tmp, const wasmicc_c_type *target_ty, const wasmicc_c_expr *init_expr);
+
+/* Writes a returned object to the address in local 0. The caller gives every call new memory, so e cannot refer to it. */
+static void emit_return_object(wasmicc_c_lower_ctx *ctx, const wasmicc_c_expr *e)
+{
+    const wasmicc_c_type *ty = ctx->cur_ret_type;
+    if (e->kind == WASMICC_CEXPR_COMPOUND_LIT && e->as.compound_lit.target_type != NULL && e->as.compound_lit.target_type->size == ty->size) {
+        emit_init_into_addr(ctx, 0u, ty, e->as.compound_lit.init);
+        return;
+    }
+    wasmicc_ir_emit_u32(ctx->mod, ctx->cur_fn, WASMICC_OP_LOCAL_GET, 0u);
+    lower_expr(ctx, e);
+    emit_copy(ctx, ty->size, ty);
+}
+
+static int is_int_literal(const wasmicc_c_expr *e) { return e != NULL && e->kind == WASMICC_CEXPR_INT_LIT; }
 
 static void emit_bool_norm(wasmicc_c_lower_ctx *ctx, const wasmicc_c_type *ty)
 {
@@ -652,6 +746,20 @@ static void emit_bitfield_store(
 static void lower_expr(wasmicc_c_lower_ctx *ctx, const wasmicc_c_expr *e);
 static void lower_stmt(wasmicc_c_lower_ctx *ctx, const wasmicc_c_stmt *s);
 
+/* Says whether the items write every byte of the object, in order. */
+static int fills_object(const wasmicc_c_expr *list, uint32_t size)
+{
+    uint32_t done = 0u;
+    size_t i;
+    for (i = 0u; i < list->as.init_list.item_count; ++i) {
+        const wasmicc_c_init_item *it = &list->as.init_list.items[i];
+        if (it->offset != done || it->target_type == NULL || it->target_type->kind == WASMICC_CTYPE_ARRAY ||
+            (it->field != NULL && it->field->is_bitfield)) return 0;
+        done += it->target_type->size;
+    }
+    return done == size;
+}
+
 static void emit_init_into_addr(
     wasmicc_c_lower_ctx *ctx,
     uint32_t addr_tmp,
@@ -665,11 +773,9 @@ static void emit_init_into_addr(
     if (init_expr->kind == WASMICC_CEXPR_INIT_LIST) {
         uint32_t total_sz = target_ty != NULL ? target_ty->size : 0u;
         size_t i;
-        if (total_sz > 0u) {
+        if (total_sz > 0u && !fills_object(init_expr, total_sz)) {
             wasmicc_ir_emit_u32(ctx->mod, ctx->cur_fn, WASMICC_OP_LOCAL_GET, addr_tmp);
-            wasmicc_ir_emit_i32(ctx->mod, ctx->cur_fn, WASMICC_OP_CONST_I32, 0);
-            wasmicc_ir_emit_i32(ctx->mod, ctx->cur_fn, WASMICC_OP_CONST_I32, (int32_t)total_sz);
-            wasmicc_ir_emit(ctx->mod, ctx->cur_fn, WASMICC_OP_MEMORY_FILL);
+            emit_clear(ctx, total_sz);
         }
         for (i = 0u; i < init_expr->as.init_list.item_count; ++i) {
             const wasmicc_c_init_item *it = &init_expr->as.init_list.items[i];
@@ -698,8 +804,7 @@ static void emit_init_into_addr(
                     wasmicc_ir_emit(ctx->mod, ctx->cur_fn, WASMICC_OP_I32_ADD);
                 }
                 lower_expr(ctx, it->value);
-                wasmicc_ir_emit_i32(ctx->mod, ctx->cur_fn, WASMICC_OP_CONST_I32, (int32_t)csz);
-                wasmicc_ir_emit(ctx->mod, ctx->cur_fn, WASMICC_OP_MEMORY_COPY);
+                emit_copy(ctx, csz, NULL);
             } else if (is_aggregate_type(it->target_type)) {
                 wasmicc_ir_emit_u32(ctx->mod, ctx->cur_fn, WASMICC_OP_LOCAL_GET, addr_tmp);
                 if (it->offset != 0u) {
@@ -707,8 +812,7 @@ static void emit_init_into_addr(
                     wasmicc_ir_emit(ctx->mod, ctx->cur_fn, WASMICC_OP_I32_ADD);
                 }
                 lower_expr(ctx, it->value);
-                wasmicc_ir_emit_i32(ctx->mod, ctx->cur_fn, WASMICC_OP_CONST_I32, (int32_t)it->target_type->size);
-                wasmicc_ir_emit(ctx->mod, ctx->cur_fn, WASMICC_OP_MEMORY_COPY);
+                emit_copy(ctx, it->target_type->size, it->target_type);
             } else {
                 wasmicc_ir_emit_u32(ctx->mod, ctx->cur_fn, WASMICC_OP_LOCAL_GET, addr_tmp);
                 if (it->offset != 0u) {
@@ -728,25 +832,21 @@ static void emit_init_into_addr(
         uint32_t csz = (uint32_t)(init_expr->as.str_lit.len + 1u);
         if (target_ty->size > 0u) {
             wasmicc_ir_emit_u32(ctx->mod, ctx->cur_fn, WASMICC_OP_LOCAL_GET, addr_tmp);
-            wasmicc_ir_emit_i32(ctx->mod, ctx->cur_fn, WASMICC_OP_CONST_I32, 0);
-            wasmicc_ir_emit_i32(ctx->mod, ctx->cur_fn, WASMICC_OP_CONST_I32, (int32_t)target_ty->size);
-            wasmicc_ir_emit(ctx->mod, ctx->cur_fn, WASMICC_OP_MEMORY_FILL);
+            emit_clear(ctx, target_ty->size);
             if (csz > target_ty->size) {
                 csz = target_ty->size;
             }
         }
         wasmicc_ir_emit_u32(ctx->mod, ctx->cur_fn, WASMICC_OP_LOCAL_GET, addr_tmp);
         lower_expr(ctx, init_expr);
-        wasmicc_ir_emit_i32(ctx->mod, ctx->cur_fn, WASMICC_OP_CONST_I32, (int32_t)csz);
-        wasmicc_ir_emit(ctx->mod, ctx->cur_fn, WASMICC_OP_MEMORY_COPY);
+        emit_copy(ctx, csz, NULL);
         return;
     }
 
     if (is_aggregate_type(target_ty)) {
         wasmicc_ir_emit_u32(ctx->mod, ctx->cur_fn, WASMICC_OP_LOCAL_GET, addr_tmp);
         lower_expr(ctx, init_expr);
-        wasmicc_ir_emit_i32(ctx->mod, ctx->cur_fn, WASMICC_OP_CONST_I32, (int32_t)target_ty->size);
-        wasmicc_ir_emit(ctx->mod, ctx->cur_fn, WASMICC_OP_MEMORY_COPY);
+        emit_copy(ctx, target_ty->size, target_ty);
         return;
     }
 
@@ -1376,11 +1476,19 @@ static void lower_expr(wasmicc_c_lower_ctx *ctx, const wasmicc_c_expr *e)
     case WASMICC_CEXPR_BUILTIN_MEM_COPY:
         lower_expr(ctx, e->as.mem_op.dst);
         lower_expr(ctx, e->as.mem_op.src);
+        if (e->as.mem_op.src->kind == WASMICC_CEXPR_COMPOUND_LIT && is_int_literal(e->as.mem_op.len)) { /* a new object, so the two cannot overlap */
+            emit_copy(ctx, (uint32_t)e->as.mem_op.len->as.int_lit.val, e->as.mem_op.src->type);
+            break;
+        }
         lower_expr(ctx, e->as.mem_op.len);
         wasmicc_ir_emit(ctx->mod, ctx->cur_fn, WASMICC_OP_MEMORY_COPY);
         break;
     case WASMICC_CEXPR_BUILTIN_MEM_FILL:
         lower_expr(ctx, e->as.mem_op.dst);
+        if (is_int_literal(e->as.mem_op.src) && e->as.mem_op.src->as.int_lit.val == 0 && is_int_literal(e->as.mem_op.len)) {
+            emit_clear(ctx, (uint32_t)e->as.mem_op.len->as.int_lit.val);
+            break;
+        }
         lower_expr(ctx, e->as.mem_op.src);
         lower_expr(ctx, e->as.mem_op.len);
         wasmicc_ir_emit(ctx->mod, ctx->cur_fn, WASMICC_OP_MEMORY_FILL);
@@ -1578,8 +1686,7 @@ static void lower_expr(wasmicc_c_lower_ctx *ctx, const wasmicc_c_expr *e)
                 lower_lvalue(ctx, lhs);
                 wasmicc_ir_emit_u32(ctx->mod, ctx->cur_fn, WASMICC_OP_LOCAL_TEE, dst_tmp);
                 lower_expr(ctx, rhs);
-                wasmicc_ir_emit_i32(ctx->mod, ctx->cur_fn, WASMICC_OP_CONST_I32, (int32_t)sz);
-                wasmicc_ir_emit(ctx->mod, ctx->cur_fn, WASMICC_OP_MEMORY_COPY);
+                emit_copy(ctx, sz, lhs->type);
                 wasmicc_ir_emit_u32(ctx->mod, ctx->cur_fn, WASMICC_OP_LOCAL_GET, dst_tmp);
                 break;
             }
@@ -2318,10 +2425,7 @@ static void lower_stmt(wasmicc_c_lower_ctx *ctx, const wasmicc_c_stmt *s)
     case WASMICC_CSTMT_RETURN:
         if (ctx->cur_sret_active) {
             if (s->as.ret_stmt.expr != NULL && ctx->cur_ret_type != NULL) {
-                wasmicc_ir_emit_u32(ctx->mod, ctx->cur_fn, WASMICC_OP_LOCAL_GET, 0u);
-                lower_expr(ctx, s->as.ret_stmt.expr);
-                wasmicc_ir_emit_i32(ctx->mod, ctx->cur_fn, WASMICC_OP_CONST_I32, (int32_t)ctx->cur_ret_type->size);
-                wasmicc_ir_emit(ctx->mod, ctx->cur_fn, WASMICC_OP_MEMORY_COPY);
+                emit_return_object(ctx, s->as.ret_stmt.expr);
             }
         } else if (s->as.ret_stmt.expr != NULL) {
             lower_expr(ctx, s->as.ret_stmt.expr);
@@ -2801,10 +2905,7 @@ static void lower_func_cfg(wasmicc_c_lower_ctx *ctx, const wasmicc_c_stmt *body)
         case WASMICC_TERM_RETURN:
             if (ctx->cur_sret_active) {
                 if (bb->expr != NULL && ctx->cur_ret_type != NULL) {
-                    wasmicc_ir_emit_u32(ctx->mod, ctx->cur_fn, WASMICC_OP_LOCAL_GET, 0u);
-                    lower_expr(ctx, bb->expr);
-                    wasmicc_ir_emit_i32(ctx->mod, ctx->cur_fn, WASMICC_OP_CONST_I32, (int32_t)ctx->cur_ret_type->size);
-                    wasmicc_ir_emit(ctx->mod, ctx->cur_fn, WASMICC_OP_MEMORY_COPY);
+                    emit_return_object(ctx, bb->expr);
                 }
             } else if (bb->expr != NULL) {
                 lower_expr(ctx, bb->expr);
@@ -3266,6 +3367,7 @@ int wasmicc_c_lower(
             size_t p;
             if (fmap == NULL) continue;
             ctx.cur_fn = out_mod->funcs[fmap->id];
+            ctx.copy_src = 0u;
             ctx.block_depth = 0u;
             ctx.break_depth = 0u;
             ctx.cont_depth = 0u;
@@ -3286,8 +3388,7 @@ int wasmicc_c_lower(
                     add_param_record(&ctx, psym, off, sz);
                     wasmicc_ir_emit_u32(out_mod, ctx.cur_fn, WASMICC_OP_FRAME_ADDR, off);
                     wasmicc_ir_emit_u32(out_mod, ctx.cur_fn, WASMICC_OP_LOCAL_GET, param_ir_idx);
-                    wasmicc_ir_emit_i32(out_mod, ctx.cur_fn, WASMICC_OP_CONST_I32, (int32_t)sz);
-                    wasmicc_ir_emit(out_mod, ctx.cur_fn, WASMICC_OP_MEMORY_COPY);
+                    emit_copy(&ctx, sz, psym->type);
                 } else if (psym->addr_taken) {
                     uint32_t sz = (psym->type != NULL && psym->type->size > 0u) ? psym->type->size : 4u;
                     uint32_t al = (psym->type != NULL && psym->type->align > 0u) ? psym->type->align : 4u;
