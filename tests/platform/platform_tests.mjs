@@ -715,7 +715,9 @@ async function watchSoundAndGamepads(page) {
             }
             return connect.call(this, to, ...rest);
         };
-        // The last samples played: their peak, the largest step between two, and the pitch in Hz.
+        let last = performance.now(), pause = 0; // the longest time between two frames, in ms
+        requestAnimationFrame(function tick(now) { pause = Math.max(pause, now - last); last = now; requestAnimationFrame(tick); });
+        // The last samples played: their peak, the largest step between two, and the pitch in Hz; and the longest pause.
         window.heard = () => {
             const s = new Float32Array(2048);
             if (analyser?.context.state === "running") analyser.getFloatTimeDomainData(s);
@@ -727,7 +729,7 @@ async function watchSoundAndGamepads(page) {
                 if (s[i - 1] < 0 && s[i] >= 0) rises.push(i - s[i] / (s[i] - s[i - 1]));
             }
             const rate = analyser?.context.sampleRate ?? 0;
-            return { peak, step, pitch: rises.length > 1 ? (rises.length - 1) * rate / (rises.at(-1) - rises[0]) : 0 };
+            return { peak, step, pause, pitch: rises.length > 1 ? (rises.length - 1) * rate / (rises.at(-1) - rises[0]) : 0 };
         };
     });
 }

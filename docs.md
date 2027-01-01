@@ -749,7 +749,7 @@ static double phase;
 
 static void frame(double ms) {
     (void)ms;
-    while (audio_queued_frames() < 4410) { /* keep a tenth of a second waiting */
+    while (audio_queued_frames() < 8820) { /* keep a fifth of a second waiting; with less, a slow frame is heard as a click */
         for (int i = 0; i < 441; i++) {
             block[i] = 0.2f * (float)sin(phase);
             phase += 2 * 3.14159265 * 440 / 44100;
