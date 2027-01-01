@@ -600,7 +600,8 @@ export async function runPlatformTests() {
 
         if (pageErrors.length > 0) fail(`page errors: ${pageErrors.join("; ")}`);
 
-        await checkWebGpuTriangle(chromium, url);
+        await checkWebGpuTriangle(chromium, url, true);
+        await checkWebGpuTriangle(chromium, url, false);
     } finally {
         await browser.close();
         server.close();
@@ -916,35 +917,43 @@ async function checkSmallWindows(browser, url, pages) {
     }));
 }
 
+// Edge draws both WebGPU and the page in software with these, so no GPU is needed.
+const SOFTWARE_GPU = ["--use-webgpu-adapter=swiftshader", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
+
 /**
- * Runs the WebGPU example on a real GPU and checks the triangle's pixels. Playwright's Chromium
- * cannot create a WebGPU device on Windows (it lacks dxcompiler.dll), so this uses an installed
- * Microsoft Edge, and is skipped where Edge or a GPU is missing (CI).
+ * Runs the WebGPU example and checks the triangle's pixels, on a software GPU or on the real one.
+ * Playwright's Chromium cannot create a WebGPU device on Windows (it lacks dxcompiler.dll), so this
+ * uses an installed Microsoft Edge. Without a real GPU, Edge leaves WebGPU out of screenshots unless
+ * it also draws the page with the software GPU, so the real GPU check is skipped there.
  */
-async function checkWebGpuTriangle(chromium, url) {
+async function checkWebGpuTriangle(chromium, url, software) {
+    const where = software ? "a software GPU" : "the real GPU";
     let browser;
     try {
-        browser = await chromium.launch({ channel: "msedge", headless: true, args: ["--enable-unsafe-webgpu"] });
+        browser = await chromium.launch({ channel: "msedge", headless: true, args: ["--enable-unsafe-webgpu", ...(software ? SOFTWARE_GPU : [])] });
     } catch {
-        console.log("  [platform] WebGPU triangle on a GPU: SKIPPED (Microsoft Edge not installed)");
+        console.log(`  [platform] WebGPU triangle on ${where}: SKIPPED (Microsoft Edge not installed)`);
         return;
     }
     try {
         const page = await browser.newPage();
         await page.goto(url + "playground/");
         await page.waitForFunction(() => document.documentElement.dataset.ready === "1", null, { timeout: 30000 });
-        const hasDevice = await page.evaluate(async () => {
-            try { return Boolean(await (await navigator.gpu?.requestAdapter())?.requestDevice()); } catch { return false; }
+        const gpu = await page.evaluate(async () => {
+            const adapter = await navigator.gpu?.requestAdapter().catch(() => null);
+            const device = await adapter?.requestDevice().catch(() => null);
+            return { device: Boolean(device), software: adapter?.info.isFallbackAdapter, name: `${adapter?.info.vendor} ${adapter?.info.architecture}` };
         });
-        if (!hasDevice) {
-            console.log("  [platform] WebGPU triangle on a GPU: SKIPPED (no WebGPU device)");
+        if (software && !gpu.device) { fail(`WebGPU triangle on ${where}: no WebGPU device`); return; }
+        if (!software && (!gpu.device || gpu.software)) {
+            console.log(`  [platform] WebGPU triangle on ${where}: SKIPPED (this machine has none)`);
             return;
         }
         await loadSample(page, "A WebGPU triangle");
         await page.click("#btn-run");
         await page.waitForFunction(() => /WebGPU device ready|not available|trapped/.test(document.getElementById("output").textContent), null, { timeout: 30000 });
         const out = await page.textContent("#output");
-        if (!out.includes("WebGPU device ready")) { fail(`WebGPU example on a GPU: ${out}`); return; }
+        if (!out.includes("WebGPU device ready")) { fail(`WebGPU example on ${where}: ${out}`); return; }
         await page.waitForTimeout(500);
         const shot = (await page.locator("#canvas").screenshot()).toString("base64");
         // The triangle covers half of 192 x 132 pixels of the 320 x 240 canvas; the rest is near-black.
@@ -963,8 +972,8 @@ async function checkWebGpuTriangle(chromium, url) {
             }
             return { light, dark };
         }, shot);
-        if (Math.abs(px.light - 12672) > 400 || px.dark < 60000) fail(`WebGPU triangle pixels: ${JSON.stringify(px)}`);
-        else console.log("  [platform] WebGPU triangle on a GPU (Microsoft Edge): PASSED");
+        if (Math.abs(px.light - 12672) > 400 || px.dark < 60000) fail(`WebGPU triangle pixels on ${where} (${gpu.name}): ${JSON.stringify(px)}`);
+        else console.log(`  [platform] WebGPU triangle on ${where} (Microsoft Edge, ${gpu.name}): PASSED`);
     } finally {
         await browser.close();
     }
