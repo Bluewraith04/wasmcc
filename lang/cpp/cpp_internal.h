@@ -131,7 +131,7 @@ struct cx_template_def {
 #define CX_INST_DEPTH_MAX 256u
 #define CX_INST_CHAIN_MAX 1024u /* like Clang's limit */
 #define CX_INIT_DEPTH_MAX 200u
-#define CX_NESTING_MAX 800u     /* fits in the stack that browsers give */
+#define CX_NESTING_MAX 550u     /* fits in the stack that browsers give, also on ARM */
 #define CX_ATEXIT_NAME "__wasmicc_atexit" /* the linked name of atexit in C++, which has no limit */
 
 /* The limit that ended a constant evaluation, if one did. */
