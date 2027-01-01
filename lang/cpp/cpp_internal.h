@@ -275,7 +275,7 @@ typedef struct cx_name_index {
     size_t before_cap;
 } cx_name_index;
 
-typedef struct cx_scope {
+struct cx_scope {
     cx_name_index *index[CXNAMES_COUNT]; /* NULL while a list is short */
     cx_scope_kind kind;
     int is_tparams; /* holds the arguments of a template */
@@ -318,7 +318,7 @@ typedef struct cx_scope {
     size_t ppack_count;
     size_t ppack_cap;
     struct cx_scope *parent;
-} cx_scope;
+};
 
 struct cx_namespace {
     const char *name;

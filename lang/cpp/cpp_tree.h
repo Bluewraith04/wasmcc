@@ -9,7 +9,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-typedef struct wasmicc_cx_expr wasmicc_cx_expr;
 typedef struct wasmicc_cx_stmt wasmicc_cx_stmt;
 
 typedef enum wasmicc_cx_sym_kind {
@@ -38,7 +37,7 @@ typedef struct wasmicc_cx_const_data {
     size_t ref_count;
 } wasmicc_cx_const_data;
 
-typedef struct wasmicc_cx_sym {
+struct wasmicc_cx_sym {
     const char *name;
     const char *mangled_name;
     const char *debug_type; /* the text of its type for debug data, else NULL */
@@ -86,7 +85,7 @@ typedef struct wasmicc_cx_sym {
     int nrvo;             /* a local built in the caller's result: 1 = yes, -1 = cannot be */
     const struct wasmicc_cx_expr *home; /* elaboration: the object this one is built in */
     wasmicc_c_sym *c_sym; /* populated during elaboration */
-} wasmicc_cx_sym;
+};
 
 typedef enum wasmicc_cx_expr_kind {
     WASMICC_CXEXPR_INT_LIT = 0,
